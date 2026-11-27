@@ -1,5 +1,5 @@
 import {constants} from 'node:fs'
-import {lstat,open,opendir,realpath} from 'node:fs/promises'
+import {lstat,open,opendir,readdir,realpath} from 'node:fs/promises'
 import {isAbsolute,join,relative,sep} from 'node:path'
 import {ChatError} from './chat-errors.ts'
 import {validRetainedPath} from './chat-file-handoff.ts'
@@ -14,6 +14,20 @@ export const withinWorkspace=(root:string,path:string)=>{
 const projectDotfiles=new Set(['.github','.gitignore','.gitattributes','.editorconfig','.dockerignore'])
 function visible(path:string){
   return validRetainedPath(path)&&path.split('/').every(part=>part!=='node_modules'&&(!part.startsWith('.')||projectDotfiles.has(part)))
+}
+
+export async function workbenchDirectory(root:string,directory:string){
+  if(directory&&!visible(directory))throw unavailableFile()
+  const path=join(root,directory)
+  if(await realpath(path).catch(()=>undefined)!==path)throw unavailableFile()
+  const entries=await readdir(path,{withFileTypes:true}).catch(()=>{throw unavailableFile()})
+  if(await realpath(path).catch(()=>undefined)!==path)throw unavailableFile()
+  const privateFiles=new Set(hostPrivateFiles())
+  return entries.flatMap(entry=>{
+    const relativePath=directory?directory+'/'+entry.name:entry.name
+    if(!visible(relativePath)||privateFiles.has(join(root,relativePath))||!(entry.isFile()||entry.isDirectory()))return []
+    return [{name:entry.name,resource:(entry.isDirectory()?'chat-directory/':'chat-file/')+relativePath}]
+  }).sort((a,b)=>a.name.localeCompare(b.name))
 }
 
 /** Index names only. A file is opened and checked separately when the reader or terminal selects it. */

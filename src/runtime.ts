@@ -41,7 +41,7 @@ import {taskView,allowNewTaskInputs,consumedInputWake,type TaskContinuation} fro
 import {DecisionLayer,decisionInput} from './decision.ts'
 import { mkdirSync, openSync, writeFileSync, readFileSync, unlinkSync, closeSync } from 'node:fs'
 import { join } from 'node:path'
-import { Engine, latestAssignment, runningAssignment, followupOwners, ticketStage, type Candidate, type Assignment, type Ticket, type Trigger, type TicketInput, type WorkerReport } from './vendor/dsh-core/index.ts'
+import { Engine, reached, latestAssignment, runningAssignment, followupOwners, ticketStage, type Candidate, type Assignment, type Ticket, type Trigger, type TicketInput, type WorkerReport } from './vendor/dsh-core/index.ts'
 import { Store, type Run, type Job, type Delivery } from './store.ts'
 import { makePolicy, makeScope } from './policy.ts'
 import { UncertainDelivery, incomingSchema, bodyDigest,stableDigest, type Source, type Incoming, type SourceChange } from './sources.ts'
@@ -479,6 +479,22 @@ export class Runtime {
   private reportWork(ticketId:string,value:WorkerReport & {decision?:DecisionTerms|null},reply?:string,accepted=false,files?:string[]):string|undefined {
     return this.store.atomic(()=>{
       let finalMessageId:string|undefined
+      if(value.question&&value.askedBy&&this.chat.hasContext({ticketId})){
+        const ticket=this.store.tickets.get(ticketId),asker=this.store.triggers.get(value.askedBy)
+        const addressed=ticket&&asker?.human&&asker.channel&&reached(ticket,asker,key=>this.store.threads.get(key),false)
+        if(ticket&&!addressed){
+          const origin=this.store.triggers.get(ticket.origin.triggerId),authority=this.taskAuthority(ticketId)
+          if(origin?.human&&origin.channel&&origin.meta.delegatedBy==='router'&&origin.meta.parentTrigger===value.askedBy&&
+            authority?.mode==='host'&&authority.parentTrigger===value.askedBy&&asker?.human&&asker.channel){
+            this.routerIngress.authority(asker.id,authority.discussion)
+            value={...value,askedBy:origin.id}
+          }else{
+            this.store.audit({type:'worker.question_reference_rejected',ticketId,askedBy:value.askedBy})
+            value={...value,askedBy:undefined,question:undefined,decision:null}
+            reply=value.summary
+          }
+        }
+      }
       if(value.state==='ready'&&this.permissions.hasUnconfirmedEffect(ticketId)){
         if(accepted)throw Error(unconfirmedEffectMessage)
         if(!this.verification.capture(ticketId,value,reply,files))
@@ -730,7 +746,16 @@ export class Runtime {
     this.usage.begin(activity,role,budgetTriggerId?{...context,budgetTriggerId}:context)
     const originalBudget=request.onBudget
     const receiptAssignment=context.ticketId?this.store.get<Run>('run',context.ticketId)?.assignmentId:undefined
-    request.retainToolResult=(callId,result)=>{const id=activity+':'+callId;this.store.put('model-tool-receipt',id,{id,activity,...context,scopeId,assignmentId:receiptAssignment,contextId:manifest?.id,at:Date.now(),result});return id}
+    const chatTools=new Map<string,{name:string;saved:boolean}>()
+    request.retainToolResult=(callId,result)=>{
+      const id=activity+':'+callId,call=chatTools.get(callId)
+      // OpenCode and Code Mode can return a reference to the full result already saved within this call.
+      if(call?.saved)return id
+      this.store.put('model-tool-receipt',id,{id,activity,...context,scopeId,assignmentId:receiptAssignment,
+        contextId:manifest?.id,at:Date.now(),...(call?{tool:call.name}:{}),result})
+      if(call)call.saved=true
+      return id
+    }
     if(role==='worker'&&context.ticketId&&!context.agentId&&receiptAssignment&&request.onTool){
       const invoke=request.onTool
       request={...request,onTool:async(name,args,callId)=>{
@@ -757,6 +782,16 @@ export class Runtime {
     if(fullAccess&&request.onTool){
       const invoke=request.onTool
       request={...request,onTool:async(name,args,id)=>operationResult(await invoke(name,args,id))}
+    }
+    if(request.onTool&&!request.ephemeral&&['router','worker'].includes(role)&&this.chat.hasContext(context)){
+      const invoke=request.onTool
+      request={...request,onTool:async(name,args,id)=>{
+        const keep=!['router_read','superagent_read','tool_describe','chat_opening','superagent_status'].includes(name)
+        if(keep&&!chatTools.has(id))chatTools.set(id,{name,saved:false})
+        const result=await invoke(name,args,id)
+        if(keep)await request.retainToolResult!(id,result)
+        return result
+      }}
     }
     const toolLimit=backend&&isApiBackend(backend)
       ?Math.min(request.options?.maxToolCalls??backend.maxToolCalls,backend.limits?.maxToolCalls??Infinity)
@@ -885,7 +920,7 @@ export class Runtime {
       if(key)this.controllers.get(key)?.abort(Error(reason))
     }
   }
-  validWork(owner:WorkOwner):boolean {
+  validWork(owner:Pick<WorkOwner,'ticketId'|'assignmentId'|'agentId'>|WorkOwner):boolean {
     if(this.goals.taskCancelled(owner.ticketId))return false
     const ticket=this.store.tickets.get(owner.ticketId),assignment=ticket&&latestAssignment(ticket)
     const project=this.goals.forTask(owner.ticketId)

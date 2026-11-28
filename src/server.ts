@@ -691,7 +691,9 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       send(res,405,{code:'method_not_allowed'});return
     }
     if(path==='/api/browser'||path.startsWith('/api/browser/')){
-      await browserRequest(runtime,account.status(req).user?.id??'local-operator',req,res,()=>body(req),()=>!changing&&!unavailable&&!stopping&&(authorized(req)||(account.configured?account.authorized(req):sessions.authorized(req))));return
+      const localDesktop=local&&!options.configurationPreview&&!req.headers.forwarded&&!req.headers['x-forwarded-for']&&!req.headers['x-real-ip']
+      await browserRequest(runtime,account.status(req).user?.id??'local-operator',req,res,()=>body(req),
+        ()=>!changing&&!unavailable&&!stopping&&(authorized(req)||(account.configured?account.authorized(req):sessions.authorized(req))),localDesktop);return
     }
     if(path.startsWith('/api/chat/')){
       if(options.configurationPreview&&req.method!=='GET'){send(res,403,{code:'preview_restricted'});return}

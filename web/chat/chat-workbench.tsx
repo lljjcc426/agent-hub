@@ -152,7 +152,7 @@ export function ChatWorkbench({request,conversation,reports,overlay,expanded,set
           const index=e.key==='Home'?0:e.key==='End'?enabled.length-1:(enabled.indexOf(selectedKey)+(e.key==='ArrowLeft'?-1:1)+enabled.length)%enabled.length
           if(enabled[index]){selectEntry(enabled[index]);document.getElementById(tabPrefix+enabled[index])?.focus({preventScroll:true})}
         }}>{tabs.map(tab=>{const page=pages.get(tab),pane=paneFor(tab),Icon=icons[pane],selected=selectedKey===tab
-          const label=page?(page.url==='about:blank'?L('Blank page','空白页'):page.title||page.url):names[pane]
+          const label=page?(browser?.nativeWindow?page.title:page.url==='about:blank'?L('Blank page','空白页'):page.title||page.url):names[pane]
           return <div className="bench-tab" data-active={selected||undefined} key={tab}>
           <button role="tab" type="button" id={tabPrefix+tab} aria-controls={tabPrefix+'pane-'+pane} aria-selected={selected} tabIndex={selected?0:-1}
             disabled={!!page&&!page.active&&!browser?.editable} onClick={()=>selectEntry(tab)} title={label}><Icon size={15}/><span>{label}</span></button>

@@ -1,4 +1,4 @@
-import { afterEach, it, expect } from "vitest";
+import { afterEach, it, expect,vi } from "vitest";
 import {
   mkdtempSync,
   rmSync,
@@ -22,6 +22,7 @@ import type { Model } from "../src/model.ts";
 import { serve } from "../src/server.ts";
 import type {BrowserInput} from '../src/browser-input.ts';
 import type { Server } from "node:http";
+import {EgoWorkspaceBrowser} from '../src/ego-workspace-browser.ts';
 
 const screenshotBytes=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQ0AAAAASUVORK5CYII=","base64");
 
@@ -207,6 +208,41 @@ async function fixture(testModel:Model=model) {
   });
   return { host, root, driver, owner, config };
 }
+
+it('keeps the connected Ego Lite Space scoped to this Chat across human and Agent control', async()=>{
+  const {host,driver}=await fixture();
+  Object.assign(driver,{provider:'roppo'});
+  const conversation={id:randomUUID()},other={id:randomUUID()},client=randomUUID();
+  const mocks=[
+    vi.spyOn(EgoWorkspaceBrowser.prototype,'available').mockImplementation(user=>user==='alice'),
+    vi.spyOn(EgoWorkspaceBrowser.prototype,'prepare').mockImplementation(async ego=>({...ego,spaceId:43})),
+    vi.spyOn(EgoWorkspaceBrowser.prototype,'bind').mockImplementation(async ego=>({...ego,window:{pid:76321,windowId:11}})),
+    vi.spyOn(EgoWorkspaceBrowser.prototype,'handoff').mockResolvedValue(undefined),
+    vi.spyOn(EgoWorkspaceBrowser.prototype,'release').mockResolvedValue(undefined),
+  ];
+  const invoke=vi.spyOn(EgoWorkspaceBrowser.prototype,'run').mockImplementation(async (s,args)=>{
+    expect(s.ego).toMatchObject({conversationId:conversation.id,spaceId:43,window:{pid:76321,windowId:11}});
+    return args[0]==='snapshot'?{snapshot:'Task page from Ego Lite'}:{tabs:[{tabId:'t1',title:'Ego Lite task',url:'http://127.0.0.1/example',active:true}]};
+  });
+  try{
+    const prepared=await host.browser.openEgo('alice',conversation.id,client,false);
+    expect(prepared).toMatchObject({name:expect.stringMatching(/^Roppo /),needsSetup:false});
+    expect(prepared.session).toBeUndefined();
+    const attached=(await host.browser.openEgo('alice',conversation.id,client,true)).session!;
+    expect(attached).toMatchObject({provider:'ego-lite',control:'human',conversationId:conversation.id});
+    expect(host.browser.list('alice',client,other.id).sessions.some(s=>s.id===attached.id)).toBe(false);
+    expect(host.browser.list('bob',client,conversation.id).sessions.some(s=>s.id===attached.id)).toBe(false);
+    await expect(host.browser.routerAction('alice',conversation.id,'turn',{action:'snapshot'},()=>{})).rejects.toMatchObject({code:'browser_control_required'});
+    expect(invoke).not.toHaveBeenCalled();
+    await host.browser.release('alice',attached.id,client,attached.epoch);
+    const read=await host.browser.routerAction('alice',conversation.id,'turn',{action:'snapshot'},()=>{});
+    expect(JSON.stringify(read)).toContain('Task page from Ego Lite');
+    expect(mocks[1]).toHaveBeenCalledOnce();
+    expect(mocks[2]).toHaveBeenCalledOnce();
+    expect(mocks[4]).toHaveBeenCalledOnce();
+    await expect(host.browser.openEgo('alice',other.id,client,true)).rejects.toMatchObject({code:'ego_workspace_busy'});
+  }finally{invoke.mockRestore();for(const mock of mocks)mock.mockRestore()}
+});
 const open = (h: Runtime, o: WorkOwner, profileId?: string) =>
   h.browser.tool(o, {
     action: "open",

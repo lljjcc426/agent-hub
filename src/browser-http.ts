@@ -20,6 +20,7 @@ export async function browserRequest(
   res: ServerResponse,
   body: () => Promise<any>,
   stillAuthorized: () => boolean,
+  localDesktop: boolean,
 ) {
   const url = new URL(req.url!, "http://localhost"),
     path = url.pathname,
@@ -42,9 +43,9 @@ export async function browserRequest(
     const conversationId=url.searchParams.has('conversation')?z.string().uuid().parse(url.searchParams.get('conversation')):undefined
     if(conversationId) {
       host.chat.view(conversationId,user);
-      await manager.restoreWorkspace(user);
+      await manager.restoreWorkspace(user,undefined,localDesktop?conversationId:undefined);
     }
-    send(manager.list(user, clientId, conversationId));
+    send(manager.list(user, clientId, conversationId,localDesktop));
     return;
   }
   if (path === "/api/browser/profiles" && req.method === "POST") {
@@ -54,7 +55,15 @@ export async function browserRequest(
   if(path==='/api/browser/open'&&req.method==='POST'){
     const input=z.object({client,conversationId:z.string().uuid()}).strict().parse(await body());
     host.chat.view(input.conversationId,user);
-    send(await manager.openDefault(user,input.client,input.conversationId));return;
+    send(await manager.openDefault(user,input.client,input.conversationId,localDesktop));return;
+  }
+  if(path==='/api/browser/ego'&&req.method==='POST'){
+    if(!localDesktop){send({code:'local_host_required'},403);return;}
+    const input=z.object({client,conversationId:z.string().uuid(),action:z.enum(['prepare','connect','original'])}).strict().parse(await body());
+    host.chat.view(input.conversationId,user);
+    send(input.action==='original' ? await manager.openOriginalEgo(user,input.conversationId)
+      : await manager.openEgo(user,input.conversationId,input.client,input.action==='connect'));
+    return;
   }
   const profile = path.match(
     /^\/api\/browser\/profiles\/([a-f0-9-]{36})(?:\/(open))?$/,
@@ -99,6 +108,7 @@ export async function browserRequest(
   if (session) {
     const id = z.string().uuid().parse(session[1]),
       action = session[2];
+    if(!localDesktop&&manager.isEgoSession(user,id)){send({code:'local_host_required'},403);return;}
     if(action==='downloads'&&req.method==='GET'){send(manager.downloads(user,id));return}
     if(action==='download'&&req.method==='GET'){
       const name=browserFilename.parse(url.searchParams.get('name')),file=manager.download(user,id,name);
@@ -197,7 +207,7 @@ export async function browserRequest(
       if (action === "input") {
         const input = lease.extend({ event: browserInput }).strict().parse(raw);
         send(
-          await manager.input(user, id, input.client, input.epoch, input.event),
+          await manager.input(user, id, input.client, input.epoch, input.event,stillAuthorized),
         );
         return;
       }

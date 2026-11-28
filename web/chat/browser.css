@@ -694,3 +694,16 @@
   .browser-control > span { gap:5px; margin-inline-end:0; }
   .browser-control .browser-primary { padding-inline:8px; }
 }
+.browser-ego-setup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.browser-ego-window-hint {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}

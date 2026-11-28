@@ -51,6 +51,15 @@ async function request<T>(path: string, body?: unknown, keepalive = false): Prom
   return data;
 }
 const messages: Record<string, [string, string]> = {
+  ego_browser_unavailable: ["Open Ego Lite and finish its initial setup, then try again.", "请先在 Ego Lite 完成初始设置，然后重试。"],
+  ego_browser_failed: ["Ego Lite could not complete this action. Inspect the current window before retrying.", "Ego Lite 未能完成操作。请先查看当前窗口，再重试。"],
+  ego_select_space: ["Select the named Roppo Space in Ego Lite, then connect it here.", "请在 Ego Lite 打开指定的 Roppo 空间，再回来连接。"],
+  ego_space_control: ["Take control in Ego Lite before connecting this Space.", "请先在 Ego Lite 接管这个空间，再回来连接。"],
+  ego_space_missing: ["The Ego Lite Space is unavailable.", "这个 Ego Lite 空间已无法连接。"],
+  ego_frame_unavailable: ["Wait for the current Ego Lite window frame.", "请等待 Ego Lite 的当前窗口画面。"],
+  ego_native_input: ["Continue this action in the original Ego Lite window.", "请到 Ego Lite 原窗口继续这一步。"],
+  ego_workspace_busy: ["Ego Lite is connected to another Chat.", "Ego Lite 正在另一个 Chat 中使用。"],
+  local_host_required: ["Open Roppo on the Mac running Ego Lite.", "请在运行 Ego Lite 的这台 Mac 上打开 Roppo。"],
   browser_tab_limit: ["This browser has reached its tab limit.", "浏览器标签页数量已达上限。"],
   browser_tab_missing: ["This page has already closed.", "此网页已经关闭。"],
   browser_worker_missing: ["A Worker is no longer available. Refresh browser settings and try again.", "有 Worker 已被移除。请刷新浏览器设置后重试。"],
@@ -233,7 +242,7 @@ function BrowserPageTabs({session, viewportId, editable, operation, L}: {
 }
 
 export type BrowserOpenRequest = {id?: string; takeover?: boolean; url?: string; newPage?:boolean; initialUrl?:string};
-export type BrowserPageStrip = {id:string;pages:Session['tabs'];editable:boolean;busy:boolean};
+export type BrowserPageStrip = {id:string;pages:Session['tabs'];editable:boolean;busy:boolean;nativeWindow?:boolean};
 export type BrowserPageControls = {select:(tab:string)=>void;close:(tab:string)=>void};
 type BrowserPanelProps = {
   L: L;
@@ -291,6 +300,7 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
     triggerRef = useRef<HTMLElement | null>(null);
   const session = data?.sessions.find((s) => s.id === selected),
     controlled = !!session?.controlledByYou && connected;
+  const egoWindow=session?.provider==='ego-lite';
   const selectedPage=session&&activePage(session);
   const popupOpenRef = useRef(false);
   const viewLease = useRef<Session | undefined>(undefined);
@@ -482,8 +492,9 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
     return request('/sessions/'+captured.id+'/input',{client,epoch:captured.epoch,event});
   };
   useEffect(()=>{
-    if(session&&onPages)onPages({id:session.id,pages:session.tabs,editable:session.controlledByYou&&!busy,busy});
-  },[session?.id,session?.tabs,session?.controlledByYou,busy,onPages]);
+    if(session&&onPages)onPages({id:session.id,pages:egoWindow?[{id:'ego',index:0,title:'Ego Lite',url:'about:blank',active:true}]:session.tabs,
+      nativeWindow:egoWindow,editable:!egoWindow&&session.controlledByYou&&!busy,busy});
+  },[session?.id,session?.tabs,session?.controlledByYou,egoWindow,busy,onPages]);
   const lastPageClosed=useRef(onLastPageClosed);
   lastPageClosed.current=onLastPageClosed;
   useImperativeHandle(pageControls,()=>({
@@ -517,6 +528,7 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
     await viewportDrain.current();
     const value=current??await request<Session>('/open',{client,conversationId});receiveControl(value);setSelected(value.id);
     if(!active.current)return;
+    if(value.provider==='ego-lite')return;
     const blank=value.tabs.length===1&&value.tabs[0]?.url==='about:blank';
     const target=url??(!newPage&&blank?initialUrl:undefined);
     if(!newPage&&!target)return;
@@ -531,6 +543,20 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
     focusBlankAddress.current=newPage&&opened.url==='about:blank';
     update(opened);
   });
+  const openEgo=(action:'prepare'|'connect'|'original')=>act(async()=>{
+    await viewportDrain.current();
+    const value=await request<{name?:string;needsSetup?:boolean;session?:Session}>('/ego',{client,conversationId,action});
+    if(!active.current)return;
+    if(value.name)setData(old=>old&&{...old,egoSpace:value.name,egoNeedsSetup:!!value.needsSetup});
+    if(value.session){receiveControl(value.session);setSelected(value.session.id);}
+  });
+  const egoSetup=data?.egoLite&&!egoWindow&&conversationId ? <div className="browser-ego-setup">
+    {data.egoSpace ? <>
+      <span>{data.egoNeedsSetup?L('Complete Ego Lite setup, then connect.','在 Ego Lite 完成初始设置，再点连接。'):<>{L('Open this Space in Ego Lite','在 Ego Lite 中打开此空间')} <strong>{data.egoSpace}</strong></>}</span>
+      <button type="button" className="browser-primary" disabled={busy} onClick={()=>void openEgo('connect')}>{L('Connect','连接')}</button>
+      <Button label={L('Open Ego Lite','打开 Ego Lite')} disabled={busy} onClick={()=>void openEgo('original')}><Globe size={16}/></Button>
+    </> : <button type="button" className="browser-primary" disabled={busy} onClick={()=>void openEgo('prepare')}>{L('Open Ego Lite','打开 Ego Lite')}</button>}
+  </div> : null;
   const takeControl=()=>act(async()=>{
     if(!session)return;
     const held=await request<Session>('/sessions/'+session.id+'/takeover',{client,force:session.control==='human'});
@@ -696,7 +722,7 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
       </form>
     </Dialog>
   );
-  const browserTabs = session && popupContent && !embedded ? <>
+  const browserTabs = session && popupContent && !embedded && !egoWindow ? <>
     <BrowserPageTabs session={session} viewportId={viewportId} L={L}
       editable={!!session.controlledByYou && !busy && popupOpen} operation={operation}/>
     <SelectField aria-label={L('Browser session','浏览器会话')} value={selected} disabled={busy} onChange={e=>{
@@ -726,8 +752,9 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
       {errorNotice}
       {!settingsOnly && (session ? (
         <>
+          {egoSetup}
           <div className="browser-toolbar">
-            <form
+            {!egoWindow&&<form
               className="browser-address"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -785,9 +812,14 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
               >
                 <Power size={15} />
               </Button>}
-            </form>
+            </form>}
             <div className="browser-control">
-              {!embedded&&<>
+              {egoWindow&&<>
+                <span>Ego Lite</span>
+                <Button label={L('Open Ego Lite','打开 Ego Lite')} onClick={()=>void openEgo('original')} disabled={busy}><Globe size={16}/></Button>
+                {!connected&&session.controlledByYou&&<button type="button" disabled={busy} onClick={()=>void openEgo('connect')}>{L('Reconnect','重新连接')}</button>}
+              </>}
+              {!embedded&&!egoWindow&&<>
               <Button label={data?.workspace ? L('Workspace browser','工作区浏览器') : L('Personal browser','个人浏览器')} onClick={()=>void openDefault()} disabled={busy}><Globe size={16}/></Button>
               <a className="icon-button" href="/configure#advanced/browser" aria-label={L('Browser settings','浏览器设置')} title={L('Browser settings','浏览器设置')}><Settings2 size={16}/></a>
               {(!session.workspace || session.profileId) && <BrowserFiles key={session.id} id={session.id} client={client} epoch={session.epoch} controlled={controlled} L={L} onError={fail} onUploaded={()=>void refresh()}/>}
@@ -838,11 +870,14 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
               )}
             </div>
           </div>
+          {egoWindow&&visible&&!connected&&<p className="browser-ego-window-hint">
+            {L('Keep the Ego Lite window open. With Stage Manager, group the Roppo and Ego Lite windows.','请保持 Ego Lite 原窗口展开。使用台前调度时，将 Roppo 与 Ego Lite 的窗口放在同一组。')}
+          </p>}
           {visible&&<BrowserViewport key={session.id} panelId={viewportId} tabId={embedded?undefined:browserPageId(viewportId,selectedPage?.id)}
-            id={session.id} pageId={selectedPage?.id} epoch={session.epoch} controlled={!!session.controlledByYou}
+            id={session.id} pageId={egoWindow?undefined:selectedPage?.id} epoch={session.epoch} controlled={!!session.controlledByYou} nativeWindow={egoWindow}
             agentControlled={session.control==="router" || session.control==="worker"}
             displayClient={embedded?client:undefined}
-            resize={embedded&&(session.controlledByYou||session.displayOwnedByYou)?(width,height)=>request('/sessions/'+session.id+'/viewport',{client,epoch:session.epoch,width,height}):undefined}
+            resize={!egoWindow&&embedded&&(session.controlledByYou||session.displayOwnedByYou)?(width,height)=>request('/sessions/'+session.id+'/viewport',{client,epoch:session.epoch,width,height}):undefined}
             accepting={popupOpen && !busy} input={input} drainRef={viewportDrain}
             selection={()=>request<{text:string}>('/sessions/'+session.id+'/selection',{client,epoch:session.epoch})}
             onConnected={setConnected} onError={fail} L={L}/>}
@@ -859,6 +894,7 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
             <Plus size={16} />
             {!embedded&&data?.workspace ? L("Open workspace browser","打开工作区浏览器") : L("Open browser", "打开浏览器")}
           </button>
+          {egoSetup}
           {!data && <LoaderCircle size={18} className="spin" />}
         </div>
       ))}

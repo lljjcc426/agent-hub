@@ -20,6 +20,7 @@ type Props = {
   epoch: number;
   controlled: boolean;
   agentControlled: boolean;
+  nativeWindow?:boolean;
   accepting: boolean;
   displayClient?:string;
   resize?: (width:number,height:number)=>Promise<unknown>;
@@ -38,6 +39,7 @@ export function BrowserViewport({
   epoch,
   controlled,
   agentControlled,
+  nativeWindow,
   accepting,
   displayClient,
   resize,
@@ -146,12 +148,14 @@ export function BrowserViewport({
     })
     source.addEventListener("status", (event) => {
       if (!JSON.parse((event as MessageEvent).data).connected) {
+        if(nativeWindow)frame.current = null;
         setActivity(undefined)
         setState("disconnected");
         callbacks.current.onConnected(false);
       }
     });
     const disconnected = () => {
+      if(nativeWindow)frame.current = null;
       setActivity(undefined)
       setState("disconnected");
       callbacks.current.onConnected(false);
@@ -162,7 +166,7 @@ export function BrowserViewport({
     });
     source.onerror = disconnected;
     return () => source.close();
-  }, [id, attempt,showActivity,displayClient]);
+  }, [id, attempt,showActivity,displayClient,nativeWindow]);
   const report = (error: unknown) => {
     if (!(error instanceof DOMException && error.name === "AbortError"))
       callbacks.current.onError(error);
@@ -192,6 +196,7 @@ export function BrowserViewport({
       (phase === "up" ? pointer.current : null);
     if (!p) return;
     pointer.current = p;
+    if (nativeWindow&&phase==="move") return;
     if (phase === "down") {
       event.preventDefault();
       keyboard.current?.focus({ preventScroll: true });
@@ -241,6 +246,7 @@ export function BrowserViewport({
     });
   };
   const copy = async (cut: boolean) => {
+    if(nativeWindow){send({type:'key',key:cut?'x':'c',modifiers:4});return;}
     try {
       const { selection, input } = callbacks.current;
       const selected = queue.run(selection);
@@ -351,7 +357,7 @@ export function BrowserViewport({
         onCut={(e) => { e.preventDefault(); void copy(true); }}
         onKeyDown={(e) => {
           if (composing.current || e.nativeEvent.isComposing) return;
-          if (e.key === "F6") {
+          if (e.key === "F6"&&!nativeWindow) {
             e.preventDefault();
             document
               .querySelector<HTMLInputElement>(".browser-address input")

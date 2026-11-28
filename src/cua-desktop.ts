@@ -83,7 +83,7 @@ export class CuaDesktop {
     return {enabled:true,transport:{kind:'stdio',command,args:['mcp'],env},allowedTools:[...nativeTools],timeoutMs:elapsed}
   }
 
-  private async native(name: NativeAction, args: Record<string,unknown>, check:()=>void, signal?:AbortSignal) {
+  private async native(name: NativeAction, args: Record<string,unknown>, check:()=>void, signal?:AbortSignal,imageMime='image/png') {
     check()
     const config = await this.config()
     check()
@@ -98,7 +98,12 @@ export class CuaDesktop {
     const value:Record<string,unknown> = structured && typeof structured==='object' ? {...structured} :
       {message:content.filter(item=>item.type==='text').map(item=>item.text).join('\n')}
     return {value, ok:result.isError !== true && value.ok !== false && value.status !== 'refused',
-      images:content.filter(item=>item.type==='image'&&item.mimeType==='image/png')}
+      images:content.filter(item=>item.type==='image'&&item.mimeType===imageMime)}
+  }
+
+  egoWindowTool(action: 'list_windows'|'get_window_state'|'click'|'scroll'|'drag'|'type_text'|'press_key'|'hotkey',
+    args: Record<string,unknown>, signal?: AbortSignal, check?:()=>void) {
+    return this.native(action,args,()=>{signal?.throwIfAborted();check?.()},signal,'image/jpeg');
   }
 
   async call(owner: WorkOwner, input: DesktopInput, check:()=>void, signal?:AbortSignal):Promise<ToolResult> {

@@ -22,12 +22,13 @@ export interface DriverSession {
   id: string;
   directory: string;
   cdpPort?: number;
-  provider?: 'roppo';
+  provider?: 'roppo'|'ego-lite';
+  ego?: import('./ego-workspace-browser.ts').EgoWorkspace;
   profileId?: string;
   persistent?: boolean;
 }
 export interface BrowserDriver {
-  readonly provider?: 'roppo';
+  readonly provider?: 'roppo'|'ego-lite';
   version(): Promise<string>;
   run(
     session: DriverSession,

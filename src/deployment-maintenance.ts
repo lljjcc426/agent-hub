@@ -5,7 +5,7 @@ import type {Runtime} from './runtime.ts'
 import {marketBlockers} from './plugin-market.ts'
 import {heldArtifactReads,unsettledTaskEffects} from './artifact-read-recovery.ts'
 import {retainedBackendReceipts} from './backend-receipt-recovery.ts'
-import {refusedWorkerJobReads,settledProviderTurn,unstartedWorkerShell} from './backends/opencode-read-recovery.ts'
+import {rejectedWorkerAcknowledgement,refusedWorkerJobReads,settledProviderTurn,unstartedWorkerShell} from './backends/opencode-read-recovery.ts'
 import type {PluginThread,PluginToolEffect} from './backends/plugin-process.ts'
 import type {WorkerAttempt,WorkerEventReceipt} from './async-worker-inbox.ts'
 import {repositoryEffectsSettled} from './repository-source.ts'
@@ -196,7 +196,9 @@ function heldChatTasks(store:DeploymentStore,goal:RouterGoal,stateDir:string){
    ?relatedPause(store,goal,id):undefined
   const parkedResume=run&&node.state==='held'?parkedCheckpoint(store,stateDir,goal,run):undefined
   const paused=parkedResume?.proof??(run&&pause?readPausedTurn(store,stateDir,goal,run,pause):undefined)
-  const stopped=shell||provider||paused||blockedWakes
+  const ack=run&&node.state==='held'&&node.failure?.kind==='uncertain'&&!goal.project&&!goal.replanId
+   ?rejectedWorkerAcknowledgement(store,stateDir,run):undefined
+  const stopped=ack||shell||provider||paused||blockedWakes
   if(node.failure?.kind==='uncertain'&&!refused&&!stopped)return
   if(!ticket||ticket.ended||!assignment||!run||run.ticketId!==id||run.phase!=='idle'&&!refused&&!stopped||run.waitingForWriter||
    !owner||owner.scopeId!==goal.scopeId||owner.discussion!==goal.discussion||unsettledTaskEffects(store,id,0))return
@@ -242,7 +244,12 @@ function heldChatTasks(store:DeploymentStore,goal:RouterGoal,stateDir:string){
     const trigger=input?.kind==='trigger'&&store.get<{human:boolean;actor:{source:string;id:string}}>('trigger',input.triggerId)
     if(!trigger||!trigger.human||!trigger.actor||JSON.stringify([trigger.actor.source,trigger.actor.id])!==goal.actor)return
    }
-   if(shell)receipts.push({id:shell.callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'superagent_shell'})
+   if(ack){
+    const wakes=retainedInputWakes(store,run)
+    if(!wakes||!attempt||ticket.attention||ticket.undelivered.length)return
+    receipts.push({id:ack.callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'superagent_ack'})
+    jobs.push(...wakes);hasProviderCheckpoint=true
+   }else if(shell)receipts.push({id:shell.callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'superagent_shell'})
    else if(paused){
     // The old native writer is stopped and every effect is accounted for. Keep
     // the hold and its original receipts intact for the replacement host.

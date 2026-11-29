@@ -794,13 +794,14 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('runs full-ac
 })
 
 it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('resumes a Worker command from the stored decision and performs its filesystem write only once',async()=>{
-  let target=''
+  let target='',userTrigger=''
   const f=fixture(async r=>{
     const input=JSON.parse(r.input)
     if(r.role==='worker'){
       if(!input.permissionReceipts?.length&&!input.inputs?.some((i:any)=>i.text?.includes('approval_decision'))){
-        const trigger=input.origin?.[0]?.id
-        if(trigger)await r.onTool!('superagent_ack',{triggerId:trigger,text:'Working on it'},'ack').catch(()=>{})
+        const ack=await r.onTool!('superagent_ack',{triggerId:userTrigger,text:'Working on it'},'ack')
+        expect(ack.success).toBe(false)
+        expect(JSON.parse(ack.contentItems[0]!.text!)).toMatchObject({code:'router_owned',dispatch:'not_dispatched'})
 
         await r.onTool!('superagent_shell',{command:'printf x >> "'+target+'/receipt.txt"',writePaths:[target],requestId:'write'},'write')
         const independent=await r.onTool!('superagent_shell',{command:'printf verified > independent.txt',requestId:'local-check'},'local-check')
@@ -808,7 +809,10 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('resumes a Wo
       }
       return report
     }
-    if(input.kind==='user_message')await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:input.trigger.id,text:'Update the shared release receipt'},'assign')
+    if(input.kind==='user_message'){
+      userTrigger=input.trigger.id
+      await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:input.trigger.id,text:'Update the shared release receipt'},'assign')
+    }
     return {reply:'Updated.'}
   },true)
   target=join(f.root,'handoff');mkdirSync(target)

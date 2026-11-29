@@ -16,7 +16,7 @@ import {observationRequest} from '../goal-observation.ts'
 import {findChatArtifactInput} from '../chat-retained-artifacts.ts'
 import {bodyDigest,stableDigest} from '../sources.ts'
 import type {Run,Store} from '../store.ts'
-import type {Ticket} from '../vendor/dsh-core/index.ts'
+import {key,reached,type Thread,type Ticket,type Trigger} from '../vendor/dsh-core/index.ts'
 import {jobInput,type WorkItem} from '../work.ts'
 import type {ThreadStore} from './api.ts'
 import {bundledEngineId} from './bundled-opencode.ts'
@@ -514,17 +514,8 @@ export function completedWorkerReport(store:Pick<Store,'get'|'db'>,stateDir:stri
  const usage=model&&store.get<{ticketId:string;workerId?:string;role:string;state:string}>('model-usage',model.activity)
  if(model?.workerId!==run.workerId||usage?.ticketId!==run.ticketId||usage.workerId!==run.workerId||
     usage.role!=='worker'||usage.state!=='completed')return
- const current=store.get<{ticketId:string;assignmentId:string;attemptId:string}>('async-worker-current',run.ticketId)
- if(current?.ticketId!==run.ticketId||current.assignmentId!==run.assignmentId||
-   store.get('async-worker-revoked',current.attemptId)||store.get('async-worker-paused',current.attemptId))return
- const terminal=store.get<{eventId:string;ticketId:string;assignmentId:string}>('async-worker-terminal',current.attemptId)
- const event=terminal&&store.get<WorkerEventReceipt>('async-worker-event',terminal.eventId)
- const attempt=store.get<WorkerAttempt>('async-worker-attempt',current.attemptId)
- if(!event||!attempt||attempt.ticketId!==run.ticketId||attempt.assignmentId!==run.assignmentId||terminal.ticketId!==run.ticketId||terminal.assignmentId!==run.assignmentId||
-    event.id!==terminal.eventId||event.attemptId!==attempt.id||attempt.id!==current.attemptId||
-    event.ticketId!==run.ticketId||event.assignmentId!==run.assignmentId||event.kind!=='blocked'||
-    event.disposition!=='applied'||event.reason!=='current'||event.nativeTurnDigest!==stableDigest(run.turnId)||
-    event.payloadDigest!==stableDigest(run.error)||stableDigest(event.basis)!==stableDigest(attempt.basis))return
+ const attempt=blockedAttempt(store,run)
+ if(!attempt)return
  const transcript=store.get<{text:string}>('transcript',run.turnId)
  if(!transcript)return
  const report=z.object({state:z.literal('blocked'),summary:z.string(),question:z.string().min(1),askedBy:z.string().min(1)})
@@ -536,15 +527,36 @@ export function completedWorkerReport(store:Pick<Store,'get'|'db'>,stateDir:stri
  if(run.error!=="Error: A question must name the person's message that raised it, which reached this ticket"||
    origin?.meta.delegatedBy!=='router'||origin.meta.parentTrigger!==output.askedBy)return
  if(!accountedWorkerTurn(store,stateDir,run,'report'))return
+ if(otherWorkerEffectsSettled(store,run,null))return {kind:'report' as const,attempt,summary:output.summary}
+}
+
+function blockedAttempt(store:Pick<Store,'get'>,run:Run){
+ const current=store.get<{ticketId:string;assignmentId:string;attemptId:string}>('async-worker-current',run.ticketId)
+ if(current?.ticketId!==run.ticketId||current.assignmentId!==run.assignmentId||
+   store.get('async-worker-revoked',current.attemptId)||store.get('async-worker-paused',current.attemptId))return
+ const terminal=store.get<{eventId:string;ticketId:string;assignmentId:string}>('async-worker-terminal',current.attemptId)
+ const event=terminal&&store.get<WorkerEventReceipt>('async-worker-event',terminal.eventId)
+ const attempt=store.get<WorkerAttempt>('async-worker-attempt',current.attemptId)
+ if(!event||!attempt||attempt.ticketId!==run.ticketId||attempt.assignmentId!==run.assignmentId||terminal.ticketId!==run.ticketId||terminal.assignmentId!==run.assignmentId||
+    event.id!==terminal.eventId||event.attemptId!==attempt.id||attempt.id!==current.attemptId||
+    event.ticketId!==run.ticketId||event.assignmentId!==run.assignmentId||event.kind!=='blocked'||
+    event.disposition!=='applied'||event.reason!=='current'||event.nativeTurnDigest!==stableDigest(run.turnId)||
+    event.payloadDigest!==stableDigest(run.error)||stableDigest(event.basis)!==stableDigest(attempt.basis))return
+ return attempt
+}
+
+// The identified legacy callback is the only exception. Check the rest of the
+// assignment, including callbacks recorded under older model sessions.
+function otherWorkerEffectsSettled(store:Pick<Store,'db'>,run:Run,except:string|null){
  if(store.db.prepare(`SELECT 1 FROM records WHERE kind IN ('browser-receipt','desktop-receipt','tool-receipt')
-    AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.state') IS NOT 'complete' LIMIT 1`).get(run.ticketId))return
+    AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.state') IS NOT 'complete' LIMIT 1`).get(run.ticketId))return false
  const incomplete=store.db.prepare(`SELECT 1 FROM records s JOIN records t ON t.kind='backend-plugin-thread' AND t.id=s.id
   JOIN json_each(t.body,'$.effectIds') e LEFT JOIN records r ON r.kind='backend-plugin-tool' AND r.id=e.value
   WHERE s.kind='model-session' AND json_extract(s.body,'$.ticketId')=?
-    AND (json_extract(r.body,'$.state') IS NOT 'complete' OR json_extract(r.body,'$.result.permission') IN ('pending','uncertain')
+    AND (e.value IS NOT ? OR t.id IS NOT ?) AND (json_extract(r.body,'$.state') IS NOT 'complete' OR json_extract(r.body,'$.result.permission') IN ('pending','uncertain')
       OR EXISTS (SELECT 1 FROM json_each(r.body,'$.children') ch WHERE json_extract(ch.value,'$.state') IS NOT 'complete'
-        OR json_extract(ch.value,'$.permission') IN ('pending','uncertain'))) LIMIT 1`).get(run.ticketId)
- if(!incomplete)return {attempt,summary:output.summary}
+        OR json_extract(ch.value,'$.permission') IN ('pending','uncertain'))) LIMIT 1`).get(run.ticketId,except,run.threadId??null)
+ return !incomplete
 }
 
 export function pausedOpenCodeTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:Run,attempt:WorkerAttempt){
@@ -701,7 +713,7 @@ export function refusedWorkerJobReads(store:Pick<ThreadStore,'get'>,stateDir:str
 }
 
 /** Bind the one interrupted host call to its stopped writer, complete journal and audit interval. */
-function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,name:'superagent_shell'|'superagent_desktop'){
+function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,name:'superagent_shell'|'superagent_desktop'|'superagent_ack'){
  if(run.phase!=='uncertain'||run.waitingForWriter)return
  try{
   const bound=boundWorkerSession(store,stateDir,run)
@@ -733,6 +745,12 @@ function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,
     if(!owned&&!receipt&&turn===last&&!call.result&&
       (call.name===toolDescriptionName||call.name==='superagent_read'&&readSchema.safeParse(call.args).success||
        call.name==='chat_artifact_find'&&findChatArtifactInput.safeParse(call.args).success))continue
+    if(name==='superagent_ack'&&turn===last&&!owned&&!receipt&&!call.result&&call.name==='superagent_shell'&&!remaining.has(callback.id)){
+     // A sibling can enter the native journal before host admission. A shell
+     // request that reached the host would already have a callback entry.
+     const requestId=(call.args as {requestId?:unknown}|null)?.requestId
+     if(typeof requestId==='string'&&requestId&&!store.get('work-request',run.ticketId+':'+run.assignmentId+':root:'+requestId))continue
+    }
     if(!owned||!receipt||receipt.fingerprint!==stableDigest([call.name,call.args]))return
     if(id===callback.id)continue
     if(!call.result||receipt.state!=='complete'||receipt.result?.success!==call.result.success||
@@ -762,6 +780,25 @@ function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,
   if(coverage?.n!==endSeq-startSeq+1)return
   if(stoppedWriter(root))return {callback,activityId:String(call.id),started,ended,startSeq,endSeq}
  }catch{/* An incomplete or ambiguous journal cannot establish non-execution. */}
+}
+
+export function rejectedWorkerAcknowledgement(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run){
+ const proof=stoppedWorkerTool(store,stateDir,run,'superagent_ack')
+ if(!proof||proof.callback.receipt.children?.length)return
+ const attempt=blockedAttempt(store,run),admission=proof.callback.receipt.admission
+ if(!attempt||admission?.stage!=='admitted'||admission.attemptId!==attempt.id||admission.dataRevision!==attempt.basis.dataRevision)return
+ const args=z.object({triggerId:z.string(),text:z.string().min(1).max(500)}).strict().safeParse(proof.callback.args)
+ if(!args.success)return
+ const id=args.data.triggerId.replace(/^trigger\//,'')
+ const ticket=store.get<Ticket>('ticket',run.ticketId),trigger=store.get<Trigger>('trigger',id)
+ const route=store.get<{parentTrigger:string;mode:string}>('task-routing',run.ticketId)
+ if(!ticket||!trigger?.human||route?.mode!=='host'||route.parentTrigger!==id||
+    reached(ticket,trigger,thread=>store.get<Thread>('thread',thread),false))return
+ // Engine.reply commits the outbox and uptake together. A failed validation
+ // writes neither; a pre-existing or withdrawn delivery requires separate review.
+ if(store.db.prepare('SELECT 1 FROM outbox WHERE id=?').get(key('ack',id))||
+    !otherWorkerEffectsSettled(store,run,proof.callback.id))return
+ return {kind:'acknowledgement' as const,attempt,callback:proof.callback,summary:'The Router received the user message. The Worker acknowledgement was refused before sending.'}
 }
 
 /** A shell command commits its work row and request key before starting a runner. */

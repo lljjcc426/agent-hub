@@ -59,7 +59,15 @@ describe('source-independent host', () => {
   })
   it('accepts scoped trigger resource references for acknowledgement without granting access to unrelated requests',async()=>{
     const fixture=new FixtureModel();let ack:any
-    const model:Model={async run(request){if(request.ephemeral)return fixture.run(request);request.onThread?.('ack-thread');request.onTurn?.('ack-turn');ack=await request.onTool!('superagent_ack',{triggerId:'trigger/local:ack',text:'Acknowledged'},'ack-call');await expect(request.onTool!('superagent_ack',{triggerId:'trigger/local:foreign',text:'Forbidden'},'foreign-call')).rejects.toThrow();return {threadId:'ack-thread',turnId:'ack-turn',text:JSON.stringify({state:'ready',summary:'done',reply:'done',question:null,handbacks:[]})}}},runtime=host(model)
+    const model:Model={async run(request){
+      if(request.ephemeral)return fixture.run(request)
+      request.onThread?.('ack-thread');request.onTurn?.('ack-turn')
+      ack=await request.onTool!('superagent_ack',{triggerId:'trigger/local:ack',text:'Acknowledged'},'ack-call')
+      const refused=await request.onTool!('superagent_ack',{triggerId:'trigger/local:foreign',text:'Forbidden'},'foreign-call')
+      expect(refused.success).toBe(false)
+      expect(JSON.parse(refused.contentItems[0]!.text!)).toMatchObject({code:'notReached',dispatch:'not_dispatched'})
+      return {threadId:'ack-thread',turnId:'ack-turn',text:JSON.stringify({state:'ready',summary:'done',reply:'done',question:null,handbacks:[]})}
+    }},runtime=host(model)
     const source=runtime.sources.get('local')!;runtime.store.put('trigger','local:foreign',source.trigger({id:'foreign',thread:'elsewhere',text:'Other work',addressed:true},'alice'))
     runtime.receive('local','alice',{id:'ack',thread:'acknowledge',text:'Acknowledge this',addressed:true})
     await settle(runtime,()=>runtime.store.deliveries().some(d=>d.kind==='reply'&&d.status==='sent'));expect(ack.success).toBe(true);expect(runtime.store.deliveries().filter(d=>d.kind==='acknowledgement')).toHaveLength(1)

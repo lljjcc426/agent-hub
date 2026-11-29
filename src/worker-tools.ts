@@ -1,4 +1,6 @@
 import type {Run} from './store.ts'
+import {UserError} from './vendor/dsh-core/index.ts'
+import {acknowledgementRefusal} from './worker-acknowledgement.ts'
 import {reviewNode} from './goal-supervision.ts'
 import type {ResumedWorker} from './paused-worker-recovery.ts'
 import {resourcePage,maxJobWaitMs,messageCharacters,maxInlineImageBytes,memoryCapacity} from './execution-limits.ts'
@@ -125,7 +127,8 @@ export class WorkerTools {
   if(continuation&&name==='superagent_job'&&continuation.priorJobs.includes(args.id)){
    return {success:false,contentItems:[{type:'inputText',text:'Prior job body is quarantined; use retained effect identities.'}]}
   }
-  if(continuation&&['superagent_ack','superagent_review','superagent_follow'].includes(name))throw Error('Rebuilt task requires Router review for prior channels and source history')
+  if(continuation&&name==='superagent_ack')return acknowledgementRefusal('router_owned')
+  if(continuation&&['superagent_review','superagent_follow'].includes(name))throw Error('Rebuilt task requires Router review for prior channels and source history')
   if(name==='superagent_shell'&&!expectedId&&!owner.agentId){
    const checkpoint=this.host.store.get<ResumedWorker>('goal-worker-continuation',owner.ticketId)
    const prior=checkpoint?.assignmentId===owner.assignmentId
@@ -352,7 +355,21 @@ export class WorkerTools {
   }
   else if(name==='superagent_shell')result=await this.host.work.shell(owner,args.command,args.requestId,args.yieldMs,writePaths)
   else if(name==='superagent_spawn')result=await this.host.work.agent(owner,args.prompt,args.requestId)
-  else if(name==='superagent_ack'){if(owner.agentId)throw Error('Subagents cannot contact people');const triggerId=args.triggerId.startsWith('trigger/')?args.triggerId.slice('trigger/'.length):args.triggerId;result=this.host.engine.reply({purpose:'acknowledgement',ticketId:owner.ticketId,triggerId,text:args.text})}
+  else if(name==='superagent_ack'){
+   if(owner.agentId)return acknowledgementRefusal('subagent')
+   const triggerId=args.triggerId.replace(/^trigger\//,'')
+   const delegated=this.host.store.get<{parentTrigger?:string}>('worker-assignment',owner.ticketId)
+   if(delegated&&(triggerId===delegated.parentTrigger||triggerId===this.host.taskAuthority(owner.ticketId)?.parentTrigger)){
+    return acknowledgementRefusal('router_owned')
+   }
+   try{result=this.host.engine.reply({purpose:'acknowledgement',ticketId:owner.ticketId,triggerId,text:args.text})}
+   catch(error){
+    // The engine rejects these requests before queueing a message. Keep unknown delivery errors fenced.
+    if(error instanceof UserError&&['ackEnded','unknownTrigger','notReached','ackNoChannel','ackNotPerson'].includes(error.code))
+     return acknowledgementRefusal(error.code)
+    throw error
+   }
+  }
   else if(name==='superagent_progress'){if(owner.agentId){this.host.store.put('agent-progress',owner.agentId,{ticketId:owner.ticketId,agentId:owner.agentId,summary:args.summary,at:Date.now()})}else if(attempt)observeWorkerEvent(this.host,attempt,{kind:'progress',payload:JSON.stringify({producer:'progress_tool',summary:args.summary})},()=>{this.host.engine.report(owner.ticketId,{state:'progress',summary:args.summary})});else this.host.engine.report(owner.ticketId,{state:'progress',summary:args.summary});result={ok:true}}
   else if(name==='superagent_publish'){if(owner.agentId||owner.sandbox!=='workspace-write'||!this.host.config.delivery.workerPublish)throw Error('Worker publication is not enabled for this root worker');const ticket=this.host.store.tickets.get(owner.ticketId)!;result=await deliverDraft(this.host,owner.ticketId,ticket.mandate.actor.source,args.title,args.body,owner.assignmentId,publication)}
   else if(name==='superagent_review')result=await this.host.reviews.act(owner,args.triggerId,args.action,args.reason,args.evidenceJobId)

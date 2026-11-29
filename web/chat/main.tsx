@@ -867,14 +867,15 @@ function Chat(p: ChatProps) {
   const [initialPanel] = useState(() => initialTeamPanel(read(panelKey),
     read('roppo.resources.' + (id ?? 'new')), read('roppo.chat.panel.' + (id ?? 'new'))));
   const [panel,setTeamPanelOpen]=useState(false);
-  const [contextOpen,setContextOpen]=useState(false);
+  const [contextCard,setContextCard]=useState<'hidden'|'shown'|'revealed'>('hidden');
+  const contextRevealed=contextCard==='revealed';
   const [bench,setBench]=useState<BenchRequest|null>(null),[benchExpanded,setBenchExpanded]=useState(false);
   const benchSerial=useRef(0),benchOrigin=useRef<HTMLElement|null>(null);
-  useEffect(()=>{if(configuring){setTeamPanelOpen(false);setContextOpen(false);setBench(null);setBenchExpanded(false)}},[configuring]);
+  useEffect(()=>{if(configuring){setTeamPanelOpen(false);setContextCard('hidden');setBench(null);setBenchExpanded(false)}},[configuring]);
   const [teamTab,setTeamTab]=useState<TeamTab>(initialPanel.tab),[file,setFile]=useState<DeliveryFile|null>(null);
   function openBench(kind:BenchRequest['kind']='resume',target?:DiffTarget,browser?:BrowserOpenRequest){
     if(!bench)benchOrigin.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    setTeamPanelOpen(false);setContextOpen(false);setBench({serial:++benchSerial.current,kind,target,browser});
+    setTeamPanelOpen(false);setContextCard('hidden');setBench({serial:++benchSerial.current,kind,target,browser});
     if(trayOpen)changeTray(false);if(activityTrayOpen)closeActivityTray(false);
   }
   function closeBench(){
@@ -893,8 +894,8 @@ function Chat(p: ChatProps) {
       setBench({serial:++benchSerial.current,kind:'browser'});
     }
   },[route,id]);
-  const sessionView = useMemo(() => panel && !configuring ? {tab:teamTab,task:selectedTask} : null,
-    [panel,configuring,teamTab,selectedTask]);
+  const sessionView = useMemo(() => panel && !configuring ? {tab:teamTab,task:selectedTask,contextCard} : null,
+    [panel,configuring,teamTab,selectedTask,contextCard]);
   const sessionPresence = usePanelPresence(sessionView);
   const displayedSession = sessionPresence.view;
   const shownTask = displayedSession?.task ?? null;
@@ -922,7 +923,8 @@ function Chat(p: ChatProps) {
     if(open&&panelOverlay&&activityTrayOpen)closeActivityTray(false);
     setSelectedTask(null);
     if(open&&!panel)panelOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    if(open){setBench(null);setBenchExpanded(false);setContextOpen(false)}
+    if(open){setBench(null);setBenchExpanded(false)}
+    setContextCard(current=>!open?'hidden':current==='revealed'?'shown':current);
     setTeamPanelOpen(open);
   };
   const hash = route.split("#")[1] || "general";
@@ -1132,7 +1134,7 @@ function Chat(p: ChatProps) {
   const teamUsageRevision=snapshot?.calls.filter(call=>call.kind==='worker').map(call=>[call.id,call.usageRevision,call.state].join(':')).join('|');
   const [usageRefresh, setUsageRefresh] = useState(0);
   const usage = useCurrentContext(configuring || readonly ? null : id, run?.id, ready?.model, ready?.backend,
-    routerCall?.id, routerCall?.usageRevision, running || contextOpen, loadContext, usageRefresh);
+    routerCall?.id, routerCall?.usageRevision, running || (panel && contextCard!=='hidden'), loadContext, usageRefresh);
   const arrivals = p.arrivals;
   if (snapshot && arrivals.current.conversationId !== snapshot.conversation.id) arrivals.current = {
     conversationId:snapshot.conversation.id, since:Date.now(), seen:new Set(snapshot.messages.map(m=>m.id)),
@@ -1494,6 +1496,8 @@ function Chat(p: ChatProps) {
           closeTray();
         } else if (bench && !configuring) {
           closeBench();
+        } else if (contextRevealed) {
+          dismissContext();
         } else if (panel) {
           closePanel();
         }
@@ -1501,7 +1505,7 @@ function Chat(p: ChatProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menu, panel, bench, panelOverlay, closeNavigation, trayOpen, activityTrayOpen, configuring, selectedTask]);
+  }, [menu, panel, bench, panelOverlay, closeNavigation, trayOpen, activityTrayOpen, configuring, selectedTask, contextRevealed]);
   useEffect(() => {
     if (narrow && menu)
       document
@@ -1544,7 +1548,27 @@ function Chat(p: ChatProps) {
     changeTray(!trayVisible);
     if(!trayVisible)requestAnimationFrame(()=>document.getElementById('pending-tray')?.focus({preventScroll:true}));
   };
-  const selectAgent=(agentId:string)=>{locateRequest.current++;locateAfterLoad.current=null;setAround(undefined);setSelectedAgent(agentId);setContextOpen(false)};
+  const selectAgent=(agentId:string)=>{locateRequest.current++;locateAfterLoad.current=null;setAround(undefined);setSelectedAgent(agentId);setContextCard('hidden')};
+  function revealContext() {
+    if(panelOverlay&&trayOpen)changeTray(false);
+    if(panelOverlay&&activityTrayOpen)closeActivityTray(false);
+    setSelectedTask(null);
+    setBench(null);
+    setBenchExpanded(false);
+    if(!panel){
+      panelOpener.current=threadRef.current?.querySelector<HTMLElement>('.composer-input')??null;
+      setTeamTab('activity');
+      setTeamPanelOpen(true);
+    }
+    setContextCard('revealed');
+    requestAnimationFrame(()=>bodyRef.current?.querySelector('.team-tab-content')?.scrollTo({top:0,behavior:'instant'}));
+  }
+  function dismissContext() {
+    setContextCard('hidden');
+    restorePanelFocus(()=>panelOverlay
+      ? bodyRef.current?.querySelector<HTMLElement>('#session-panel [role=tab][aria-selected=true]')
+      : threadRef.current?.querySelector<HTMLElement>('.composer-input'));
+  }
   function restorePanelFocus(target: () => HTMLElement | null | undefined) {
     const previous = document.activeElement;
     requestAnimationFrame(() => {
@@ -1845,7 +1869,7 @@ function Chat(p: ChatProps) {
                         planDraft={planDraft} onPlanDraft={savePlanDraft} planning={!!livePlan}
                         onDraftCleared={clearDraftBinding}
                         uploadDisabled={sending || loadingAttachments || !ready?.ready}
-                        onContext={() => setContextOpen(true)}
+                        onContext={revealContext}
                         onUsageOpen={() => setUsageRefresh(value => value + 1)}
                         onCommitTrail={openActivityTray} saveMode={p.saveApprovalMode}
                         onModelSaved={id ? refresh : p.refreshReady}
@@ -1875,14 +1899,25 @@ function Chat(p: ChatProps) {
                   <div className="task-drawer-layer task-overview-layer" data-inactive={!!shownTask||undefined} inert={!!shownTask} aria-hidden={!!shownTask||undefined}>
                   <TeamOverview active={!sessionPresence.closing} snapshot={snapshot} participants={participants} routerLabel={currentRouter.label} lang={lang} L={L}
                   heartbeat={<HeartbeatCard lang={lang} L={L} read={readHeartbeat} change={changeHeartbeat}/>}
-                  tab={displayedSession.tab} focusOnOpen setTab={setTeamTab}
+                  tab={displayedSession.contextCard==='revealed'?'activity':displayedSession.tab}
+                  focusOnOpen={displayedSession.contextCard!=='revealed'}
+                  setTab={tab=>{
+                    if(contextRevealed&&tab!=='activity')setContextCard('shown');
+                    setTeamTab(tab);
+                  }}
                   close={closePanel} select={readAgent} openFile={openFile}
                   browsers={<BrowserPanel L={L} conversationId={id??undefined} routerLabel={teamName(currentRouter.label)}
                     openInWorkbench={browser=>openBench('browser',undefined,browser)} createConversation={openFirstBrowser}/>}
                   openTask={id ? (activity,source)=>{
                     taskOpener.current=source;
+                    if(contextRevealed)setContextCard('shown');
                     setSelectedTask(activity.id);
                   } : undefined}
+                  cards={!readonly&&displayedSession.contextCard!=='hidden'&&<ContextCard key={id??'new'}
+                    current={usage} L={L} focusOnReveal={panelOverlay&&displayedSession.contextCard==='revealed'}
+                    loadTeam={id?loadTeamContext:undefined} teamRevision={teamUsageRevision}
+                    workerLabel={workerId=>workers.find(worker=>worker.id===workerId)?.label} taskLabel={ticketId=>snapshot?.tasks.find(task=>task.id===ticketId)?.title}
+                    onClose={dismissContext}/>}
                   locateMessage={messageId=>{if(panelOverlay)showPanel(false);requestAnimationFrame(()=>void locateMessage(messageId))}}
                   changeSchedule={changeSchedule}
                   />
@@ -1902,11 +1937,6 @@ function Chat(p: ChatProps) {
         <Dialog open={route==='/chat#schedules'} onClose={closeSchedules} title={L('Scheduled tasks','定时任务')} closeLabel={L('Close','关闭')}>
           {route==='/chat#schedules'&&<SessionSchedules {...{snapshot,lang,L,changeSchedule,openFile}} locateMessage={message=>{closeSchedules();void locateMessage(message)}}
             heartbeat={<HeartbeatCard lang={lang} L={L} read={readHeartbeat} change={changeHeartbeat}/>}/>}
-        </Dialog>
-        <Dialog open={contextOpen&&!configuring} onClose={()=>setContextOpen(false)} title={L('Context usage','上下文用量')} closeLabel={L('Close','关闭')}>
-          {contextOpen&&<ContextCard current={usage} L={L} focusOnReveal loadTeam={id?loadTeamContext:undefined} teamRevision={teamUsageRevision}
-            workerLabel={workerId=>workers.find(worker=>worker.id===workerId)?.label} taskLabel={ticketId=>snapshot?.tasks.find(task=>task.id===ticketId)?.title}
-            onClose={()=>setContextOpen(false)}/>}
         </Dialog>
         {file?<DeliveryFileViewer key={file.href} file={file} L={L} onClose={()=>setFile(null)} onReveal={file.revealHref?()=>revealFile(file):undefined}/>:null}
         </InteractionProvider>

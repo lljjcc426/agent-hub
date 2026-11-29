@@ -33,7 +33,7 @@ const operationSchema=z.object({id:callId,tool:z.string(),path:z.string().option
 const sessionSchema=z.object({
  format:z.literal(1),folder:uuid,nativeId:callId,cwd:z.string(),
  turns:z.array(z.object({
-  id:uuid,state:z.enum(['completed','interrupted','running']),nativeToolsDisabled:z.literal(true).optional(),
+  id:uuid,state:z.enum(['completed','interrupted','running']),text:z.string().optional(),nativeToolsDisabled:z.literal(true).optional(),
   tools:z.array(z.object({id:callId,name:z.string(),args:z.json(),result:resultSchema.optional()})),
  })).nonempty(),
 })
@@ -205,7 +205,8 @@ export function inspectInterruptedRouterTurn(store:Pick<ThreadStore,'get'>,state
    return {kind:'stopped',threadId:thread.id,turnId:last.id,calls:[]}
   if(last.nativeToolsDisabled?journal.length>0:privateText(join(root,last.id+'.ready'),32)!=='ready')return unverified
   const failed=thread.lastFailure
-  if(thread.state==='failed'&&!['outcome_unknown','process_failed','transient'].includes(failed?.code??'')&&!failed?.diagnostic?.readOnlyHistory)return unverified
+  const finishedOutput=failed?.code==='invalid_output'&&last.state==='completed'
+  if(thread.state==='failed'&&!finishedOutput&&!['outcome_unknown','process_failed','transient'].includes(failed?.code??'')&&!failed?.diagnostic?.readOnlyHistory)return unverified
   const unsafe=journal.find(op=>!openCodeReadOnlyTools.has(op.tool))
   if(unsafe)return {...unverified,tool:'opencode/'+unsafe.tool,receiptId:unsafe.id}
   const nativeCalls=new Map(journal.map(op=>[op.id,op.tool]))
@@ -278,12 +279,13 @@ export function retainedWebPages(store:Pick<ThreadStore,'get'>,stateDir:string,r
 /** Match the interrupted bridge call to the host's receipt and account for every native operation.
  * The adapter's writer lock and private journal belong to the old session, whose contents are retained.
  */
-function boundWorkerSession(store:Pick<ThreadStore,'get'>,stateDir:string,run:Run,liveBoundary=false){
+function boundWorkerSession(store:Pick<ThreadStore,'get'>,stateDir:string,run:Run,mode:'interrupted'|'live'|'completed'='interrupted'){
+ const completed=mode==='completed'
  if(!run.prepared||!run.threadId||!run.turnId||!run.backendId)return
  const thread=store.get<PluginThread>('backend-plugin-thread',run.threadId)
  const binding=store.get<{id:string;harness?:string;harnessDigest?:string}>('backend-binding',run.threadId)
  const model=store.get<{ticketId?:string;threadId:string;cwd:string;ephemeral:boolean}>('model-session',run.threadId)
- if(!thread||thread.id!==run.threadId||thread.turnId!==run.turnId||thread.state==='completed'||
+ if(!thread||thread.id!==run.threadId||thread.turnId!==run.turnId||(thread.state==='completed')!==completed||
   thread.state==='failed'&&(!thread.lastFailure||!['outcome_unknown','process_failed','transient'].includes(thread.lastFailure.code)&&!thread.lastFailure.diagnostic?.readOnlyHistory)||
   thread.pluginId!=='opencode-cli'||thread.stateVersion!==1||thread.backendId!==run.backendId||
   binding?.harness!==bundledEngineId||binding.id!==thread.backendId||binding.harnessDigest!==thread.digest||
@@ -291,12 +293,12 @@ function boundWorkerSession(store:Pick<ThreadStore,'get'>,stateDir:string,run:Ru
 
  if(realpathSync(run.cwd)!==thread.cwd||!statSync(run.cwd).isDirectory())return
  const location=sessionRoot(stateDir,thread)
- if(!location||!liveBoundary&&!stoppedWriter(location.root))return
+ if(!location||mode!=='live'&&!stoppedWriter(location.root))return
  const {root,folder}=location
  const session=sessionSchema.parse(JSON.parse(privateText(join(root,'session.json'))))
  const last=session.turns.at(-1)!
  if(session.folder!==folder||session.nativeId!==thread.nativeId||session.cwd!==thread.cwd||
-  last.id!==run.turnId||last.state==='completed')return
+  last.id!==run.turnId||(last.state==='completed')!==completed)return
  return {thread,root,session,last}
 }
 
@@ -363,14 +365,17 @@ function unstartedBrowserAction(store:Pick<Store,'db'|'get'>,stateDir:string,run
 
 /** Compare the native journal and the host ledger before opening a fresh
  * Worker session. Native operations outside the bridge need separate review. */
-function accountedWorkerTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:Run,mode:'cancelled'|'denied_reads'|'provider'|'boundary'|'input'|'read_batch'|'pause',handoffAttempt?:{attemptId:string;dataRevision:number|null},browserRefusal?:string){
+function accountedWorkerTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:Run,mode:'cancelled'|'denied_reads'|'provider'|'boundary'|'input'|'read_batch'|'pause'|'report',handoffAttempt?:{attemptId:string;dataRevision:number|null},browserRefusal?:string){
  try{
-  const boundary=mode==='boundary',checkpoint=boundary||mode==='provider'||mode==='input'||mode==='read_batch'||mode==='pause'
-  const bound=boundWorkerSession(store,stateDir,run,boundary)
+  const boundary=mode==='boundary',checkpoint=boundary||mode==='report'||mode==='provider'||mode==='input'||mode==='read_batch'||mode==='pause'
+  const bound=boundWorkerSession(store,stateDir,run,boundary?'live':mode==='report'?'completed':'interrupted')
   if(!bound)return
   const {thread,session,root,last}=bound
   const failure=thread.lastFailure
-  if(boundary){
+  if(mode==='report'){
+   const transcript=store.get<{threadId:string;ticketId:string;text:string}>('transcript',last.id)
+   if(!last.text||transcript?.threadId!==thread.id||transcript.ticketId!==run.ticketId||transcript.text!==last.text)return
+  }else if(boundary){
    if(thread.state!=='running'||last.state!=='running')return
   }else if(mode==='cancelled'){
    if(thread.state!=='interrupted'||failure?.code!=='cancelled')return
@@ -497,8 +502,49 @@ function accountedWorkerTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:R
    }
    if(native.size)return
   }
-  if(!effects.size&&(mode==='input'||mode==='pause'||(mode==='denied_reads'?denied.length:calls.length))&&(boundary||stoppedWriter(root)))return {calls,denied,failure,directEffects,hostConfirmed,settledBatches,jobs}
+  if(!effects.size&&(mode==='report'||mode==='input'||mode==='pause'||(mode==='denied_reads'?denied.length:calls.length))&&(boundary||stoppedWriter(root)))return {calls,denied,failure,directEffects,hostConfirmed,settledBatches,jobs}
  }catch{/* Missing history keeps the original reconciliation fence. */}
+}
+
+/** A terminal model result can outlive a failed local report transaction. Only
+ * return the saved report after accounting for its original execution. */
+export function completedWorkerReport(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run){
+ if(run.phase!=='uncertain'||run.waitingForWriter||!run.threadId||!run.turnId||!run.error)return
+ const model=store.get<{activity:string;workerId?:string}>('model-session',run.threadId)
+ const usage=model&&store.get<{ticketId:string;workerId?:string;role:string;state:string}>('model-usage',model.activity)
+ if(model?.workerId!==run.workerId||usage?.ticketId!==run.ticketId||usage.workerId!==run.workerId||
+    usage.role!=='worker'||usage.state!=='completed')return
+ const current=store.get<{ticketId:string;assignmentId:string;attemptId:string}>('async-worker-current',run.ticketId)
+ if(current?.ticketId!==run.ticketId||current.assignmentId!==run.assignmentId||
+   store.get('async-worker-revoked',current.attemptId)||store.get('async-worker-paused',current.attemptId))return
+ const terminal=store.get<{eventId:string;ticketId:string;assignmentId:string}>('async-worker-terminal',current.attemptId)
+ const event=terminal&&store.get<WorkerEventReceipt>('async-worker-event',terminal.eventId)
+ const attempt=store.get<WorkerAttempt>('async-worker-attempt',current.attemptId)
+ if(!event||!attempt||attempt.ticketId!==run.ticketId||attempt.assignmentId!==run.assignmentId||terminal.ticketId!==run.ticketId||terminal.assignmentId!==run.assignmentId||
+    event.id!==terminal.eventId||event.attemptId!==attempt.id||attempt.id!==current.attemptId||
+    event.ticketId!==run.ticketId||event.assignmentId!==run.assignmentId||event.kind!=='blocked'||
+    event.disposition!=='applied'||event.reason!=='current'||event.nativeTurnDigest!==stableDigest(run.turnId)||
+    event.payloadDigest!==stableDigest(run.error)||stableDigest(event.basis)!==stableDigest(attempt.basis))return
+ const transcript=store.get<{text:string}>('transcript',run.turnId)
+ if(!transcript)return
+ const report=z.object({state:z.literal('blocked'),summary:z.string(),question:z.string().min(1),askedBy:z.string().min(1)})
+ let output
+ try{output=report.parse(JSON.parse(transcript.text))}catch{return}
+ // Older hosts rejected the parent user message of a delegated assignment.
+ const ticket=store.get<Ticket>('ticket',run.ticketId)
+ const origin=ticket&&store.get<{meta:{delegatedBy?:string;parentTrigger?:string}}>('trigger',ticket.origin.triggerId)
+ if(run.error!=="Error: A question must name the person's message that raised it, which reached this ticket"||
+   origin?.meta.delegatedBy!=='router'||origin.meta.parentTrigger!==output.askedBy)return
+ if(!accountedWorkerTurn(store,stateDir,run,'report'))return
+ if(store.db.prepare(`SELECT 1 FROM records WHERE kind IN ('browser-receipt','desktop-receipt','tool-receipt')
+    AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.state') IS NOT 'complete' LIMIT 1`).get(run.ticketId))return
+ const incomplete=store.db.prepare(`SELECT 1 FROM records s JOIN records t ON t.kind='backend-plugin-thread' AND t.id=s.id
+  JOIN json_each(t.body,'$.effectIds') e LEFT JOIN records r ON r.kind='backend-plugin-tool' AND r.id=e.value
+  WHERE s.kind='model-session' AND json_extract(s.body,'$.ticketId')=?
+    AND (json_extract(r.body,'$.state') IS NOT 'complete' OR json_extract(r.body,'$.result.permission') IN ('pending','uncertain')
+      OR EXISTS (SELECT 1 FROM json_each(r.body,'$.children') ch WHERE json_extract(ch.value,'$.state') IS NOT 'complete'
+        OR json_extract(ch.value,'$.permission') IN ('pending','uncertain'))) LIMIT 1`).get(run.ticketId)
+ if(!incomplete)return {attempt,summary:output.summary}
 }
 
 export function pausedOpenCodeTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:Run,attempt:WorkerAttempt){

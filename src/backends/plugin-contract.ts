@@ -55,6 +55,13 @@ const recoveryMeaning:Partial<Record<BackendErrorCode,string>>={
 export class BackendPluginError extends Error {
  constructor(readonly code:BackendErrorCode,readonly backendId:string,readonly diagnostic?:BackendDiagnostic){super('Execution backend '+backendId+': '+code+(recoveryMeaning[code]?' ('+recoveryMeaning[code]+')':'')+(diagnostic?' ['+diagnostic.operation+'/'+diagnostic.reason+(diagnostic.nativeMethod?'/'+diagnostic.nativeMethod:'')+']':''));this.name='BackendPluginError'}
 }
+/** Validated transport identity, but the returned text failed the requested schema. */
+export class InvalidReplyError extends BackendPluginError {
+ readonly #draft:string
+ constructor(backendId:string,draft:string){super('invalid_output',backendId);this.#draft=draft}
+ get draft(){return this.#draft}
+}
+
 export const backendEnvelope=z.discriminatedUnion('type',[
  z.object({type:z.literal('result'),id:z.number().int().positive(),result:z.unknown().optional(),error:z.object({code:z.enum(backendErrorCodes),diagnostic:backendDiagnosticSchema.optional()}).strict().optional()}).strict(),
  z.object({type:z.literal('event'),event:z.enum(['thread','turn','model','configuration','capabilities','progress','issue','toolBatch','output','budget','contextReady','active','inputRead','usage']),value:z.unknown().optional()}).strict(),

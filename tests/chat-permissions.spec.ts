@@ -33,6 +33,29 @@ const actor: PermissionActor = {
 }
 const receipt = { success: true, contentItems: [{ type: 'inputText' as const, text: 'saved' }] }
 
+it('retries a confirmed GitHub 403 once per explicit resume and preserves the original receipt',async()=>{
+  const {permissions,store}=fixture()
+  const worker={...actor,mode:'full' as const,ticketId:'original'}
+  const refused={success:false,contentItems:[{type:'inputText' as const,text:JSON.stringify({source:'github',status:'access_denied',httpStatus:403})}]}
+  let executions=0
+  const push=()=>permissions.run(worker,'github_git',{action:'push',branch:'fix'},{sha:'abc'},async()=>++executions<3?refused:receipt)
+  await push()
+  const original=permissions.forChat('chat')[0]!
+  permissions.retryRejectedGitHubEffects('other','resume-1')
+  expect(await push()).toEqual(refused)
+  permissions.retryRejectedGitHubEffects('original','resume-1')
+  await Promise.all([push(),push()])
+  permissions.retryRejectedGitHubEffects('original','resume-1')
+  expect(await push()).toEqual(refused)
+  expect(executions).toBe(2)
+  permissions.retryRejectedGitHubEffects('original','resume-2')
+  expect(await push()).toEqual(receipt)
+  permissions.retryRejectedGitHubEffects('original','resume-3')
+  expect(await push()).toEqual(receipt)
+  expect(executions).toBe(3)
+  expect(store.get('chat-permission',original.id)).toEqual(original)
+})
+
 it('expires an unsubmitted proposal after a correction while retaining committed effects and Worker approvals',async()=>{
   const {permissions}=fixture()
   let executions=0

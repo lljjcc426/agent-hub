@@ -22,7 +22,7 @@ import {ContextBudgetExceeded,type BudgetReceipt} from '../context-budget.ts'
 import {retainedWebPages} from './opencode-read-recovery.ts'
 import {normalizeUsage} from '../model-usage.ts'
 import {nativeToolBatchSchema} from './native-tool-batch.ts'
-import {backendEnvelope,backendResult,backendDiagnosticSchema,backendIssueSchema,backendWorkerActivitySchema,BackendPluginError,type BackendDiagnostic} from './plugin-contract.ts'
+import {backendEnvelope,backendResult,backendDiagnosticSchema,backendIssueSchema,backendWorkerActivitySchema,BackendPluginError,InvalidReplyError,type BackendDiagnostic} from './plugin-contract.ts'
 import {installBackendPackage,readBackendPackage,backendObjects,validatePluginValue,type BackendPackage} from './plugin-package.ts'
 
 export interface PluginThread {id:string;backendId:string;pluginId:string;digest:string;stateVersion:number;nativeId?:string;cwd:string;identity:string;accountIdentity?:string;state:'running'|'completed'|'failed'|'interrupted';effectIds:string[];turnId?:string;lastFailure?:{at:number;code:string;diagnostic?:BackendDiagnostic}}
@@ -108,11 +108,11 @@ export class ProcessBackend implements Model {
     try{output=JSON.parse(text)}catch{
      // The managed CLI may complete an ordinary answer without the outer reply object.
      // Leave malformed reply envelopes to validation instead of displaying their raw contents.
-     if(!this.hostHarness||!request.allowPlainTextReply||!text.trim()||/^\s*\{\s*"reply"/.test(text))throw new BackendPluginError('invalid_output',this.id)
+     if(!this.hostHarness||!request.allowPlainTextReply||!text.trim()||/^\s*\{\s*"reply"/.test(text))throw new InvalidReplyError(this.id,text.slice(0,16000))
      output={reply:text}
      text=JSON.stringify(output)
     }
-    if(!ajv.compile(request.schema)(output))throw new BackendPluginError('invalid_output',this.id)
+    if(!ajv.compile(request.schema)(output))throw new InvalidReplyError(this.id,text.slice(0,16000))
    }
    record.state='completed';this.save(record)
    return {threadId:record.id,turnId:result.turnId,text}

@@ -24,7 +24,7 @@ import type {Run} from './store.ts'
 import {DELEGATED_GOALS_DB_SCHEMA} from './store.ts'
 import {allowNewTaskInputs,retainedInputWakes} from './task-context.ts'
 import type {GoalContract} from './goal-replanning.ts'
-import {previouslyRecoveredRead,proveInterruptedOpenCodeRead,refusedWorkerJobReads,rejectedDesktopCall,settledProviderTurn,unstartedWorkerShell,workerCheckpointReady} from './backends/opencode-read-recovery.ts'
+import {completedWorkerReport,previouslyRecoveredRead,proveInterruptedOpenCodeRead,refusedWorkerJobReads,rejectedDesktopCall,settledProviderTurn,unstartedWorkerShell,workerCheckpointReady} from './backends/opencode-read-recovery.ts'
 import type {PluginThread,PluginToolEffect} from './backends/plugin-process.ts'
 import {AcceptanceEvidenceTooLarge,acceptanceRetryTarget,type AcceptanceRetryResult,type AcceptanceRetryStatus,type EvidenceOverflow} from './goal-acceptance.ts'
 import {ChatError} from './chat-errors.ts'
@@ -487,6 +487,33 @@ export class RouterGoals {
    (!awaitedShellAssignment||w.assignmentId!==awaitedShellAssignment||w.kind!=='shell'||w.agentId))
   return run.phase===phase&&!this.host.activity.list().some(a=>a.ticketId===ticketId&&a.state==='running')&&!unfinished&&!this.host.toolConnections.receipts(ticketId).some(r=>r.state!=='complete')&&!this.host.store.deliveries().some(d=>d.ticketId===ticketId&&!['sent','dropped'].includes(d.status))
  }
+ private recoverCompletedReport(g:RouterGoal,node:GoalNode,task:Ticket,run:Run|undefined,c:ScopeContext){
+  const host=this.host,store=host.store
+  if(!run||!c.trigger.human||task.undelivered.length||host.executionActive(task.id)||
+    !this.workerCanContinue(g,node,run,task,true)||!this.effectsSettledAtPhase(task.id,'uncertain')||
+    unsettledTaskEffects(store,task.id,0))return false
+  const wakes=retainedInputWakes(store,run)
+  const proof=wakes&&completedWorkerReport(store,host.config.stateDir,run)
+  if(!proof||!wakes)return false
+  const {basis}=proof.attempt,owner=host.scopes.ownership(task.id)
+  if(basis.goalId!==g.id||basis.contractDigest!==stableDigest(g.contract)||basis.mandateDigest!==stableDigest(task.mandate)||
+    basis.ownerEpoch!==owner?.ownerEpoch||basis.dataRevision!==(owner?.dataRevision??null)||basis.planRevision!==(g.planRevision??null)||
+    basis.bindingRevision!==host.scopes.binding(c.route.entryId).revision||
+    host.memory.cleanup.blocked('transcript',run.turnId!,store.get('transcript',run.turnId!)))return false
+  host.model.describe?.(run.threadId)
+  // The caller holds the goal-command transaction. Consume obsolete input wakes
+  // before adding one new input to the same assignment and its completed thread.
+  const prior=task.inputs.map(input=>input.id)
+  host.scopes.noteInput(task.id,c)
+  host.memory.moveTaskContext(task.id,c)
+  for(const wake of wakes)store.jobState(wake,'done')
+  store.put('run',task.id,{...run,phase:'idle',error:undefined})
+  host.engine.report(task.id,{state:'waiting',summary:proof.summary,question:null})
+  host.engine.note(task.id,JSON.stringify({instruction:'Continue in the retained workspace. Reuse completed operations and read remote state before publishing.',previousReport:proof.summary,userInput:c.trigger.text}))
+  allowNewTaskInputs(store,task.id,prior)
+  store.audit({type:'worker.report_recovered',ticketId:task.id,assignmentId:run.assignmentId,turnId:run.turnId,triggerId:c.trigger.id})
+  return true
+ }
  private interruptedRead(task:Ticket,run:Run|undefined,requested=false):ReadRecovery|undefined{
   const {store}=this.host
   if(!run||run.phase!=='uncertain'&&(run.phase!=='idle'||!run.failure?.readOnlyHistory)||!run.threadId||run.ticketId!==task.id||run.assignmentId!==task.assignments.at(-1)?.id||
@@ -543,9 +570,10 @@ export class RouterGoals {
  private automaticReadRecoveryAllowed(g:RouterGoal){
   return this.host.config.work.autoRecover&&g.managed===true&&!!g.contract&&!g.supersededBy&&!g.cancelledByUser&&g.turns<g.maxTurns&&g.failures<3
  }
- private workerCanContinue(g:RouterGoal,n:GoalNode,run:Run,task:Ticket){
+ private workerCanContinue(g:RouterGoal,n:GoalNode,run:Run,task:Ticket,requested=false){
   const id=run.ticketId,host=this.host
-  return this.automaticReadRecoveryAllowed(g)&&!g.project&&host.artifacts.canCapture(g)&&!task.ended&&
+  const allowed=requested?g.managed===true&&!!g.contract&&!g.supersededBy&&!g.cancelledByUser:this.automaticReadRecoveryAllowed(g)
+  return allowed&&!g.project&&host.artifacts.canCapture(g)&&!task.ended&&
    task.assignments.at(-1)?.id===run.assignmentId&&!host.store.get('task-continuation',id)&&!host.store.get('goal-delivery',id)&&
    !hasOutstandingQuestion(host,task)&&host.scopes.taskRunnable(id)&&host.webhooks.taskExecutionAllowed(id)&&
    !host.webhooks.continuations.pending(id,run.assignmentId)&&n.dependsOn.every(dep=>g.nodes!.find(d=>d.id===dep)?.state==='passed')
@@ -1570,6 +1598,8 @@ export class RouterGoals {
       if(!task||task.ended||!report||!['blocked','failed'].includes(report.state)||store.get('goal-delivery',task.id))continue
       this.host.scopes.checkTask(task.id,c,true)
       const needsRecovery=node.failure?.kind==='uncertain'||run?.phase==='uncertain'||run?.failure?.readOnlyHistory
+      if(human)this.host.permissions.retryRejectedGitHubEffects(task.id,c.trigger.id)
+      if(needsRecovery&&human&&this.recoverCompletedReport(g,node,task,run,c))continue
       const recovered=needsRecovery&&!task.undelivered.length?this.interruptedRead(task,run,true):undefined
       if(needsRecovery&&!recovered)throw Error('Reconcile the current task or its effects before resuming')
       if(recovered)this.settleInterruptedRead(recovered,c,'requested')

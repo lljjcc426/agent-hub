@@ -1,3 +1,4 @@
+import {InvalidReplyError} from './backends/plugin-contract.ts'
 import {workerPhaseInput,phaseInputs} from './worker-phase.ts'
 import {inquiryInventory,inquiryInventoryBytes,statusQuestion} from './router-inquiry-context.ts'
 import {begin as beginWorkerAttempt,observe as observeWorkerEvent,isCurrent as currentWorkerAttempt,isDeliverable as deliverableWorkerEvent,type WorkerAttempt,type WorkerEventReceipt} from './async-worker-inbox.ts'
@@ -41,7 +42,7 @@ import {taskView,allowNewTaskInputs,consumedInputWake,type TaskContinuation} fro
 import {DecisionLayer,decisionInput} from './decision.ts'
 import { mkdirSync, openSync, writeFileSync, readFileSync, unlinkSync, closeSync } from 'node:fs'
 import { join } from 'node:path'
-import { Engine, reached, latestAssignment, runningAssignment, followupOwners, ticketStage, type Candidate, type Assignment, type Ticket, type Trigger, type TicketInput, type WorkerReport } from './vendor/dsh-core/index.ts'
+import { Engine, UserError, reached, latestAssignment, runningAssignment, followupOwners, ticketStage, type Candidate, type Assignment, type Ticket, type Trigger, type TicketInput, type WorkerReport } from './vendor/dsh-core/index.ts'
 import { Store, type Run, type Job, type Delivery } from './store.ts'
 import { makePolicy, makeScope } from './policy.ts'
 import { UncertainDelivery, incomingSchema, bodyDigest,stableDigest, type Source, type Incoming, type SourceChange } from './sources.ts'
@@ -1773,7 +1774,7 @@ export class Runtime {
         if(inquiry&&!isRouterRead(name,args))return workerRequired('The Worker has answered the original question. Use authorized reads if needed and return the answer to the user.')
         const held=blockedByRouterRecovery(this.store,recovery?.holds??[],name,args)
         if(held)return {success:false,contentItems:[{type:'inputText',text:JSON.stringify({
-          code:'operation_outcome_unconfirmed',tool:held.tool,receiptId:held.receiptId,
+          code:'operation_outcome_unconfirmed',dispatch:'not_dispatched',tool:held.tool,receiptId:held.receiptId,
           message:'Verify the previous operation with authorized reads. Answer the current message and continue independent work.',
         })}]}
         const risk=routerRisk(name,input)
@@ -2080,6 +2081,17 @@ export class Runtime {
           validateReplyContext()
           result=dispatchReply()
           rebuildAfterDispatch=true
+        }else if(review&&error instanceof InvalidReplyError&&!controller.signal.aborted){
+          validateReplyContext()
+          // Repair only the review decision. This turn has no execution tools
+          // and cannot replay the operation reviewed by the failed response.
+          const repair:ModelRequest={role:'router',activity:request.activity,backendId:request.backendId,model:request.model,
+            options:{...request.options,tools:[],toolConnections:[]},cwd:request.cwd,signal:controller.signal,
+            ephemeral:true,managed:true,allowNativeTools:false,sandbox:'read-only',tools:[],schema:reviewSchema,
+            instructions:'Format the existing review of the Worker report. Use the supplied evidence only. Return reply, decision (answer, continue, or ask_user), and nextStep. Continue only for a concrete unfinished check in the same task. For continue leave reply empty.',
+            input:JSON.stringify({review:JSON.parse(request.input).resultReview,draft:error.draft,observations:replyReads})}
+          try{result=await this.runModel(repair,triggerId)}catch{throw error}
+          validateReplyContext()
         }else if(inquiry&&reportMessage?.text?.trim()&&!controller.signal.aborted){
           validateReplyContext()
           result={threadId:'',turnId:'inquiry-reply:'+job.id,text:JSON.stringify({reply:reportMessage.text})}
@@ -2203,7 +2215,7 @@ export class Runtime {
       if(review&&!controller.signal.aborted&&!this.closing&&currentReview(this,review)){
         validateReplyContext()
         const retryId='router:review-retry:'+review.id
-        if(job.id!==retryId){
+        if(job.id!==retryId&&!(error instanceof InvalidReplyError)){
           this.store.enqueue(retryId,'router',{discussion,triggerId,messageId:review.id})
           this.chat.endOutput(job.id,'interrupted')
           return
@@ -2384,6 +2396,7 @@ export class Runtime {
       run.workspaceSource=workspace.workspace.source
     }
     this.store.put('run', ticket.id, run)
+    let rejectedReport:{code:string;summary:string;threadId:string;turnId:string}|undefined
     let eventAttempt:WorkerAttempt|undefined
     let turnStarted=false,toolInvoked=false
     const persist = (committed=false) => {
@@ -2763,7 +2776,14 @@ export class Runtime {
         if(handoffDigest)this.store.put('worker-handoff-evidence',ticket.id,{ticketId:ticket.id,assignmentId,digest:handoffDigest})
         const proposed=delegated?.mode==='host'&&!receivedInquiry&&!pending&&!background&&!superseded&&output.state===reportedState&&!output.decision&&(question||['ready','blocked'].includes(output.state))&&!files?.length
           ?proposeChatResult(this,receipt,{state:output.state,summary:output.summary,question,askedBy},output.reply||output.summary):undefined
-        const finalMessageId=proposed??this.reportWork(ticket.id, { state:background?'progress':pending&&!handoff?'waiting':output.state, summary: background?'Managed background work is running. '+output.summary:output.summary, question,...(output.decision!==undefined?{decision:output.decision}:{}),...(question&&askedBy?{askedBy}:{}), ...(!pending && answerId ? { answers: answerId } : {}) },!pending||failed?(output.reply||(failed?output.summary:undefined)):undefined,false,files)
+        let finalMessageId:string|undefined
+        try{
+          finalMessageId=proposed??this.reportWork(ticket.id, { state:background?'progress':pending&&!handoff?'waiting':output.state, summary: background?'Managed background work is running. '+output.summary:output.summary, question,...(output.decision!==undefined?{decision:output.decision}:{}),...(question&&askedBy?{askedBy}:{}), ...(!pending && answerId ? { answers: answerId } : {}) },!pending||failed?(output.reply||(failed?output.summary:undefined)):undefined,false,files)
+        }catch(error){
+          if(!(error instanceof UserError)||!['questionWithResult','askerWithoutQuestion','notAsker','notAnswerable'].includes(error.code))throw error
+          rejectedReport={code:error.code,summary:output.summary,threadId:result.threadId,turnId:result.turnId}
+          throw error
+        }
         if(receivedInquiry&&!pending&&!superseded&&!question&&['waiting','ready'].includes(output.state)){
           const finalHeld=reportedState==='ready'&&(!finalMessageId||output.state!=='ready')
           queueInquiryReplies(this,receipt,inputs,previousInquiries,finalHeld?[]:chatOutput?.inquiryReplies,finalHeld?'':output.reply,finalMessageId)
@@ -2778,6 +2798,19 @@ export class Runtime {
       const current = this.store.tickets.get(ticket.id)
       if (!controller.signal.aborted && current && !current.ended && latestAssignment(current)?.id === assignmentId) {
         if(eventAttempt&&!currentWorkerAttempt(this,eventAttempt)){observeWorkerEvent(this,eventAttempt,{kind:'blocked',payload:String(error).slice(0,500),nativeTurnId:run.turnId??null},()=>{});continueChangedInput();return}
+        if(rejectedReport&&eventAttempt){
+          // The report/event transaction rolled back. Save a blocked delivery
+          // under the same activation, with the completed execution still intact.
+          const rejected=rejectedReport
+          observeWorkerEvent(this,eventAttempt,{kind:'blocked',payload:rejected,nativeTurnId:rejected.turnId},receipt=>{
+            const messages=new Set(this.store.deliveries().map(d=>d.id))
+            this.store.audit({type:'worker.report_reference_rejected',ticketId:ticket.id,turnId:rejected.turnId,code:rejected.code})
+            this.reportWork(ticket.id,{state:'blocked',summary:rejected.summary,question:null})
+            run.phase='idle';run.threadId=rejected.threadId;persist(true)
+            this.bindWorkerEventMessages(receipt,messages)
+          })
+          return
+        }
         if(this.approvals.waiting(ticket.id)){
           this.approvals.release(ticket.id)
           run.phase='idle';persist()

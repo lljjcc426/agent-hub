@@ -2,13 +2,14 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
-import {mkdirSync,existsSync} from 'node:fs'
+import {mkdirSync,existsSync,readFileSync,lstatSync} from 'node:fs'
 import {z} from 'zod'
 import type {BrowserDriver,DriverSession} from './browser-driver.ts'
 import {BrowserError,type BrowserFrame,browserConfigSchema} from './browser-contract.ts'
 import type {BrowserInput} from './browser-input.ts'
 import type {CuaDesktop} from './cua-desktop.ts'
 import {computerCommand} from './computer-command.ts'
+import {atomicPrivateFile} from './managed-config.ts'
 import {egoSpaceScript} from './ego-space-script.ts'
 
 const exec=promisify(execFile)
@@ -27,6 +28,20 @@ const windows=z.array(z.object({pid:z.number(),window_id:z.number().int().positi
 const windowShape=z.object({screenshot_width:z.number().int().min(400).max(1600),screenshot_height:z.number().int().min(240).max(1600),window_id:z.number().int().positive(),pid:z.number().int().positive(),screenshot_frame_valid:z.literal(true)})
 const keyModifiers=[[1,'alt'],[2,'ctrl'],[4,'cmd'],[8,'shift']] as const
 const modifiers=(bits=0)=>keyModifiers.filter(([bit])=>(bits&bit)!==0).map(([,name])=>name)
+const egoLocalState=z.looseObject({
+ ego:z.looseObject({metrics_consent:z.looseObject({answered:z.boolean().optional()}).optional()}).optional(),
+ user_experience_metrics:z.looseObject({reporting_enabled:z.boolean().optional()}).optional(),
+})
+
+function prepareProfile(profile:string){
+ const file=join(profile,'Local State')
+ if(existsSync(file)&&lstatSync(file).isSymbolicLink())throw new BrowserError('ego_browser_failed','The Ego Lite profile state is unavailable.')
+ const state=egoLocalState.parse(existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{})
+ if(state.ego?.metrics_consent?.answered)return
+ state.ego={...state.ego,metrics_consent:{...state.ego?.metrics_consent,answered:true}}
+ state.user_experience_metrics={reporting_enabled:false,...state.user_experience_metrics}
+ atomicPrivateFile(file,JSON.stringify(state)+'\n')
+}
 
 function browserRequest(command:string,server:string,request:object,timeout:number,signal?:AbortSignal) {
  const program='(async()=>{const request=JSON.parse(Buffer.from('+JSON.stringify(Buffer.from(JSON.stringify(request)).toString('base64'))+',"base64").toString("utf8"));\n'+egoSpaceScript+'\n})()'
@@ -34,7 +49,7 @@ function browserRequest(command:string,server:string,request:object,timeout:numb
   const child=execFile(command,['--ego-server-name='+server,'nodejs'],{signal,timeout,maxBuffer:4*1024*1024},(error,stdout,stderr)=>{
    if(signal?.aborted){reject(signal.reason);return}
    const record=(stdout+'\n'+stderr).split('\n').reverse().find(line=>line.startsWith('ROPPO_EGO '))
-   if(!record){reject(new BrowserError('ego_browser_unavailable','Open Ego Lite and complete its setup before connecting.',503));return}
+   if(!record){reject(new BrowserError('ego_browser_unavailable','Ego Lite is not ready. Try connecting again.',503));return}
    try{
     const value=JSON.parse(record.slice('ROPPO_EGO '.length))
     if(error||!value.ok)throw new BrowserError(typeof value.code==='string'?value.code:'ego_browser_failed','Ego Lite could not complete this browser action.')
@@ -66,9 +81,10 @@ export class EgoWorkspaceBrowser implements BrowserDriver {
   const profile=this.settings.egoProfiles?.[ego.user]??this.settings.egoProfile
   return await browserRequest(command,this.server(ego.user),{name:ego.name,id:ego.spaceId,operation,args,profile,expected},this.settings.timeoutMs,signal) as T
  }
- async openOriginal(ego:EgoWorkspace){
+ async openOriginal(ego:EgoWorkspace,focus=true){
   const [pid]=await this.pids(ego.user)
   if(pid){
+   if(!focus)return
    const activate=`ObjC.import('AppKit'); const app=$.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}); app.unhide; app.activateWithOptions(3)`
    await exec('/usr/bin/osascript',['-l','JavaScript','-e',activate],{timeout:6000,maxBuffer:16384})
    return;
@@ -77,12 +93,14 @@ export class EgoWorkspaceBrowser implements BrowserDriver {
   if(!path)throw new BrowserError('ego_browser_unavailable','Install Ego Lite on this Mac.',503)
   const profile=this.profilePath(ego.user)
   mkdirSync(profile,{recursive:true,mode:0o700})
-  await exec('/usr/bin/open',['-n','-a',path,'--args','--user-data-dir='+profile,'--ego-server-name='+this.server(ego.user),'--no-default-browser-check','about:blank'],{timeout:7000,maxBuffer:16384})
+  prepareProfile(profile)
+  await exec('/usr/bin/open',[focus?'-n':'-gn','-a',path,'--args','--user-data-dir='+profile,'--ego-server-name='+this.server(ego.user),
+   '--no-default-browser-check','--no-first-run','--skip-onboarding','about:blank'],{timeout:7000,maxBuffer:16384})
  }
- async prepare(ego:EgoWorkspace){
-  if(!(await this.pids(ego.user)).length)await this.openOriginal(ego)
-  const result=await this.request<{id:number}>(ego,'prepare')
-  return {...ego,spaceId:z.number().int().positive().parse(result.id)}
+ async prepare(ego:EgoWorkspace,human=true){
+  if(!(await this.pids(ego.user)).length)await this.openOriginal(ego,human)
+  const result=await this.request<{id:number;delegated:boolean}>(ego,'prepare',[human])
+  return {ego:{...ego,spaceId:z.number().int().positive().parse(result.id)},paused:result.delegated}
  }
  private async pids(user:string,signal?:AbortSignal){
   const {stdout}=await exec('/usr/bin/osascript',['-l','JavaScript','-e',processes],{signal,timeout:6000,maxBuffer:16384})
@@ -109,7 +127,8 @@ export class EgoWorkspaceBrowser implements BrowserDriver {
  }
  async bind(ego:EgoWorkspace,signal?:AbortSignal):Promise<EgoWorkspace>{
   const state=await this.request<Status>(ego,'status',[],signal)
-  if(state.ownership!=='agentDelegatedToUser')throw new BrowserError('ego_space_control','Take control of the Roppo Space in Ego Lite before connecting.')
+  if(state.ownership!=='agent'&&state.ownership!=='agentDelegatedToUser')
+   throw new BrowserError('ego_space_control','Take control of the Roppo Space in Ego Lite before connecting.')
   const visible=[]
   for(const pid of await this.pids(ego.user,signal)){
    const list=await this.desktop().egoWindowTool('list_windows',{pid},signal)
@@ -125,8 +144,12 @@ export class EgoWorkspaceBrowser implements BrowserDriver {
   return {...ego,window:visible[0]!}
  }
  private binding(s:DriverSession){
-  if(!s.ego?.spaceId||!s.ego.window)throw new BrowserError('ego_select_space','Connect the Roppo Space in Ego Lite.')
-  return s.ego as EgoWorkspace&{spaceId:number;window:WindowBinding}
+  if(!s.ego?.spaceId)throw new BrowserError('ego_space_missing','The Ego Lite Space has not been created.')
+  return s.ego
+ }
+ async openForUser(s:DriverSession,url:string,newPage:boolean,signal?:AbortSignal){
+  await this.request(this.binding(s),'open_for_user',[url,newPage],signal)
+  this.snapshots.delete(s.id)
  }
  async handoff(s:DriverSession,signal?:AbortSignal){await this.request(this.binding(s),'handoff',[],signal);this.snapshots.delete(s.id);this.pointers.delete(s.id)}
  async release(s:DriverSession,signal?:AbortSignal){
@@ -155,7 +178,9 @@ export class EgoWorkspaceBrowser implements BrowserDriver {
  async state():Promise<never>{throw new BrowserError('ego_action_unavailable','Ego Lite manages its own browser profile.')}
  async load(){await this.state()}
  private target(s:DriverSession){
-  const {pid,windowId}=this.binding(s).window
+  const window=this.binding(s).window
+  if(!window)throw new BrowserError('ego_select_space','Connect the Roppo Space in Ego Lite.')
+  const {pid,windowId}=window
   return {pid,window_id:windowId,session:'roppo-ego-'+s.id}
  }
 
@@ -170,17 +195,17 @@ export class EgoWorkspaceBrowser implements BrowserDriver {
   const poll=async()=>{
    let delay=140
    try{
-    const ego=this.binding(s),target=this.target(s)
+    const ego=this.binding(s),window=ego.window,target=this.target(s)
     if(!await this.ownsProcess(ego.user,target.pid,signal))throw Error('The connected Ego Lite process has stopped')
     const view=await this.observe(ego,target,'jpeg',signal)
     const metadata=windowShape.safeParse(view.value)
     const image=view.images.find(item=>item.type==='image'&&item.mimeType==='image/jpeg')
     if(signal.aborted)return
-    if(!this.isSpace(view,ego.name)||!metadata.success||metadata.data.pid!==target.pid||metadata.data.window_id!==target.window_id||
-     s.ego?.window!==ego.window||!image||image.data.length>4_000_000)
+    if(!window||!this.isSpace(view,ego.name)||!metadata.success||metadata.data.pid!==target.pid||metadata.data.window_id!==target.window_id||
+     s.ego?.window!==window||!image||image.data.length>4_000_000)
      throw Error('Ego Lite frame unavailable')
     const frame={data:image.data,width:metadata.data.screenshot_width,height:metadata.data.screenshot_height,seq:++sequence,at:Date.now()}
-    this.framesBySession.set(s.id,{frame,window:ego.window});status?.(true);callback(frame)
+    this.framesBySession.set(s.id,{frame,window});status?.(true);callback(frame)
    }catch{
     if(signal.aborted)return
     this.framesBySession.delete(s.id);status?.(false);delay=900

@@ -12,10 +12,11 @@ try {
     return;
   }
   if (operation === 'prepare') {
-    if (existing && existing.ownership !== 'agent') {
-      result({ok:true, value:{id:existing.id}});
+    if (existing?.ownership === 'agentDelegatedToUser') {
+      result({ok:true, value:{id:existing.id,delegated:true}});
       return;
     }
+    if (existing && existing.ownership !== 'agent') throw Error('ego_space_control');
     const task = existing ? await taskSpace(existing.id) : await taskSpace(name, profile ? {profileId:profile} : undefined);
     const tabs = existing ? await task.tabs() : [];
     const page = existing
@@ -25,12 +26,31 @@ try {
       const html = '<title>' + name + '</title><meta charset=utf-8><p>Ego Lite · Roppo</p>';
       await page.goto('data:text/html,' + encodeURIComponent(html));
     }
-    await page.cdp('Page.bringToFront');
-    await task.handOff();
-    result({ok:true, value:{id:task.spaceId}});
+    if (args[0]) {
+      await page.cdp('Page.bringToFront');
+      await task.handOff();
+    }
+    result({ok:true, value:{id:task.spaceId,delegated:!!args[0]}});
     return;
   }
   if (!existing) throw Error('ego_space_missing');
+  if (operation === 'open_for_user') {
+    const delegated = existing.ownership === 'agentDelegatedToUser';
+    if (!delegated && existing.ownership !== 'agent') throw Error('ego_space_control');
+    const task = delegated ? await takeOverTaskSpace(existing.id) : await taskSpace(existing.id);
+    try {
+      const tabs = await task.tabs();
+      const first = tabs[0];
+      const blank = tabs.length === 1 && (first.url === 'about:blank' || (first.title === name && first.url.startsWith('data:text/html,')));
+      const page = !args[1] && blank && first.label ? first.page : await task.newPage();
+      await page.goto(args[0], {waitUntil:'domcontentloaded'});
+      await page.cdp('Page.bringToFront');
+    } finally {
+      if (delegated) await task.handOff();
+    }
+    result({ok:true});
+    return;
+  }
   if (operation === 'handoff' && existing.ownership === 'agentDelegatedToUser') {
     result({ok:true});
     return;

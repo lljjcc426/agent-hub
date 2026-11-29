@@ -538,7 +538,7 @@ function blockedAttempt(store:Pick<Store,'get'>,run:Run){
  const terminal=store.get<{eventId:string;ticketId:string;assignmentId:string}>('async-worker-terminal',current.attemptId)
  const event=terminal&&store.get<WorkerEventReceipt>('async-worker-event',terminal.eventId)
  const attempt=store.get<WorkerAttempt>('async-worker-attempt',current.attemptId)
- if(!event?.basis||!attempt?.basis||attempt.ticketId!==run.ticketId||attempt.assignmentId!==run.assignmentId||terminal.ticketId!==run.ticketId||terminal.assignmentId!==run.assignmentId||
+ if(!terminal||!event?.basis||!attempt?.basis||attempt.ticketId!==run.ticketId||attempt.assignmentId!==run.assignmentId||terminal.ticketId!==run.ticketId||terminal.assignmentId!==run.assignmentId||
     event.id!==terminal.eventId||event.attemptId!==attempt.id||attempt.id!==current.attemptId||
     event.ticketId!==run.ticketId||event.assignmentId!==run.assignmentId||event.kind!=='blocked'||
     event.disposition!=='applied'||event.reason!=='current'||event.nativeTurnDigest!==stableDigest(run.turnId)||

@@ -1,4 +1,4 @@
-import { afterEach, it, expect,vi } from "vitest";
+import { afterEach, beforeEach, it, expect,vi } from "vitest";
 import {
   mkdtempSync,
   rmSync,
@@ -23,6 +23,8 @@ import { serve } from "../src/server.ts";
 import type {BrowserInput} from '../src/browser-input.ts';
 import type { Server } from "node:http";
 import {EgoWorkspaceBrowser} from '../src/ego-workspace-browser.ts';
+
+beforeEach(()=>{vi.spyOn(EgoWorkspaceBrowser.prototype,'available').mockReturnValue(false);});
 
 const screenshotBytes=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQ0AAAAASUVORK5CYII=","base64");
 
@@ -215,7 +217,7 @@ it('keeps the connected Ego Lite Space scoped to this Chat across human and Agen
   const conversation={id:randomUUID()},other={id:randomUUID()},client=randomUUID();
   const mocks=[
     vi.spyOn(EgoWorkspaceBrowser.prototype,'available').mockImplementation(user=>user==='alice'),
-    vi.spyOn(EgoWorkspaceBrowser.prototype,'prepare').mockImplementation(async ego=>({...ego,spaceId:43})),
+    vi.spyOn(EgoWorkspaceBrowser.prototype,'prepare').mockImplementation(async (ego,human)=>({ego:{...ego,spaceId:43},paused:!!human})),
     vi.spyOn(EgoWorkspaceBrowser.prototype,'bind').mockImplementation(async ego=>({...ego,window:{pid:76321,windowId:11}})),
     vi.spyOn(EgoWorkspaceBrowser.prototype,'handoff').mockResolvedValue(undefined),
     vi.spyOn(EgoWorkspaceBrowser.prototype,'release').mockResolvedValue(undefined),
@@ -225,7 +227,10 @@ it('keeps the connected Ego Lite Space scoped to this Chat across human and Agen
     return args[0]==='snapshot'?{snapshot:'Task page from Ego Lite'}:{tabs:[{tabId:'t1',title:'Ego Lite task',url:'http://127.0.0.1/example',active:true}]};
   });
   try{
-    const prepared=await host.browser.openEgo('alice',conversation.id,client,false);
+    const opened=await host.browser.openDefault('alice',client,conversation.id);
+    expect('ego' in opened).toBe(true);
+    if(!('ego' in opened))throw Error('Expected default Ego Lite workspace');
+    const prepared=opened.ego;
     expect(prepared).toMatchObject({name:expect.stringMatching(/^Roppo /),needsSetup:false});
     expect(prepared.session).toBeUndefined();
     const attached=(await host.browser.openEgo('alice',conversation.id,client,true)).session!;
@@ -242,6 +247,28 @@ it('keeps the connected Ego Lite Space scoped to this Chat across human and Agen
     expect(mocks[4]).toHaveBeenCalledOnce();
     await expect(host.browser.openEgo('alice',other.id,client,true)).rejects.toMatchObject({code:'ego_workspace_busy'});
   }finally{invoke.mockRestore();for(const mock of mocks)mock.mockRestore()}
+});
+it('opens the default Ego Lite Space for the assistant before a human connects the window',async()=>{
+  const {host}=await fixture();
+  const conversation=randomUUID(),client=randomUUID();
+  const available=vi.spyOn(EgoWorkspaceBrowser.prototype,'available').mockReturnValue(true);
+  const prepare=vi.spyOn(EgoWorkspaceBrowser.prototype,'prepare').mockImplementation(async (ego,human)=>{
+    expect(human).toBe(false);
+    return {ego:{...ego,spaceId:44},paused:false};
+  });
+  const invoke=vi.spyOn(EgoWorkspaceBrowser.prototype,'run').mockImplementation(async (s,args)=>{
+    expect(s.ego).toMatchObject({conversationId:conversation,spaceId:44});
+    expect(s.ego?.window).toBeUndefined();
+    return args[0]==='snapshot'?{snapshot:'Ego Lite page before connection'}:{tabs:[]};
+  });
+  try{
+    const page=await host.browser.routerAction('alice',conversation,'turn',{action:'snapshot'},()=>{});
+    expect(page).toMatchObject({provider:'ego-lite',control:'router',connectRequired:true,snapshot:'Ego Lite page before connection'});
+    host.browser.endRouterTurn('turn');
+    expect(await host.browser.openDefault('alice',client,conversation)).toMatchObject({ego:{name:expect.stringMatching(/^Roppo /),needsSetup:false}});
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(host.browser.list('alice',client,conversation).sessions).toEqual([]);
+  }finally{invoke.mockRestore();prepare.mockRestore();available.mockRestore();}
 });
 const open = (h: Runtime, o: WorkOwner, profileId?: string) =>
   h.browser.tool(o, {
@@ -1055,8 +1082,8 @@ it('does not run a CLI command or capture tabs for each human input',async()=>{
 
 it('opening a default browser reuses a personal profile without granting it to Workers',async()=>{
  const {host}=await fixture(),client=randomUUID();
- const first=await host.browser.openDefault('alice',client,'browser-conversation');
- const second=await host.browser.openDefault('alice',client,'browser-conversation');
+ const first=await host.browser.openDefault('alice',client,'browser-conversation',false);
+ const second=await host.browser.openDefault('alice',client,'browser-conversation',false);
  expect(second.id).toBe(first.id);
  expect(host.browser.list('alice').profiles).toHaveLength(1);
  expect(host.browser.list('alice').profiles[0]!.allowedWorkers).toEqual([]);
@@ -1144,7 +1171,7 @@ it("attaches Router and account to one persistent browser, fencing the active co
   expect(first.workspace).toBe(true);
   await expect(action("turn-b",{action:"snapshot"})).rejects.toMatchObject({code:"browser_control_busy"});
   host.browser.endRouterTurn("turn-a");
-  const human = await host.browser.openDefault(user,client,conversation);
+  const human = await host.browser.openDefault(user,client,conversation,false);
   expect(human).toMatchObject({id:first.id,controlledByYou:true});
   await expect(action("turn-b",{action:"snapshot"})).rejects.toMatchObject({code:"browser_control_required"});
   expect(host.browser.list(randomUUID()).sessions.some(s=>s.id===first.id)).toBe(false);
@@ -1217,7 +1244,7 @@ it("delegates work in the actual shared Chat tab and resumes the same Worker aft
   config.execution.management={enabled:true,maxWorkers:12};
   const user=randomUUID(),client=randomUUID(),chat=host.chat.create(user);
   config.browser.workspace={owner:user,cdpPort:9222};
-  const tab=await host.browser.openDefault(user,client,chat.id);
+  const tab=await host.browser.openDefault(user,client,chat.id,false);
   await host.browser.release(user,tab.id,client,tab.epoch);
   const tickUntil=async(done:()=>boolean)=>{
     for(let i=0;i<200;i++){await host.tick();if(done())return;await new Promise(resolve=>setTimeout(resolve,5));}
@@ -1239,7 +1266,7 @@ it("preserves the inspected CDP page title in background tabs until the document
   const {host, driver, config} = await fixture();
   const user = randomUUID(), client = randomUUID();
   config.browser.workspace = {owner:user, cdpPort:9222};
-  const s = await host.browser.openDefault(user,client,randomUUID());
+  const s = await host.browser.openDefault(user,client,randomUUID(),false);
   const run = (operation: Parameters<typeof host.browser.action>[4]) => host.browser.action(user,s.id,client,s.epoch,operation);
   await run({action:"navigate",url:"https://example.com/first"});
   const background = {tabId:"t1",url:"https://example.com/first",title:"example.com/first",active:false};

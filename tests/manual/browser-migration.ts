@@ -43,7 +43,7 @@ try{
 
   runtime=new Runtime(config)
   const manager=runtime.browser
-  const after=await manager.openDefault(user,client,randomUUID())
+  const after=await manager.openDefault(user,client,randomUUID(),false)
   assert.equal(after.profileId,profile.id)
   assert.equal(after.provider,'roppo')
   assert.equal(after.url,origin+'/page')

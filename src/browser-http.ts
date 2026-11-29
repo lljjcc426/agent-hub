@@ -7,6 +7,7 @@ import {browserInput} from "./browser-input.ts";
 import type { Runtime } from "./runtime.ts";
 import {
   browserAction,
+  browserUrl,
   profileInput,
   credentialInput,
 } from "./browser-contract.ts";
@@ -53,9 +54,10 @@ export async function browserRequest(
     return;
   }
   if(path==='/api/browser/open'&&req.method==='POST'){
-    const input=z.object({client,conversationId:z.string().uuid()}).strict().parse(await body());
+    const input=z.object({client,conversationId:z.string().uuid(),
+      location:z.object({url:browserUrl,newPage:z.boolean()}).strict().optional()}).strict().parse(await body());
     host.chat.view(input.conversationId,user);
-    send(await manager.openDefault(user,input.client,input.conversationId,localDesktop));return;
+    send(await manager.openDefault(user,input.client,input.conversationId,localDesktop,input.location));return;
   }
   if(path==='/api/browser/ego'&&req.method==='POST'){
     if(!localDesktop){send({code:'local_host_required'},403);return;}

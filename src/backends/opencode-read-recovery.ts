@@ -531,13 +531,14 @@ export function completedWorkerReport(store:Pick<Store,'get'|'db'>,stateDir:stri
 }
 
 function blockedAttempt(store:Pick<Store,'get'>,run:Run){
+ if(!run.error||!run.turnId)return
  const current=store.get<{ticketId:string;assignmentId:string;attemptId:string}>('async-worker-current',run.ticketId)
  if(current?.ticketId!==run.ticketId||current.assignmentId!==run.assignmentId||
    store.get('async-worker-revoked',current.attemptId)||store.get('async-worker-paused',current.attemptId))return
  const terminal=store.get<{eventId:string;ticketId:string;assignmentId:string}>('async-worker-terminal',current.attemptId)
  const event=terminal&&store.get<WorkerEventReceipt>('async-worker-event',terminal.eventId)
  const attempt=store.get<WorkerAttempt>('async-worker-attempt',current.attemptId)
- if(!event||!attempt||attempt.ticketId!==run.ticketId||attempt.assignmentId!==run.assignmentId||terminal.ticketId!==run.ticketId||terminal.assignmentId!==run.assignmentId||
+ if(!event?.basis||!attempt?.basis||attempt.ticketId!==run.ticketId||attempt.assignmentId!==run.assignmentId||terminal.ticketId!==run.ticketId||terminal.assignmentId!==run.assignmentId||
     event.id!==terminal.eventId||event.attemptId!==attempt.id||attempt.id!==current.attemptId||
     event.ticketId!==run.ticketId||event.assignmentId!==run.assignmentId||event.kind!=='blocked'||
     event.disposition!=='applied'||event.reason!=='current'||event.nativeTurnDigest!==stableDigest(run.turnId)||

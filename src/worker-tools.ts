@@ -24,7 +24,7 @@ import {join} from 'node:path'
 import {z} from 'zod'
 import {readSchema} from './resources.ts'
 import {githubGitSpec,githubReadSpec,githubWriteSpec,githubWriteInputSchema} from './github-connector.ts'
-import {githubGitSchema} from './github-git.ts'
+import {githubGitSchema,parseGithubCloneCommand} from './github-git.ts'
 import {githubReadSchema} from './github-read.ts'
 import {GithubError,githubFailure} from './github-errors.ts'
 import {ArtifactReadError} from './goal-artifacts.ts'
@@ -170,6 +170,15 @@ export class WorkerTools {
   }
   if(name==='superagent_desktop'&&!actor)
    throw Error('Cua Driver requires a Worker assignment authorized by a local Chat user.')
+  // A plain network shell has no account credentials. Send the supported clone
+  // through the same target-bound approval as an explicit github_git call.
+  if(name==='superagent_shell'&&!expectedId&&actor&&!owner.agentId&&owner.sandbox==='workspace-write'&&
+     args.access==='network'&&!args.writePaths&&owner.network!==false&&(!allowed||allowed.includes('github_git'))){
+   const clone=parseGithubCloneCommand(args.command)
+   if(clone&&this.host.github.snapshot().taskAccess==='ready'){
+    return this.invoke(owner,'github_git',{...clone,pendingNotice:input.notice},undefined,attempt,signal,submitting)
+   }
+  }
   if(name==='github_read'){
    if(!this.host.config.work.network||owner.network===false)return githubFailure(new GithubError('access_denied'))
    return this.host.github.read(args,!!actor&&!owner.agentId,checkAuthority,signal)
@@ -185,6 +194,7 @@ export class WorkerTools {
     check()
     const prepared=await this.host.github.prepare(name,args,owner.cwd,signal)
     check()
+    submitting?.()
     return await this.host.permissions.run(actor,name,prepared.args,this.host.github.facts(prepared),()=>this.host.github.execute(prepared,check,signal),expectedId,input.notice)
    }catch(error){
     if(!(error instanceof GithubError))throw error

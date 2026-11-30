@@ -22,11 +22,11 @@ afterEach(async()=>{
  vi.unstubAllGlobals()
 })
 const json=(value:unknown,status=200)=>Response.json(value,{status})
-const hostFor=(model:Model,withWorker=false)=>{
+const hostFor=(model:Model,withWorker=false,writable=false)=>{
  const root=mkdtempSync(join(tmpdir(),'roppo-github-test-'))
- const host=new Runtime(configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:'disabled',autoRecover:false},
+ const host=new Runtime(configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:writable?'codex':'disabled',autoRecover:false},
   execution:{router:{mode:'host'},...(withWorker?{management:{enabled:true},workers:[{id:'research',backend:'codex'}]}:{})},
-  sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator']}]}),{model})
+  sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator'],...(writable?{sandbox:'workspace-write'}:{})}]}),{model})
  cleanups.push(async()=>{await host.close();rmSync(root,{recursive:true,force:true})})
  return host
 }
@@ -673,4 +673,36 @@ it('separates GitHub tool reads from writes and returns real provider errors for
  expect(output(await run())).toMatchObject({status:'access_denied',source:'github',httpStatus:403})
  expect(output(await run())).toMatchObject({status:'access_denied'})
  expect(calls).toEqual(['GET /repos/fixture/project/pulls/1/files','PATCH /repos/fixture/project/pulls/1'])
+})
+
+it('uses one connected Git approval when a Chat worker requests a plain private clone',async()=>{
+ const host=hostFor({async run(request){
+  const threadId=request.threadId??randomUUID(),turnId=randomUUID()
+  request.onThread?.(threadId);request.onTurn?.(turnId)
+  const call=(name:string,args:unknown)=>request.onTool!(name,args,randomUUID())
+  if(request.role==='router'&&JSON.parse(request.input).kind==='user_message'){
+   await call('chat_opening',{text:'I will clone your repository.'})
+   await call('worker_manage',{action:'assign',id:'research',revision:0,requestId:'clone',text:'Clone fixture/project'})
+  }else if(request.role==='worker'){
+   await call('superagent_shell',{command:'GIT_TERMINAL_PROMPT=0 git clone --branch main -- https://github.com/fixture/project.git project',
+    access:'network',requestId:'clone',pendingNotice:'Please approve the repository clone.'})
+  }
+  return {threadId,turnId,text:request.role==='worker'?JSON.stringify({state:'waiting',summary:'Requested clone',reply:'',question:null,askedBy:null,handbacks:[]}):'{"reply":"Assigned."}'}
+ }},true,true)
+ legacyConnection(host)
+ const execute=vi.spyOn(host.github,'execute').mockResolvedValue({success:true,contentItems:[{type:'inputText',text:JSON.stringify({status:'complete',attempts:1,sha})}]})
+ const chat=host.chat.create('owner')
+ host.chat.send(chat.id,'owner',{clientMessageId:randomUUID(),text:'Clone the fixture repository.'})
+ async function waitFor(done:()=>boolean){
+  for(let i=0;i<180;i++){await host.tick();if(done())return;await delay(5)}
+  throw Error('Clone approval did not settle')
+ }
+ await waitFor(()=>host.permissions.forChat(chat.id).length>0)
+ const [approval]=host.permissions.forChat(chat.id)
+ expect(approval).toMatchObject({phase:'pending',tool:'github_git',args:{action:'clone',branch:'main',repository,directory:'project'}})
+ expect(execute).not.toHaveBeenCalled()
+ host.chat.answerApproval(chat.id,'owner',approval!.id,'accept')
+ await waitFor(()=>host.permissions.get(approval!.id)?.phase==='complete')
+ expect(execute).toHaveBeenCalledTimes(1)
+ expect(host.permissions.forChat(chat.id)).toHaveLength(1)
 })

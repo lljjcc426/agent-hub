@@ -8,13 +8,18 @@ const messages = {
  access_denied: 'The connection or task lacks access to this repository or operation.',
  not_found: 'GitHub could not find the requested resource or grant access to it.',
  rate_limited: 'GitHub is rate limiting the connection. Use its retry interval before trying again.',
+ git_tls_interrupted: 'Git was disconnected during the TLS handshake with GitHub. Check the network or HTTPS proxy.',
+ git_transfer_interrupted: 'The Git transfer was interrupted before the clone finished.',
+ git_certificate_error: 'Git could not verify the TLS certificate. Check the certificate trust settings for this connection.',
+ git_clone_storage: 'Git could not write the local clone. Check free space and directory permissions.',
+ git_clone_failed: 'Git could not complete the clone.',
  unavailable: 'GitHub did not return a usable result.',
  unsupported: 'The GitHub connection does not offer this operation.',
  conflict: 'The GitHub connection or target changed. Inspect the current state before continuing.',
 } as const
 
 export class GithubError extends Error {
- constructor(readonly code: keyof typeof messages, readonly retryAfterSeconds?: number, readonly httpStatus?:number) {
+ constructor(readonly code: keyof typeof messages, readonly retryAfterSeconds?: number, readonly httpStatus?:number, readonly attempts?:number) {
   super(messages[code])
  }
 }
@@ -46,5 +51,6 @@ export function githubResult(value: unknown, success=true): ToolResult {
 
 export function githubFailure(error: GithubError) {
  return githubResult({status:error.code,message:error.message,...(error.httpStatus===undefined?{}:{source:'github',httpStatus:error.httpStatus}),
+  ...(error.attempts===undefined?{}:{attempts:error.attempts}),
   ...(error.retryAfterSeconds===undefined?{}:{retryAfterSeconds:error.retryAfterSeconds})},false)
 }

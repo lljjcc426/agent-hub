@@ -163,6 +163,19 @@ it('keeps file and command labels useful without persisting queries, shell argum
     expect(JSON.stringify(toolTrace(name, args))).not.toContain('private-value')
 })
 
+it('shows the classified clone result and keeps legacy approvals readable', async()=>{
+  const {permissions}=fixture()
+  const worker={...actor,ticketId:'ticket',mode:'full' as const}
+  const failed={status:'git_tls_interrupted',attempts:6,message:'private diagnostic'}
+  await permissions.run(worker,'github_git',{action:'clone'},{},async()=>({
+    success:false,contentItems:[{type:'inputText',text:JSON.stringify(failed)}],
+  }))
+  const action=permissions.forChat(actor.conversationId)[0]!
+  expect(permissionCard(action)).toMatchObject({executionState:'failed',clone:{status:'git_tls_interrupted',attempts:6}})
+  expect(JSON.stringify(permissionCard(action))).not.toContain('private diagnostic')
+  expect(permissionCard({...action,receipt:undefined}).clone).toBeUndefined()
+})
+
 it('reads the exit status of historical shell approvals and follows their background job', async () => {
   const { store, permissions } = fixture()
   const worker = { ...actor, ticketId: 'ticket', mode: 'full' as const }

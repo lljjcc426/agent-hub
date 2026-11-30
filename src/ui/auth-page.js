@@ -11,6 +11,7 @@ const state = {
   error: '',
   success: '',
   recoveryCode: '',
+  firstWorkspace: false,
   draft: { remember: true },
   saved: false,
   formStep: 0,
@@ -201,6 +202,7 @@ function workspace() {
     hash = sessionStorage.getItem('roppo.return.hash') || ''
     sessionStorage.removeItem('roppo.return.hash')
   } catch {}
+  if (state.firstWorkspace && !hash && !location.search) { location.replace('/chat'); return }
   const configurationPath = /^\/configure\/?$/.test(location.pathname)
   const destination = '/configure' + (configurationPath ? location.search : '') +
     (hash.startsWith('#') && !/^#(pair|invite)=/.test(hash) ? hash : '')
@@ -619,7 +621,7 @@ function renderAuth(content) {
         ...(setup ? { displayName: state.draft.displayName.trim() } : {}),
         ...(recover ? { recoveryCode: state.draft.recoveryCode.trim() } : {})
       })
-      if (setup || recover) recoveryResult(result)
+      if (setup || recover) { state.firstWorkspace = setup; recoveryResult(result) }
       else {
         state.draft = { remember: true }
         workspace()

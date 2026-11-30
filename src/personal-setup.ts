@@ -15,7 +15,12 @@ export function preparePersonalSetup(directory=join(homedir(),'.agent-hub')){
  const stateDir=join(root,'state'),cwd=join(root,'workspace')
  if(existsSync(cwd)&&lstatSync(cwd).isSymbolicLink())throw Error('Personal workspace must not be a symbolic link')
  mkdirSync(cwd,{recursive:true,mode:0o700})
- const config=configSchema.parse({stateDir,port:0,execution:{router:{mode:'host'},management:{enabled:true}},work:{sandboxDriver:process.platform==='darwin'?'seatbelt':process.platform==='linux'?'bubblewrap':'disabled',network:false},sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'source'}}]})
+ const config=configSchema.parse({
+  stateDir,port:0,effort:'medium',backends:{codex:{kind:'codex',model:'gpt-6.2-sol',defaults:{effort:'medium'}}},
+  execution:{router:{mode:'host'},management:{enabled:true}},
+  work:{sandboxDriver:process.platform==='darwin'?'seatbelt':process.platform==='linux'?'bubblewrap':'disabled'},
+  sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'source'}}],
+ })
  writeFileSync(file,JSON.stringify(config,null,2)+'\n',{mode:0o600,flag:'wx'})
  return {file,created:true,config}
 }

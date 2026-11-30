@@ -551,6 +551,17 @@ it('connects with a token alone, writes across repositories and never repeats an
  expect(comments).toBe(1)
  expect(merges).toBe(1)
  expect(readTokens.every(value=>value==='Bearer '+token)).toBe(true)
+ const savedWork={...host.config.work}
+ host.updateSettings(host.settings.current().revision,{work:{...savedWork,network:false}})
+ const revision=host.settings.current().revision
+ expect(host.github.snapshot()).toMatchObject({status:'connected',account:'fixture-user',taskAccess:'network_disabled'})
+ expect((await post(endpoint+'task-network',headers,{revision:revision-1})).status).toBe(409)
+ expect(host.config.work.network).toBe(false)
+ const enabled=await post(endpoint+'task-network',headers,{revision})
+ expect(enabled.status).toBe(200)
+ expect(await enabled.json()).toMatchObject({status:'connected',account:'fixture-user',taskAccess:'ready'})
+ expect(host.config.work).toEqual(savedWork)
+ expect(Object.values(managedSecrets(host.config.stateDir))).toContain(token)
  expect((await post(endpoint+'disconnect',headers,{})).status).toBe(200)
  expect(host.github.snapshot()).toEqual({status:'disconnected'})
  expect(Object.values(managedSecrets(host.config.stateDir))).not.toContain(token)
@@ -577,8 +588,11 @@ it('uses the selected CLI login without saving its token and probes repository w
  const authorize=()=>{}
  await expect(host.github.connect({source:'cli',account:'another-user'},authorize)).rejects.toMatchObject({code:'auth_required'})
  expect(host.github.snapshot()).toEqual({status:'disconnected'})
- expect(await host.github.connect({source:'cli',account:'fixture-user'},authorize)).toMatchObject({source:'cli',account:'fixture-user',status:'connected'})
- expect(getToken).toHaveBeenLastCalledWith('fixture-user',expect.any(AbortSignal))
+ expect(await host.github.connect({source:'cli'},authorize)).toMatchObject({source:'cli',account:'fixture-user',status:'connected',taskAccess:'ready'})
+ expect(getToken).toHaveBeenLastCalledWith(undefined,expect.any(AbortSignal))
+ host.config.work.network=false
+ expect(host.github.taskConnection()).toEqual({account:'fixture-user',state:'network_disabled'})
+ host.config.work.network=true
  expect(Object.values(managedSecrets(host.config.stateDir))).not.toContain(token)
  expect(await host.github.permissions({repository},authorize)).toMatchObject({
   read:{contents:{status:'allowed'},pullRequests:{status:'allowed'},issues:{status:'allowed'},actions:{status:'allowed'}},
@@ -586,6 +600,7 @@ it('uses the selected CLI login without saving its token and probes repository w
  })
  denied=false
  expect(await host.github.permissions({repository},authorize)).toMatchObject({push:{status:'allowed',httpStatus:200}})
+ expect(getToken).toHaveBeenLastCalledWith('fixture-user',expect.any(AbortSignal))
  expect(host.github.disconnect(authorize)).toEqual({status:'disconnected'})
 })
 

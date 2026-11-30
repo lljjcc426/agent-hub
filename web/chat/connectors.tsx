@@ -16,14 +16,14 @@ type Translate = (en: string, zh: string) => string
 type Tab = 'available' | 'connected'
 type Definition = { kind: string; label: string; pluginId?: string; setupAvailable: boolean }
 type Connection = { id: string; kind: string; label: string; enabled: boolean; scopeCount: number; officeManaged?: boolean; liveStatus?: string; observedGroups?: number }
-type GithubAccess = { status: string; account?: string; source?: 'token' | 'cli'; tools?: string[] }
+type GithubAccess = { status: string; account?: string; source?: 'token' | 'cli'; tools?: string[]; taskAccess?: 'ready' | 'network_disabled' | 'account_unavailable' }
 type GithubPermissions = {
   repository: string
   read: Record<'contents' | 'pullRequests' | 'issues' | 'actions', { status: string }>
   push: { status: string; httpStatus?: number }
 }
 type OfficeApp = { kind: OfficeAppKind; label: string } & OfficeAppView
-type Inventory = { definitions: Definition[]; instances: Connection[]; github?: GithubAccess; officeApps?: OfficeApp[] }
+type Inventory = { revision: number; definitions: Definition[]; instances: Connection[]; github?: GithubAccess; officeApps?: OfficeApp[] }
 type OfficeBotDialogInput = { kind: OfficeBotKind; sourceId?: string }
 type OfficeAppDialogInput = { app: OfficeApp; redirect?: { popup: Window | null } }
 type Connected = Extract<FeishuPairingView, { stage: 'connected' }>
@@ -186,7 +186,8 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
           <ConnectorMark kind="github" />
           <div className="connector-identity">
             <strong>GitHub</strong>
-            <span>{github.status === 'connected' ? '@' + github.account
+            <span>{github.taskAccess === 'network_disabled' ? '@' + github.account + L(' · Task networking is off', ' · 任务联网已关闭')
+              : github.status === 'connected' ? '@' + github.account + L(' · Available to tasks', ' · 任务可用')
               : L('Reconnect required', '需要重新连接')}</span>
           </div>
           <Button tone="quiet" aria-label={L('Manage GitHub connection', '管理 GitHub 连接')}
@@ -226,7 +227,7 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
       refreshList(connected ? 'connected' : 'available')
     }} />}
     <FeishuDialog open={pairing} L={L} close={() => setPairing(false)} finish={finishFeishu} />
-    {githubDialog && <GithubDialog github={github} L={L} close={() => setGithubDialog(false)} finish={result => {
+    {githubDialog && <GithubDialog github={github} revision={data?.revision} L={L} close={() => setGithubDialog(false)} finish={result => {
       setGithubDialog(false)
       setData(value => value && {...value, github:result})
       setQuery('')
@@ -236,10 +237,10 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
   </div>
 }
 
-function GithubDialog({ github, L, close, finish }: { github?: GithubAccess; L: Translate; close: () => void; finish: (result: GithubAccess) => void }) {
+function GithubDialog({ github, revision, L, close, finish }: { github?: GithubAccess; revision?: number; L: Translate; close: () => void; finish: (result: GithubAccess) => void }) {
   const credentialId = useId()
   const repositoryId = useId()
-  const [source, setSource] = useState<'token' | 'cli'>(github?.source ?? 'token')
+  const [source, setSource] = useState<'token' | 'cli'>(github?.source ?? 'cli')
   const [account, setAccount] = useState(github?.account ?? '')
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
@@ -255,12 +256,19 @@ function GithubDialog({ github, L, close, finish }: { github?: GithubAccess; L: 
     setError('')
     try {
       const result = await request<GithubAccess>(disconnect ? '/api/connectors/github/disconnect' : githubSetup,
-        disconnect ? {} : cli ? { source, account: account.trim() } : { source, token: token.trim() })
+        disconnect ? {} : cli ? { source, ...(account.trim() ? {account:account.trim()} : {}) } : { source, token: token.trim() })
       setToken('')
       finish(result)
     } catch (problem) {
       setError(githubSetupError(problem instanceof Error ? problem.message : '', L))
     } finally { setBusy(false) }
+  }
+  const enableNetwork = async () => {
+    setBusy(true); setError('')
+    try {
+      finish(await request<GithubAccess>('/api/connectors/github/task-network', {revision}))
+    } catch (problem) { setError(githubSetupError(problem instanceof Error ? problem.message : '', L)) }
+    finally { setBusy(false) }
   }
   const checkRepository = async () => {
     setChecking(true)
@@ -292,11 +300,15 @@ function GithubDialog({ github, L, close, finish }: { github?: GithubAccess; L: 
     closeLabel={L('Close', '关闭')} onClose={() => { if (!locked) close() }}
     footer={<>
       {github?.account && <Button tone="quiet" disabled={locked} onClick={() => void save(true)}>{L('Disconnect', '断开连接')}</Button>}
-      <Button tone="primary" busy={busy} disabled={locked || !(cli ? account.trim() : token.trim())}
+      <Button tone="primary" busy={busy} disabled={locked || (!cli && !token.trim())}
         onClick={() => void save()}>{github?.account ? L('Update connection', '更新连接') : L('Verify and connect', '验证并连接')}</Button>
     </>}>
     <div className="connector-github-fields">
       {github?.account && <p>{L('Connected as ', '当前账号 ')}<strong>@{github.account}</strong> · {github.source === 'cli' ? 'GitHub CLI' : L('Access token', '访问令牌')}</p>}
+      {github?.taskAccess === 'network_disabled' && <div>
+        <p>{L('Your account is connected. Workspace tasks are offline.', '账号已连接，工作区已关闭任务联网。')}</p>
+        <Button disabled={locked || revision === undefined} onClick={() => void enableNetwork()}>{L('Enable networking for workspace tasks', '开启工作区任务联网')}</Button>
+      </div>}
       <ChoiceGroup label={L('Connection method', '连接方式')} value={source}
         onChange={value => { if (!locked) { setSource(value); setError('') } }} choices={[
           { value: 'token', label: L('Access token', '访问令牌'), disabled: locked },
@@ -306,8 +318,8 @@ function GithubDialog({ github, L, close, finish }: { github?: GithubAccess; L: 
         <label htmlFor={credentialId}>{label}</label>
         <TextField key={source} id={credentialId} label={label} type={cli ? 'text' : 'password'} value={cli ? account : token}
           autoComplete="off" disabled={locked} onChange={event => (cli ? setAccount : setToken)(event.target.value)} />
-        {cli && <p className="connector-github-hint">{L('Use an account already signed in with gh on the machine running Roppo.',
-          '使用运行 Roppo 的机器上已通过 gh 登录的账号。')}</p>}
+        {cli && <p className="connector-github-hint">{L('Leave blank to use the current GitHub CLI account on this machine, or enter another signed-in username.',
+          '留空即可使用本机 GitHub CLI 当前登录的账号，也可以填写其他已登录的用户名。')}</p>}
       </div>
       {github?.account && <section className="connector-github-permissions" aria-label={L('Repository access', '仓库权限')}>
         <label htmlFor={repositoryId}>{L('Check repository access', '检查仓库权限')}</label>

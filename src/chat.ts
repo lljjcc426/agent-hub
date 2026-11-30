@@ -1775,7 +1775,7 @@ export class ChatSessions {
       : this.source()?.source
     const local=source && await commitRepository(source.cwd,signal)
     const github=this.host.github
-    const canUseGithub=this.host.config.work.network && github.snapshot().status==='connected'
+    const canUseGithub=github.taskConnection()?.state==='ready'
     const named=input.repository?.startsWith('github:')?githubRepository(input.repository.slice('github:'.length)):undefined
     if(input.repository&&(input.repository==='local'?!local:!canUseGithub||!named))
       throw new ChatError('commit_repository_missing','Repository not available in this conversation.',404)

@@ -12,8 +12,9 @@ it('creates a private, approval-gated working setup without hand-written config 
  const root=directory(),first=preparePersonalSetup(root)
  expect(first.created).toBe(true);expect(first.config.port).toBe(0);expect(first.config.sources[0]).toMatchObject({kind:'local',sandbox:'workspace-write',cwd:join(root,'workspace'),workspace:{mode:'source'},allowedActors:['operator']});expect(statSync(first.file).mode&0o777).toBe(0o600)
  expect(first.config.execution).toMatchObject({router:{mode:'host'},management:{enabled:true}})
+ expect(first.config).toMatchObject({effort:'medium',backends:{codex:{kind:'codex',model:'gpt-6.2-sol',defaults:{effort:'medium'}}},work:{network:true},delivery:{autoMerge:false}})
  rememberPersonalPort(first.file,4321);expect(JSON.parse(readFileSync(first.file,'utf8')).port).toBe(4321)
- const edited={...first.config,port:4567,model:'user-model',sources:[{...first.config.sources[0],sandbox:'read-only'}]};writeFileSync(first.file,JSON.stringify(edited));const before=readFileSync(first.file,'utf8')
+ const edited={...first.config,port:4567,model:'user-model',work:{...first.config.work,network:false},sources:[{...first.config.sources[0],sandbox:'read-only'}]};writeFileSync(first.file,JSON.stringify(edited));const before=readFileSync(first.file,'utf8')
  expect(preparePersonalSetup(root).created).toBe(false);rememberPersonalPort(first.file,9999);expect(readFileSync(first.file,'utf8')).toBe(before)
 })
 it('refuses symlinked setup locations and configuration files',()=>{

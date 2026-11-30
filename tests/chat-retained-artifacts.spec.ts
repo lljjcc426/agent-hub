@@ -168,6 +168,38 @@ it('opens just the selected original for the assigned Worker and revokes further
  expect(f.h.chat.retained.canReadInput(asset,current)).toBe(false)
 })
 
+it('hands the sent upload to a later Worker in the same chat and rejects drafts and other chats',async()=>{
+ const name='original.txt',contents=Buffer.from('one upload for both turns')
+ let opened:any
+ const f=fixture(async r=>{
+  if(r.role!=='worker')return {reply:'Received'}
+  const result=await r.onTool!('chat_artifact_open',{id:file.id},'open')
+  opened=JSON.parse(result.contentItems[0]!.text!)
+  return {state:'ready',summary:'Read input',reply:'Verified',question:null,handbacks:[]}
+ })
+ const {h,chat,owner}=f
+ const upload=()=>h.chat.uploads.upload(chat.id,owner,randomUUID(),{name,mimeType:'text/plain'},(async function*(){yield contents})())
+ const file=await upload(),draft=await upload()
+ h.chat.send(chat.id,owner,{text:'Keep this file',clientMessageId:randomUUID(),attachments:[file.id]})
+ const turn=f.send('Check the file'),other=h.chat.create(owner)
+ const foreign=h.chat.send(other.id,owner,{text:'Unrelated',clientMessageId:randomUUID()})
+ expect(h.chat.retained.find(turn.runId,{query:name}).items).toMatchObject([{id:file.id,kind:'user-upload'}])
+ expect(h.chat.retained.find(turn.runId,{},'pickup').items).toEqual([])
+ expect(()=>h.chat.retained.validateWorkerInputs(turn.runId,[{id:draft.id}])).toThrow()
+ expect(()=>h.chat.retained.validateWorkerInputs(foreign.runId,[{id:file.id}])).toThrow()
+ await expect(h.chat.retained.prepare(turn.runId,file.id)).rejects.toThrow('input')
+ const c=f.context(turn.runId)
+ await h.manager.call({action:'assign',id:'build',requestId:randomUUID(),text:'Read this file',revision:h.settings.current().revision,inputFiles:[{id:file.id}]},{discussion:c.route.discussion,trigger:c.trigger,scoped:c})
+ await settle(h,()=>!!opened)
+ expect(readFileSync(opened.path)).toEqual(contents)
+ expect(opened.sha256).toBe(createHash('sha256').update(contents).digest('hex'))
+ const original=h.chat.uploads.download(chat.id,owner,file.id)
+ h.store.put('router-cancelled',original.triggerId!,true)
+ expect(h.chat.retained.find(turn.runId,{query:name}).items).toEqual([])
+ expect(()=>h.chat.retained.validateWorkerInputs(turn.runId,[{id:file.id}])).toThrow('unavailable')
+
+})
+
 it.each(['assignment','goal'])('attaches exact retained inputs during Router %s dispatch',async mode=>{
  const text='用刚才的实现做本地演示',relative='deliverables/change.patch'
  let sourceTicketId:string,fileId:string,received:ModelRequest|undefined
@@ -351,7 +383,7 @@ it('reads an applied, previously oversized Worker handback without changing the 
 it('keeps pickup separate from new work and binds legacy digests to the named file',async()=>{
  const {existingFileRequest,reportedFileVersions,choosePickup}=await import('../src/chat-file-pickup.ts')
  for(const request of ['把安装包给我','你把mac安装包本地链接给我','Send me the installer','Where is the report?'])expect(existingFileRequest(request)).toBe(true)
- for(const request of ['帮我生成一份报告给我','重新构建安装包发给我','别把安装包给我','Build and send me the new installer','把安装包发给团队','给我解释这个安装包怎么使用'])expect(existingFileRequest(request)).toBe(false)
+ for(const request of ['帮我生成一份报告给我','重新构建安装包发给我','别把安装包给我','Build and send me the new installer','把安装包发给团队','给我解释这个安装包怎么使用','请让一位同事使用上一条消息的附件核对人数，写成《会务复核.md》交给我下载。','用附件算出人数给我报告','Please check the original attachment and then send me a report'])expect(existingFileRequest(request)).toBe(false)
  const items=[{id:'a',ticketId:'first-ticket',name:'setup-mac.zip'},{id:'b',ticketId:'review-ticket',name:'review-mac.zip'}]
  expect(choosePickup(items,'把安装包给我','from first-ticket')).toEqual(items.slice(0,1))
  expect(choosePickup(items,'把安装包给我','')).toEqual(items)
@@ -412,7 +444,11 @@ it('prefers the captured original and preserves the published download if that o
  mkdirSync(cwd,{recursive:true});writeFileSync(join(cwd,file),expected)
  h.store.put('run',ticketId,{ticketId,assignmentId:h.store.tickets.get(ticketId)!.assignments.at(-1)!.id,cwd,phase:'idle',workerId:'build'})
  const staged=dir.capture(chat.id,build.runId,ticketId,'build',cwd,[file])
+ const allowed=new Set([ticketId])
+ expect(h.chat.publishedReplyFiles(build.runId,allowed)).toEqual([])
  h.chat.publishFiles(ticketId,staged.map(f=>f.id))
+ expect(h.chat.publishedReplyFiles(build.runId,allowed)).toMatchObject([{id:staged[0]!.id,name:file,ticketId}])
+ expect(h.chat.publishedReplyFiles(build.runId,new Set(['other-task']))).toEqual([])
  const pickup=async()=>{
   const r=send('把安装包给我')
   await h.chat.pickup(r.runId,'把安装包给我',new AbortController().signal)

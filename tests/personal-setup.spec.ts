@@ -8,11 +8,12 @@ import {preparePersonalSetup,rememberPersonalPort} from '../src/personal-setup.t
 const roots:string[]=[],close:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const stop of close.splice(0))await stop();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true})})
 function directory(){const root=mkdtempSync(join(tmpdir(),'agenthub-personal-'));roots.push(root);return root}
-it('creates a private, read-only setup without hand-written config and preserves subsequent user edits',()=>{
+it('creates a private, approval-gated working setup without hand-written config and preserves subsequent user edits',()=>{
  const root=directory(),first=preparePersonalSetup(root)
- expect(first.created).toBe(true);expect(first.config.port).toBe(0);expect(first.config.sources[0]).toMatchObject({kind:'local',sandbox:'read-only',allowedActors:['operator']});expect(statSync(first.file).mode&0o777).toBe(0o600)
+ expect(first.created).toBe(true);expect(first.config.port).toBe(0);expect(first.config.sources[0]).toMatchObject({kind:'local',sandbox:'workspace-write',cwd:join(root,'workspace'),workspace:{mode:'source'},allowedActors:['operator']});expect(statSync(first.file).mode&0o777).toBe(0o600)
+ expect(first.config.execution).toMatchObject({router:{mode:'host'},management:{enabled:true}})
  rememberPersonalPort(first.file,4321);expect(JSON.parse(readFileSync(first.file,'utf8')).port).toBe(4321)
- const edited={...first.config,port:4567,model:'user-model'};writeFileSync(first.file,JSON.stringify(edited));const before=readFileSync(first.file,'utf8')
+ const edited={...first.config,port:4567,model:'user-model',sources:[{...first.config.sources[0],sandbox:'read-only'}]};writeFileSync(first.file,JSON.stringify(edited));const before=readFileSync(first.file,'utf8')
  expect(preparePersonalSetup(root).created).toBe(false);rememberPersonalPort(first.file,9999);expect(readFileSync(first.file,'utf8')).toBe(before)
 })
 it('refuses symlinked setup locations and configuration files',()=>{

@@ -1762,8 +1762,9 @@ export class Runtime {
           else permissionReceipt=receipt
         }else if(!fullAccess)permissionReceipt={tool:action.tool,state:action.phase,receipt:action.receipt}
       }
-      const decorateInput=(input:string)=>review||auxiliaryDecision||permissionReceipt||operationOutcome||fileReviewReceipt||replyPreferences
-        ?JSON.stringify({...JSON.parse(input),...(review?{resultReview:{ticketId:review.ticketId,originalRequest:trigger.text,reportedState:review.reportedState,
+      const publishedFiles=chatBinding&&messageId?this.chat.publishedReplyFiles(triggerId,new Set(pendingMessages.map(m=>m.ticketId))):[]
+      const decorateInput=(input:string)=>publishedFiles.length||review||auxiliaryDecision||permissionReceipt||operationOutcome||fileReviewReceipt||replyPreferences
+        ?JSON.stringify({...JSON.parse(input),...(publishedFiles.length?{publishedChatFiles:{files:publishedFiles,status:'Available for download in this Chat. The host has published the file cards.'}}:{}),...(review?{resultReview:{ticketId:review.ticketId,originalRequest:trigger.text,reportedState:review.reportedState,
           proposedQuestion:review.question,previousChecks:priorWorkerChecks(this,review.ticketId,review.assignmentId,triggerId),
           availableFiles:this.chat.retained.recentInputs(triggerId,review.ticketId)}}:{}),auxiliaryDecision,permissionReceipt,operationOutcome,fileReviewReceipt,replyPreferences}):input
       const replyReads:{tool:string;text:string}[]=[]

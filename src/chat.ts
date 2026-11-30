@@ -966,7 +966,7 @@ export class ChatSessions {
       const conversation=this.rows<Message>('chat-message','runId',prior.runId)
       context=conversation.filter(m=>m.conversationId===c.id&&m.sequence<user.sequence&&!this.host.memory.cleanup.blocked('chat-message',m.id,m)).map(m=>m.text).join('\n')
     }
-    const listing=this.retained.find(triggerId,{},true)
+    const listing=this.retained.find(triggerId,{},'pickup')
     const matches=choosePickup(listing.items,text,context)
     if(!listing.more&&matches.length===1){
       const match=matches[0]!
@@ -1251,6 +1251,12 @@ export class ChatSessions {
   private schedules(c:Conversation){
     const scopeId='@chat:'+stableDigest(c.owner)
     return this.host.proactive.chatSchedules(scopeId,c.id,c.nativeId??'chat:'+c.id,c.sourceId,c.actor)
+  }
+  publishedReplyFiles(triggerId:string,tickets:Set<string>){
+    const run=this.host.store.get<ChatRun>('chat-run',triggerId)
+    if(!run||!tickets.size)return []
+    return this.deliveries.list(run.conversationId).filter(f=>f.runId===triggerId&&f.ticketId&&tickets.has(f.ticketId))
+      .map(({id,name,size,ticketId})=>({id,name,size,ticketId}))
   }
   scheduledReceipts(triggerId:string){
     const run=this.host.store.get<ChatRun>('chat-run',triggerId),c=run&&this.host.store.get<Conversation>('chat-conversation',run.conversationId)

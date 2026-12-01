@@ -10,6 +10,12 @@ type Host=Pick<Runtime,'model'>&Partial<Pick<Runtime,'store'|'usage'>>
 interface DistillOptions {runtime:Host;source:ExecutionTraceSource;nlDescription:string;backendId?:string;model?:string;maxCompileRepairs?:number;signal?:AbortSignal}
 const candidateSchema=FlowDocumentSchema.pick({id:true,version:true,name:true,description:true,requirements:true,inputs:true,outputs:true,execution:true})
 type Candidate=z.infer<typeof candidateSchema>
+export function translateDataCommand(command:string):string|undefined{
+  const projection=/^jq\s+'\.([A-Za-z_]\w*)\[\]\.([A-Za-z_]\w*)'$/.exec(command.trim())
+  if(projection)return 'return inputs.data['+JSON.stringify(projection[1])+'].map(row => row['+JSON.stringify(projection[2])+'])'
+  const field=/^jq\s+'\.([A-Za-z_]\w*)'$/.exec(command.trim())
+  if(field)return 'return inputs.data['+JSON.stringify(field[1])+']'
+}
 function addGates(block:FlowBlock,doc:Candidate,trace:NormalizedTrialTrace,receipts:FlowDocument['fixtures']['samples'][number]['mockWriteReceipts'],remaining:Set<number>):FlowBlock{
   if(block.type==='tool'){
     const match=trace.steps.findIndex((s,i)=>remaining.has(i)&&s.name===block.toolName)
@@ -41,6 +47,10 @@ function addGates(block:FlowBlock,doc:Candidate,trace:NormalizedTrialTrace,recei
 export async function distillWorkflowFromTrial(options:DistillOptions){
   const {runtime,source,signal}=options
   const trace=await extractTrialTrace(runtime,source)
+  const translated=trace.steps.flatMap((step,index)=>{
+    const source=step.transpilableToQuickJS?translateDataCommand(String(step.args.command)):undefined
+    return source?[{index,source,inputKey:'data'}]:[]
+  })
   const schema=z.toJSONSchema(candidateSchema,{target:'draft-7',io:'input'})
   // Keep the provider response contract compact; the recursive grammar and
   // full local parser are independent of a provider's schema dialect limits.
@@ -56,7 +66,7 @@ export async function distillWorkflowFromTrial(options:DistillOptions){
     let candidate:unknown
     try{
       const result=await executeFlowLlmNode({model:runtime.model,backendId:options.backendId,modelName:options.model,instructions,
-        prompt:JSON.stringify({requirement:options.nlDescription,trace,grammar:schema,feedback}),
+        prompt:JSON.stringify({requirement:options.nlDescription,trace,translated,grammar:schema,feedback}),
         outputSchema:responseSchema,repairMaxAttempts:1,runContext:{cwd:process.cwd()},signal,onUsage:u=>runtime.usage?.record(callId,0,u)})
       runtime.usage?.finish(callId,'completed')
       candidate=result.output

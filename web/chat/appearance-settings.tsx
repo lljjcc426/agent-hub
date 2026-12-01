@@ -295,7 +295,9 @@ export function AppearanceSettings({ L }: { L: Labels }) {
   }
   return <div className="general-scroll roppo-ui appearance-page">
     <article className="general appearance-settings">
-      <h1>{L('Appearance', '外观')}</h1>
+      <header className="lg-settings-header">
+        <h1>{L('Appearance', '外观')}</h1>
+      </header>
       {skins.controls}
       <section className="appearance-section">
         <div className="appearance-visual-heading"><h2>{L('Visual style', '视觉风格')}</h2>{skins.resetButton}</div>

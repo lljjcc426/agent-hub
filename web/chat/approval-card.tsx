@@ -1,5 +1,5 @@
 import {Check, CircleHelp, FileText, ShieldCheck, X} from 'lucide-react'
-import {useId, useState, type ReactNode} from 'react'
+import {useEffect, useId, useRef, useState, type ReactNode} from 'react'
 import {Button, InputControl} from '../ui/controls.tsx'
 import type {Localize} from './composer-commands.tsx'
 
@@ -7,8 +7,8 @@ export type ApprovalResult = 'approved' | 'denied' | 'answered' | 'closed'
 
 export function ApprovalStatus({label, state}: {label: string; state?: ApprovalResult}) {
   const Icon = state === 'denied' ? X : state === 'approved' || state === 'answered' ? Check : undefined
-  return <span className="chat-approval-status" data-result={state}>
-    {Icon ? <Icon size={13} aria-hidden="true"/> : <i aria-hidden="true"/>}{label}
+  return <span className="chat-approval-status" data-result={state ?? 'pending'}>
+    {Icon ? <Icon size={12} strokeWidth={2.5} aria-hidden="true"/> : <i className="ah-approval-beacon" aria-hidden="true"/>}{label}
   </span>
 }
 
@@ -17,11 +17,29 @@ export function ApprovalFrame({kind, title, id, notice, status, result, children
   status: string; result?: ApprovalResult; children?: ReactNode; L: Localize
 }) {
   const label = useId()
+  const prevResult = useRef<ApprovalResult | undefined>(result)
+  const [shockwave, setShockwave] = useState(false)
+  useEffect(() => {
+    if (!prevResult.current && result && (result === 'approved' || result === 'answered')) {
+      setShockwave(true)
+      const timer = window.setTimeout(() => setShockwave(false), 850)
+      prevResult.current = result
+      return () => window.clearTimeout(timer)
+    }
+    prevResult.current = result
+  }, [result])
   const [Icon, category] = kind === 'permission' ? [ShieldCheck, L('Operation approval', '操作审批')] :
     kind === 'file' ? [FileText, L('File approval', '文件审批')] : [CircleHelp, L('Your decision', '请求确认')]
-  return <section className="roppo-ui chat-approval-card transcript-card" data-workflow-id={id} aria-labelledby={label}>
+  return <section
+    className="roppo-ui chat-approval-card transcript-card ah-workflow-card"
+    data-workflow-id={id}
+    data-kind={kind}
+    data-result={result ?? 'pending'}
+    data-shockwave={shockwave || undefined}
+    aria-labelledby={label}
+  >
     <header className="chat-approval-head">
-      <span><Icon size={15} aria-hidden="true"/>{category}</span>
+      <span className="ah-approval-cat"><Icon size={14} aria-hidden="true"/>{category}</span>
       <ApprovalStatus label={status} state={result}/>
     </header>
     <h3 id={label}>{title}</h3>

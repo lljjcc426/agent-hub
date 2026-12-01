@@ -78,7 +78,8 @@ import '../ui/components.css';
 import '../ui/agent-components.css';
 import '../ui/transitions.css';
 import './workflow.css';
-import { ChatMemberPicker, StudioRail, General } from "./studio-navigation.tsx";
+import { StudioRail, General } from "./studio-navigation.tsx";
+import { ChatFloatEndToolbar, ChatFloatStartToolbar } from "./chat-float-toolbar.tsx";
 import { SwitchView, switchView } from "../ui";
 import { SidebarSeparator } from "./sidebar-separator.tsx";
 import { usePanelPresence } from './panel-presence.ts';
@@ -130,6 +131,7 @@ import "./studio.css";
 import "./settings-design.css";
 import "./floating-chat.css";
 import "./transcript-cards.css";
+import "./liquid-glass-theme.css";
 import { WorkspaceSettings, workspaceGroups } from "./workspace-settings.tsx";
 
 type Snapshot = ReturnType<ChatSessions["view"]>;
@@ -948,23 +950,23 @@ function Chat(p: ChatProps) {
   const pageNames: Record<string, string> = {
     general: L("General", "通用"),
     attention: L("Needs my attention","待我处理"),
-    methods: L("Reminders and methods","提醒与方法"),
+    methods: L("Reminders & methods","提醒与方法"),
     "worker-templates": L("Worker templates","Worker 模板"),
     "execution-trace": L("Task progress","任务进度"),
     appearance: L("Appearance", "外观"),
     team: L("Agent team","Agent 团队"),
-    tasks: L("Activity", "运行记录"),
-    "tasks/active": L("Activity", "运行记录"),
-    "tasks/history": L("Activity", "运行记录"),
+    tasks: L("Activity log", "运行记录"),
+    "tasks/active": L("Activity log", "运行记录"),
+    "tasks/history": L("Activity log", "运行记录"),
     "tasks/statistics": L("Usage statistics", "使用统计"),
-    "advanced/memory": L("Memory","记忆"),
+    "advanced/memory": L("Memory & prefs","记忆与偏好"),
     "advanced/chat": L("Conversations and context", "对话与上下文"),
-    "advanced/configuration": L("Run settings","运行配置"),
-    workspace: L("Workspace settings","工作区设置"),
+    "advanced/configuration": L("Run & routing config","运行与决策配置"),
+    workspace: L("Workspace & system","工作区与环境"),
     "models/new": L("New model connection", "新建模型连接"),
     "connections/new": L("New entry", "新建接入"),
-    automations: L("Event automations", "事件自动化"),
-    execution: L("Model calls", "模型调用"),
+    automations: L("Automations", "自动化"),
+    execution: L("Activity log", "运行记录"),
     "execution/configuration": L("Agent team", "Agent 团队"),
     deployments: L("Deployments", "部署"),
     models: L("Model connections", "模型连接"),
@@ -972,9 +974,19 @@ function Chat(p: ChatProps) {
     integrations: L("Tools & MCP", "工具与 MCP"),
     connectors: L("Connectors", "连接器"),
     prompts: L("Behavior rules", "行为规则"),
-    advanced: L("Settings", "设置"),
-    usage: L("Usage guide", "使用指引"),
+    advanced: L("Workspace & system", "工作区与环境"),
+    usage: L("User guide", "使用指引"),
   };
+  const pageGroup =
+    ["general", "appearance", "advanced/memory", "advanced/chat"].includes(hash)
+      ? L("Experience & Preferences", "外观与体验")
+      : hash === "team" || hash.startsWith("team/") || hash.startsWith("execution/configuration") || ["worker-templates", "models", "models/new", "prompts", "advanced/configuration"].includes(hash)
+        ? L("Agents & Models", "智能体与模型")
+        : hash === "attention" || hash === "methods" || hash === "automations" || hash === "execution-trace" || hash.startsWith("execution-trace/")
+          ? L("Work & Automation", "工作与自动化")
+          : connectorsRoute || marketRoute || hash === "connections" || hash === "connections/new" || !!pluginId
+            ? L("Integrations", "连接与扩展")
+            : L("Observability & System", "观测与系统");
   const pageTitle =
     currentView?.label[lang] ?? workspacePage?.name ??
     (hash.startsWith("execution/configuration/") ? pageNames["execution/configuration"] : undefined) ??
@@ -1697,7 +1709,7 @@ function Chat(p: ChatProps) {
             tabIndex={-1}
             inert={configuring && narrow && menu}
           >
-            {configuring && (!connectorsRoute || narrow) ? <header className="chat-header">
+            {configuring ? <header className="chat-header">
               <button
                 className="icon-button mobile-menu"
                 ref={menuButton}
@@ -1708,12 +1720,13 @@ function Chat(p: ChatProps) {
               >
                 <Menu size={20} />
               </button>
-              {!connectorsRoute && <div className="studio-breadcrumb">
-                <span>{L("Settings","设置")}</span><ChevronRight size={14}/>
-                {workspacePage && <><a href="/configure#workspace">{L("Workspace settings","工作区设置")}</a><ChevronRight size={14}/></>}
-                {hash === "advanced/chat" && <><a href="/configure#general">{L("General", "通用")}</a><ChevronRight size={14}/></>}
+              <nav className="studio-breadcrumb" aria-label={L("Breadcrumb", "面包屑导航")}>
+                <a href="/configure#general">{L("Settings","设置")}</a><ChevronRight size={14} aria-hidden="true"/>
+                <span>{pageGroup}</span><ChevronRight size={14} aria-hidden="true"/>
+                {workspacePage && <><a href="/configure#workspace">{L("Workspace & system","工作区与环境")}</a><ChevronRight size={14} aria-hidden="true"/></>}
+                {hash === "advanced/chat" && <><a href="/configure#general">{L("General", "通用")}</a><ChevronRight size={14} aria-hidden="true"/></>}
                 <strong>{pageTitle}</strong>
-              </div>}
+              </nav>
             </header> : null}
             <SwitchView scope="page"><div className="workspace-page-stage" data-route={route}>
             {workspaceIndex && <WorkspaceSettings L={L}/>}
@@ -1747,39 +1760,31 @@ function Chat(p: ChatProps) {
               hidden={configuring}
             >
               <div className="conversation-lane" inert={!!bench && (panelOverlay||benchExpanded)}>
-                <div className="chat-float chat-float-start roppo-ui">
-                  <a href="/configure#general" className="icon-button" aria-label={L("Settings","设置")} title={L("Settings","设置")}><Settings size={19}/></a>
-                  {display === "agents" && <ChatMemberPicker L={L} participants={participants} selected={selected.id} select={readAgent}/>}
-                </div>
+                <ChatFloatStartToolbar
+                  L={L}
+                  display={display}
+                  participants={participants}
+                  selectedId={selected.id}
+                  onSelectAgent={readAgent}
+                />
                 <ChatCompanion visible={!configuring} actor={companionActor} event={handoff.event} onFinish={handoff.finish}
                   status={companionStatus(snapshot,L,{participantId:companionWorker,connected,sending,loading:loading&&!localMessages.length})} L={L}
                   offer={offer} openFile={item=>setFile(deliveryFile(item))}
                   dropDisabled={!companionReady||loadingAttachments||!ready?.ready||!!snapshot?.conversation.archived}
                   panelOpen={panel} onOpen={()=>showPanel(!panel)}/>
-                <div className="chat-float chat-float-end">
-                  <button ref={trayButton} type="button" className={'icon-button pending-trigger'+(trayVisible?' selected':'')}
-                    aria-label={L('Pending requests','待处理事项')+(pendingCards.length?' · '+pendingCards.length:'')}
-                    title={L('Pending requests','待处理事项')} aria-expanded={trayVisible} aria-controls="pending-tray" onClick={toggleTray}>
-                    <Inbox size={19}/>{pendingCards.length>0&&<span className="pending-badge" aria-hidden="true">{pendingCards.length>99?'99+':pendingCards.length}</span>}
-                  </button>
-                  <button ref={activityButton} type="button" className="icon-button"
-                    aria-label={L('Work activity','工作动态')} title={L('Work activity','工作动态')}
-                    aria-expanded={activityTrayVisible} aria-controls="activity-tray"
-                    onClick={()=>activityTrayVisible?closeActivityTray():openActivityTray(activityButton.current)}>
-                    <GitCommitHorizontal size={19} aria-hidden="true"/>
-                  </button>
-                  <button
-                    ref={teamButton}
-                    className={"icon-button" + (bench ? " selected" : "")}
-                    onClick={() => bench?closeBench():openBench()}
-                    aria-label={L("Workspace panel", "工作区面板")}
-                    title={L("Workspace panel", "工作区面板")}
-                    aria-expanded={!!bench}
-                    aria-controls="chat-workbench"
-                  >
-                    <PanelRight size={19} />
-                  </button>
-                </div>
+                <ChatFloatEndToolbar
+                  L={L}
+                  trayButtonRef={trayButton}
+                  activityButtonRef={activityButton}
+                  workbenchButtonRef={teamButton}
+                  trayVisible={trayVisible}
+                  activityTrayVisible={activityTrayVisible}
+                  workbenchOpen={!!bench}
+                  pendingCount={pendingCards.length}
+                  onToggleTray={toggleTray}
+                  onToggleActivity={()=>activityTrayVisible?closeActivityTray():openActivityTray(activityButton.current)}
+                  onToggleWorkbench={() => bench?closeBench():openBench()}
+                />
                 {displayedTray&&<div ref={trayPresence.ref} className="tray-presence" data-closing={trayPresence.closing||undefined}
                   inert={trayPresence.closing} aria-hidden={trayPresence.closing||undefined}>
                   <button type="button" className="pending-backdrop" tabIndex={-1} aria-label={L('Close pending panel','关闭待处理面板')} onClick={closeTray}/>

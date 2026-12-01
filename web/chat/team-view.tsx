@@ -16,6 +16,7 @@ import { DeliveryFileCard } from '../ui/delivery-files.tsx'
 import { TaskActivityList } from './task-activity-list.tsx'
 import { AgentAvatar, teamName } from './agent-avatar.tsx'
 import { RoppoCharacter } from './roppo-character.tsx'
+import { RoppoTaskTreePanel } from './roppo-task-tree.tsx'
 import { taskActivities, type TaskActivity } from '../../src/chat-task-activity.ts'
 import type { TeamTab } from './chat-panel-state.ts'
 
@@ -161,6 +162,15 @@ export function TeamOverview({
         {tab === 'activity' ? (
           <>
             {cards && <div className="roppo-ui team-card-stack">{cards}</div>}
+            <RoppoTaskTreePanel
+              routerLabel={routerLabel}
+              participants={participants}
+              activities={activities}
+              L={L}
+              onSelectAgent={select}
+              onOpenTask={openTask}
+              compact
+            />
             <h3>{L('Tasks', '任务动态')}</h3>
             {activities.length ? (
               <TaskActivityList activities={activities} lang={lang} L={L} onAgent={select}

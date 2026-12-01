@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { ArchiveRestore, Code2, Ellipsis } from 'lucide-react';
 import { workerPoolDefault } from '../../src/execution-limits.ts';
-import { AgentAvatar, CheckField, InputControl, Popover, SelectField } from '../ui';
+import { AgentAvatar, CheckField, ChoiceGroup, InputControl, Popover, SelectField } from '../ui';
 import { DecisionConfiguration } from './decision-configuration.tsx';
 import { effortLabel, useModelCapabilities } from './model-capabilities.ts';
 import type { RouterMode, SettingsLabels, StructuredSettings } from './structured-settings.ts';
@@ -14,15 +14,20 @@ function LimitControl({ id, label, defaultLabel, value, buffer, start, unit, err
   const [manual, setManual] = useState(false);
   const custom = manual || value !== undefined || buffer !== undefined;
   return (
-    <div>
-      <SelectField id={id} value={custom ? 'custom' : 'inherit'} disabled={disabled} onChange={event => {
-        const enabled = event.target.value === 'custom';
-        setManual(enabled);
-        change(enabled ? String(start) : undefined);
-      }}>
-        <option value="inherit">{defaultLabel}</option>
-        <option value="custom">{L('Set manually', '手动设置')}</option>
-      </SelectField>
+    <div className="run-config-limit-box">
+      <ChoiceGroup
+        label={label}
+        value={custom ? 'custom' : 'inherit'}
+        onChange={next => {
+          const enabled = next === 'custom';
+          setManual(enabled);
+          change(enabled ? String(start) : undefined);
+        }}
+        choices={[
+          { value: 'inherit', label: defaultLabel, disabled },
+          { value: 'custom', label: L('Set manually', '手动设置'), disabled },
+        ]}
+      />
       <div className="run-config-reveal" data-open={custom} inert={!custom} aria-hidden={!custom}>
         <div>
           <div className="run-config-limit-entry">
@@ -120,13 +125,15 @@ export function RuntimeConfiguration({ settings, blocked, L }: {
         <div className="run-config-panel">
           <div className="run-config-row">
             <div className="run-config-label">
-              <label htmlFor={prefix + '-router'}>{L('How Router works', 'Router 工作方式')}</label>
+              <span>{L('How Router works', 'Router 工作方式')}</span>
               <p id={prefix + '-router-help'}>{modes.find(choice => choice.value === settings.routerMode)?.description}</p>
             </div>
-            <SelectField id={prefix + '-router'} aria-describedby={prefix + '-router-help'} value={settings.routerMode} disabled={disabled}
-              onChange={event => settings.setRouterMode(event.target.value as RouterMode)}>
-              {modes.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-            </SelectField>
+            <ChoiceGroup
+              label={L('How Router works', 'Router 工作方式')}
+              value={settings.routerMode}
+              onChange={mode => settings.setRouterMode(mode)}
+              choices={modes.map(choice => ({ value: choice.value, label: choice.label, disabled }))}
+            />
           </div>
           <div className="run-config-row">
             <label htmlFor={prefix + '-workers'}>{L('Worker limit', '执行者数量上限')}</label>

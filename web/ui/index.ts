@@ -4,6 +4,7 @@ import './transitions.css'
 import './agent-components.css'
 
 export * from './controls.tsx'
+export { ComboboxField, type ComboboxFieldProps } from './combobox.tsx'
 export * from './layout.tsx'
 export * from './work.tsx'
 export { DeliveryFileCard, DeliveryFileViewer, type DeliveryFile } from './delivery-files.tsx'

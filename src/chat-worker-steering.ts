@@ -18,10 +18,12 @@ export interface ChatWorkerReceipt extends ChatWorkerTarget {
   submittedAt?:number
   noticeReadAt?:number
   readAt?:number
+  claimContextDigest?:string
+  reportAttemptId?:string
   reportEventId?:string
   appliedEventId?:string
 }
-interface Turn {attempt:WorkerAttempt;control:NativeControl;workerId:string;closed:AbortSignal}
+interface Turn {attempt:WorkerAttempt;control:NativeControl;workerId:string;closed:AbortSignal;threadId?:string}
 export const missedChatWorkerInput={status:'worker_input_missed',next:'The selected turn never claimed the clarification. Handle the current user message here. For a new deliverable assign under the current authority. Do not resend to or reopen the old task.'} as const
 const received=(ticketId:string)=>({status:'worker_input_read',ticketId,next:'The active Worker retrieved the clarification. Actual use is reported separately in its result.'} as const)
 
@@ -31,9 +33,9 @@ export class ChatWorkerSteering {
   private pending=new Map<string,Promise<typeof missedChatWorkerInput|ReturnType<typeof received>>>()
   constructor(private host:Runtime){}
 
-  activate(attempt:WorkerAttempt,control:NativeControl,workerId:string,closed:AbortSignal){
+  activate(attempt:WorkerAttempt,control:NativeControl,workerId:string,closed:AbortSignal,threadId:string|undefined){
     if(closed.aborted)return
-    const turn={attempt,control,workerId,closed}
+    const turn={attempt,control,workerId,closed,threadId}
     this.turns.set(attempt.ticketId,turn)
     closed.addEventListener('abort',()=>{
       if(this.turns.get(attempt.ticketId)===turn)this.turns.delete(attempt.ticketId)
@@ -50,7 +52,7 @@ export class ChatWorkerSteering {
     for(const claim of this.claims.values())claim.revalidate()
   }
 
-  private authorized(run:ChatRun,turn:Turn){
+  private authorized(run:ChatRun,turn:Pick<Turn,'attempt'|'workerId'>&{closed?:AbortSignal}){
     const {host}=this,{store}=host,{attempt}=turn
     const trigger=store.triggers.get(run.id),message=store.get<ChatMessage>('chat-message','user:'+run.id)
     const c=store.get<ChatConversation>('chat-conversation',run.conversationId)
@@ -63,8 +65,8 @@ export class ChatWorkerSteering {
       !host.chat.currentPermissionEpoch(c.owner,parent.permissionEpoch)||!host.chat.currentPermissionEpoch(c.owner,run.permissionEpoch)||
       !ticket||ticket.ended||ticket.attention||runningAssignment(ticket)?.id!==attempt.assignmentId||
       worker?.phase!=='running'||worker.assignmentId!==attempt.assignmentId||worker.workerId!==turn.workerId||
-      turn.closed.aborted||!isCurrent(host,attempt)||store.get('router-cancelled',run.id)||
-      host.memory.cleanup.blocked('chat-message',message.id,message))return
+      turn.closed?.aborted||!isCurrent(host,attempt)||store.get('router-cancelled',run.id)||
+      host.memory.cleanup.blocked('chat-message',message.id,message)||host.memory.cleanup.blocked('chat-run',run.id,run))return
     const origin=store.triggers.get(ticket.origin.triggerId)
     if(origin?.meta.delegatedBy!=='router'||origin.channel?.address.routerInbox!==c.discussion||
       !origin.threads.every(ref=>ref.source===origin.source&&ref.id===origin.channel!.thread))return
@@ -80,8 +82,18 @@ export class ChatWorkerSteering {
         host.routerIngress.authority(trigger.id,c.discussion).strength!=='explicit')return
       host.routerIngress.authority(parent.id,c.discussion)
       if(scoped){host.scopes.checkTask(ticket.id,scoped,true);host.scopes.checkTaskEntry(host.scopes.ownership(ticket.id)!,scoped.route.entryId,'request')}
-      return {trigger,scoped,ticket,origin}
+      return {trigger,scoped,ticket,origin,worker,chat:c,parentId:parent.id,permissionEpoch:run.permissionEpoch??0}
     }catch{return}
+  }
+  // A native session can continue across host activations, including after a shell approval.
+  // Goal progress alone may advance while the authorization basis stays the same.
+  private claimContext(auth:NonNullable<ReturnType<ChatWorkerSteering['authorized']>>,attempt:WorkerAttempt,threadId:string|undefined){
+    const {worker,chat,scoped,trigger}=auth
+    if(!threadId||threadId!==worker.threadId||!worker.backendId)return
+    const {goalRevision:_,...basis}=attempt.basis
+    return stableDigest({basis,backend:worker.backendId,threadId,workerId:worker.workerId,chat:chat.id,owner:chat.owner,
+      parent:auth.parentId,permissionEpoch:auth.permissionEpoch,input:trigger.id,actor:trigger.actor,source:trigger.source,
+      text:trigger.text,scope:scoped?.route.scopeId,entry:scoped?.route.entryId})
   }
   // Capture the eligible assignment identities when the message arrives, before its Router job runs.
   capture(run:ChatRun){
@@ -125,7 +137,8 @@ export class ChatWorkerSteering {
         allowNewTaskInputs(store,ticket.id,ticket.inputs.map(i=>i.id))
         host.engine.inputsDelivered(ticket.id,turn.attempt.assignmentId,[input.id])
         host.engine.inputsRead(ticket.id,[input.id])
-        store.put('chat-run',runId,{...latest,workerReceipt:{...receipt,state:'read',readAt:Date.now()}})
+        store.put('chat-run',runId,{...latest,workerReceipt:{...receipt,state:'read',readAt:Date.now(),
+          claimContextDigest:this.claimContext(current,turn.attempt,turn.threadId)}})
         return {inputId:runId,text:trigger.text}
       }
       store.put('chat-run',runId,{...latest,workerReceipt:{...receipt,state:'missed'}})
@@ -207,16 +220,31 @@ export class ChatWorkerSteering {
     return result
   }
 
-  recordReport(appliedIds:readonly string[],event:WorkerEventReceipt){
+  recordReport(appliedIds:readonly string[],event:WorkerEventReceipt,threadId:string){
     const store=this.host.store,ticket=store.tickets.get(event.ticketId)
-    if(!ticket)return
+    if(!ticket||event.source!=='host_worker_report'||event.disposition!=='applied')return
     const applied=new Set(appliedIds)
-    for(const input of ticket.inputs){
+    for(const input of taskView(store,ticket).inputs){
       if(input.kind!=='trigger'||input.deliveredTo!==event.assignmentId||!input.readAt||!input.triggerId.startsWith('chat-clarification:'))continue
-      const id=store.triggers.get(input.triggerId)?.meta.parentTrigger
+      const internal=store.triggers.get(input.triggerId),id=internal?.meta.parentTrigger
       const run=typeof id==='string'?store.get<ChatRun>('chat-run',id):undefined,receipt=run?.workerReceipt
-      if(!run||receipt?.state!=='read'||receipt.attemptId!==event.attemptId||receipt.ticketId!==event.ticketId)continue
-      store.put('chat-run',run.id,{...run,workerReceipt:{...receipt,reportEventId:event.id,...(applied.has(run.id)?{appliedEventId:event.id}:{})}})
+      if(!run||!internal||receipt?.state!=='read'||receipt.appliedEventId||receipt.ticketId!==event.ticketId||
+        receipt.assignmentId!==event.assignmentId||input.triggerId!=='chat-clarification:'+stableDigest([run.id,receipt.attemptId])||
+        store.historyFence.current().triggers.has(internal.id)||this.host.memory.cleanup.blocked('trigger',internal.id,internal))continue
+      const reported=applied.has(run.id)
+      if(receipt.attemptId!==event.attemptId){
+        if(!reported||!receipt.claimContextDigest||!event.nativeTurnDigest)continue
+        const claimed=store.get<WorkerAttempt>('async-worker-attempt',receipt.attemptId)
+        if(!claimed||this.host.memory.cleanup.blocked('async-worker-attempt',claimed.id,claimed)||
+          store.get('async-worker-revoked',claimed.id)||store.get('async-worker-paused',claimed.id))continue
+      }
+      if(reported&&receipt.claimContextDigest){
+        const attempt=store.get<WorkerAttempt>('async-worker-attempt',event.attemptId)
+        const auth=attempt&&this.authorized(run,{attempt,workerId:receipt.workerId})
+        if(!auth||internal.text!==auth.trigger.text||this.claimContext(auth,attempt,threadId)!==receipt.claimContextDigest)continue
+      }
+      store.put('chat-run',run.id,{...run,workerReceipt:{...receipt,reportAttemptId:event.attemptId,reportEventId:event.id,
+        ...(reported?{appliedEventId:event.id}:{})}})
     }
   }
 }

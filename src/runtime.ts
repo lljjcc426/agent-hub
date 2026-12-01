@@ -2413,6 +2413,7 @@ export class Runtime {
     const controller = new AbortController()
     this.controllers.set(ticket.id, controller)
     const steerLifetime=new AbortController()
+    let observedWorkerThread:string|undefined
     const live:LiveInputs={context:context?.manifest,assignmentId,inputs,offered:new Set(),accepting:true,retryAt:0,failures:0}
     this.liveInputs.set(ticket.id,live)
     const run: Run = { ...saved, ticketId: ticket.id, assignmentId, cwd: saved?.cwd ?? source.cwd, phase: 'starting',error:undefined,failure:undefined,...(dispatch?{workerId:dispatch.profile.id,interactiveReserve:dispatch.reserve}:{}) }
@@ -2613,7 +2614,7 @@ export class Runtime {
           return this.approvals.request(ticket.id,request,this.chat.approvalOrigin(ticket.id),actor?.mode==='full')
         },
         onActive:control=>{if(!currentWorkerAttempt(this,attempt))return;this.controls.set(ticket.id,control);this.controlRevisions.set(ticket.id,promptRevision);live.control=control;live.offered.clear();live.retryAt=0
-          if(allowsChatSteering&&run.workerId&&(control.supportsSteering??this.model.describe?.(run.threadId)?.steering)!==false)this.chatSteering.activate(attempt,control,run.workerId,AbortSignal.any([controller.signal,steerLifetime.signal]))
+          if(allowsChatSteering&&run.workerId&&(control.supportsSteering??this.model.describe?.(run.threadId)?.steering)!==false)this.chatSteering.activate(attempt,control,run.workerId,AbortSignal.any([controller.signal,steerLifetime.signal]),observedWorkerThread)
         },
         onProgress:event=>{
           // Liveness belongs to each genuine callback, not the deduplicated envelope.
@@ -2621,7 +2622,7 @@ export class Runtime {
           observeWorkerEvent(this,attempt,{kind:'progress',payload:event},()=>{
           if(event==='thread/waitingForWriter'){run.waitingForWriter=true;persist()}
         })},
-        onThread: id => { if(phaseInput&&inputAccepted)delete run.rebuild;delete run.error;run.toolsVersion=5;run.toolsDigest=toolsDigest; run.waitingForWriter=false; run.threadId = id; persist() },
+        onThread: id => { observedWorkerThread=id; if(phaseInput&&inputAccepted)delete run.rebuild;delete run.error;run.toolsVersion=5;run.toolsDigest=toolsDigest; run.waitingForWriter=false; run.threadId = id; persist() },
         onModel:model=>{run.model=model;persist()},
         onTurn: id => { if(!currentWorkerAttempt(this,attempt))return;turnStarted=true;run.turnId = id; run.phase = 'running'; this.store.put('prompt-use',id,{ticketId:ticket.id,threadId:run.threadId,revision:promptRevision,digest:digest(instructions),at:Date.now()});persist() },
       }
@@ -2769,7 +2770,7 @@ export class Runtime {
       const background=!handoff&&this.work.active(ticket.id,assignmentId).length>0
       if(background)this.work.turnEnded(ticket.id,assignmentId)
       observeWorkerEvent(this,attempt,{kind:['blocked','failed'].includes(output.state)?'blocked':'result',payload:result.text,nativeTurnId:result.turnId},receipt=>{
-        if(allowsChatSteering)this.chatSteering.recordReport(chatOutput?.appliedChatInputs??[],receipt)
+        if(allowsChatSteering)this.chatSteering.recordReport(chatOutput?.appliedChatInputs??[],receipt,result.threadId)
         if((opinion||relinquished)&&assignmentGoal){
           const fresh=this.goals.get(assignmentGoal.id)!,target=fresh.nodes!.find(n=>n.ticketId===ticket.id)!
           if(opinion)target.opinion=opinion

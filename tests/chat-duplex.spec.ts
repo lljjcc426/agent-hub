@@ -1145,6 +1145,95 @@ it.each(['applied','read only','ended','reassigned','ends during delivery','ende
   }
 })
 
+it.each(['approved write','already applied','new thread','new backend','other Worker','revoked claim','permission changed','other conversation',
+  'quarantined input','changed mandate','other assignment','missed claim','legacy receipt','unreported ID'] as const)(
+ 'reconciles a claimed clarification across Worker activations (%s)',async scenario=>{
+  const resume=gate(),text='Use the exact wording from the second sample.'
+  let ticketId='',inputId='',activations=0
+  const f=fixture(async r=>{
+    const data=JSON.parse(r.input)
+    if(r.role==='worker'){
+      ++activations
+      r.onBackend?.(scenario==='new backend'&&activations===3?'replacement':'codex')
+      if(activations===1){
+        r.onActive?.({interrupt:async()=>{},steer:async(value,ack)=>{
+          ack?.()
+          const claimed=await r.onTool!('superagent_read',{resource:JSON.parse(value).resource},'claim')
+          expect(claimed.success).toBe(true)
+          inputId=JSON.parse(claimed.contentItems[0]!.text!).inputId
+        }})
+        await resume.wait
+      }
+      if(activations===2&&scenario==='approved write')await r.onTool!('superagent_shell',{
+        command:'printf checked > checked.txt',access:'write',requestId:'checked',pendingNotice:'Approve writing checked.txt.'
+      },'write')
+      const ready=activations===3,reported=scenario==='already applied'?activations===1:ready
+      return {state:ready?'ready':'waiting',summary:ready?'Finished':'Sampling',reply:ready?'Finished.':'',question:null,handbacks:[],
+        appliedChatInputs:reported?[scenario==='unreported ID'?'another-input':inputId]:[]}
+    }
+    if(data.trigger?.text==='Sample twice'){
+      const result=await r.onTool!('worker_manage',{action:'assign',id:'research',text:'Sample twice and document it',requestId:'sample',revision:0},'assign')
+      ticketId=JSON.parse(result.contentItems[0]!.text!).ticketId
+    }
+    if(data.trigger?.text===text)await r.onTool!('worker_manage',{action:'send',ticketId,text,requestId:'send',revision:0},'send')
+    return data.resultReview?{decision:'answer',nextStep:'',reply:'Reviewed.'}:{reply:'Recorded.'}
+  },true,scenario==='approved write',scenario==='approved write')
+  const {store}=f.h
+  const events=()=>store.list<WorkerEventReceipt>('async-worker-event').filter(e=>e.kind==='result')
+  const source=f.send('Sample twice')
+  try{
+    await settle(f.h,()=>activations===1&&!!store.get('router-result','router:'+source.runId))
+    const sent=f.send(text)
+    await settle(f.h,()=>inputId===sent.runId&&!!store.get('router-result','router:'+sent.runId))
+  }finally{resume.release()}
+  await settle(f.h,()=>events().length===1)
+  const read=store.get<any>('chat-run',inputId),first=read.workerReceipt
+  expect(first).toMatchObject({state:'read',claimContextDigest:expect.stringMatching(/^[a-f0-9]{64}$/),
+    reportAttemptId:first.attemptId,reportEventId:events()[0]!.id})
+  f.h.engine.note(ticketId,'The scheduled second sample is ready')
+  await settle(f.h,()=>events().length===2)
+  expect(store.get<any>('chat-run',inputId).workerReceipt).toEqual(first)
+  if(scenario==='approved write'){
+    const permission=f.h.permissions.forChat(f.c.id)[0]!
+    f.h.chat.answerApproval(f.c.id,'local-operator',permission.id,'accept')
+  }else{
+    if(scenario==='new thread')store.put('run',ticketId,{...store.get<any>('run',ticketId),threadId:randomUUID()})
+    if(scenario==='revoked claim')store.put('async-worker-revoked',first.attemptId,{reason:'revoked'})
+    if(scenario==='missed claim')store.put('chat-run',inputId,{...read,workerReceipt:{...first,state:'missed'}})
+    if(scenario==='legacy receipt')store.put('chat-run',inputId,{...read,workerReceipt:{...first,claimContextDigest:undefined}})
+    if(scenario==='other Worker')store.put('chat-run',inputId,{...read,workerReceipt:{...first,workerId:'other'}})
+    if(scenario==='other assignment')store.put('chat-run',inputId,{...read,workerReceipt:{...first,assignmentId:'other'}})
+    if(scenario==='permission changed')store.put('chat-run',inputId,{...read,permissionEpoch:123})
+    if(scenario==='other conversation')store.put('chat-run',inputId,{...read,conversationId:f.h.chat.create('local-operator').id})
+    if(scenario==='changed mandate'){
+      const task=store.tickets.get(ticketId)!
+      store.tickets.save({...task,mandate:{...task.mandate,scope:'A new mandate'}})
+    }
+    f.h.engine.note(ticketId,'Document the final result')
+    if(scenario==='quarantined input'){
+      const task=store.tickets.get(ticketId)!
+      store.put('task-continuation',ticketId,{ticketId,triggerId:source.runId,discussion:store.get<any>('chat-conversation',f.c.id).discussion,text:task.mandate.scope,
+        inputIds:task.inputs.filter(i=>i.kind!=='trigger'||!i.triggerId.startsWith('chat-clarification:')).map(i=>i.id),
+        priorAssignments:[],priorReports:[],priorJobs:[],priorMessages:[],priorToolCalls:[],workspaceReviewed:true,at:Date.now()})
+    }
+  }
+  await settle(f.h,()=>events().length===3)
+  const last=events().find(e=>e.attemptId===store.get<any>('async-worker-current',ticketId).attemptId)!
+  expect(last).toMatchObject({ticketId,assignmentId:first.assignmentId,disposition:'applied'})
+  expect(last.attemptId).not.toBe(first.attemptId)
+  const final=store.get<any>('chat-run',inputId).workerReceipt
+  if(scenario==='approved write'){
+    expect(readFileSync(join(f.root,'checked.txt'),'utf8')).toBe('checked')
+    expect(final).toMatchObject({attemptId:first.attemptId,readAt:first.readAt,reportAttemptId:last.attemptId,reportEventId:last.id,appliedEventId:last.id})
+  }else if(scenario==='already applied'){
+    expect(final).toEqual(first)
+    expect(first.appliedEventId).toBe(first.reportEventId)
+  }else{
+    expect(final.appliedEventId).toBeUndefined()
+    expect(final.reportEventId).toBe(first.reportEventId)
+  }
+})
+
 it('binds a manual write approval to its actual shell job in independent goal evidence',async()=>{
  const request='Build and verify the approved file',command="printf '%s' tested > approved.txt"
  let ran=false,ledger:any

@@ -106,6 +106,8 @@ import {heldArtifactReads,reconcileArtifactReads} from './artifact-read-recovery
 import {reconcileBackendReceipts} from './backend-receipt-recovery.ts'
 import {WorkflowActions} from './workflow-actions.ts'
 import {FlowEngine} from './flow-engine.ts'
+import {executeFlowTool,flowSpecs} from './flow-tools.ts'
+import {buildScopedFlow} from './flow-triggers.ts'
 import {SavedSkills,skillSpecs} from './saved-skills.ts'
 import {turnContext,withTurnContext} from './turn-context.ts'
 import {RouterProactive,proactiveSpecs,type Intervention} from './router-proactive.ts'
@@ -965,7 +967,7 @@ export class Runtime {
     if(item.agentId)this.store.put('agent-input',item.id,{agentId:item.agentId,...message,read:false})
     else {const prior=this.store.tickets.get(item.ticketId)?.inputs.map(i=>i.id)??[];this.engine.note(item.ticketId,JSON.stringify(message));allowNewTaskInputs(this.store,item.ticketId,prior)}
   }
-  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
+  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs,...flowSpecs]}
   availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean}={}){
     return workerSpecs.filter(s=>(this.config.work.sandboxDriver!=='disabled'||s.name!=='superagent_shell')&&
       (s.name!=='superagent_artifact'||localOutputs||this.delegation.enabled)&&
@@ -1484,7 +1486,7 @@ export class Runtime {
     const replyPreferences = browserOwner ? chatReplyPreferences(this.store,browserOwner) : undefined
     const tools=(followups?followupSpecs:[...(candidates?candidateSpecs:[]),...managementSpecs,routerReadSpec,...artifactTools,
       ...(chatBinding?[chatReactionSpec,decisionTool,chatSendImagesTool]:[]),...(this.config.execution.teamTargets?.length?teamSpecs:[]),
-      ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]:[])])
+      ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs,...flowSpecs]:[])])
       .map(fullAccess?withoutPendingNotice:withPendingNotice)
     const allowedTools=new Set(tools.map(tool=>tool.name))
     const backendIdentity=stableDigest([profile??this.config.execution.router,chatBinding,this.config.execution.roles.router??this.config.execution.backend,
@@ -1673,6 +1675,11 @@ export class Runtime {
               return result?.kind==='image'?{success:true,contentItems:[{type:'inputImage',imageUrl:'data:'+result.mimeType+';base64,'+result.data}]}:{success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
             }
             if(name==='router_skill'&&scoped)return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(this.skills.readTool(args,scoped))}]}
+            if(scoped&&flowSpecs.some(spec=>spec.name===name)){
+              const scopeId=scoped.route.scopeId
+              const result=await executeFlowTool(this.flows,{scopeId,build:r=>buildScopedFlow(this,scopeId,r)},name,args)
+              return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
+            }
             if(name==='router_goal'&&scoped){
               const action=(args as {action?:string})?.action
               const result=this.store.atomic(()=>{

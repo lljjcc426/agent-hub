@@ -77,7 +77,7 @@ export class FlowPortability{
       return {flowId:doc.id,bindingState:'unbound' as const}
     })
   }
-  async bindFlow(id:string,bindings:LocalBindings,requestId:string){
+  async bindFlow(id:string,bindings:LocalBindings,requestId:string,scopeId?:string){
     const doc=this.host.flows.getFlow(id)
     const {suggestions}=await this.previewImport(JSON.stringify(doc))
     const exact=(actual:object,expected:object)=>Object.keys(actual).sort().join('|')===Object.keys(expected).sort().join('|')
@@ -88,9 +88,9 @@ export class FlowPortability{
     }
     for(const [key,binding] of Object.entries(bindings.toolBindings))if(!suggestions.tools[key]?.includes(binding.connection))throw Error('Unavailable tool slot '+key)
     for(const [key,id] of Object.entries(bindings.connectorBindings))if(!suggestions.connectors[key]?.includes(id))throw Error('Unavailable connector slot '+key)
-    return this.command(requestId,['bind',id,computeFlowExecutionDigest(doc),bindings],()=>{
+    return this.command(requestId,['bind',id,computeFlowExecutionDigest(doc),bindings,scopeId??null],()=>{
       if(stableDigest(this.host.flows.getFlow(id))!==stableDigest(doc))throw Error('Flow changed while binding')
-      this.host.store.put('flow-binding',id,{...bindings,state:'active',digest:computeFlowExecutionDigest(doc)})
+      this.host.store.put('flow-binding',id,{...bindings,state:'active',scopeId,digest:computeFlowExecutionDigest(doc)})
       return {flowId:id,bindingState:'active' as const}
     })
   }

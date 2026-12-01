@@ -3,6 +3,7 @@ import {TerminalPairing,pairingPage} from './terminal/pairing.ts'
 import {projectRoot,projectSource} from './terminal/project.ts'
 import {terminalTask} from './terminal/tasks.ts'
 import {CapabilityLibrary} from './capability-library.ts'
+import {flowHttp,FlowCompileError} from './flow-triggers.ts'
 import {ModelCapabilityCatalog} from './model-capabilities.ts'
 import {workerProfiles} from './worker-pool.ts'
 import {cliMcpPreview} from './cli-mcp-profile.ts'
@@ -391,6 +392,16 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         send(res,200,result);return
       }
       send(res,405,{code:'method_not_allowed'});return
+    }
+    if(path==='/api/flows'||path.startsWith('/api/flows/')){
+      requireCurrentOperator(req)
+      try{send(res,200,await flowHttp(runtime,req.method??'',path,req.method==='POST'?await operatorBody(req):undefined))}
+      catch(e){
+        if(e instanceof FlowCompileError)send(res,400,{code:e.message,diagnostics:e.diagnostics})
+        else if(e instanceof Error && e.message==='binding_required')send(res,403,{code:e.message})
+        else throw e
+      }
+      return
     }
     if(path==='/api/worker-templates'||path.startsWith('/api/worker-templates/')){
       requireCurrentOperator(req)

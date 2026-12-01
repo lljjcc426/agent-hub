@@ -1,0 +1,25 @@
+import {it,expect} from 'vitest'
+import {executeFlowTool,flowSpecs} from '../src/flow-tools.ts'
+import {FlowEngine} from '../src/flow-engine.ts'
+import {sealFlowDocument} from '../src/flow-contract.ts'
+import {Store} from '../src/store.ts'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+it('scopes discovery and execution using caller identity supplied by the host',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'flow-tools-')),store=new Store(join(dir,'db'))
+  try{
+    const flows=new FlowEngine({store})
+    const doc=sealFlowDocument({apiVersion:1,format:'roppo-workflow',id:'calc',version:'1.0.0',name:'Calculate',description:'',
+      inputs:{type:'object',required:['n'],properties:{n:{type:'integer'}}},outputs:{type:'integer'},
+      requirements:{modelSlots:{},toolSlots:{},connectorSlots:{}},fixtures:{samples:[]},execution:{
+        limits:{maxWallMs:1000,maxToolCalls:0,maxTotalIterations:1},root:{type:'code',id:'sum',source:'return inputs.n+1',
+          inputBindings:{n:{$ref:'$.inputs.n'}},usesTools:[],outputSchema:{type:'integer'}}}},true)
+    await flows.saveFlow(doc)
+    store.put('flow-binding',doc.id,{scopeId:'team-a',digest:doc.executionDigest,state:'active',toolBindings:{},modelBindings:{}})
+    expect(flowSpecs.map(s=>s.name)).toEqual(['flow_list','flow_build','flow_run','flow_inspect'])
+    expect(await executeFlowTool(flows,{scopeId:'team-b'},'flow_list',{})).toEqual([])
+    await expect(executeFlowTool(flows,{scopeId:'team-b'},'flow_run',{flowId:doc.id,inputs:{n:4}})).rejects.toThrow(/available/i)
+    expect(await executeFlowTool(flows,{scopeId:'team-a'},'flow_run',{flowId:doc.id,inputs:{n:4}})).toMatchObject({state:'passed',output:5})
+  }finally{store.close();rmSync(dir,{recursive:true,force:true})}
+})

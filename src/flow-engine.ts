@@ -15,7 +15,7 @@ type Host=Pick<Runtime,'store'> & Partial<Pick<Runtime,'model'|'activity'|'usage
 type RunMode='live'|'fixture'|'debug_step'|'shadow'
 type RunState='running'|'waiting_approval'|'paused'|'failed'|'passed'|'cancelled'|'uncertain'
 export interface FlowBindings {
-  state:'active'|'unbound'; digest:string
+  state:'active'|'unbound'; digest:string;scopeId?:string
   modelBindings:Record<string,{backendId:string;model?:string}>
   toolBindings:Record<string,{connection:string}>
 }
@@ -55,6 +55,11 @@ export class FlowEngine {
   getRun(id:string){const run=this.host.store.get<FlowRun>('flow-run',id);if(!run)throw Error('Unknown flow run');return run}
   getFlow(id:string){const doc=this.host.store.get<FlowDocument>('flow-definition',id);if(!doc)throw Error('Unknown flow');return doc}
   listFlows(){return this.host.store.list<FlowDocument>('flow-definition')}
+  activeFlows(scopeId:string){return this.listFlows().filter(doc=>{
+    const binding=this.host.store.get<FlowBindings>('flow-binding',doc.id)
+    return binding?.state==='active'&&binding.scopeId===scopeId&&binding.digest===computeFlowExecutionDigest(doc)
+  })}
+  runsFor(id:string){return this.host.store.list<FlowRun>('flow-run').filter(r=>r.flowId===id)}
   async saveFlow(document:FlowDocument){
     const doc=readFlowDocument(JSON.stringify(document)),result=await compileFlowDocument(doc)
     if(!result.ok)throw Error(JSON.stringify(result.diagnostics))

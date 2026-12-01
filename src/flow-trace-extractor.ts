@@ -14,8 +14,8 @@ export interface TrialTraceProvider{
   canExtract(source:ExecutionTraceSource):boolean
   extract(host:TraceHost,source:ExecutionTraceSource):Promise<TrialTrace>
 }
-const providers=new WeakMap<TraceHost,Set<TrialTraceProvider>>()
-export function registerTraceProvider(host:TraceHost,provider:TrialTraceProvider){
+const providers=new WeakMap<object,Set<TrialTraceProvider>>()
+export function registerTraceProvider(host:object,provider:TrialTraceProvider){
   const set=providers.get(host)??new Set()
   set.add(provider);providers.set(host,set)
   return ()=>set.delete(provider)

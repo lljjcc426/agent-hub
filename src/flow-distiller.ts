@@ -1,0 +1,80 @@
+import {randomUUID} from 'node:crypto'
+import {sealFlowDocument,FlowDocumentSchema,type FlowDocument,type FlowBlock} from './flow-contract.ts'
+import {compileFlowDocument} from './flow-compiler.ts'
+import {executeFlowLlmNode} from './flow-llm-adapter.ts'
+import {extractTrialTrace,type ExecutionTraceSource,type NormalizedTrialTrace} from './flow-trace-extractor.ts'
+import type {Runtime} from './runtime.ts'
+import {z} from 'zod'
+
+type Host=Pick<Runtime,'model'>&Partial<Pick<Runtime,'store'|'usage'>>
+interface DistillOptions {runtime:Host;source:ExecutionTraceSource;nlDescription:string;backendId?:string;model?:string;maxCompileRepairs?:number;signal?:AbortSignal}
+const candidateSchema=FlowDocumentSchema.pick({id:true,version:true,name:true,description:true,requirements:true,inputs:true,outputs:true,execution:true})
+type Candidate=z.infer<typeof candidateSchema>
+function addGates(block:FlowBlock,doc:Candidate,trace:NormalizedTrialTrace,receipts:FlowDocument['fixtures']['samples'][number]['mockWriteReceipts'],remaining:Set<number>):FlowBlock{
+  if(block.type==='tool'){
+    const match=trace.steps.findIndex((s,i)=>remaining.has(i)&&s.name===block.toolName)
+    const event=trace.steps[match]
+    if(!event)throw Error('Tool has no trial evidence: '+block.toolName)
+    remaining.delete(match)
+    const slot=doc.requirements.toolSlots[block.toolSlot]
+    if(!slot)throw Error('Unknown tool slot: '+block.toolSlot)
+    if(event.mode==='write')slot.mode='write'
+    if(event.highRiskCandidate)slot.highRisk=true
+    if(slot.mode==='write'||slot.highRisk){
+      receipts[block.id]={toolName:event.name,args:z.record(z.string(),z.json()).parse(event.args),
+        requestDigest:event.requestDigest,mockResult:z.json().parse(event.result)}
+      return {type:'sequence',id:'guard_'+block.id,steps:[
+        {type:'approval',id:'approve_'+block.id,summaryTemplate:'Approve '+block.toolName,riskLevel:'high'},block,
+      ]}
+    }
+  }
+  const map=(child:FlowBlock)=>addGates(child,doc,trace,receipts,remaining)
+  switch(block.type){
+    case 'sequence':return {...block,steps:block.steps.map(map)}
+    case 'parallel':return {...block,branches:block.branches.map(list=>list.map(map))}
+    case 'branch':return {...block,cases:block.cases.map(c=>({...c,block:map(c.block)})),...(block.default&&{default:map(block.default)})}
+    case 'forEach':return {...block,body:map(block.body)}
+    case 'tryCatch':return {...block,try:map(block.try),catch:map(block.catch),...(block.finally&&{finally:map(block.finally)})}
+    default:return block
+  }
+}
+export async function distillWorkflowFromTrial(options:DistillOptions){
+  const {runtime,source,signal}=options
+  const trace=await extractTrialTrace(runtime,source)
+  const schema=z.toJSONSchema(candidateSchema,{target:'draft-7',io:'input'})
+  // Keep the provider response contract compact; the recursive grammar and
+  // full local parser are independent of a provider's schema dialect limits.
+  const responseSchema={type:'object',required:Object.keys(candidateSchema.shape),
+    properties:Object.fromEntries(Object.keys(candidateSchema.shape).map(k=>[k,{}])),additionalProperties:false}
+  const instructions='Produce a portable structured workflow. Parameterize variable sample values using $.inputs references. Translate pure data processing into bounded QuickJS code. Use parallel branches only for independent reads and bounded forEach for repeated items. Preserve external operations as tool nodes. Return the candidate JSON described by the grammar.'
+  const start=Date.now(),maxRepairs=Math.min(3,Math.max(0,options.maxCompileRepairs??3))
+  const reports:unknown[]=[]
+  let feedback:unknown=null
+  for(let round=0;round<=maxRepairs;round++){
+    const callId=randomUUID()
+    runtime.usage?.begin(callId,'subagent',{agentId:'flow-distill'},'workflow_distill')
+    let candidate:unknown
+    try{
+      const result=await executeFlowLlmNode({model:runtime.model,backendId:options.backendId,modelName:options.model,instructions,
+        prompt:JSON.stringify({requirement:options.nlDescription,trace,grammar:schema,feedback}),
+        outputSchema:responseSchema,repairMaxAttempts:1,runContext:{cwd:process.cwd()},signal,onUsage:u=>runtime.usage?.record(callId,0,u)})
+      runtime.usage?.finish(callId,'completed')
+      candidate=result.output
+    }catch(e){runtime.usage?.finish(callId,'failed');throw e}
+    try{
+      const body=candidateSchema.parse(candidate)
+      const receipts:FlowDocument['fixtures']['samples'][number]['mockWriteReceipts']={}
+      const remaining=new Set(trace.steps.map((_,i)=>i))
+      body.execution.root=addGates(body.execution.root,body,trace,receipts,remaining)
+      if([...remaining].some(i=>trace.steps[i]!.mode==='write'))throw Error('A trial write is missing from the candidate')
+      const draft=sealFlowDocument({...body,format:'roppo-workflow',apiVersion:1,
+        fixtures:{samples:[{id:'trial',name:'Accepted trial',inputs:trace.inputs,mockWriteReceipts:receipts,expectedOutputs:trace.outputs,expectedAssertionsPass:true}]},
+        provenance:{distilledFrom:source.kind==='router-goal'?'router-goal':'direct-harness',compiledAt:new Date().toISOString()}},false)
+      const compiled=await compileFlowDocument(draft)
+      if(compiled.ok)return {draft,trace,report:{repairRounds:round,diagnostics:reports,durationMs:Date.now()-start}}
+      feedback={candidate,diagnostics:compiled.diagnostics}
+    }catch(e){feedback={candidate,diagnostics:[{message:String(e)}]}}
+    reports.push(feedback)
+  }
+  throw Error('Distillation repair limit reached: '+JSON.stringify(feedback))
+}

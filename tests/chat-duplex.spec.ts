@@ -17,9 +17,9 @@ const roots:string[]=[],hosts:Runtime[]=[]
 afterEach(async()=>{for(const h of hosts.splice(0))await h.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true})})
 const gate=()=>{let release!:()=>void;const wait=new Promise<void>(r=>{release=r});return {wait,release}}
 async function settle(h:Runtime,done:()=>boolean){for(let i=0;i<500;i++){await h.tick();await new Promise(r=>setTimeout(r,2));if(done())return}throw Error('Chat did not settle')}
-function fixture(run:(r:ModelRequest)=>Promise<unknown>,scoped=false,shell=false){
+function fixture(run:(r:ModelRequest)=>Promise<unknown>,scoped=false,shell=false,writable=false){
  const root=mkdtempSync(join(tmpdir(),'chat-duplex-'));roots.push(root)
- const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:shell?(process.platform==='darwin'?'seatbelt':'bubblewrap'):'disabled'},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'research',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator']}]})
+ const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:shell?(process.platform==='darwin'?'seatbelt':'bubblewrap'):'disabled'},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'research',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator'],...(writable?{workspace:{mode:'source'},sandbox:'workspace-write'}:{})}]})
  const calls:ModelRequest[]=[],model={async run(r:ModelRequest){calls.push(r);const threadId=r.threadId??randomUUID(),turnId=randomUUID();r.onThread?.(threadId);r.onTurn?.(turnId);return {threadId,turnId,text:JSON.stringify(await run(r))}}}
  const h=new Runtime(config,{model});hosts.push(h)
  if(scoped)h.scopes.command({action:'scope.put',operationId:'external',expectedRevision:0,scope:{id:'external',tenantId:'external',name:'External',managers:[JSON.stringify(['local','operator'])],workerIds:['research'],backendIds:['codex'],sourceIds:['local']}})
@@ -651,6 +651,61 @@ it.each([false,true])('answers a private follow-up while a Router tool is in fli
  }
 })
 
+it('carries only consumed human corrections into the newly created goal and its independent verification',async()=>{
+ const original='Fix the bookclub sorting and verify it.'
+ const correction='Deliver a room filter together with the sorting correction.'
+ const status='Which stage is the work in?'
+ const started=gate(),resume=gate()
+ let contract:any,verifiedSource:string|undefined,toolError:string|undefined
+ const f=fixture(async r=>{
+  const data=JSON.parse(r.input)
+  if(data.kind==='chat_interjection')return data.question===status?{action:'answer',reply:'I am inspecting the project.'}:{action:'update',reply:'I will include the room filter.'}
+  if(data.kind==='chat_task_update'){
+   expect(data.messages.map((m:any)=>m.text)).toEqual([correction])
+   const receipt=await r.onTool!('router_goal',{action:'start',operationId:'combined-bookclub',expectedRevision:0,
+    title:'Deliver the corrected agenda',objective:'Sort agenda rows and support room filtering',authorizationQuote:original,
+    criteria:[{id:'sort',description:'Correct chronological order'},{id:'room',description:'Optional room filter'}],
+    nodes:[{id:'coding',title:'Update the agenda',instruction:'Implement chronological ordering and a room filter',workerId:'research',criterionIds:['sort','room']}]},'combined-goal')
+   if(!receipt.success)toolError=receipt.contentItems[0]?.text
+   contract=f.h.store.list<any>('router-goal')[0]?.contract
+   return {reply:'The combined work is underway.'}
+  }
+  if(data.kind==='goal_verification'){
+   for(const source of data.evidence){
+    const read=await r.onTool!('goal_evidence',{id:source.id},'inspect-'+source.id)
+    if(data.stage.kind==='overall'&&source.key==='goal-authorizing-updates'){
+     expect(read.success).toBe(true)
+     expect(data.criteria.find((criterion:any)=>criterion.id==='__goal__').requiredEvidenceIds).toContain(source.id)
+     verifiedSource=JSON.parse(read.contentItems[0]!.text!).content
+    }
+   }
+   return {checks:data.criteria.map((c:any)=>({criterionId:c.id,verdict:'passed',explanation:'Fixture verifier opened permitted evidence.',evidenceIds:c.allowedEvidenceIds,repairCriterionIds:[]}))}
+  }
+  if(r.role==='worker')return {state:'ready',summary:'Implemented both agreed requirements',reply:'The work is ready.',question:null,handbacks:[],files:[]}
+  if(data.trigger?.text===original){
+   await r.onTool!('worker_manage',{action:'list'},'list')
+   started.release();await resume.wait
+  }
+  return {reply:'Processing.'}
+ },true)
+ const primary=f.send(original)
+ try{
+  await f.h.tick();await started.wait
+  const side=f.send(status)
+  await settle(f.h,()=>f.h.store.get<any>('chat-run',side.runId)?.interjection?.state==='answered')
+  const update=f.send(correction)
+  await settle(f.h,()=>f.h.store.get<any>('chat-run',update.runId)?.interjection?.state==='update')
+  resume.release()
+  await settle(f.h,()=>!!contract||!!toolError)
+  expect(toolError).toBeUndefined()
+  expect(contract.triggerId).toBe(primary.runId)
+  expect(contract.authorizingUpdates).toEqual([expect.objectContaining({triggerId:update.runId})])
+  await settle(f.h,()=>!!verifiedSource)
+  expect(verifiedSource).toContain(correction)
+  expect(verifiedSource).not.toContain(status)
+ }finally{resume.release()}
+})
+
 it('fences a proposed assignment until a mixed follow-up is read, then continues the same writer in order',async()=>{
  const firstRead=gate(),release=gate(),classifying=gate(),judge=gate()
  let denied=false,corrected=0
@@ -1088,4 +1143,63 @@ it.each(['applied','read only','ended','reassigned','ends during delivery','ende
     else expect(receipt.appliedEventId).toBeUndefined()
     expect(f.calls.filter(r=>r.role==='worker')).toHaveLength(1)
   }
+})
+
+it('binds a manual write approval to its actual shell job in independent goal evidence',async()=>{
+ const request='Build and verify the approved file',command="printf '%s' tested > approved.txt"
+ let ran=false,ledger:any
+ const f=fixture(async r=>{
+  const data=JSON.parse(r.input)
+  if(r.role==='worker'){
+   if(!ran){
+    ran=true
+    await r.onTool!('superagent_shell',{command,access:'write',requestId:'write-approved',pendingNotice:'Approve writing the test file.'},'write')
+    return {state:'waiting',summary:'Waiting for the write decision',reply:'',question:null,handbacks:[]}
+   }
+   return {state:'ready',summary:'The approved write ran',reply:'Wrote approved.txt.',question:null,handbacks:[]}
+  }
+  if(data.kind==='goal_verification'){
+   for(const evidence of data.evidence){
+    const response=await r.onTool!('goal_evidence',{id:evidence.id},'inspect-'+evidence.id)
+    if(evidence.key==='host-execution')ledger=JSON.parse(JSON.parse(response.contentItems[0]!.text!).content)
+   }
+   return {checks:data.criteria.map((criterion:any)=>({criterionId:criterion.id,verdict:'passed',explanation:'Read the execution ledger',evidenceIds:criterion.allowedEvidenceIds,repairCriterionIds:[]}))}
+  }
+  if(data.trigger?.text===request)await r.onTool!('router_goal',{action:'start',operationId:'approved-file',expectedRevision:0,title:request,
+   objective:request,authorizationQuote:request,criteria:[{id:'write',description:'Verify the write and its approval',files:['approved.txt']}],
+   nodes:[{id:'write',title:'Write test file',instruction:'Write and verify approved.txt',workerId:'research',criterionIds:['write']}]},'plan')
+  return {reply:'Started.'}
+ },true,true,true)
+ f.send(request)
+ await settle(f.h,()=>f.h.permissions.forChat(f.c.id).length===1)
+ const permission=f.h.permissions.forChat(f.c.id)[0]!
+ f.h.chat.answerApproval(f.c.id,'local-operator',permission.id,'accept')
+ await settle(f.h,()=>f.h.store.list<any>('router-goal')[0]?.state==='completed')
+ const action=f.h.permissions.get(permission.id)!,job=f.h.store.get<any>('work',action.jobId!)!
+ expect(ledger.jobs.find((j:any)=>j.id===job.id)).toMatchObject({command,exitCode:0,userApproval:{receiptId:action.id,access:'write'}})
+ expect(readFileSync(join(job.cwd,'approved.txt'),'utf8')).toBe('tested')
+ const goal=f.h.store.list<any>('router-goal')[0],context=f.h.goals.context(goal)
+ const evidence=(ctx=context)=>JSON.parse((f.h.verification as any).execution(job.ticketId,ctx)).jobs.find((j:any)=>j.id===job.id)?.userApproval
+ expect(evidence()).toEqual({receiptId:action.id,access:'write'})
+ for(const changes of [{approved:false},{automatic:true},{phase:'cancelled'},{phase:'uncertain'},{receipt:{success:false,contentItems:[]}},
+    {jobId:'other-job'},{actor:{...action.actor,conversationId:'foreign'}},{actor:{...action.actor,ticketId:'foreign'}},
+    {args:{...action.args,command:'different write'}},{actor:{...action.actor,agentId:'nested'}}]){
+  f.h.store.put('chat-permission',action.id,{...action,...changes})
+  expect(evidence()).toBeUndefined()
+ }
+ f.h.store.put('chat-permission',action.id,action)
+ expect(evidence({...context,route:{...context.route,scopeId:'foreign'}})).toBeUndefined()
+ const {stableDigest}=await import('../src/sources.ts')
+ const channelId=stableDigest([job.ticketId,context.route.entryId]),channel=f.h.store.get<any>('task-channel',channelId)
+ f.h.store.put('task-channel',channelId,{...channel,result:false})
+ expect(evidence()).toBeUndefined()
+ f.h.store.put('task-channel',channelId,channel)
+ expect(evidence()).toEqual({receiptId:action.id,access:'write'})
+ // The old snapshot format remains reproducible when an upgrade finds historical approvals.
+ expect(JSON.parse((f.h.verification as any).execution(job.ticketId)).jobs.find((j:any)=>j.id===job.id)).not.toHaveProperty('userApproval')
+ f.h.store.put('work',job.id,{...job,assignmentId:'superseded'})
+ expect(evidence()).toBeUndefined()
+ f.h.store.put('work',job.id,job)
+ f.h.store.put('work-request',[job.ticketId,job.assignmentId,'root',action.id].join(':'),'different-job')
+ expect(evidence()).toBeUndefined()
 })

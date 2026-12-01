@@ -1,3 +1,4 @@
+import {goalUpdateSources,type ChatGoalUpdate} from './chat-tool-turn.ts'
 import {beginWorkerPhase} from './worker-phase.ts'
 import {amendingWorker,reviewNode,selectReviewer,reviewPolicy,dependencyBrief,dependencyChanged,superviseDependencies} from './goal-supervision.ts'
 import {hasPausedTurnReader,parkedCheckpoint,readPausedTurn,relatedPause,type ResumedWorker} from './paused-worker-recovery.ts'
@@ -126,7 +127,14 @@ export class RouterGoals {
   }
   return [...ids]
  }
+ authorizationUpdates(g:RouterGoal){
+  return g.contract?.authorizingUpdates?.length?{authorizingUpdates:goalUpdateSources(this.host,g,g.contract.authorizingUpdates)}:{}
+ }
+ bindAuthorizingUpdates(g:RouterGoal,c:ScopeContext,manifest:ContextManifest){
+  if(g.contract?.authorizingUpdates?.length)this.host.memory.bindInputs(c,manifest,g.contract.authorizingUpdates.map(ref=>ref.triggerId))
+ }
  private sourcesValid(g:RouterGoal){
+  if(g.contract?.authorizingUpdates?.length)try{this.authorizationUpdates(g)}catch{return false}
   if(g.commitmentOrigin)try{this.host.proactive.promotedSourceCurrent(g.commitmentOrigin,g.id)}catch{return false}
   return [...(g.contextIds??[]),...this.host.replanning.contexts(g.id)].every(id=>this.host.continuity.validContext(id))}
  private retryVerification(round:VerificationRound){
@@ -1313,9 +1321,10 @@ export class RouterGoals {
       if(!reviewer)throw Error('Independent review needs an authorized Worker who did not produce the material')
       n.workerId=reviewer;n.purpose='review';this.save(g)
      }
-     const dependencies=n.dependsOn.flatMap(id=>{const dep=nodes.find(d=>d.id===id)!;const round=this.host.store.get<VerificationRound>('goal-verification',dep.roundId!)!;return round.snapshot.evidence.filter(e=>e.kind!=='execution')})
-     const text=JSON.stringify({objective:g.objective,...(g.contract?.details?{contractDetails:g.contract.details}:{}),node:{title:n.title,instruction:reviewNode(n)?reviewPolicy:n.instruction},criteria:this.host.verification.criteria(g,n),originalAcceptance:g.criteria,authorizationScope:g.contract?.mandate.scope,automationData:this.host.webhooks.inputData(g.triggerId),requirements:this.host.continuity.command({action:'read'},c).requirements,prerequisiteEvidence:n.teamTargetId?dependencies:dependencyBrief(this.host,g,n)})
+     const dependencies=n.dependsOn.flatMap(id=>{const dep=nodes.find(d=>d.id===id)!;const round=this.host.store.get<VerificationRound>('goal-verification',dep.roundId!)!;return round.snapshot.evidence.filter(e=>e.kind!=='execution'&&e.key!=='goal-authorizing-updates')})
+     const text=JSON.stringify({objective:g.objective,...(g.contract?.details?{contractDetails:g.contract.details}:{}),node:{title:n.title,instruction:reviewNode(n)?reviewPolicy:n.instruction},criteria:this.host.verification.criteria(g,n),originalAcceptance:g.criteria,authorizationScope:g.contract?.mandate.scope,...(n.teamTargetId?{}:this.authorizationUpdates(g)),automationData:this.host.webhooks.inputData(g.triggerId),requirements:this.host.continuity.command({action:'read'},c).requirements,prerequisiteEvidence:n.teamTargetId?dependencies:dependencyBrief(this.host,g,n)})
      const packet=this.host.memory.build(c,{goalId:g.id,instruction:text},'goal-worker')
+     this.bindAuthorizingUpdates(g,c,packet.manifest)
      if(g.workspace?.source&&!n.teamTargetId){
       const source=g.workspace.source
       this.checkWorkspaceSource(source,c)
@@ -1399,7 +1408,7 @@ export class RouterGoals {
    }
   }
  }
- command(value:unknown,c:ScopeContext,manifest?:ContextManifest,skill?:{id:string;version:number}):any{
+ command(value:unknown,c:ScopeContext,manifest?:ContextManifest,skill?:{id:string;version:number},authorizingUpdates?:ChatGoalUpdate[]):any{
   this.host.scopes.assertCurrent(c);const x=goalCommandSchema.parse(value)
   if(x.action==='resume_many'){
    const {targets}=resumeMany.parse(value)
@@ -1443,7 +1452,11 @@ export class RouterGoals {
   const store=this.host.store,key=stableDigest([c.route.scopeId,c.route.entryId,c.actor,x.operationId]),fingerprint=stableDigest(x)
   const result=store.atomic(()=>{
    const receipt=store.get<any>('goal-receipt',key)
-   if(receipt){if(receipt.fingerprint!==fingerprint)throw Error('operationId reused with different content');const current=this.list(c).find(g=>g.id===receipt.goalId);if(!current)throw Error('Goal receipt unavailable')
+   if(receipt){
+    if(receipt.fingerprint!==fingerprint)throw Error('operationId reused with different content')
+    if(x.action==='start'&&authorizingUpdates?.length&&stableDigest(receipt.result?.contract?.authorizingUpdates??[])!==stableDigest(authorizingUpdates))
+     throw Error('The existing goal was created under different Chat instructions')
+    const current=this.list(c).find(g=>g.id===receipt.goalId);if(!current)throw Error('Goal receipt unavailable')
     const pending=receipt.questionId&&businessDecision(this.host,receipt.questionId)
     return pending?.status==='pending'&&current.taskIds.includes(pending.ticketId)&&decisionActorMatches(this.host,pending.id,c.trigger.actor)?{...current,pendingQuestion:pending.question}:current}
    const candidate=x.supersedes?this.get(x.supersedes.goalId):undefined
@@ -1485,6 +1498,11 @@ export class RouterGoals {
     for(const n of x.nodes??[])if(n.teamTargetId)this.host.delegation.goalTasks.artifacts({criteria:x.criteria},{...n,state:'pending',repairs:0,recoveries:0})
     if(remoteIds.length)store.db.exec('PRAGMA user_version='+Math.max(DELEGATED_GOALS_DB_SCHEMA,Number(store.db.prepare('PRAGMA user_version').get()!.user_version)))
     g={id:'goal-'+key,scopeId:c.route.scopeId,entryId:c.route.entryId,discussion:c.route.discussion,actor:c.actor,triggerId:c.trigger.id,bindingRevision:this.host.scopes.binding(c.route.entryId).revision,revision:0,title:x.title??x.objective.slice(0,100),objective:x.objective,criteria:x.criteria,plan:x.plan??[],state:'active',taskIds:[],nextAction:x.nextAction??'Plan and execute the next unfinished step',nextAt:this.now()+60000,turns:0,maxTurns:x.maxTurns??200,failures:0,lastFingerprint:stableDigest([]),at:this.now(),nodes:x.nodes?.map(n=>({...n,state:'pending',repairs:0,recoveries:0})),maxParallel:x.maxParallel??2,maxRepairs:x.maxRepairs??2,managed:!!x.nodes,maxReplans:x.maxReplans??2,replans:0,planRevision:0,...(prior?{supersedes:prior.id}:{}),contract:{...(x.details?{details:x.details}:{}),objective:x.objective,criteria:x.criteria,triggerId:c.trigger.id,triggerHash:stableDigest(c.trigger),mandate:this.host.routerIngress.authority(c.trigger.id),...workers,...(teamTargets.length?{teamTargets}:{})}}
+    if(authorizingUpdates?.length){
+     goalUpdateSources(this.host,g,authorizingUpdates)
+     store.requireGoalUpdateSourcesSchema()
+     g.contract!.authorizingUpdates=authorizingUpdates
+    }
     const source=this.host.sources.get(c.trigger.source)!.config
     startCodeProject(source,g)
     const localChatWorkspace=this.host.chat.hasContext({triggerId:c.trigger.id})&&source.kind==='local'&&

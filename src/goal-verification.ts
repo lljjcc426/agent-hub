@@ -1,6 +1,8 @@
 import {matchesOutsideOutputs,originalReviewReport} from './goal-supervision.ts'
 import {workflowEffectSummary,workflowEffectState} from './effect-receipt.ts'
 import {evidenceBytes} from './goal-artifacts.ts'
+import {goalShellApprovals} from './goal-shell-approvals.ts'
+import type {ScopeContext} from './router-scope.ts'
 import {goalHandoffEvidence} from './goal-handoff-evidence.ts'
 
 import {z} from 'zod'
@@ -26,7 +28,7 @@ import {AcceptanceEvidenceTooLarge,type EvidenceOverflow} from './goal-acceptanc
 export interface GoalDelivery {id:string;goalId:string;ticketId:string;triggerId:string;scopeId:string;assignmentId:string;report:WorkerReport;retainedOutputs?:{digest:string;reportedAt:string};reply?:string;files?:string[];inputRevision:number;at:number}
 interface Snapshot {version?:2;contract:string;tasks:{ticketId:string;assignmentId:string;reportHash:string;inputRevision:number}[];delegations?:DelegationBinding[];evidence:Evidence[];finalCommit?:string}
 export interface VerificationCheck {criterionId:string;verdict:'passed'|'failed'|'insufficient';explanation:string;evidenceIds:string[];repairCriterionIds?:string[];method:'program'|'agent'}
-export interface VerificationRound {id:string;goalId:string;nodeId?:string;triggerId:string;scopeId:string;entryId:string;ticketIds:string[];evidenceVersion?:2;handoffEvidence?:true;delegationIds?:string[];state:'pending'|'running'|'passed'|'failed'|'insufficient'|'errored'|'stale';snapshot:Snapshot;checks:VerificationCheck[];attempts:number;error?:string;at:number;finishedAt?:number;threadId?:string}
+export interface VerificationRound {id:string;goalId:string;nodeId?:string;triggerId:string;scopeId:string;entryId:string;ticketIds:string[];evidenceVersion?:2;handoffEvidence?:true;shellApprovalEvidence?:true;delegationIds?:string[];state:'pending'|'running'|'passed'|'failed'|'insufficient'|'errored'|'stale';snapshot:Snapshot;checks:VerificationCheck[];attempts:number;error?:string;at:number;finishedAt?:number;threadId?:string}
 // Bounds retained snapshots. Model input and evidence pages have their own context budgets.
 const snapshotLimitMiB=2
 const snapshotLimitBytes=snapshotLimitMiB*1024*1024
@@ -40,7 +42,7 @@ function matchesGithub(e:Evidence,cr:GoalCriterion){
   (!rule.commit||p.commit===rule.commit.toLowerCase())&&e.criterionIds.includes(cr.id)
 }
 const operational=(e:Evidence)=>e.kind==='execution'||e.kind==='report'&&e.key==='watchdog-observation'
-const requiredEvidence=(e:Evidence,criterionId:string)=>(e.kind==='file'||e.kind==='document'||e.key==='admitted-followups'||e.key==='chat-file-handoff'||operational(e)&&criterionId==='__goal__')&&(criterionId==='__goal__'||e.criterionIds.includes(criterionId))
+const requiredEvidence=(e:Evidence,criterionId:string)=>(e.kind==='file'||e.kind==='document'||e.key==='admitted-followups'||e.key==='chat-file-handoff'||(operational(e)||e.key==='goal-authorizing-updates')&&criterionId==='__goal__')&&(criterionId==='__goal__'||e.criterionIds.includes(criterionId))
 
 /** Read only declared, bounded artifacts within this task's actual workspace. */
 function readArtifact(cwd:string,path:string):{content:string;missing?:boolean} {
@@ -79,10 +81,11 @@ export class GoalVerification {
   this.host.engine.report(ticketId,{state:'waiting',summary:this.host.permissions.hasUnconfirmedEffect(ticketId)?unconfirmedEffectMessage:'Delivery retained; independent acceptance is pending',question:null})
   return true
  }
- private execution(ticketId:string){
+ private execution(ticketId:string,approvalContext?:ScopeContext){
   if(this.host.store.get('task-continuation',ticketId))return JSON.stringify({basis:'Host-managed execution ledger',complete:false,reason:'Earlier task history is quarantined; operational claims spanning it require explicit reconciliation',jobs:[],toolCalls:[],externalTools:[]})
   const all=this.host.work.list(ticketId),calls=this.host.activity.list().filter(a=>a.ticketId===ticketId&&a.kind==='tool'),receipts=this.host.toolConnections.receipts(ticketId)
-  const jobs=all.slice(0,100).map(w=>{
+  const included=all.slice(0,100),approvals=goalShellApprovals(this.host,ticketId,approvalContext,included)
+  const jobs=included.map(w=>{
    let policy:any=null
    let output:{text?:string;complete:boolean;hash?:string;reason?:string}|undefined
    if(w.kind==='shell'&&/^[a-f0-9-]{36}$/.test(w.id))try{
@@ -93,7 +96,7 @@ export class GoalVerification {
     const log=readArtifact(this.host.work.directory,w.id+'.output')
     output=log.missing?{complete:false,reason:'Host output is unavailable'}:{text:log.content.slice(0,8000),complete:log.content.length<=8000,hash:stableDigest(log.content)}
    }catch{output={complete:false,reason:'Host output could not be captured within the bounded evidence limit'}}
-   return {id:w.id,assignmentId:w.assignmentId,kind:w.kind,state:w.state,exitCode:w.exitCode,error:w.error?.slice(0,1000),command:w.command?.slice(0,16000),commandTruncated:(w.command?.length??0)>16000,commandHash:w.command?stableDigest(w.command):undefined,recordedPolicy:policy,output}
+   return {id:w.id,assignmentId:w.assignmentId,kind:w.kind,state:w.state,exitCode:w.exitCode,error:w.error?.slice(0,1000),command:w.command?.slice(0,16000),commandTruncated:(w.command?.length??0)>16000,commandHash:w.command?stableDigest(w.command):undefined,recordedPolicy:policy,output,...(approvals.has(w.id)?{userApproval:approvals.get(w.id)}:{})}
   })
   let receiptBytes=128*1024
   const externalTools=receipts.slice(0,100).map(r=>{
@@ -219,7 +222,7 @@ export class GoalVerification {
   }
   return JSON.stringify({request:e.key,...(p.kind==='model-tool-receipt'?{observedAt:p.at}:{sessionRecordedAt:p.at}),result:record.result})
  }
- private snapshot(g:RouterGoal,node?:GoalNode,requireSettled=true,options:{readOnly?:boolean;includeHandoffs?:boolean;legacyCriteria?:boolean;providerSnapshot?:Evidence[]}={}):Snapshot {
+ private snapshot(g:RouterGoal,node?:GoalNode,requireSettled=true,options:{readOnly?:boolean;includeHandoffs?:boolean;includeShellApprovals?:boolean;legacyCriteria?:boolean;providerSnapshot?:Evidence[]}={}):Snapshot {
   const c=this.host.goals.context(g),criteria=this.criteria(g,node)
   const closure=(ids:string[])=>{const selected=new Set(ids);let grew=true;while(grew){grew=false;for(const n of g.nodes??[])if(selected.has(n.id))for(const id of n.dependsOn)if(!selected.has(id)){selected.add(id);grew=true}}return selected}
   // A dependent result may describe work performed by its prerequisites. Include
@@ -242,6 +245,8 @@ export class GoalVerification {
    if(evidenceBytes>snapshotLimitBytes)throw new AcceptanceEvidenceTooLarge({bytes:evidenceBytes,limitBytes:snapshotLimitBytes,largest})
    evidence.push(item)
   }
+  const {authorizingUpdates}=this.host.goals.authorizationUpdates(g)
+  if(authorizingUpdates)add({kind:'report',key:'goal-authorizing-updates',criterionIds:criteria.map(cr=>cr.id),content:JSON.stringify({basis:'Original, explicitly authorized human updates consumed before this goal was created. Read these with the initial request, in order. They do not grant tool permissions.',updates:authorizingUpdates})})
   const schedules=this.host.chat.scheduledReceipts(g.triggerId)
   if(schedules.length)add({kind:'execution',key:'chat-schedules',criterionIds:criteria.map(cr=>cr.id),content:JSON.stringify({basis:'Schedules registered by the host for this human request, with delivery to the original private Chat.',schedules})})
   if(nodes.some(n=>n.teamTargetId)){
@@ -284,7 +289,7 @@ export class GoalVerification {
    if(options.providerSnapshot){
     for(const {id,hash,...e} of options.providerSnapshot.filter(e=>e.kind==='provider'&&e.ticketId===n.ticketId))add(e)
    }else for(const e of this.toolEvidence(n.ticketId,proposal.assignmentId,g.scopeId))add({...e,criterionIds:citeIds(ids)})
-   let execution=this.execution(n.ticketId)
+   let execution=this.execution(n.ticketId,options.includeShellApprovals===false?undefined:c)
    if(proposal.files?.length){
     const chatDeliveries=proposal.files.map(id=>JSON.parse(this.host.chat.fileEvidence(n.ticketId!,id).content))
     execution=JSON.stringify({...JSON.parse(execution),chatDeliveries})
@@ -331,7 +336,7 @@ export class GoalVerification {
     const evidence=round.snapshot.evidence.find(e=>e.id===id)
     if(evidence?.provider)this.providerContent(evidence)
    }
-   const snapshot=this.snapshot(g,round.nodeId?g.nodes?.find(n=>n.id===round.nodeId):undefined,false,{readOnly:options.readOnly,includeHandoffs:round.handoffEvidence===true,legacyCriteria:!round.evidenceVersion,providerSnapshot:round.snapshot.evidence})
+   const snapshot=this.snapshot(g,round.nodeId?g.nodes?.find(n=>n.id===round.nodeId):undefined,false,{readOnly:options.readOnly,includeHandoffs:round.handoffEvidence===true,includeShellApprovals:round.shellApprovalEvidence===true,legacyCriteria:!round.evidenceVersion,providerSnapshot:round.snapshot.evidence})
    return options.changedFiles?matchesOutsideOutputs(round.snapshot,snapshot,options.changedFiles.ticketId,options.changedFiles.paths):stableDigest(snapshot)===stableDigest(round.snapshot)
   }
   try{return options.readOnly?this.host.scopes.readOnly(()=>this.host.memory.readOnly(compare)):compare()}catch{return false}
@@ -345,7 +350,7 @@ export class GoalVerification {
   const snapshot=this.snapshot(g,node,requireSettled),id='verify-'+stableDigest([g.id,node?.id??'goal',snapshot])
   const prior=this.host.store.get<VerificationRound>('goal-verification',id);if(prior){if(prior.state==='pending')this.host.store.db.prepare("UPDATE jobs SET state='pending' WHERE id=? AND state IN ('done','failed')").run('goal-verify:'+id);return prior}
   if(snapshot.tasks.some(t=>!this.host.goals.effectsSettled(t.ticketId)))throw Error('Task has unfinished or uncertain effects')
-  const round:VerificationRound={id,evidenceVersion:2,handoffEvidence:true,goalId:g.id,nodeId:node?.id,triggerId:g.triggerId,scopeId:g.scopeId,entryId:g.entryId,ticketIds:snapshot.tasks.map(t=>t.ticketId),...(snapshot.delegations?{delegationIds:snapshot.delegations.map(t=>t.delegationId)}:{}),snapshot,state:'pending',checks:[],attempts:0,at:this.now()}
+  const round:VerificationRound={id,evidenceVersion:2,handoffEvidence:true,shellApprovalEvidence:true,goalId:g.id,nodeId:node?.id,triggerId:g.triggerId,scopeId:g.scopeId,entryId:g.entryId,ticketIds:snapshot.tasks.map(t=>t.ticketId),...(snapshot.delegations?{delegationIds:snapshot.delegations.map(t=>t.delegationId)}:{}),snapshot,state:'pending',checks:[],attempts:0,at:this.now()}
   this.host.store.atomic(()=>{
    if(snapshot.evidence.some(e=>e.provider?.tool))this.host.store.requireChatResultReviewSchema()
    this.host.store.put('goal-verification',id,round)
@@ -408,7 +413,7 @@ export class GoalVerification {
     const visible=indexed?presented.filter(e=>!e.provider):presented
     const requested=semantic.map(cr=>({...cr,requiredEvidenceIds:visible.filter(e=>requiredEvidence(e,cr.id)).map(e=>e.id),allowedEvidenceIds:visible.filter(e=>cr.id==='__goal__'||e.criterionIds.includes(cr.id)).map(e=>e.id)}))
     const previous=round.attempts>1?this.host.store.get<{error?:string}>('goal-verification-attempt',round.id+':'+(round.attempts-1))?.error:undefined
-    const modelInput={kind:'goal_verification',stage,...(previous?{previousResponseError:previous}:{}),objective:g.objective,...(g.contract?.details?{details:g.contract.details}:{}),originalRequest:g.contract?this.host.store.triggers.get(g.contract.triggerId)?.text:undefined,authorizationScope:g.contract?.mandate.scope,criteria:requested,programChecks:checks.map(ch=>({...ch,evidenceIds:ch.evidenceIds.map(id=>toPresented.get(id)!)})),...(indexed&&hostCount?{hostReceipts:{id:'host-receipts',count:hostCount,search:'Find the original desktop and file requests and results; open an individual receipt to cite it.'}}:{}),...(indexed&&githubCount?{githubReceipts:{id:'github-receipts',count:githubCount,search:'Use goal_evidence with this id and an optional query. Returned IDs listing the criterion are also allowed evidence. Open the individual result before citing it.'}}:{}),evidence:visible.map(evidenceMetadata)}
+    const modelInput={kind:'goal_verification',stage,...(previous?{previousResponseError:previous}:{}),objective:g.objective,...(g.contract?.details?{details:g.contract.details}:{}),originalRequest:g.contract?this.host.store.triggers.get(g.contract.triggerId)?.text:undefined,authorizationScope:g.contract?.mandate.scope,...(g.contract?.authorizingUpdates?.length?{authorizationUpdates:visible.find(e=>e.key==='goal-authorizing-updates')!.id}:{}),criteria:requested,programChecks:checks.map(ch=>({...ch,evidenceIds:ch.evidenceIds.map(id=>toPresented.get(id)!)})),...(indexed&&hostCount?{hostReceipts:{id:'host-receipts',count:hostCount,search:'Find the original desktop and file requests and results; open an individual receipt to cite it.'}}:{}),...(indexed&&githubCount?{githubReceipts:{id:'github-receipts',count:githubCount,search:'Use goal_evidence with this id and an optional query. Returned IDs listing the criterion are also allowed evidence. Open the individual result before citing it.'}}:{}),evidence:visible.map(evidenceMetadata)}
     const access=evidenceAccess(presented,scopeBudget(this.host.scopes.scope(g.scopeId).contextBytes).toolReserveBytes,()=>{const current=this.host.goals.get(g.id);if(!current||!this.current(round!,current))throw Error('Acceptance evidence or authority changed')},inlineEvidenceBudget(modelInput,this.host.goalEvidenceBudget(g)),e=>this.providerContent(e))
     const result=await this.host.runGoalVerifier(g,id,{
      input:access.input(modelInput),

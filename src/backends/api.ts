@@ -160,7 +160,7 @@ export class ApiModel implements Model {
    r.onThread?.(t.id);r.onTurn?.(turn.id);r.onModel?.(t.model)
    r.onCapabilities?.({mcpServers:[],disabledPlugins:[],managed:true,backend:this.describe()})
    r.onActive?.({interrupt:async()=>{controller.abort(Error('Backend turn interrupted'))},steer:async(text,onRead)=>{signal.throwIfAborted();queue.push({text,onRead})},refresh:async text=>{signal.throwIfAborted();instructions=text}})
-   const validators=new Map((r.tools??[]).map(s=>[s.name,ajv.compile(s.inputSchema)])),validateOutput=ajv.compile(r.schema)
+   const validators=new Map((r.tools??[]).map(s=>[s.name,ajv.compile(s.inputSchema)])),validateOutput=ajv.compile(r.callerValidatesOutput?{}:r.schema)
    for(let step=0;step<this.definition.maxSteps;step++){
     signal.throwIfAborted()
     const incoming=queue.splice(0)
@@ -180,7 +180,7 @@ export class ApiModel implements Model {
     for(const call of accepted.calls){if(typeof call.id!=='string'||!call.id||typeof call.name!=='string'||typeof call.arguments!=='string'||Buffer.byteLength(call.arguments)>maxToolArgumentBytes||seen.has(call.id)||t.effects[call.id])throw Error('Backend returned an invalid or repeated tool call ID');seen.add(call.id)}
     t.messages.push(...accepted.wire)
     turn.items.push(...accepted.calls.map(c=>({type:'functionCall',callId:c.id,name:c.name,arguments:c.arguments})),...(accepted.text?[{type:'agentMessage',text:accepted.text}]:[]))
-    if(r.suppliedText&&accepted.calls.length)throw Error('Unexpected tool in a text-only response')
+    if((r.suppliedText||r.callerValidatesOutput)&&accepted.calls.length)throw Error('Unexpected tool in a text-only response')
     if(accepted.calls.length){
      t.pending=accepted.calls;persist();const results:ToolResult[]=[]
      // A provider can return many calls in one response. Reserve the entire pair set
@@ -206,6 +206,9 @@ export class ApiModel implements Model {
      this.appendResults(t,accepted.calls,results);delete t.pending;persist();if(budgetError)throw budgetError;continue
     }
     persist();checkBudget(this.body(t,instructions,r),r.contextBudget,'api-wire','complete',r.onBudget);if(queue.length)continue
+    if(r.callerValidatesOutput){
+     turn.status='completed';persist();return {threadId:t.id,turnId:turn.id,text:accepted.text}
+    }
     if(r.suppliedText){
       if(!accepted.text.trim())throw Error('Empty supplied-evidence response')
       if(r.schema.type==='object'&&!repairs&&step+1<this.definition.maxSteps){

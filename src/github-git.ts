@@ -1,9 +1,10 @@
 import {execFile} from 'node:child_process'
-import {existsSync,mkdtempSync,realpathSync,renameSync,rmSync,statSync} from 'node:fs'
+import {existsSync,lstatSync,mkdtempSync,realpathSync,renameSync,rmSync,statSync} from 'node:fs'
 import {devNull,tmpdir} from 'node:os'
 import {basename,dirname,join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {promisify} from 'node:util'
+import {setTimeout as delay} from 'node:timers/promises'
 import {z} from 'zod'
 import {githubRefSchema,githubRepository,githubRepositorySchema} from './github-read.ts'
 import {GithubError} from './github-errors.ts'
@@ -16,7 +17,27 @@ export const githubGitSchema=z.object({
 }).strict()
 export type GithubGitInput=z.output<typeof githubGitSchema>
 export const githubGitSpec:ToolSpec={type:'function',name:'github_git',inputSchema:z.toJSONSchema(githubGitSchema,{target:'draft-07'}),
- description:'Clone a GitHub repository into a new task subdirectory, fetch a named branch into the existing repository’s origin tracking ref, or push a committed HEAD to a named branch. Fetch and push require a matching GitHub origin and branch. Set directory to the task-relative folder or ".". Use workspace tools to edit and commit. Push verifies the remote SHA and never force pushes.',
+ description:'Use the connected GitHub account for real Git clone, fetch and push operations; managed shell jobs have no GitHub credentials. Clone a GitHub repository into a new task subdirectory, fetch a named branch into the existing repository’s origin tracking ref, or push a committed HEAD to a named branch. Fetch and push require a matching GitHub origin and branch. Set directory to the task-relative folder or ".". Use workspace tools to edit and commit. Push verifies the remote SHA and never force pushes.',
+}
+
+// Recognize only standalone clones whose arguments the connector can preserve exactly.
+export function parseGithubCloneCommand(command:string):GithubGitInput|undefined{
+ const words=command.trim().split(/[ \t]+/)
+ if(words[0]==='GIT_TERMINAL_PROMPT=0')words.shift()
+ if(words.shift()!=='git'||words.shift()!=='clone')return
+ let branch:string|undefined
+ if(words[0]==='-b'||words[0]==='--branch'){
+  words.shift();branch=words.shift()
+  if(!branch||!/^[a-zA-Z0-9._/-]+$/.test(branch))return
+ }
+ if(words[0]==='--')words.shift()
+ const [url,dest,...rest]=words
+ const match=url?.match(/^https:\/\/github\.com\/([a-zA-Z0-9-]+)\/([a-zA-Z0-9._-]+)$/)
+ if(!match||rest.length)return
+ const directory=dest??match[2]!.replace(/\.git$/,'')
+ if(directory==='.')return
+ const parsed=githubGitSchema.safeParse({action:'clone',repository:match[1]+'/'+match[2],directory,branch})
+ return parsed.success?parsed.data:undefined
 }
 
 const exec=promisify(execFile)
@@ -59,6 +80,20 @@ function gitPermissionError(error:unknown){
  if(/requested URL returned error: 403|write access to repository not granted/i.test(stderr))return new GithubError('access_denied',undefined,403)
  if(/requested URL returned error: 401|authentication failed/i.test(stderr))return new GithubError('auth_required',undefined,401)
 }
+// Keep only classified causes. Raw Git diagnostics can contain headers or credentials.
+function cloneError(error:unknown,attempt:number){
+ const denied=gitPermissionError(error)
+ const {stderr='',code}=(error??{}) as {stderr?:string;code?:string}
+ let reason:GithubError['code']='git_clone_failed'
+ if(denied)reason=denied.code
+ else if(/certificate (?:problem|verification failed)|server certificate verification failed|SSL certificate problem|unable to get local issuer certificate/i.test(stderr))reason='git_certificate_error'
+ else if(/SSL_connect: SSL_ERROR_SYSCALL|connection reset during TLS handshake|TLS connect error.*(?:reset|EOF)/i.test(stderr))reason='git_tls_interrupted'
+ else if(/early EOF|unexpected disconnect|recv failure: connection reset|connection timed out|operation timed out|requested URL returned error: 50[234]/i.test(stderr))reason='git_transfer_interrupted'
+ else if(/remote branch .+ not found|repository .+ not found|repository not found/i.test(stderr))reason='not_found'
+ else if(code==='ENOSPC'||code==='EACCES'||/no space left on device|permission denied|read-only file system/i.test(stderr))reason='git_clone_storage'
+ return new GithubError(reason,undefined,denied?.httpStatus,attempt)
+}
+
 async function git(cwd:string,args:string[],signal?:AbortSignal,secret?:string){
  const security=['-c','core.hooksPath=/dev/null','-c','protocol.allow=never','-c','protocol.https.allow=always','-c','http.followRedirects=false','-c','http.version=HTTP/1.1','-c','http.lowSpeedLimit=1024','-c','http.lowSpeedTime=15','-c','credential.helper=']
  const auth=secret?['--config-env=http.https://github.com/.extraHeader=ROPPO_GITHUB_GIT_HEADER']:[]
@@ -100,20 +135,36 @@ export async function githubGit(input:GithubGitInput,revision:GitRevision,login:
  const scratch=mkdtempSync(join(tmpdir(),'roppo-github-'))
  try{
   if(input.action==='clone'){
-   check()
-   if(existsSync(revision.cwd))throw new GithubError('conflict')
-   const staged=mkdtempSync(join(dirname(revision.cwd),'.roppo-github-'))
-   try{
-    await git(scratch,['clone','--template=','--no-recurse-submodules',...(input.branch?['--branch',input.branch]:[]),'--',remote,staged],signal,secret)
-    const sha=await git(staged,['rev-parse','--verify','HEAD^{commit}'],signal)
-    check()
-    if(existsSync(revision.cwd))throw new GithubError('conflict')
-    renameSync(staged,revision.cwd)
-    return {status:'complete',repository,directory:input.directory??repository.split('/')[1],sha}
-   }catch(error){
-    signal?.throwIfAborted()
-    throw error instanceof GithubError?error:gitPermissionError(error)??new GithubError('unavailable')
-   }finally{rmSync(staged,{recursive:true,force:true})}
+   // Intermittent proxy outages can span several consecutive five-second handshakes.
+   const retryDelays=[500,1000,2000,4000,8000]
+   const retryUntil=performance.now()+60_000
+   const interruptions:GithubError['code'][]=[]
+   for(let attempt=1;;attempt++){
+    signal?.throwIfAborted();check()
+    if(lstatSync(revision.cwd,{throwIfNoEntry:false}))throw new GithubError('conflict')
+    const staged=mkdtempSync(join(dirname(revision.cwd),'.roppo-github-'))
+    try{
+     try{
+      await git(scratch,['clone','--template=','--no-recurse-submodules',...(input.branch?['--branch',input.branch]:[]),'--',remote,staged],signal,secret)
+     }catch(error){
+      signal?.throwIfAborted()
+      throw cloneError(error,attempt)
+     }
+     const sha=await git(staged,['rev-parse','--verify','HEAD^{commit}'],signal)
+     signal?.throwIfAborted();check()
+     if(lstatSync(revision.cwd,{throwIfNoEntry:false}))throw new GithubError('conflict')
+     renameSync(staged,revision.cwd)
+     return {status:'complete',repository,directory:input.directory??repository.split('/')[1],sha,attempts:attempt,
+      ...(interruptions.length?{recoveredFrom:interruptions}:{})}
+    }catch(error){
+     signal?.throwIfAborted()
+     if(!(error instanceof GithubError)||!['git_tls_interrupted','git_transfer_interrupted'].includes(error.code)||attempt>retryDelays.length||
+      performance.now()+retryDelays[attempt-1]!>=retryUntil)throw error
+     interruptions.push(error.code)
+    }finally{rmSync(staged,{recursive:true,force:true})}
+    // This approval covers the same clone. Never retry a push or publish a partial checkout.
+    await delay(retryDelays[attempt-1],undefined,{signal})
+   }
   }
   const sha=revision.sha!,branch=revision.branch!,ref='refs/heads/'+branch
   // Read the worktree's Git objects without a credential. Only the fresh bare

@@ -103,7 +103,7 @@ npm ci
 ./start.sh
 ```
 
-创建本地账号，连接模型，配置托管 Router，并按需添加 Worker，然后打开**对话**。无需注册 Roppo 云端账号，启动器会将个人安装保存在 `~/.agent-hub`。
+创建账号后即可进入**对话**。新的个人工作区使用本机已登录的 Codex CLI，默认模型为 `gpt-6.2-sol`，思考程度中等。任务默认可联网，助手可直接分工。要处理私有 GitHub 仓库，在**设置 → 连接器 → GitHub** 验证连接一次即可使用本机的 GitHub CLI 账号；写文件、推送和提 PR 时可在网页批准。个人安装保存在 `~/.agent-hub`。
 
 使用 Docker？启动 Docker 和 Compose 后执行：
 

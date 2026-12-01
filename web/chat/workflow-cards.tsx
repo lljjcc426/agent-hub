@@ -153,6 +153,19 @@ function approvalOutcome(a:Request,L:Localize) {
   if(a.state==='expired')return expiredApprovalLabel(a,L)
   if(a.state==='answered')return ['answerText' in a && a.answerText,L('Answered','已回答')].filter(Boolean).join(' · ')
   if('executionState' in a){
+    if(a.clone){
+      const reasons:Record<string,string>={
+        git_tls_interrupted:L('Secure connection to GitHub interrupted','与 GitHub 建立加密连接时中断'),
+        git_transfer_interrupted:L('Git transfer interrupted','仓库传输中断'),
+        git_certificate_error:L('Certificate verification failed','证书验证失败'),
+        git_clone_storage:L('Cannot write to the local directory','无法写入本地目录'),
+        auth_required:L('GitHub authentication failed','GitHub 身份验证失败'),
+        access_denied:L('Repository access denied','仓库访问被拒绝'),
+        not_found:L('Repository or branch unavailable','仓库或分支不可用'),
+      }
+      if(a.executionState==='failed'&&reasons[a.clone.status])return reasons[a.clone.status]+L(' · attempts: ',' · 尝试次数 ')+a.clone.attempts
+      if(a.executionState==='complete'&&a.clone.attempts>1)return L('Cloned on attempt ','克隆成功，尝试次数 ')+a.clone.attempts
+    }
     switch(a.executionState){
       case 'failed': return L('Approved · execution failed','已批准 · 执行失败')
       case 'uncertain': return L('Outcome unconfirmed','执行结果待核对')
@@ -310,6 +323,7 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
   }
   const actionTitles:Record<string,string>={
     superagent_shell:a.facts.target?L('Write to shared directory','写入共享目录'):a.facts.access==='network'?L('Run command with network access','联网运行命令'):L('Run command','运行命令'),
+    github_git:a.facts.action==='clone'?L('Clone GitHub repository','克隆 GitHub 仓库'):a.facts.action==='push'?L('Push Git branch','推送 Git 分支'):L('Fetch Git branch','获取 Git 分支'),
     superagent_publish:L('Publish draft','发布草稿'),superagent_review:L('Submit review','提交评审'),
     superagent_workflow:L('Change issue status','修改事项状态'),superagent_ack:L('Send reply','发送回复'),
     superagent_browser:L('Interact with page','操作网页'),workspace_browser:L('Interact with page','操作网页'),

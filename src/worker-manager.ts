@@ -63,6 +63,7 @@ export class WorkerManager {
  list(context?:RouterContext){
   const c=context?.scoped,policy=this.policy(context),personal=this.host.chat.personalManagement(context),canManage=policy.enabled&&(!c||this.host.scopes.canManage(c))
   const allowed=(ticketId:string)=>{try{if(c)this.host.scopes.checkTask(ticketId,c);else if(context)this.checkContext(this.host.store.get<Delegation>('worker-assignment',ticketId),context);return true}catch{return false}}
+  const github=personal?this.host.github.taskConnection():undefined
   const workers=workerProfiles(this.host.config).filter(w=>!c||this.host.scopes.scope(c.route.scopeId).workerIds.includes(w.id)).map(w=>{
    const shared=this.shared(w.id,context),connectionAllowed=policy.backends.includes(w.backend)
    return {...w,status:this.active(w.id).some(r=>allowed(r.ticketId))?'running':w.state??'idle',active:this.active(w.id).filter(r=>allowed(r.ticketId)).map(r=>r.ticketId),tasks:this.tasks(w.id).filter(t=>allowed(t.ticketId)).map(t=>t.ticketId),
@@ -72,9 +73,9 @@ export class WorkerManager {
   })
   return {revision:this.host.settings.current().revision,policy,workers,canCreate:canManage&&workerProfiles(this.host.config).length<policy.maxWorkers,
    connections:workerConnectionCatalog(this.host.config,policy.backends),
-   tools:this.host.availableWorkerSpecs().filter(t=>t.name!=='superagent_artifact').map(t=>t.name),
+   tools:this.host.availableWorkerSpecs({githubConnector:github?.state==='ready'}).filter(t=>t.name!=='superagent_artifact').map(t=>t.name),
    toolConnections:this.host.toolConnections.configured().filter(t=>t.enabled&&(!c||this.host.chat.personalManagement(context)||workers.some(w=>(w.toolConnections??this.host.config.backends[w.backend]?.defaults?.toolConnections)?.includes(t.id)))),
-   environment:{sandboxDriver:this.host.config.work.sandboxDriver,network:this.host.config.work.network,browserEnabled:this.host.config.browser.enabled}}
+   environment:{...(github?{github}:{}),sandboxDriver:this.host.config.work.sandboxDriver,network:this.host.config.work.network,browserEnabled:this.host.config.browser.enabled}}
  }
 
  validateSettings(patch:unknown){

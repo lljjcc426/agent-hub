@@ -49,7 +49,7 @@ export const chatArtifactFind='chat_artifact_find'
 export const chatArtifactOpen='chat_artifact_open'
 export const chatArtifactDeliver='chat_artifact_deliver'
 export const chatArtifactSpecs:ToolSpec[]=[
- {type:'function',name:chatArtifactFind,description:'Find already published files and verifiable candidates handed back by the requesting Chat’s original Worker. A worker-candidate is a draft, never acceptance evidence. Search by distinctive filename or platform, such as Windows, or the original task ID. Pass the exact ID as an inputFiles item when assigning a Worker. Workers can also inspect a matching file using chat_artifact_open with its ID. Attach the file to Chat when the user requests delivery. Check this before asking for a repeat upload or delegating retrieval of an existing file.',inputSchema:z.toJSONSchema(findChatArtifactInput,{target:'draft-7',io:'input'})},
+ {type:'function',name:chatArtifactFind,description:'Find sent user uploads, already published files and verifiable candidates handed back by the requesting Chat’s original Worker. A worker-candidate is a draft, never acceptance evidence. Search by distinctive filename or platform, such as Windows, or the original task ID. Pass the exact ID as an inputFiles item when assigning a Worker. Workers can also inspect a matching file using chat_artifact_open with its ID. A user-upload is source material. Use its ID in inputFiles; only output files can be delivered. Check this before asking for a repeat upload or delegating retrieval of an existing file.',inputSchema:z.toJSONSchema(findChatArtifactInput,{target:'draft-7',io:'input'})},
  {type:'function',name:chatArtifactDeliver,description:'Attach the exact existing file returned by chat_artifact_find to the current private Chat. Use this when the human asks for that file and its version is clear. On success, point the user to the file card. If local is true, the card reveals the original in Finder on this Mac and offers Download separately.',inputSchema:z.toJSONSchema(deliverChatArtifactInput,{target:'draft-7',io:'input'})},
 ]
 
@@ -60,7 +60,7 @@ type Context=ChatReadContext
 type Delivery=ChatDelivery&{published?:boolean;originalPath?:string}
 type Transcript={ticketId:string;turnId:string;text:string;status?:string}
 type Item={id:string;name:string;size:number;sha256?:string;ticketId?:string;kind?:string;workspaceInput?:WorkspaceInput}
-type Candidate={item:Item;delivery?:Delivery;savedCopy?:boolean;original?:{ticketId:string;path:string;sha256?:string};workspaceSignature?:string}
+type Candidate={item:Item;upload?:{conversationId:string;owner:string;sha256:string};delivery?:Delivery;savedCopy?:boolean;original?:{ticketId:string;path:string;sha256?:string};workspaceSignature?:string}
 export interface OpenedChatArtifact {
  id:string;kind:'chat-artifact-input';ticketId:string;assignmentId:string;triggerId:string;artifactId:string;
  name:string;path:string;bytes:number;sha256:string;fileSignature:string;resource:string
@@ -197,7 +197,20 @@ export class ChatRetainedArtifacts {
    original:{ticketId,path:v.path,sha256:v.sha256}}))
  }
 
- find(triggerId:string,input:unknown,currentChatOnly=false){
+ private uploadCandidate(c:Context,id:string):Candidate|undefined {
+  try{
+   const file=this.host.chat.uploads.authorize(id,{chatTriggerId:c.trigger.id})
+   if(!file.sha256)return
+   return {item:{id:file.id,name:file.name,size:file.bytes,sha256:file.sha256,kind:'user-upload'},
+    upload:{conversationId:c.chat.id,owner:c.chat.owner,sha256:file.sha256}}
+  }catch{
+   // An older upload can lose its original turn authority independently of this conversation.
+   return
+  }
+ }
+
+ find(triggerId:string,input:unknown,mode:'search'|'pickup'='search'){
+  const currentChatOnly=mode==='pickup'
   const maxItems=currentChatOnly?maxCatalogRows:20
   const {query,ticketId}=findChatArtifactInput.parse(input),c=this.context(triggerId)
   const store=this.host.store,terms=words(query??'')
@@ -229,6 +242,16 @@ export class ChatRetainedArtifacts {
    if(items.length===maxItems){more=true;return}
    seen.add(fingerprint);items.push(item)
   }
+  if(mode==='search'&&!ticketId){
+   const uploads=store.db.prepare(`SELECT id FROM records WHERE kind='asset' AND json_extract(body,'$.kind')='chat-upload'
+    AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.state')='ready' AND json_type(body,'$.triggerId')='text'
+    ORDER BY rowid DESC LIMIT ?`).all(c.chat.id,maxCatalogRows+1)
+   more ||= uploads.length>maxCatalogRows
+   for(const row of uploads.slice(0,maxCatalogRows)){
+    const candidate=this.uploadCandidate(c,String(row.id))
+    if(candidate)add(candidate)
+   }
+  }
   for(const row of rows.slice(0,maxCatalogRows))for(const candidate of this.candidates(c,JSON.parse(String(row.body))))add(candidate)
   for(const row of reports.slice(0,maxCatalogRows))for(const candidate of this.reported(c,JSON.parse(String(row.body))))add(candidate)
   return {items,more}
@@ -243,6 +266,10 @@ export class ChatRetainedArtifacts {
   }else{
    const delivery=this.host.store.get<Delivery>('chat-delivery',deliveryId!)
    if(delivery&&(!currentChatOnly||delivery.conversationId===c.chat.id))candidates=this.candidates(c,delivery)
+   else if(!delivery&&!turn){
+    const upload=this.uploadCandidate(c,id)
+    if(upload)return upload
+   }
   }
   const candidate=candidates.find(r=>r.item.id===id)
   if(!candidate)throw unavailable()
@@ -322,6 +349,10 @@ export class ChatRetainedArtifacts {
  }
 
  private bytes(candidate:Candidate){
+  if(candidate.upload){
+   const {conversationId,owner,sha256}=candidate.upload
+   return this.host.chat.uploads.downloadVersion(conversationId,owner,candidate.item.id,sha256).content
+  }
   if(!candidate.delivery)throw unavailable()
   const row=this.host.store.db.prepare('SELECT bytes FROM chat_delivery_bytes WHERE id=? AND length(bytes)=?')
    .get(candidate.delivery.id,candidate.item.size)
@@ -331,6 +362,7 @@ export class ChatRetainedArtifacts {
 
  async prepare(triggerId:string,id:string,signal?:AbortSignal){
   const candidate=this.resolve(triggerId,id)
+  if(candidate.upload)throw new ChatError('artifact_input_only','A user upload is an input. Deliver the resulting file.',400)
   let reference:RetainedChatFile
   if(candidate.original){
    try{
@@ -446,7 +478,7 @@ export class ChatRetainedArtifacts {
     const winner=get()
     if(winner&&this.canReadInput(winner,owner))return describe(winner)
     const latest=select()
-    if(latest.workspaceSignature!==candidate.workspaceSignature||winner&&winner.sha256!==sha256)throw unavailable()
+    if(latest.workspaceSignature!==candidate.workspaceSignature||latest.upload&&latest.upload.sha256!==sha256||winner&&winner.sha256!==sha256)throw unavailable()
     const asset:OpenedChatArtifact={id:assetId,kind:'chat-artifact-input',ticketId:owner.ticketId,assignmentId:owner.assignmentId,
      triggerId:trigger,artifactId:id,name,path,bytes:candidate.item.size,sha256,
      fileSignature:signature(lstatSync(path,{bigint:true})),resource:'asset/'+assetId,

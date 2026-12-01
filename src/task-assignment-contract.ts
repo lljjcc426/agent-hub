@@ -80,7 +80,7 @@ function preview(host:Runtime,workerId:string,c:RouterContext,value:unknown,exis
  if(spec.workspace&&('readPaths'in spec.workspace||'writePaths'in spec.workspace))return fail('path_constraints_unsupported')
  if(spec.workspace?.mode==='workspace-write'&&source.sandbox!=='workspace-write')return fail('workspace_escalation')
  const backend=host.config.backends[worker.backend]??{kind:'codex' as const},options=agentOptionsSchema.parse(mergeOptions(backend.defaults,Object.fromEntries(Object.entries(worker).filter(([k])=>k in agentOptionsSchema.shape))))
- const available=host.availableWorkerSpecs().map(t=>t.name),tools=unique(options.tools?available.filter(n=>options.tools!.includes(n)):available)
+ const available=host.availableWorkerSpecs({githubConnector:host.chat.personalManagement(c)&&host.github.taskConnection()?.state==='ready'}).map(t=>t.name),tools=unique(options.tools?available.filter(n=>options.tools!.includes(n)):available)
  const connections=unique((options.toolConnections??[]).filter(id=>host.config.toolConnections[id]?.enabled))
  const subset=(requested:string[]|undefined,allowed:string[],reason:string)=>{if(requested?.some(n=>!allowed.includes(n)))fail(reason);return unique(requested??allowed)}
  const selectedTools=subset(spec.allowedTools,tools,'tool_escalation'),selectedConnections=subset(spec.allowedConnections,connections,'connection_escalation')

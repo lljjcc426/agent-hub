@@ -63,7 +63,7 @@ export {githubReadSpec,githubGitSpec}
 // Cached clients may still send the old repository field.
 const setupSchema=z.union([
  z.object({source:z.literal('token').optional(),token:z.string().trim().min(1).max(500).regex(/^[a-zA-Z0-9_]+$/),repositories:z.array(z.string()).optional()}).strict(),
- z.object({source:z.literal('cli'),account:z.string().trim().regex(/^[a-zA-Z\d][a-zA-Z\d-]{0,38}$/)}).strict(),
+ z.object({source:z.literal('cli'),account:z.string().trim().regex(/^[a-zA-Z\d][a-zA-Z\d-]{0,38}$/).optional()}).strict(),
 ])
 type Write=z.output<typeof githubWriteSchema>
 type NativeWrite=Extract<Write,{action:'tool'|'api'|'pull_control'}>
@@ -93,9 +93,13 @@ export class GithubConnector {
   const {account,tools,checkedAt}=connection
   const failure=this.authFailure?.id===connection.id?this.authFailure.status:undefined
   const status=failure??(connection.source==='cli'||managedSecrets(this.host.config.stateDir)[secretName(connection.id)]?'connected':'auth_required')
-  return {status,account,tools,checkedAt,source:connection.source??'token'}
+  const taskAccess=status!=='connected'?'account_unavailable' as const:this.host.config.work.network?'ready' as const:'network_disabled' as const
+  return {status,account,tools,checkedAt,source:connection.source??'token',taskAccess}
  }
- connected(){return !!this.current()}
+ taskConnection(){
+  const {account,taskAccess}=this.snapshot()
+  return account&&taskAccess?{account,state:taskAccess}:undefined
+ }
  private async access(signal?:AbortSignal,read?:Omit<GithubReadOptions,'signal'>):Promise<Access>{
   const connection=this.current()
   if(!connection)throw new GithubError('unconfigured')
@@ -139,7 +143,7 @@ export class GithubConnector {
     this.probe(()=>this.host.toolConnections.inspectManaged(key,remote,headers(token),signal),signal),
    ])
    if(typeof account?.login!=='string'||!account.login)throw new GithubError('auth_required')
-   if(parsed.data.source==='cli'&&account.login.toLowerCase()!==parsed.data.account.toLowerCase())throw new GithubError('auth_required')
+   if(parsed.data.source==='cli'&&parsed.data.account&&account.login.toLowerCase()!==parsed.data.account.toLowerCase())throw new GithubError('auth_required')
    if(!discovered.some(tool=>remote.allowedTools.includes(tool.name)&&tool.annotations?.readOnlyHint!==true))throw new GithubError('unsupported')
    identity=account;tools=discovered
   }catch(error){

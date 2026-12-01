@@ -1085,7 +1085,7 @@ function Chat(p: ChatProps) {
     if (message.workerPatchReceipt) return !readonly || message.speaker?.id===selected.id;
     if (!showTranscriptDetails && !simpleChatMessage(message)) return false;
     if (readonly) return message.speaker?.id === selected.id || message.recipient?.id === selected.id;
-    if (display === "group") return true;
+    if (display === "group" || message.deliveries?.length) return true;
     return !message.recipient && (
       message.role === "user" || !message.speaker || message.speaker.id === selected.id || !!message.deliveries?.length || !!message.imageShare
     );

@@ -242,6 +242,14 @@ function shellReceipt(a: PermissionAction): ShellOutcome | undefined {
   if (a.tool !== 'superagent_shell') return
   try { return JSON.parse(a.receipt?.contentItems[0]?.text ?? 'null') ?? undefined } catch { return }
 }
+function cloneReceipt(a:PermissionAction){
+  if(a.phase!=='complete'||a.tool!=='github_git'||a.args.action!=='clone')return
+  try{
+    const outcome=JSON.parse(a.receipt?.contentItems[0]?.text??'null')
+    if(!outcome||!Number.isSafeInteger(outcome.attempts)||outcome.attempts<1)return
+    return {attempts:Number(outcome.attempts),status:String(outcome.status).slice(0,40)}
+  }catch{return}
+}
 export function permissionCard(a: PermissionAction, store?:Store) {
   let executionState:Phase|'failed' = a.phase === 'complete' && a.receipt?.success === false ? 'failed' : a.phase
   if (a.phase === 'complete' && a.tool === 'superagent_shell') {
@@ -269,6 +277,7 @@ export function permissionCard(a: PermissionAction, store?:Store) {
     workerId: a.actor.workerId,
     createdAt: a.createdAt,
     executionState,
+    clone:cloneReceipt(a),
     automatic:a.automatic,
     notice: a.notice,
     state: state as 'pending' | 'approved' | 'denied' | 'expired',

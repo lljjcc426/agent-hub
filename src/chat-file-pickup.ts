@@ -2,10 +2,15 @@
 const extension=/[\p{L}\d_()[\].+-]+\.(?:zip|dmg|pkg|exe|msi|gz|deb|rpm|appimage|pdf|docx?|xlsx?|pptx?|txt|md|csv|json|log|png|jpe?g|webp|mp[34]|wav)\b/giu
 const fileNoun=/(?:文件|原包|安装包|测试包|压缩包|附件|报告|表格|文档|截图|录屏|下载链接|本地链接|交付物|\b(?:file|installer|package|archive|attachment|report|document|spreadsheet|screenshot|zip|pdf|download)\b)/iu
 export function existingFileRequest(text:string){
- const value=text.trim()
- if(!value||value.length>500||/(?:不要|不用|别|无需|(?:生成|制作|编写|创建|构建|打包|修复|修改)(?!好?的|过的|后的)|解释|介绍|总结|分析|比较|写一|安装到|发送到|转发|发给(?!我)|\b(?:don't|do not|generate|create|build|rebuild|write|edit|fix|forward|publish|upload|explain|summari[sz]e|compare|analy[sz]e)\b)/iu.test(value))return false
+ const value=text.trim().replace(/[。！？.!?]+$/u,'').trim()
+ // Only a standalone retrieval clause can bypass task routing. Mixed instructions need the Router.
+ if(/[，,。！？!?；;：:\n]/u.test(value)||/(?:然后|并且|并请|同时|\band then\b)/iu.test(value))return false
+ if(!value||value.length>500||/(?:不要|不用|别|无需|(?:生成|制作|编写|创建|构建|打包|修复|修改|核对|复核|统计|汇总|写成|算出)(?!好?的|过的|后的)|解释|介绍|总结|分析|比较|写一|安装到|发送到|转发|发给(?!我)|\b(?:don't|do not|generate|create|build|rebuild|write|edit|fix|forward|publish|upload|explain|summari[sz]e|compare|analy[sz]e)\b)/iu.test(value))return false
  const file=fileNoun.test(value)||Array.from(value.matchAll(extension)).length>0
- return file&&/(?:给我|发我|我(?:想要|需要)|请提供|给一下|发一下|发来|拿到|取回|取一下|下载|在哪里|在哪[里儿]?|在哪个目录|定位到|\b(?:send|give|attach|show|locate|retrieve|download|where(?:'s| is)|get me|share with me|I (?:need|want|would like)|can I (?:have|get))\b)/iu.test(value)
+ const startsWithPickup=/^(?:(?:麻烦|请|帮我|你帮我)\s*)?(?:给我|发我|我(?:想要|需要)|提供|给一下|发一下|发来|拿到|取回|取一下|下载|在哪里|在哪[里儿]?|在哪个目录|定位到)/u
+ const endsWithPickup=/(?:给我|发我|给一下|发一下|在哪里|在哪[里儿]?|在哪个目录)(?:一下|吧|呢|吗)?$/u
+ const englishPickup=/^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:send|give|attach|show|locate|retrieve|download|where(?:'s| is)|get me|share with me|I (?:need|want|would like)|can I (?:have|get))\b/iu
+ return file&&(startsWithPickup.test(value)||endsWithPickup.test(value)||englishPickup.test(value))
 }
 
 type FileChoice={id:string;name:string;ticketId?:string;kind?:string;sha256?:string}

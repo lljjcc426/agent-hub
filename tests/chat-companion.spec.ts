@@ -27,6 +27,19 @@ describe('Chat companion reflects current execution',()=>{
   const s=base();s.run!.state=state;s.calls=[call({status:{phase:'working',label:'正在工作',updatedAt:100}})];
   expect(companionStatus(s,L,options).phase).toBe(({waiting:'waiting',completed:'completed',cancelled:'stopped',cancel_requested:'stopped',failed:'waiting'})[state]);
  });
+ it('shows a live approval before the last progress label',()=>{
+  const s=base()
+  s.calls=[call({status:{phase:'working',label:'正在准备文件',updatedAt:100}})]
+  s.pendingCards=[{kind:'approval',request:{runId:'current',workerId:'build',method:'command'}}] as Snapshot['pendingCards']
+  expect(companionStatus(s,L,options).label).toBe('等待你的审批')
+ })
+ it('distinguishes a reply from a file published for this turn',()=>{
+  const s=base();s.run!.state='completed'
+  s.deliveries=[{runId:'previous'}] as Snapshot['deliveries']
+  expect(companionStatus(s,L,options).label).toBe('已回复')
+  s.deliveries.push({runId:'current'} as Snapshot['deliveries'][number])
+  expect(companionStatus(s,L,options).label).toBe('文件可下载')
+ })
  it('shows a goal hold without attributing it to the user',()=>{
   const s=base();s.run!.state='blocked'
   s.workers=[{id:'builder',tasks:[{id:'held',state:'blocked',blockedReason:'Missing evidence'}]}] as unknown as Snapshot['workers']

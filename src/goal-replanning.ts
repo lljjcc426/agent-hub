@@ -102,7 +102,7 @@ export class GoalReplanning {
   const trigger=this.host.store.triggers.get(contract.triggerId)!,source=this.host.sources.get(trigger.source)!.config,scope=this.host.scopes.scope(g.scopeId)
   const builtInChat=includeCapabilities&&this.host.chat.hasContext({triggerId:g.triggerId})
   const localTools=includeCapabilities?this.host.taskWorkerSpecs({localOutputs:this.host.artifacts.canCapture(g),delegatedTask:false,builtInChat,managedGoal:true,
-   githubConnector:builtInChat&&this.host.github.connected(),network:this.host.config.work.network,
+   githubConnector:builtInChat&&(this.host.github.taskConnection()?.state==='ready'),network:this.host.config.work.network,
    workspaceBrowser:builtInChat&&!!g.nodes.some(n=>n.ticketId&&this.host.chat.taskWorkspaceBrowser(n.ticketId)),
   }):[]
   const workerCapabilities=includeCapabilities?workerProfiles(this.host.config).filter(w=>contract.workerIds.includes(w.id)&&scope.workerIds.includes(w.id)&&contract.backendIds.includes(w.backend)&&scope.backendIds.includes(w.backend)).map(w=>{

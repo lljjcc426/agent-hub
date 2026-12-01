@@ -64,6 +64,36 @@ it.each(kinds)('%s integrates streaming text with the managed tool loop without 
  }
 })
 function results(kind:Kind,b:any){return kind==='openai-chat'?b.messages.filter((m:any)=>m.role==='tool'):kind==='anthropic'?b.messages.flatMap((m:any)=>Array.isArray(m.content)?m.content.filter((c:any)=>c.type==='tool_result'):[]):b.input.filter((i:any)=>i.type==='function_call_output')}
+it('writes automatic Chat memory through an API backend',async()=>{
+ const kind='openai-responses',text='The project release branch is integration.'
+ const wire=await server(()=>output(kind,JSON.stringify({memories:[{
+  action:'add',target:null,kind:'fact',topic:'release branch',content:text,importance:4,
+  source:0,quote:text,expiresAt:null,inferred:false,scope:'entry',condition:'',
+ }],topics:[]})))
+ const root=mkdtempSync(join(tmpdir(),'roppo-api-chat-memory-'));roots.push(root)
+ let now=Date.now()
+ const host=new Runtime(configSchema.parse({stateDir:join(root,'state'),work:{sandboxDriver:'disabled'},
+  backends:{api:definition(kind,wire.url,{outputFormat:'prompt'})},
+  execution:{backend:'api',router:{mode:'host',backend:'api'},management:{enabled:true},workers:[]},
+  sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator']}],
+ }),{clock:()=>now});hosts.push(host)
+ host.scopes.command({action:'scope.put',operationId:'seed-api-memory-scope',expectedRevision:0,scope:{
+  id:'test',tenantId:'test',name:'Memory test',managers:[JSON.stringify(['local','operator'])],
+  sourceIds:['local'],workerIds:[],backendIds:['api'],
+ }})
+ const chat=host.chat.create('owner')
+ host.chat.send(chat.id,'owner',{clientMessageId:'automatic-memory',text,openingLocale:'en'})
+ expect(host.agentMemory.observations()).toMatchObject([{state:'pending'}])
+ now+=91_000
+ host.agentMemory.tick()
+ await host.agentMemory.drain()
+
+ expect(wire.requests).toHaveLength(1)
+ expect(host.agentMemory.observations()).toMatchObject([{state:'done'}])
+ const context=host.agentMemory.context(host.agentMemory.observations()[0]!)
+ expect(host.agentMemory.applicable(context)).toMatchObject([{state:'active',origin:'extracted',content:text,learning:{quote:text}}])
+})
+
 it('loads Router and Worker built-in definitions on demand through ordinary Chat work',async()=>{
  const kind='openai-responses',inspected:string[]=[]
  const wire=await server(body=>{

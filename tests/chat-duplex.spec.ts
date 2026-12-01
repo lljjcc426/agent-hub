@@ -3,6 +3,7 @@ import {mkdtempSync,rmSync,readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
+import {InvalidReplyError} from '../src/backends/plugin-contract.ts'
 import {Runtime} from '../src/runtime.ts'
 import {configSchema} from '../src/config.ts'
 import {serve} from '../src/server.ts'
@@ -187,6 +188,25 @@ it('lets the same Worker switch evidence when a proposed manual step has an auth
  expect([workers,reviews]).toEqual([3,3])
  expect(f.view().messages.some(m=>m.text==='Can you open the panel?')).toBe(false)
  expect(f.h.store.tickets.list()).toHaveLength(1)
+})
+
+it('repairs a malformed Router review without re-running tools or the Worker',async()=>{
+ const question='Which profile should be updated?'
+ let workerCalls=0,reviewCalls=0,repairs=0
+ const f=fixture(async r=>{
+  if(r.role==='worker'){workerCalls++;return {state:'ready',summary:'Two profiles',reply:'Two profiles',question:null,handbacks:[]}}
+  const input=JSON.parse(r.input)
+  if(input.resultReview){reviewCalls++;throw new InvalidReplyError('codex',question)}
+  if(input.draft){
+   repairs++;expect(input.draft).toBe(question);expect(r.tools).toEqual([]);expect(r.onTool).toBeUndefined()
+   return {reply:question,decision:'ask_user',nextStep:''}
+  }
+  await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:'profiles',text:'Inspect profiles'},'assign')
+  return {reply:'Checking.'}
+ },true)
+ f.send('Update my profile')
+ await settle(f.h,()=>f.h.store.tickets.list().some(t=>t.attention?.question===question))
+ expect([workerCalls,reviewCalls,repairs]).toEqual([1,1,1])
 })
 
 it('records a genuine user decision on the same open ticket',async()=>{

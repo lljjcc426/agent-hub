@@ -464,7 +464,7 @@ export class GithubConnector {
     if(update&&!Object.entries(args).some(([key,value])=>!['action','repository','number'].includes(key)&&value!==undefined))return 'unavailable'
     const observed=update
      ? await this.confirm(args,{},get,plan.access.connection.account,action.createdAt)
-     : await this.reconcile(args,get)
+     : await this.reconcile(args,get,{started:action.createdAt})
     if(observed)result=githubResult({...receipt(args),...observed,status:'complete',reconciled:true})
    }
    check();this.live(plan.access)
@@ -511,8 +511,14 @@ export class GithubConnector {
   const root='repos/'+args.repository
   const get=(path:string)=>{check();return this.reader.get(root+path,token,signal)}
   let sent=false
+  const started=Date.now()
   const beforeSend=()=>{check();sent=true}
   try{
+   if(args.action==='create_pull'){
+    const existing=await this.reconcile(args,get,{beforeCreate:true})
+    check()
+    if(existing)return githubResult({...receipt(args),...existing,status:'complete',reconciled:true})
+   }
    if(args.action==='merge_pull'){
     const out=await this.reader.put(root+'/pulls/'+args.number+'/merge',token,{sha:args.expectedHead,merge_method:args.method??'squash'},beforeSend,signal)
      .catch(error=>{
@@ -534,7 +540,6 @@ export class GithubConnector {
    }
    const tool=this.catalog.tools.find(tool=>tool.name===mcpName[args.action])
    if(!tool)throw new GithubError('unsupported')
-   const started=Date.now()
    const response=await this.host.toolConnections.invokeManaged(key,remote,headers(token),tool,mcpArguments(args),beforeSend,signal)
    if(response.invalid)return githubFailure(new GithubError('unsupported'))
    const result=response.result
@@ -556,7 +561,7 @@ export class GithubConnector {
     return githubFailure(error instanceof GithubError?error:connectionFailure(error))
    }
    if(!signal?.aborted){
-    const confirmed=await this.reconcile(args,get).catch(()=>undefined)
+    const confirmed=await this.reconcile(args,get,{started}).catch(()=>undefined)
     if(confirmed){
      try{check();return githubResult({...receipt(args),...confirmed,status:'complete',reconciled:true})}catch{/* Authority changed during readback. */}
     }
@@ -605,7 +610,7 @@ export class GithubConnector {
     const pull=await get('/pulls/'+data.number)
     if(samePull(args,pull))return {number:pull.number,url:pull.html_url,headSha:pull.head?.sha}
    }
-   return this.reconcile(args,get)
+   return this.reconcile(args,get,{started})
   }
   if(args.action==='update_pull'){
    const item=await get('/pulls/'+args.number)
@@ -632,10 +637,13 @@ export class GithubConnector {
    if(review)return {number:args.number,url:review.html_url,headSha:review.commit_id,reviewId:review.id}
   }
  }
- private async reconcile(args:Write,get:(path:string)=>Promise<any>){
+ private async reconcile(args:Write,get:(path:string)=>Promise<any>,options:{started?:number;beforeCreate?:boolean}={}){
   if(args.action==='create_pull'){
-   const owner=args.repository.split('/')[0],params=new URLSearchParams({state:'open',head:owner+':'+args.head,base:args.base,per_page:'10'})
-   const match=(await get('/pulls?'+params)).find((pull:Record<string,any>)=>samePull(args,pull))
+   const owner=args.repository.split('/')[0],params=new URLSearchParams({state:options.beforeCreate?'open':'all',head:owner+':'+args.head,base:args.base,sort:'created',direction:'desc',per_page:'30'})
+   const pulls=await get('/pulls?'+params)
+   const match=pulls.find((pull:Record<string,any>)=>samePull(args,pull)&&(pull.state!=='closed'||
+    options.started!==undefined&&Date.parse(pull.created_at)>=Math.ceil(options.started/1000)*1000))
+   if(!match&&options.beforeCreate&&pulls.length)throw new GithubError('conflict')
    if(match)return {number:match.number,url:match.html_url,headSha:match.head?.sha}
   }
   if(args.action==='merge_pull'){

@@ -15,9 +15,15 @@ const textResult = (value: unknown, success = true): ToolResult => ({
 
 type Origin = { activity?: string; triggerId: string; discussion: string; scoped?: ScopeContext }
 
-function uncertain(result: ToolResult) {
+function uncertain(result: ToolResult, name: string) {
   if (result.permission === 'uncertain') return true
   const item = result.contentItems?.[0]
+  if (!result.success && (name === 'router_goal' || name === 'worker_manage') && item?.type === 'inputText') {
+    try {
+      const refusal = JSON.parse(item.text ?? '')
+      if (refusal?.code === 'operation_outcome_unconfirmed' && refusal.dispatch === 'not_dispatched') return false
+    } catch { /* Older receipts may contain plain text. */ }
+  }
   return item?.type === 'inputText' && (
     item.text === 'Operation is in progress.' ||
     !result.success && /outcome (?:is )?(?:uncertain|unknown)|requires reconciliation|unconfirmed/i.test(item.text ?? '')
@@ -32,7 +38,7 @@ function operationArgs(name: string, args: unknown) {
  * saved call. Reading these records never invokes the operation again. */
 export function reconcileRouterCall(store: Store, origin: Origin, call: RecordedRouterCall): ToolResult | undefined {
   const { name, receipt } = call
-  if (receipt.state === 'complete' && receipt.result && !uncertain(receipt.result)) return receipt.result
+  if (receipt.state === 'complete' && receipt.result && !uncertain(receipt.result, name)) return receipt.result
   const parsed = operationArgs(name, call.args)
   if (!parsed) return
   const raw = parsed.args
@@ -65,7 +71,7 @@ export function reconcileRouterCall(store: Store, origin: Origin, call: Recorded
     .filter(action => stableDigest(action.args) === stableDigest(raw))
   if (matches.length === 1) {
     const action = matches[0]!
-    if (action.phase === 'complete' && action.receipt && !uncertain(action.receipt)) {
+    if (action.phase === 'complete' && action.receipt && !uncertain(action.receipt, name)) {
       return action.automatic ? operationResult(action.receipt) : action.receipt
     }
     return

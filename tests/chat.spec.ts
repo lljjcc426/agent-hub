@@ -165,14 +165,14 @@ async function assignFileWork(request:ModelRequest,text:string){
 
 function interruptedOpenCode(h:Runtime,request:ModelRequest,calls:{
  id:string;name:string;args:unknown;result?:Awaited<ReturnType<NonNullable<ModelRequest['onTool']>>>
-}[],nativeToolsDisabled=false){
+}[],nativeToolsDisabled=false,invalidOutput=false){
  const backendId='codex',threadId='plugin:'+randomUUID(),nativeId='native-'+randomUUID(),turnId=randomUUID(),folder=randomUUID()
  const identity='1'.repeat(64),digest='2'.repeat(64),cwd=realpathSync(request.cwd)
  const dir=join(realpathSync(h.config.stateDir),'backend-plugin-data',backendId,identity,'threads',stableDigest(threadId))
  const root=join(dir,'sessions',folder)
  mkdirSync(root,{recursive:true});mkdirSync(join(dir,'index'),{recursive:true})
  writeFileSync(join(dir,'index',createHash('sha256').update(nativeId).digest('hex')+'.json'),JSON.stringify({id:nativeId,folder}))
- const turns=[{id:turnId,state:'interrupted',tools:calls,...(nativeToolsDisabled?{nativeToolsDisabled:true}:{})}]
+ const turns=[{id:turnId,state:invalidOutput?'completed':'interrupted',tools:calls,...(nativeToolsDisabled?{nativeToolsDisabled:true}:{})}]
  if(nativeToolsDisabled)turns.unshift({id:randomUUID(),state:'interrupted',tools:[],nativeToolsDisabled:true})
  writeFileSync(join(root,'session.json'),JSON.stringify({format:1,folder,nativeId,cwd,turns}))
  if(!nativeToolsDisabled)writeFileSync(join(root,turnId+'.ready'),'ready')
@@ -183,7 +183,7 @@ function interruptedOpenCode(h:Runtime,request:ModelRequest,calls:{
  })
  h.store.put('backend-binding',threadId,{id:backendId,harness:bundledEngineId,harnessDigest:digest})
  h.store.put('backend-plugin-thread',threadId,{id:threadId,backendId,pluginId:'opencode-cli',stateVersion:1,state:'failed',
-  turnId,identity,digest,cwd,nativeId,effectIds,lastFailure:{at:Date.now(),code:'process_failed'}})
+  turnId,identity,digest,cwd,nativeId,effectIds,lastFailure:{at:Date.now(),code:invalidOutput?'invalid_output':'process_failed'}})
  request.onThread?.(threadId)
  request.onTurn?.(turnId)
  return {threadId,effectIds}
@@ -228,6 +228,29 @@ it.each([false,true])('recovers an interrupted OpenCode image read in the same C
  expect(calls).toHaveLength(2)
  expect(view.messages.filter(m=>m.opening&&m.runId===original.runId)).toHaveLength(1)
  expect(view.messages.some(m=>m.text==='已读取原截图。')).toBe(true)
+})
+
+it('lets a new command proceed after a completed read-only turn returned an invalid reply',async()=>{
+ let first=true
+ const {h}=fixture(async r=>{
+  if(first){
+   first=false
+   const args={action:'list'},result=await r.onTool!('worker_manage',args,'list')
+   interruptedOpenCode(h,r,[{id:'list',name:'worker_manage',args,result}],true,true)
+   throw new BackendPluginError('invalid_output','codex')
+  }
+  const input=JSON.parse(r.input),id=input.trigger.id
+  expect(input.continuity.recovery.pending).toEqual([])
+  const result=await r.onTool!('router_journal',{action:'record',operationId:'after-invalid',kind:'requirement',text:'draft only',sourceIds:[id]},'record')
+  expect(result.success).toBe(true)
+  return {reply:'Recorded'}
+ })
+ h.scopes.command({action:'scope.put',operationId:'scope',expectedRevision:0,scope:{id:'team',tenantId:'local',name:'Team',managers:[JSON.stringify(['local','operator'])],workerIds:['research','review'],sourceIds:['local'],backendIds:['codex']}})
+ const chat=h.chat.create('owner')
+ send(h,chat.id,'Read the current tasks')
+ await settle(h,()=>h.chat.view(chat.id,'owner').run?.state==='failed')
+ send(h,chat.id,'draft only')
+ await settle(h,()=>h.chat.view(chat.id,'owner').messages.some(m=>m.text==='Recorded'))
 })
 
 it('answers new Chat messages while a previous operation remains unconfirmed across restart',async()=>{
@@ -771,13 +794,14 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('runs full-ac
 })
 
 it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('resumes a Worker command from the stored decision and performs its filesystem write only once',async()=>{
-  let target=''
+  let target='',userTrigger=''
   const f=fixture(async r=>{
     const input=JSON.parse(r.input)
     if(r.role==='worker'){
       if(!input.permissionReceipts?.length&&!input.inputs?.some((i:any)=>i.text?.includes('approval_decision'))){
-        const trigger=input.origin?.[0]?.id
-        if(trigger)await r.onTool!('superagent_ack',{triggerId:trigger,text:'Working on it'},'ack').catch(()=>{})
+        const ack=await r.onTool!('superagent_ack',{triggerId:userTrigger,text:'Working on it'},'ack')
+        expect(ack.success).toBe(false)
+        expect(JSON.parse(ack.contentItems[0]!.text!)).toMatchObject({code:'router_owned',dispatch:'not_dispatched'})
 
         await r.onTool!('superagent_shell',{command:'printf x >> "'+target+'/receipt.txt"',writePaths:[target],requestId:'write'},'write')
         const independent=await r.onTool!('superagent_shell',{command:'printf verified > independent.txt',requestId:'local-check'},'local-check')
@@ -785,7 +809,10 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('resumes a Wo
       }
       return report
     }
-    if(input.kind==='user_message')await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:input.trigger.id,text:'Update the shared release receipt'},'assign')
+    if(input.kind==='user_message'){
+      userTrigger=input.trigger.id
+      await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:input.trigger.id,text:'Update the shared release receipt'},'assign')
+    }
     return {reply:'Updated.'}
   },true)
   target=join(f.root,'handoff');mkdirSync(target)

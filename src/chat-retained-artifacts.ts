@@ -55,7 +55,8 @@ export const chatArtifactSpecs:ToolSpec[]=[
 
 type Conversation={id:string;owner:string;project?:string;discussion:string;sourceId:string;actor:string}
 type ChatRun={conversationId:string;cancelled?:boolean;cancelRequested?:boolean}
-type Context={chat:Conversation;trigger:Trigger;scoped?:ScopeContext}
+export type ChatReadContext={chat:Conversation;trigger:Trigger;scoped?:ScopeContext}
+type Context=ChatReadContext
 type Delivery=ChatDelivery&{published?:boolean;originalPath?:string}
 type Transcript={ticketId:string;turnId:string;text:string;status?:string}
 type Item={id:string;name:string;size:number;sha256?:string;ticketId?:string;kind?:string;workspaceInput?:WorkspaceInput}
@@ -74,7 +75,7 @@ const words=(value:string)=>value.normalize('NFKC').toLowerCase().match(/\p{Scri
 export class ChatRetainedArtifacts {
  constructor(private host:Runtime){}
 
- private context(triggerId:string):Context {
+ context(triggerId:string):Context {
   const store=this.host.store,trigger=store.triggers.get(triggerId),run=store.get<ChatRun>('chat-run',triggerId)
   const chat=run&&store.get<Conversation>('chat-conversation',run.conversationId)
   if(!trigger?.human||!run||run.cancelled||run.cancelRequested||!chat||chat.sourceId!==trigger.source||chat.actor!==trigger.actor.id||
@@ -96,7 +97,7 @@ export class ChatRetainedArtifacts {
   return chat
  }
 
- private taskAllowed(c:Context,chat:Conversation,ticketId:string,closed=false){
+ taskAllowed(c:Context,chat:Conversation,ticketId:string,closed=false){
   const store=this.host.store,ticket=store.tickets.get(ticketId),authority=this.host.taskAuthority(ticketId)
   if(!ticket||closed&&!ticket.ended||ticket.mandate.actor?.id!==c.trigger.actor.id||ticket.mandate.actor?.source!==c.trigger.actor.source||
    !authority?.parentTrigger||authority.discussion!==chat.discussion||
@@ -459,15 +460,16 @@ export class ChatRetainedArtifacts {
  }
 
  async access(triggerId:string,reference:RetainedChatFile){
-  const candidate=this.resolve(triggerId,reference.id)
+  const checkSource=()=>this.resolve(triggerId,reference.id)
+  const candidate=checkSource()
   if(candidate.original&&(reference.signature||!candidate.savedCopy)){
    if(reference.sha256!==candidate.original.sha256||!reference.signature)throw unavailable()
    const file=await this.file(candidate,reference.signature)
-   try{this.resolve(triggerId,reference.id);return {file} as const}
+   try{checkSource();return {file,checkSource} as const}
    catch(error){await file.handle.close().catch(()=>{});throw error}
   }
   const bytes=this.bytes(candidate)
   if(createHash('sha256').update(bytes).digest('hex')!==reference.sha256)throw unavailable()
-  return {bytes} as const
+  return {bytes,checkSource} as const
  }
 }

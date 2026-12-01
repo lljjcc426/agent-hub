@@ -133,6 +133,14 @@ export async function githubGit(input:GithubGitInput,revision:GitRevision,login:
    check()
    return {status:'complete',repository,branch,sha:fetched}
   }
+  // A previous attempt can have reached GitHub before its acknowledgement.
+  // Observe the target before sending, even when this activation has a new ID.
+  check()
+  let remoteHead:string
+  try{remoteHead=await git(scratch,['ls-remote','--refs','--',remote,ref],signal,secret)}
+  catch(error){signal?.throwIfAborted();throw gitPermissionError(error)??new GithubError('unavailable')}
+  check()
+  if(remoteHead===sha+'\t'+ref)return {status:'complete',repository,branch,sha,url:'https://github.com/'+repository+'/commit/'+sha}
   await git(scratch,['-c','protocol.file.allow=always','fetch','--no-tags','--no-recurse-submodules','--',pathToFileURL(revision.cwd).href,sha],signal)
   check()
   try{await git(scratch,['push','--porcelain','--',remote,sha+':'+ref],signal,secret)}

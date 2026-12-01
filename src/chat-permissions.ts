@@ -30,6 +30,7 @@ export interface PermissionAction {
   automatic: boolean
   approved?: boolean
   receipt?: ToolResult
+  retryTrigger?: string
   supersededByInput?: string
 }
 export const permissionInstructions =
@@ -106,6 +107,23 @@ export class ChatPermissions {
   hasUnconfirmedEffect(ticketId: string): boolean {
     return this.effectStates(ticketId).some(phase => phase !== 'complete')
   }
+  /** Only a fresh authorized resume can retry a provider's explicit refusal.
+   * Keep the original receipt immutable and follow the same successor on replay. */
+  retryRejectedGitHubEffects(ticketId:string,triggerId:string) {
+    const rows=this.store.db.prepare(`SELECT body FROM records WHERE kind='chat-permission'
+      AND json_extract(body,'$.actor.ticketId')=? AND json_extract(body,'$.phase')='complete'
+      AND json_extract(body,'$.tool') IN ('github_git','github_write')`).all(ticketId)
+    for(const row of rows){
+      const action=JSON.parse(String(row.body)) as PermissionAction
+      const item=action.receipt?.contentItems[0]
+      if(action.receipt?.success!==false||action.retryTrigger===triggerId||item?.type!=='inputText'||
+        this.store.get('github-refusal-retry',action.id))continue
+      let failure
+      try{failure=JSON.parse(item.text??'')}catch{continue}
+      if(failure?.source==='github'&&failure.status==='access_denied'&&failure.httpStatus===403)
+        this.store.put('github-refusal-retry',action.id,{triggerId})
+    }
+  }
   confirmEffect(id: string, receipt: ToolResult): boolean {
     return this.store.atomic(() => {
       const action = this.get(id)
@@ -158,6 +176,14 @@ export class ChatPermissions {
       id = 'permission:' + stableDigest([id,action.supersededByInput])
       action = this.get(id)
     }
+    let retryTrigger:string|undefined
+    while(action?.phase==='complete'&&action.receipt?.success===false){
+      const retry=this.store.get<{triggerId:string}>('github-refusal-retry',id)
+      if(!retry)break
+      retryTrigger=retry.triggerId
+      id='permission:'+stableDigest([id,retryTrigger])
+      action=this.get(id)
+    }
     if (expectedId && expectedId !== id) {
       this.cancel(expectedId)
       return result('cancelled', expectedId, 'The target or revision changed; request a new decision.')
@@ -172,6 +198,7 @@ export class ChatPermissions {
         facts,
         ...(notice&&!automatic ? {notice} : {}),
         phase: automatic ? 'approved' : 'pending',
+        ...(retryTrigger?{retryTrigger}:{}),
         automatic,
         approved: automatic ? true : undefined,
         createdAt: Date.now(),

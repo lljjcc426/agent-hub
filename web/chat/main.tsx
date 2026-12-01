@@ -52,7 +52,7 @@ import {WorkerFileDiff} from './worker-file-diff.tsx';
 import {reportsForTranscript,type DiffTarget,type WorkerReports} from './worker-report-groups.ts';
 import {ChatWorkbench,type BenchRequest} from './chat-workbench.tsx';
 import {WorkbenchDemo} from './workbench-demo.tsx';
-import {Dialog} from '../ui/overlays.tsx';
+import {Dialog,Disclosure} from '../ui/overlays.tsx';
 import {deliveryFile} from "./delivery-links.ts";
 import {TeamOverview,SessionSchedules} from './team-view.tsx';
 
@@ -229,6 +229,8 @@ function ErrorNotice({ code, clear }: { code: string; clear: () => void }) {
     code==='plan_busy'?L('Roppo is preparing the next planning step. Your draft is saved.','Roppo 正在规划下一步，草稿已保留。'):
     code==='reaction_failed'?L('Reaction wasn’t saved. Try again.','表情未保存，请重试。'):
     code.startsWith("attachment_")?attachmentError(code,L):
+    code === "work_already_started" ? L("The task has advanced. Check its current progress.","任务状态已更新，请查看当前进度。") :
+    code === "permission_changed" ? L("Task permissions changed. Send a fresh request to continue.","任务权限已变更，请重新发送请求。") :
     code === "conversation_busy"
       ? L("This conversation is still running.", "当前会话仍在运行。")
       : code === "conversation_missing"
@@ -277,7 +279,7 @@ function MessageSkill({skill}:{skill?:ChatSkillRef}){
 }
 function runLabel(state: string, L: (en: string, zh: string) => string, waitingLabel:string) {
   if (state==='failed'||state==='blocked') return waitingLabel||L('Progress saved','进度已保留');
-  return ({waiting:waitingLabel||L('Waiting for a task update','等待任务更新'),cancel_requested:L('Stopping…','正在停止…'),cancelled:L('Stopped','已停止')} as Record<string,string>)[state];
+  return ({paused:L('Paused','已暂停'),waiting:waitingLabel||L('Waiting for a task update','等待任务更新'),cancel_requested:L('Stopping…','正在停止…'),cancelled:L('Stopped','已停止')} as Record<string,string>)[state];
 }
 function UserMessage() {
   const { L, previewFile } = useUI(),
@@ -351,6 +353,7 @@ function AssistantMessage() {
   const { L, run, runMessageId, waitingLabel, routerLabel, openFile,previewFile,openAgent,inspectDiff, showTranscriptDetails } = useUI(),
     deliveries=useAuiState(s=>s.message.metadata.custom?.deliveries) as ChatDelivery[]|undefined,
     workerReports=useAuiState(s=>s.message.metadata.custom?.workerReports) as WorkerReports|undefined,
+    assignment=useAuiState(s=>s.message.metadata.custom?.assignment===true),
     decision=useAuiState(s=>s.message.metadata.custom?.decision) as Snapshot["messages"][number]["decision"],
     fileReview=useAuiState(s=>s.message.metadata.custom?.fileReview) as (NonNullable<Snapshot["messages"][number]["fileReview"]> & {name:string})|undefined,
     id = useAuiState((s) => s.message.id),
@@ -385,6 +388,8 @@ function AssistantMessage() {
     body = <RouterDecision id={id} decision={decision}/>;
   } else if (proposal) {
     body = <PlanReviewCard id={id} confirmed={proposal==='confirmed'}><MessagePrimitive.Parts components={{ Text: Markdown }}/></PlanReviewCard>;
+  } else if (assignment) {
+    body = <Disclosure title={L('Task instructions','分工详情')}><div data-message-body><MessagePrimitive.Parts components={{ Text: Markdown }}/></div></Disclosure>;
   } else {
     body = <div data-message-body><MessagePrimitive.Parts components={{ Text: Markdown }}/></div>;
   }
@@ -890,6 +895,8 @@ function Chat(p: ChatProps) {
   const taskOpener=useRef<HTMLButtonElement>(null);
   const loadTask=useCallback((task:string,signal:AbortSignal) =>
     api<TaskExecutionDetail>('/conversations/'+id+'/task-detail?'+new URLSearchParams({task}),undefined,'GET',signal),[id]);
+  const closeExpiredReview=useCallback((ticketId:string,reviewId:string)=>
+    api('/conversations/'+id+'/close-expired-review',{ticketId,reviewId}),[id]);
   const retryAcceptance=useCallback((task:string,revision:number) =>
     api<AcceptanceRetryResult>('/conversations/'+id+'/task-acceptance',{task,revision}),[id]);
   useEffect(()=>{
@@ -989,6 +996,7 @@ function Chat(p: ChatProps) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [loading, setLoading] = useState(!!id),
     [error, setError] = useState(""),
+    [changingRun, setChangingRun] = useState(false),
     [connected, setConnected] = useState(true),
     [menu, setMenu] = useState(false),
     [selectedAgent, setSelectedAgent] = useState("router"),
@@ -1201,6 +1209,16 @@ function Chat(p: ChatProps) {
       if (read(draftKey(id)) === saved.text) write(draftKey(id), "");
     }
   }, [id, participantFilter, around, confirm]);
+  async function controlRun(runId:string,action:'pause'|'resume'|'cancel'){
+    setChangingRun(true)
+    try{
+      await api('/conversations/'+id+'/'+action,{runId})
+      await refresh()
+    }catch(error){
+      setError(error instanceof ApiError?error.code:'run_control_failed')
+      await refresh().catch(()=>setConnected(false))
+    }finally{setChangingRun(false)}
+  }
   const refreshCurrent=useRef(refresh);refreshCurrent.current=refresh;
   useEffect(()=>{
     if(!id||!accepted||readonly||around)return;
@@ -1355,7 +1373,7 @@ function Chat(p: ChatProps) {
       metadata: { custom: {
         workerPatchReceipt:m.workerPatchReceipt,workerReports:workerReports.get(m.id),
         readReceipt: m.role==='user' && !readonly && !around && awaitingReply.has(m.runId),
-        commentary: m.commentary,
+        commentary: m.commentary,assignment:m.handoff==='assignment',
         sharedImages: !!m.imageShare,
         linkFiles: m.role === 'assistant' ? snapshot?.deliveries.filter(file =>
           file.createdAt <= m.createdAt && (m.ticketId ? file.ticketId === m.ticketId : file.runId === m.runId)
@@ -1859,6 +1877,20 @@ function Chat(p: ChatProps) {
                     ) : null}
                     {import.meta.env.VITE_WORKBENCH_PREVIEW==='1'&&id&&!readonly&&<WorkbenchDemo conversation={id} refresh={()=>refresh()} L={L}/>}
                     <Readiness ready={ready} />
+                    {!readonly&&!livePlan&&run&&!snapshot?.conversation.archived&&
+                      (running||run.state==='paused'||run.waitingOnTask)&&
+                      <div className="planning-status">
+                        <span role="status">{run.state==='paused'?L('Paused before execution','已在执行前暂停'):null}</span>
+                        <button type="button" className="text-button" disabled={changingRun||run.state==='cancel_requested'||!connected} onClick={()=>void controlRun(run.id,run.state==='paused'?'resume':run.beforeWork?'pause':'cancel')}>{run.state==='paused'?L('Resume task','继续任务'):run.state==='cancel_requested'?L('Stopping…','正在停止…'):
+                          run.beforeWork?L('Pause task','暂停任务'):L('Stop task','停止任务')}</button>
+                      </div>}
+                    {!readonly&&!livePlan&&!snapshot?.conversation.archived&&snapshot?.pausedTasks?.filter(task=>task.id!==run?.id).map(task=>
+                      <div className="planning-status" key={task.id}>
+                        <span>{L('Paused','已暂停')} · {task.title}</span>
+                        <button type="button" className="text-button" disabled={changingRun||!connected} onClick={()=>void controlRun(task.id,'resume')}>
+                          {L('Resume task','继续任务')}
+                        </button>
+                      </div>)}
                     {livePlan&&!readonly&&!snapshot?.conversation.archived&&<div className="planning-status">
                       <span role="status">{livePlan.state==='review'?L('Send a message to revise the plan.','发送消息可修改方案。'):
                         livePlan.state==='question'?L('Answer the question to continue planning.','回答问题后继续拟定方案。'):
@@ -1934,7 +1966,7 @@ function Chat(p: ChatProps) {
                   />
                   </div>
                   {id && taskPresence.view && <Suspense fallback={<div className="task-drawer-layer task-run-scroll"><p className="task-run-note" role="status">{L('Loading task history…','正在读取任务记录…')}</p></div>}>
-                    <TaskDetail key={taskPresence.view} id={taskPresence.view} load={loadTask} retryAcceptance={retryAcceptance}
+                    <TaskDetail key={taskPresence.view} id={taskPresence.view} load={loadTask} retryAcceptance={retryAcceptance} closeExpiredReview={closeExpiredReview}
                     active={!sessionPresence.closing&&!taskPresence.closing} closing={taskPresence.closing}
                     layerRef={taskPresence.ref} back={backToTasks} close={closePanel} locale={lang} L={L} selectAgent={readAgent}
                     agentName={id=>id ? participants.find(agent=>agent.id===id)?.label??id : teamName(currentRouter.label)}/>
@@ -1955,4 +1987,5 @@ function Chat(p: ChatProps) {
     </Context.Provider>
   );
 }
+if (location.pathname === '/' && !location.search && !location.hash) history.replaceState(history.state, '', '/chat');
 createRoot(document.getElementById("root")!).render(<App />);

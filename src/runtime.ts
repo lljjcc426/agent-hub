@@ -7,7 +7,7 @@ import {ApiUsage} from './api-usage.ts'
 
 import {splitPendingNotice,withPendingNotice,withoutPendingNotice} from './chat-pending-notice.ts'
 import {existingFileRequest} from './chat-file-pickup.ts'
-import {currentReview,decideChatResult,priorWorkerChecks,proposeChatResult,reviewSchema,type ChatResultReview} from './chat-result-review.ts'
+import {currentReview,decideChatResult,priorWorkerChecks,proposeChatResult,recoverInterruptedChatReviews,reviewSchema,type ChatResultReview} from './chat-result-review.ts'
 import {observationRequest} from './goal-observation.ts'
 import {chatArtifactOpen,chatArtifactSpecs,type ChatWorkerInput,type OpenedChatArtifact} from './chat-retained-artifacts.ts'
 import {ChatError} from './chat-errors.ts'
@@ -151,6 +151,12 @@ export class Runtime {
   get activeExecutions(){return this.controllers.size}
   schedulerStatus(){return schedulerStatus(this,[...this.runningJobs.keys()],[...this.controllers.keys()])}
   executionActive(id:string){return this.controllers.has(id)}
+  private readonly interruptedChatJobs=new Set<string>()
+  interruptChatJob(jobId:string,discussion:string){
+    if(!this.runningJobs.has(jobId))return
+    this.interruptedChatJobs.add(jobId)
+    this.controllers.get('router:'+discussion)?.abort(Error('Chat paused by user'))
+  }
   executingInquiryTurn(ticketId:string){
     const work=this.liveInputs.get(ticketId)?.inputs.filter(i=>i.kind!=='trigger'||!i.context)
     return !!work?.length&&work.every(i=>!!inquiryForInput(this,i))
@@ -358,6 +364,7 @@ export class Runtime {
     migrateBusinessDecisions(this)
     this.manager.restoreSubscriptions()
     this.store.recoverJobs()
+    recoverInterruptedChatReviews(this)
     this.store.recoverDeliveries()
     if(!this.paused)recoverAnsweredGoalQuestions(this)
     this.goals.recoverCancellations()
@@ -1299,10 +1306,14 @@ export class Runtime {
         this.store.jobState(job.id, 'running')
         if(serialRouter)this.routingDiscussions.add(routerDiscussion!)
         const task = this.perform(job,dispatch).catch(error => {
+          if(this.interruptedChatJobs.has(job.id))return
           if(job.kind==='router'&&this.store.get<ChatRun>('chat-run',payload.triggerId)?.cancelRequested){
             this.store.jobState(job.id,'cancelled');return
           }
-          if(this.closing&&job.kind==='router'&&payload.planning===true){this.store.jobState(job.id,'pending');return}
+          if(this.closing&&job.kind==='router'&&(payload.planning===true||
+             payload.messageId&&this.store.get('chat-result-review',payload.messageId))){
+            this.store.jobState(job.id,'pending');return
+          }
           if(this.closing&&job.id==='router:'+payload.triggerId&&this.store.db.prepare(`SELECT 1 FROM records WHERE kind='chat-run'
             AND json_extract(body,'$.interjection.parentId')=? AND json_extract(body,'$.interjection.state') IN ('pending','update') LIMIT 1`).get(payload.triggerId)){
             this.store.jobState(job.id,'pending');return
@@ -1318,7 +1329,7 @@ export class Runtime {
                 ?isRuntimeRecoveryQuestion(ticket.attention?.question)?{question:null}:{}
                 :{question:failedStartupQuestion})})
           }
-        }).finally(() => { this.runningJobs.delete(job.id);if(serialRouter)this.routingDiscussions.delete(routerDiscussion!) })
+        }).finally(() => { this.interruptedChatJobs.delete(job.id);this.runningJobs.delete(job.id);if(serialRouter)this.routingDiscussions.delete(routerDiscussion!) })
         this.runningJobs.set(job.id, task)
       }
       if(!this.paused)this.agentMemory.tick()
@@ -1391,7 +1402,7 @@ export class Runtime {
       }
       else if (job.kind === 'execute') await this.execute(ticket, assignmentId,dispatch,job.id)
     }
-    this.store.jobState(job.id, 'done')
+    if(!this.interruptedChatJobs.has(job.id))this.store.jobState(job.id, 'done')
   }
   private connectionCheck(triggers:Trigger[]){
     const checks=this.store.list<{sourceId:string;code:string;createdAt:number;language?:string}>('entry-verification')
@@ -1762,6 +1773,7 @@ export class Runtime {
           }catch(error){return {success:false,contentItems:[{type:'inputText',text:String(error)}]}}
       }
       const checkedRouterTool=async(name:string,args:unknown,expectedId?:string):Promise<ToolResult>=>{
+        controller.signal.throwIfAborted()
         const authored=splitPendingNotice(name,args)
         args=authored.args
         const actor=permissionActor(),input=(args??{}) as Record<string,unknown>
@@ -1777,6 +1789,7 @@ export class Runtime {
           code:'operation_outcome_unconfirmed',dispatch:'not_dispatched',tool:held.tool,receiptId:held.receiptId,
           message:'Verify the previous operation with authorized reads. Answer the current message and continue independent work.',
         })}]}
+        if(!isRouterRead(name,args))this.chat.beginRouterEffect(triggerId)
         const risk=routerRisk(name,input)
         if(risk&&!actor&&chatBinding)throw Error('The original Chat authority ended')
         if(expectedId&&(!actor||!risk))throw Error('The approved Router action is no longer available')
@@ -1800,8 +1813,10 @@ export class Runtime {
       }
       const publishedFiles=chatBinding&&messageId?this.chat.publishedReplyFiles(triggerId,new Set(pendingMessages.map(m=>m.ticketId))):[]
       const github=chatBinding&&this.chat.personalManagement({discussion,trigger,scoped})?this.github.taskConnection():undefined
-      const decorateInput=(input:string)=>github||publishedFiles.length||review||auxiliaryDecision||permissionReceipt||operationOutcome||fileReviewReceipt||replyPreferences
-        ?JSON.stringify({...JSON.parse(input),...(github?{githubConnection:github}:{}),...(publishedFiles.length?{publishedChatFiles:{files:publishedFiles,status:'Available for download in this Chat. The host has published the file cards.'}}:{}),...(review?{resultReview:{ticketId:review.ticketId,originalRequest:trigger.text,reportedState:review.reportedState,
+      const taskControl=chatRun?.resumedAt?{state:'resumed',at:chatRun.resumedAt,
+        message:'The user resumed this exact task after the earlier pause. Proceed with the original request under its original permissions.'}:undefined
+      const decorateInput=(input:string)=>taskControl||github||publishedFiles.length||review||auxiliaryDecision||permissionReceipt||operationOutcome||fileReviewReceipt||replyPreferences
+        ?JSON.stringify({...JSON.parse(input),taskControl,...(github?{githubConnection:github}:{}),...(publishedFiles.length?{publishedChatFiles:{files:publishedFiles,status:'Available for download in this Chat. The host has published the file cards.'}}:{}),...(review?{resultReview:{ticketId:review.ticketId,originalRequest:trigger.text,reportedState:review.reportedState,
           proposedQuestion:review.question,previousChecks:priorWorkerChecks(this,review.ticketId,review.assignmentId,triggerId),
           availableFiles:this.chat.retained.recentInputs(triggerId,review.ticketId)}}:{}),auxiliaryDecision,permissionReceipt,operationOutcome,fileReviewReceipt,replyPreferences}):input
       const replyReads:{tool:string;text:string}[]=[]
@@ -1908,7 +1923,7 @@ export class Runtime {
           options:{...request.options,tools:[],toolConnections:[]},contextId:request.contextId,cwd:request.cwd,signal:controller.signal,managed:true,
           ephemeral:true,sandbox:'read-only',allowNativeTools:false,tools:[],schema,suppliedText:true,validateSuppliedRead:validateSuppliedRouter,
           instructions:[pp.router,instructions].filter(Boolean).join('\n\n'),
-          input:(pp.router||previousDialogue?.length||replyPreferences)?JSON.stringify({replyLocale:locale,replyPreferences,previousDialogue:previousDialogue?.length?previousDialogue:undefined,request:input}):input},triggerId)
+          input:(pp.router||previousDialogue?.length||replyPreferences||taskControl)?JSON.stringify({replyLocale:locale,replyPreferences,taskControl,previousDialogue:previousDialogue?.length?previousDialogue:undefined,request:input}):input},triggerId)
         validateSuppliedRouter()
         return reply
       }

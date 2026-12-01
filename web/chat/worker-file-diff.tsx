@@ -53,7 +53,7 @@ function InlineFile({file,first,inspect,L}:{file:WorkerFilePatch;first:boolean;i
   return <div className="worker-patch">
     <div className="patch-inline-head">
       <button type="button" className="patch-file-link" aria-label={openLabel} title={openLabel} onClick={inspect}>
-        <FileCode2 size={15}/><span className="worker-patch-name" dir="ltr">{file.path}</span><ExternalLink size={12} className="patch-open-icon"/></button>
+        <FileCode2 size={15}/><span className="worker-patch-name"><FilePath path={file.path}/></span><ExternalLink size={12} className="patch-open-icon"/></button>
       <Counts file={file} L={L}/>
       <button type="button" className="patch-disclose" onClick={()=>setExpanded(!expanded)} aria-controls={id} aria-expanded={expanded}
         aria-label={L('Toggle preview of ','展开或收起预览 · ')+file.path}><ChevronDown size={14}/></button>
@@ -106,7 +106,7 @@ function FullPatch({raw,split,wrap,L}:{raw:string;split:boolean;wrap:boolean;L:L
   </div>
 }
 export function FilePath({path}:{path:string}){
-  const end=path.lastIndexOf('/')+1
+  const end=Math.max(path.lastIndexOf('/'),path.lastIndexOf('\\'))+1
   return <span className="bench-path" dir="ltr" title={path}>
     {end>0&&<span className="bench-path-dir" dir="rtl"><bdi dir="ltr">{path.slice(0,end)}</bdi></span>}
     <span className="bench-path-name">{path.slice(end)}</span>

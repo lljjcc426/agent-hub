@@ -43,7 +43,7 @@ export async function initContainer(root='/data',origin=process.env.ROPPO_PUBLIC
  privateDirectory(layout.root);privateDirectory(layout.state);inspectContainer(root)
  privateDirectory(join(layout.state,'home'));privateDirectory(join(layout.state,'workspace'))
  const existing=existsSync(layout.config)
- const config=existing?loadConfig(layout.config):configSchema.parse({stateDir:layout.state,port:4337,work:{sandboxDriver:'bubblewrap',network:false},browser:{executablePath:'/usr/bin/chromium'},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'one',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:join(layout.state,'workspace'),allowedActors:['operator'],sandbox:'read-only',workspace:{mode:'source'}}]})
+ const config=existing?loadConfig(layout.config):configSchema.parse({stateDir:layout.state,personalWorkspace:true,port:4337,work:{sandboxDriver:'bubblewrap',network:false},browser:{executablePath:'/usr/bin/chromium'},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'one',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:join(layout.state,'workspace'),allowedActors:['operator'],sandbox:'read-only',workspace:{mode:'source'}}]})
  if(config.port!==4337)throw Error('The container listens internally on 4337; set ROPPO_PORT for the host mapping')
  config.http={listenHost:'0.0.0.0',publicOrigin}
  configSchema.parse(config)

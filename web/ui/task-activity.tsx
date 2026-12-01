@@ -9,6 +9,7 @@ export function taskStatus(state: string, L: Localize) {
       planned: L('Planned', '已计划'),
       active: L('Working', '进行中'),
       reviewing: L('In review', '验收中'),
+      review_expired: L('Previous review expired','旧结果待确认'),
       needs_input: L('Needs input', '待补充'),
       paused: L('Paused', '已暂停'),
       blocked: L('Progress saved', '进度已保留'),
@@ -58,7 +59,7 @@ export function TaskActivityRow({activity, agentName, onAgent, onOpen, replayTic
         {activity.tickets.map(ticket => {const replay = replayTicket?.(ticket.id); return <div key={ticket.id}>
           {ticket.title !== activity.title && <strong>{ticket.title}</strong>}
           <button type="button" onClick={() => onAgent(ticket.workerId)}>
-            {agentName(ticket.workerId)} · {taskStatus(ticket.reviewing ? 'reviewing' : ticket.state,L)}
+            {agentName(ticket.workerId)} · {taskStatus(ticket.expiredReview ? 'review_expired' : ticket.reviewing ? 'reviewing' : ticket.state,L)}
             <ArrowUpRight size={13}/>
           </button>
           {replay && <button type="button" className="handoff-replay" onClick={replay}><Play size={12}/>{L('Replay handoffs','回放任务交接')}</button>}

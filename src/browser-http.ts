@@ -22,6 +22,7 @@ export async function browserRequest(
   body: () => Promise<any>,
   stillAuthorized: () => boolean,
   localDesktop: boolean,
+  trackStream: () => boolean,
 ) {
   const url = new URL(req.url!, "http://localhost"),
     path = url.pathname,
@@ -126,6 +127,7 @@ export async function browserRequest(
       return;
     }
     if (action === "stream" && req.method === "GET") {
+      if(!trackStream())return;
       let seq = 0, activitySeq = 0;
       const push = (status = false) => {
         if (!res.headersSent || res.destroyed || res.writableEnded) return;
@@ -154,7 +156,7 @@ export async function browserRequest(
       };
       const nextFrame = () => push();
       const unsubscribe = await manager.subscribe(user, id, nextFrame,clientId);
-      if (res.destroyed) {
+      if (res.destroyed || res.writableEnded) {
         unsubscribe();
         return;
       }

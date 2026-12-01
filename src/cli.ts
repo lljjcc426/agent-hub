@@ -16,6 +16,7 @@ import {BackendRegistry} from './backends/registry.ts'
 import {initOffice} from './office.ts'
 import {preparePersonalSetup,rememberPersonalPort} from './personal-setup.ts'
 import {previewScopeMigration,applyScopeMigration,rollbackScopeMigration} from './scope-migration.ts'
+import {applyPersonalScopeMigration,previewPersonalScopeMigration,rollbackPersonalScopeMigration} from './personal-scope-migration.ts'
 import {runCodexRouter} from './codex-router.ts'
 import {announceLaunch,parseLauncherArgs} from './personal-launch.ts'
 
@@ -67,8 +68,13 @@ async function main() {
   else if(command==='check'){if(!args[0])throw Error('Config required');const host=await Runtime.create(loadConfig(args[0]));try{const result=await host.setup.check();console.log(JSON.stringify(result,null,2));if(result.status!=='ok')process.exitCode=3}finally{await host.close()}}
   else if(command==='worker-mcp'){if(!args[0]||!args[1])throw Error('Worker host and grant file required');await startWorkerMcp(args[0],args[1])}
   else if(command==='scope-migration'){
-    const [action,path,specFile,expected]=args;if(!path||!specFile)throw Error('Use scope-migration preview|apply <config.json> <plan.json> [preview fingerprint]')
+    const [action,path,specFile,expected]=args
+    if(!path)throw Error('A configuration file is required')
     const config=loadConfig(path)
+    if(action==='personal-preview'){console.log(JSON.stringify(previewPersonalScopeMigration(config),null,2));return}
+    if(action==='personal-apply'&&specFile){console.log(JSON.stringify(await applyPersonalScopeMigration(config,specFile),null,2));return}
+    if(action==='personal-rollback'&&specFile){console.log(JSON.stringify(await rollbackPersonalScopeMigration(config,specFile),null,2));return}
+    if(!specFile)throw Error('Provide a reviewed fingerprint for personal-apply, or a plan file for preview/apply')
     if(action==='rollback'){console.log(JSON.stringify(await rollbackScopeMigration(config,specFile),null,2));return}
     const spec=JSON.parse(readFileSync(specFile,'utf8'))
     if(action==='preview')console.log(JSON.stringify(previewScopeMigration(config,spec),null,2))
@@ -97,15 +103,9 @@ async function main() {
     try {
       const result = await serve(host)
       if(personal)rememberPersonalPort(personal.file,Number(new URL(result.url).port))
-      let stopping = false
-      const shutdown = async () => {
-        if (stopping) return
-        stopping = true
-        result.server.close()
-        await result.closeRuntime()
-      }
-      process.once('SIGINT', () => { void shutdown() })
-      process.once('SIGTERM', () => { void shutdown() })
+      const shutdown = () => { void result.shutdown() }
+      process.once('SIGINT', shutdown)
+      process.once('SIGTERM', shutdown)
       await announceLaunch({ url: result.operatorUrl, tokenFile: result.tokenPath,connectionFile:result.connectionFile,expiresIn:600 },command==='setup'&&launch.open)
     } catch (error) { await host.close(); throw error }
   } else if (command === 'mcp') {

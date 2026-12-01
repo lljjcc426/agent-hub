@@ -60,6 +60,8 @@ it('lets an independent verifier inspect the original request and rejected file 
   expect(result.success).toBe(false)
   return ready('Checked the prerequisite')
  },async(r,input)=>{
+  const check=(r.schema as any).properties.checks.items
+  expect([...check.required].sort()).toEqual(Object.keys(check.properties).sort())
   const receipt=input.evidence.find((e:any)=>e.provider?.tool==='superagent_artifact_read')
   expect(receipt).toBeDefined()
   const page=await r.onTool!('goal_evidence',{id:receipt.id},'read-file-receipt')

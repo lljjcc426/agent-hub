@@ -1,5 +1,5 @@
 import type {ChatInterjection} from './chat-tool-turn.ts'
-import {chatReviewInProgress} from './chat-result-review.ts'
+import {chatReviewStatus,type ChatResultReview} from './chat-result-review.ts'
 import {authorizedQuestion,type WorkerInquiry} from './worker-inquiry.ts'
 import type {InquiryTask,StatusQuestion} from './router-inquiry-context.ts'
 import {resourcePage} from './execution-limits.ts'
@@ -16,6 +16,7 @@ import type {Runtime} from './runtime.ts'
 import {agentOptionsSchema} from './backend-config.ts'
 import {BackendRegistry} from './backends/registry.ts'
 import {mergeOptions} from './agent-options.ts'
+import {canBootstrapPersonalChat} from './personal-chat-scope.ts'
 import {workerProfiles} from './worker-pool.ts'
 import {configuredWorkerBackends} from './worker-catalog.ts'
 import type {RouterContext} from './worker-manager.ts'
@@ -43,6 +44,7 @@ import {approvalHistory,approvalHistoryItem,pendingChatApprovals,transcriptAppro
 import type {UsageRecord} from './usage-ledger.ts'
 import type {BudgetReceipt} from './context-budget.ts'
 import {ChatError} from './chat-errors.ts'
+import {chatRunControl} from './chat-run-control.ts'
 import {messageText,normalizeExcerpt,isReaction,chatReactionSchema,type AgentReaction,type ChatQuote,type ChatQuoteView} from './chat-interactions.ts'
 import {taskActivities,type ChatTask} from './chat-task-activity.ts'
 import {taskExecutionDetail,type TaskExecutionDetail} from './chat-task-detail.ts'
@@ -110,7 +112,7 @@ type PendingCard =
   | {kind:'approval';id:string;messageId:string;createdAt:number;request:ReturnType<typeof publicApproval>|ReturnType<typeof permissionCard>}
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
-interface ChatRun {namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
+interface ChatRun {beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
 interface PlanApproval {messageId:string;turns:string[]}
 interface ChatSendInput {clientMessageId:string;text:string;locale?:string;timeZone?:string;openingLocale?:'zh-CN'|'en';attachments?:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string}
 type ResolveChatSkill = (skillId:string,project:string)=>SelectedChatSkill|undefined
@@ -132,7 +134,7 @@ function transcriptText(id:string,text:string){
   }catch{/* A plain assignment can start with a JSON example. */}
   return text
 }
-export type ChatRunState='queued'|'running'|'waiting'|'blocked'|'completed'|'failed'|'cancel_requested'|'cancelled'
+export type ChatRunState='paused'|'queued'|'running'|'waiting'|'blocked'|'completed'|'failed'|'cancel_requested'|'cancelled'
 /** Narrow operation metadata, never arbitrary tool arguments, prompts or results. */
 export function chatToolDetails(name:string,args:unknown):Pick<ExecutionCall,'action'|'target'|'trace'>{
   if(name!=='worker_manage')return {trace:toolTrace(name,args)}
@@ -529,7 +531,7 @@ export class ChatSessions {
     const h=this.host,nativeId=c.nativeId??'chat:'+c.id
     // An authenticated Chat owns its local context. Existing external scopes
     // must neither block it nor become its default data/permission scope.
-    if(!h.scopes.enabled())return
+    if(!h.scopes.enabled()&&!canBootstrapPersonalChat(h))return
     const scopeId='@chat:'+stableDigest(c.owner),actor=JSON.stringify([c.sourceId,c.actor])
     const bound=h.scopes.bindings().find(b=>b.sourceId===c.sourceId&&b.nativeId===nativeId)
     if(bound&&bound.scopeId!==scopeId)return
@@ -1512,6 +1514,54 @@ export class ChatSessions {
     return {proposal:proposal.text,inputs:this.planningInputs(c,approval.turns).map(({message,quote})=>
       ({text:message.text,reference:quote?.text,files:message.attachments?.map(file=>file.name)}))}
   }
+  /** A Router turn can be replayed from its original input until its first effect.
+   * Established Worker and external operations have their own stop semantics. */
+  private pendingWork(run:ChatRun){
+    if(!run.beforeWork||run.cancelRequested||run.cancelled||this.host.store.get('router-result','router:'+run.id))return
+    const job=this.host.store.db.prepare("SELECT state FROM jobs WHERE id=? AND kind='router'").get('router:'+run.id)
+    if(job?.state==='paused')return 'paused'
+    if(job?.state==='pending')return 'queued'
+    if(job?.state==='running')return 'running'
+  }
+  private pausedTasks(id:string,runId?:string){
+    return this.host.store.db.prepare(`SELECT r.id,json_extract(m.body,'$.text') AS text
+      FROM jobs j JOIN records r ON r.kind='chat-run' AND j.id='router:'||r.id
+      JOIN records m ON m.kind='chat-message' AND m.id='user:'||r.id
+      WHERE j.kind='router' AND j.state='paused' AND json_extract(r.body,'$.conversationId')=?
+        AND json_extract(r.body,'$.beforeWork')=1 AND json_extract(r.body,'$.cancelRequested') IS NULL
+        AND json_extract(r.body,'$.cancelled') IS NULL AND (? IS NULL OR r.id=?)
+      ORDER BY r.rowid`).all(id,runId??null,runId??null).map(row=>({id:String(row.id),text:String(row.text)}))
+  }
+  beginRouterEffect(triggerId:string){
+    const run=this.host.store.get<ChatRun>('chat-run',triggerId)
+    if(!run?.beforeWork)return
+    if(this.pendingWork(run)==='paused')throw new ChatError('request_paused','The user paused this request.')
+    const {beforeWork,...started}=run
+    this.host.store.put('chat-run',run.id,started)
+  }
+  controlPendingWork(id:string,owner:string,runId:string,action:'pause'|'resume'){
+    const c=this.get(id,owner),run=this.host.store.get<ChatRun>('chat-run',runId)
+    if(!run||run.conversationId!==c.id)throw new ChatError('run_missing','Run not found.',404)
+    if(c.archived)throw new ChatError('conversation_archived','Restore this conversation to continue.')
+    const current=this.pendingWork(run),jobId='router:'+run.id
+    if(!current)throw new ChatError('work_already_started','Work has started or finished. Check current task progress.')
+    if(action==='pause'){
+      if(current!=='paused'){
+        this.host.store.jobState(jobId,'paused')
+        this.host.interruptChatJob(jobId,c.discussion)
+      }
+    }else if(current==='paused'){
+      if(!this.currentPermissionEpoch(owner,run.permissionEpoch))throw new ChatError('permission_changed','Task permissions have changed. Send a fresh request.')
+      this.host.routerIngress.authority(run.triggerId,c.discussion)
+      if(!this.permissionActor(run.triggerId))throw new ChatError('request_closed','This request no longer has permission.')
+      this.host.store.atomic(()=>{
+        this.host.store.put('chat-run',run.id,{...run,resumedAt:Date.now()})
+        this.host.store.jobState(jobId,'pending')
+      })
+    }
+    this.changed(id)
+    return {state:action==='pause'?'paused':current==='running'?'running':'queued'}
+  }
   send(id:string,owner:string,input:ChatSendInput,resolveSkill?:ResolveChatSkill,approval?:PlanApproval){
     return this.host.store.atomic(()=>{
       const command=!approval&&/^\/plan(?:\s+([\s\S]*))?$/iu.exec(input.text.trim())
@@ -1551,7 +1601,11 @@ export class ChatSessions {
       if(admitted?.state==='unavailable')throw new ChatError('chat_entry_unavailable','This Chat entry is unavailable in the current Router scope.')
       if(admitted?.state!=='accepted')throw new ChatError('request_not_admitted','This request was not admitted by the current Router policy.')
       // Settings edits apply to messages accepted after the edit, including when turns are queued.
-      const run:ChatRun={permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
+      const fileRequest=existingFileRequest(text)
+      const hostCommand=this.host.store.get('project-review-input',received.triggerId)||
+        this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+received.triggerId)
+      const ordinary=!approval&&!fileRequest&&!hostCommand
+      const run:ChatRun={...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
       this.host.store.put('chat-run',run.id,run)
       this.uploads.bind(attachments.map(a=>a.id),run.id)
       const visibleText=approval?(input.openingLocale==='zh-CN'||input.locale?.startsWith('zh')?'确认并执行方案':'Confirm and run the plan'):text
@@ -1560,16 +1614,41 @@ export class ChatSessions {
         ...(attachments.length?{attachments}:{}),...(skill?{skill:{id:skill.id,name:skill.name}}:{})})
       // Text commands can be handled by the host, but the Router still receives
       // the original Chat message and the host's disposition of the command.
-      if(this.host.store.get('project-review-input',run.id)||
-        this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+run.id))
+      if(hostCommand)
         this.host.store.enqueue('router:'+run.id,'router',{discussion:c.discussion,triggerId:run.id})
-      if(text&&!existingFileRequest(text)&&sourceMessage?.decision&&!sourceMessage.decision.replyRunId){
+      if(text&&!fileRequest&&sourceMessage?.decision&&!sourceMessage.decision.replyRunId){
         const questionRun=this.host.store.get<ChatRun>('chat-run',sourceMessage.runId)
         if(questionRun&&!questionRun.cancelled&&!questionRun.cancelRequested)
           this.host.store.put('chat-message',sourceMessage.id,{...sourceMessage,decision:{...sourceMessage.decision,answer:text,replyRunId:run.id}})
       }
-      if(!approval&&!attachments.length&&!skill&&!sourceMessage?.decision&&!sourceMessage?.fileReview&&!existingFileRequest(text)&&
-        !this.host.store.get('project-review-input',run.id)&&!this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=?").get('workflow-decision:'+run.id))
+      if(ordinary&&!attachments.length&&!skill&&!sourceMessage&&/^(?:请|先|现在|暂停|继续|please |pause|resume|continue)/iu.test(text)){
+        const previous=this.rows<ChatRun>('chat-run','conversationId',id).findLast(item=>item.id!==run.id&&!item.feedback)
+        let target=previous?.interjection&&previous.interjection.state!=='queued'
+          ?this.host.store.get<ChatRun>('chat-run',previous.interjection.parentId):previous
+        const original=target&&this.host.store.get<Message>('chat-message','user:'+target.id)
+        let action=original&&chatRunControl(text,original.text)
+        // After unrelated conversation, a named resume must match exactly one parked request.
+        if((!action||action==='resume'&&target&&this.pendingWork(target)!=='paused')&&
+          /^(?:请)?(?:现在)?继续/u.test(text)&&!chatRunControl(text,'')){
+          const matches=this.pausedTasks(id).filter(task=>chatRunControl(text,task.text)==='resume')
+          if(matches.length===1){target=this.host.store.get<ChatRun>('chat-run',matches[0]!.id);action='resume'}
+        }
+        const pending=target&&action&&this.pendingWork(target)
+        if(action&&target?.conversationId===id&&pending&&(action==='pause'||pending==='paused')){
+          this.controlPendingWork(id,owner,target.id,action)
+          this.host.store.requireChatInterjectionSchema()
+          this.host.store.put('chat-run',run.id,{...run,beforeWork:undefined,interjection:{parentId:target.id,state:'answered'}})
+          const zh=input.locale?.startsWith('zh')||/\p{Script=Han}/u.test(text)
+          const reply=action==='pause'?(zh?'已暂停，尚未开始执行。你可以随时继续这项任务。':'Paused before execution. You can resume this task at any time.')
+            :(zh?'原任务已恢复排队。':'The original task is queued to resume.')
+          this.reply('router:'+run.id,run.id,reply)
+          this.host.store.put('router-result','router:'+run.id,{discussion:c.discussion,reply})
+          this.host.store.jobState('router:'+run.id,'done')
+          this.changed(id)
+          return {runId:run.id,duplicate:false}
+        }
+      }
+      if(ordinary&&!attachments.length&&!skill&&!sourceMessage?.decision&&!sourceMessage?.fileReview)
         this.host.chatToolTurns.get(c.id)?.offer(run,sourceMessage?.runId)
       this.changed(c.id)
       return {runId:run.id,duplicate:false}
@@ -1690,26 +1769,32 @@ export class ChatSessions {
     }).map(d=>{
       const t=this.host.store.tickets.get(d.ticketId),r=this.host.store.get<Run>('run',d.ticketId),report=t?.assignments.at(-1)?.report
       const node=nodes.get(d.ticketId)
-      const reviewing=!!t&&!t.ended&&!t.attention&&(!!node?.reviewing||report?.state==='waiting'&&chatReviewInProgress(this.host,t))
+      const review=t&&!t.ended&&!t.attention&&report?.state==='waiting'?chatReviewStatus(this.host,t):undefined
+      const reviewing=!!t&&!t.ended&&!t.attention&&(!!node?.reviewing||!!review?.reviewing)
       const attention=t?.attention
       const decision=attention&&r?.phase!=='uncertain'&&!isRuntimeRecoveryQuestion(attention.question)
         ?this.host.scopes.readOnly(()=>this.host.memory.readOnly(()=>businessDecision(this.host,attention.id))):undefined
       const question=decision?.status==='pending'&&decision.ticketId===d.ticketId&&decisionActorMatches(this.host,decision.id,{source:c.sourceId,id:c.actor})?decision.question:undefined
       const recovering=node?.providerWait&&r?.phase==='uncertain'&&r.turnId===node.providerWait.turnId&&t&&!hasOutstandingQuestion(this.host,t)?node.providerWait:undefined
       const executing=reviewing||!!recovering||['starting','running','background','delivering','merging'].includes(r?.phase??'')
-      const held=node?.held||r?.phase==='uncertain'||report?.state==='blocked'
+      const held=node?.held||r?.phase==='uncertain'||report?.state==='blocked'||!!review?.expiredReview
       const state=t?.ended?.by==='human'?'cancelled':t?.ended?'completed':executing?'running':question?'waiting':
         node?.passed&&r?.phase!=='uncertain'?'completed':node?.awaitingDependency&&r?.phase!=='uncertain'?'waiting':held?'blocked':report?.state==='failed'?'failed':r?.phase==='human'||report?.state==='waiting'?'waiting':report?.state==='ready'?'completed':'queued'
       // Worker follow-ups can change the current routing authority; the initial assignment owns the plan link.
       let parentPlanId:string|undefined
+      const title=node?.title??t?.title??''
+      const legacyBrief=!node&&title.startsWith('User request: ')
+      const origin=t&&(routerPlanIds?.size||legacyBrief)?this.host.store.get<{parentTrigger:string}>('router-delegation',t.origin.triggerId):undefined
+      const original=legacyBrief&&origin?this.host.store.get<Message>('chat-message','user:'+origin.parentTrigger):undefined
+      const request=original?.role==='user'&&original.conversationId===c.id?original.text.trim():undefined
+      const displayTitle=request&&title.startsWith(('User request: '+request).slice(0,100))?request.slice(0,100):title
       if(routerPlanIds?.size){
-        const origin=t&&this.host.store.get<{parentTrigger:string}>('router-delegation',t.origin.triggerId)
         const parent=origin?.parentTrigger??d.parentTrigger
         const candidate=parent&&this.turnPlan(c.id,parent)
         if(candidate&&routerPlanIds.has(candidate))parentPlanId=candidate
       }
       const summary=recovering?(recovering.jobs?'正在等待已启动的后台作业完成。':'正在重连模型并保留已完成的操作。'):held||report?.state==='failed'?undefined:report?.summary
-      return {id:d.ticketId,failed:report?.state==='failed'||undefined,parentPlanId,workerId:d.workerId,title:node?.title??t?.title??'',reviewing,updatedAt:t?.updatedAt?Date.parse(t.updatedAt):0,state,question,summary}
+      return {id:d.ticketId,failed:report?.state==='failed'||undefined,parentPlanId,workerId:d.workerId,title:displayTitle,reviewing,expiredReview:review?.expiredReview,updatedAt:t?.updatedAt?Date.parse(t.updatedAt):0,state,question,summary}
     })
   }
   private conversationTasks(c:Conversation){
@@ -1717,6 +1802,25 @@ export class ChatSessions {
     const routerPlanIds=new Set(conversationPlans.filter(plan=>!plan.ticketId&&!plan.workerId).map(plan=>plan.id))
     const goals=this.conversationGoals(c)
     return {conversationPlans,goals,tasks:this.tasks(c,undefined,routerPlanIds,goals)}
+  }
+  async closeExpiredReview(id:string,owner:string,ticketId:string,reviewId:string){
+    const c=this.get(id,owner),ticket=this.host.store.tickets.get(ticketId)
+    const review=this.host.store.get<ChatResultReview>('chat-result-review',reviewId)
+    const authority=this.host.taskAuthority(ticketId)
+    const trigger=review&&this.host.store.triggers.get(review.triggerId)
+    if(c.archived||!ticket||!review||review.ticketId!==ticketId||!trigger||
+       this.host.store.get<ChatRun>('chat-run',trigger.id)?.conversationId!==c.id||
+       authority?.parentTrigger!==trigger.id||authority.discussion!==c.discussion||
+       this.host.memory.cleanup.blocked('ticket',ticket.id,ticket)||
+       chatReviewStatus(this.host,ticket)?.expiredReview!==reviewId)
+      throw new ChatError('review_changed','This task is no longer awaiting closure.',409)
+    const scoped=this.host.scopes.context(trigger,c.discussion)
+    if(!scoped||!this.personalManagement({trigger,discussion:c.discussion,scoped}))
+      throw new ChatError('task_forbidden','The current Chat cannot close this task.',403)
+    this.host.scopes.checkTask(ticketId,scoped,true)
+    await this.host.stop(ticketId)
+    this.changed(id)
+    return {state:'cancelled' as const}
   }
   private goalRunId(g:RouterGoal){return this.delegatedGoalRun(g)?.id??g.triggerId}
   private goalPlan(g:RouterGoal){return {...goalPlan(g),runId:this.goalRunId(g)}}
@@ -1931,10 +2035,13 @@ export class ChatSessions {
       AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.runId')=?
       AND ((json_type(body,'$.decision')='object' AND json_extract(body,'$.decision.replyRunId') IS NULL AND json_extract(body,'$.decision.defaultOption') IS NULL)
         OR json_extract(body,'$.fileReview.state')='pending') LIMIT 1`).get(id,last.id)
+    const pendingWork=last&&this.pendingWork(last)
+    const pausedTasks=this.pausedTasks(id,runId).map(task=>({id:task.id,title:task.text.slice(0,70)}))
     let state:ChatRunState='queued'
     if(last){
       if(last.cancelled)state='cancelled'
       else if(last.cancelRequested)state='cancel_requested'
+      else if(pendingWork==='paused')state='paused'
       else if(jobs.some(j=>j.state==='running')||batch?.state==='evaluating')state='running'
       else if(jobs.some(j=>j.state==='pending')||batch?.state==='pending')state='queued'
       else if(jobs.some(j=>j.state==='failed'&&!j.workerReport)||batch?.state==='failed')state='failed'
@@ -1950,7 +2057,7 @@ export class ChatSessions {
       else if(batch?.decision?.action==='clarify')state=clarification?.status==='sent'?'waiting':!clarification||['failed','uncertain','held','dropped'].includes(clarification.status)?'failed':'queued'
       else if(jobs.some(j=>j.state==='done')&&jobs.every(j=>j.state==='done'||j.workerReport&&j.state==='failed'))state='completed'
     }
-    if(runId&&state!=='failed'&&state!=='cancelled'&&state!=='cancel_requested'){
+    if(runId&&state!=='paused'&&state!=='failed'&&state!=='cancelled'&&state!=='cancel_requested'){
       const pending=this.host.store.list<import('./approvals.ts').Approval>('approval').some(a=>a.status==='pending'&&a.expiresAt>Date.now()&&currentTasks.some(t=>t.id===a.ticketId))
       const reportDeliveries=state==='completed'?this.host.store.deliveries().filter(d=>d.channel.address.routerInbox&&currentTasks.some(t=>t.id===d.ticketId)):[]
       if(reportDeliveries.some(d=>['failed','uncertain','held'].includes(d.status)))state='failed'
@@ -1971,10 +2078,11 @@ export class ChatSessions {
     const router=this.router(last?.triggerId??'');participants.set(router.id,router)
     for(const worker of workers)participants.set(worker.id,this.worker(worker.id))
     const displaySpeaker=(speaker:Speaker)=>({...speaker,label:speaker.kind==='worker'?workers.find(w=>w.id===speaker.id)?.label??speaker.label:speaker.id===router.id?router.label:this.host.config.execution.router?.label??speaker.label})
-    const latestMessage=this.host.store.db.prepare("SELECT id,json_extract(body,'$.text') AS text,json_extract(body,'$.role') AS role,json_extract(body,'$.speaker') AS speaker FROM records WHERE kind='chat-message' AND id NOT GLOB 'card-preview:*' AND json_extract(body,'$.conversationId')=? AND (? IS NULL OR json_extract(body,'$.speaker.id')=? OR json_extract(body,'$.recipient.id')=?) ORDER BY json_extract(body,'$.sequence') DESC LIMIT 1")
+    const latestMessage=this.host.store.db.prepare("SELECT id,json_extract(body,'$.text') AS text,json_extract(body,'$.role') AS role,json_extract(body,'$.speaker') AS speaker,json_extract(body,'$.handoff') AS handoff,json_extract(body,'$.ticketId') AS ticketId FROM records WHERE kind='chat-message' AND id NOT GLOB 'card-preview:*' AND json_extract(body,'$.conversationId')=? AND (? IS NULL OR json_extract(body,'$.speaker.id')=? OR json_extract(body,'$.recipient.id')=?) ORDER BY json_extract(body,'$.sequence') DESC LIMIT 1")
     const agents=[router,...[...participants.values()].filter(p=>p.id!==router.id).sort((a,b)=>Number(b.kind==='router')-Number(a.kind==='router'))].map(agent=>{
       const target=agent.id===router.id?null:agent.id,row=latestMessage.get(id,target,target,target)
-      return {...displaySpeaker(agent),latestMessage:row?{text:transcriptText(String(row.id),String(row.text)).slice(0,280),role:row.role as 'user'|'assistant',speaker:row.speaker?displaySpeaker(JSON.parse(String(row.speaker))).label:null}:null}
+      const assignment=row?.handoff==='assignment'
+      return {...displaySpeaker(agent),latestMessage:row?{assignment,text:assignment?tasks.find(t=>t.id===row.ticketId)?.title??'':transcriptText(String(row.id),String(row.text)).slice(0,280),role:row.role as 'user'|'assistant',speaker:row.speaker?displaySpeaker(JSON.parse(String(row.speaker))).label:null}:null}
     })
     const worker=participant && participant!==router.id ? participant : undefined
     const previousApprovals=transcriptApprovals(this.host.store,id,{
@@ -1994,7 +2102,7 @@ export class ChatSessions {
     const sessionRouterPlans=workerView?visiblePlans.filter(plan=>!plan.workerId&&!plan.ticketId):undefined
     const pendingCards=withPending?this.pendingCards(c,closedRuns,requests,managedRequests):[]
     const handoffs=withPending?this.handoffs(id):[]
-    const result={handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:messages.slice(-100).map(m=>({...m,text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,routerId:router.id,participants:agents,readiness:this.readiness()}
+    const result={pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:messages.slice(-100).map(m=>({...m,text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,routerId:router.id,participants:agents,readiness:this.readiness()}
     // Older captures had no publication event. Keep their historical presentation.
     const screenshots=this.host.browser.screenshots(id,true)
     for(const message of [...result.messages].reverse()){
@@ -2025,7 +2133,7 @@ export class ChatSessions {
       }
     }
     const decisions = this.businessDecisions(id,owner,{runIds,workerId:participant===router.id?undefined:participant})
-    return {...result,planning,decisions,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled(),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
+    return {...result,planning,decisions,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled()||canBootstrapPersonalChat(this.host),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
   }
   private handoffs(id:string){
     const rows=this.host.store.db.prepare(`SELECT body FROM records WHERE kind='chat-message'

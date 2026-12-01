@@ -11,7 +11,7 @@ import type {ModelRequest} from '../src/model.ts'
 
 const roots:string[]=[],hosts:Runtime[]=[]
 afterEach(async()=>{for(const h of hosts.splice(0))await h.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true})})
-function fixture(scopes=true,customChat=false){
+function fixture(scopes=true,customChat=false,initialText='Complete the task using the right model and tools'){
  const root=mkdtempSync(join(tmpdir(),'worker-management-'));roots.push(root)
  const calls:ModelRequest[]=[],config=configSchema.parse({stateDir:join(root,'state'),work:{sandboxDriver:'disabled'},
   backends:{deepseek:{kind:'openai-chat',label:'DeepSeek',baseUrl:'http://127.0.0.1:9/private-endpoint',apiKeyEnv:'PRIVATE_KEY_NAME',headers:{'X-Private':'private-header'},model:'deepseek-test'},anthropic:{kind:'anthropic',baseUrl:'http://127.0.0.1:9',model:'claude-test'}},
@@ -24,7 +24,7 @@ function fixture(scopes=true,customChat=false){
  if(scopes)h.scopes.command({action:'scope.put',operationId:'external-scope',expectedRevision:0,scope:{id:'external',tenantId:'external',name:'External',managers:[JSON.stringify(['local','operator'])],workerIds:['shared'],backendIds:['codex'],sourceIds:['local']}})
  const conversation=h.chat.create('owner')
  if(customChat)h.scopes.command({action:'entry.bind',operationId:'custom-chat',expectedRevision:0,scopeId:'external',sourceId:'local',accountNamespace:'local',nativeId:'chat:'+conversation.id,history:'group'})
- const sent=h.chat.send(conversation.id,'owner',{clientMessageId:randomUUID(),text:'Complete the task using the right model and tools'}),trigger=h.store.triggers.get(sent.runId)!,discussion='local:chat:'+conversation.id
+ const sent=h.chat.send(conversation.id,'owner',{clientMessageId:randomUUID(),text:initialText}),trigger=h.store.triggers.get(sent.runId)!,discussion='local:chat:'+conversation.id
  const context:RouterContext={trigger,discussion,scoped:h.scopes.context(trigger,discussion)}
  return {h,config,context,conversation,calls}
 }
@@ -48,6 +48,46 @@ it.each([true,false])('lets personal Chat discover and use a configured API desp
  expect(h.chat.view(conversation.id,'owner').messages.slice(0,before.length)).toEqual(before)
  expect(h.config.execution.management?.backends).toEqual(['codex'])
  if(scopes)expect(h.scopes.scope('external')).toEqual(external)
+})
+
+it('assigns an added deliverable from the next personal Chat message and keeps each mandate and receipt with its authorizing message',async()=>{
+ const originalText='Fix the CSV parser in this project',additionalText='Also add a command line example to the README'
+ const {h,context,conversation}=fixture(true,false,originalText)
+ const first=await h.manager.call({action:'assign',revision:0,requestId:'parser',id:'local',text:originalText},context)
+ const original=h.store.tickets.get(first.ticketId)!
+ function fromChat(text:string,id=conversation.id):RouterContext{
+  const sent=h.chat.send(id,'owner',{clientMessageId:randomUUID(),text})
+  const trigger=h.store.triggers.get(sent.runId)!,discussion='local:chat:'+id
+  return {singleChatInput:true,trigger,discussion,scoped:h.scopes.context(trigger,discussion)}
+ }
+ const second=fromChat(additionalText)
+ const assign={action:'assign',additionalTo:first.ticketId,revision:0,requestId:'docs',id:'local',text:additionalText}
+ await expect(h.manager.call(assign,{...context,singleChatInput:true})).rejects.toThrow(/subsequent recorded human message/)
+ await expect(h.manager.call({...assign,id:'shared'},second)).rejects.toThrow(/owning Worker/)
+ const separate=fromChat('Write another example',h.chat.create('owner').id)
+ await expect(h.manager.call(assign,separate)).rejects.toThrow(/task from this Chat/)
+ const fromWorker={...second,trigger:{...second.trigger!,human:false}}
+ await expect(h.manager.call(assign,fromWorker)).rejects.toThrow(/explicit private Chat/)
+ const next=await h.manager.call(assign,second)
+ expect(await h.manager.call(assign,second)).toEqual(next)
+ expect(next).toMatchObject({additionalTo:first.ticketId,parentTrigger:second.trigger!.id,workerId:'local'})
+ expect(next.ticketId).not.toBe(first.ticketId)
+ expect(h.store.tickets.get(first.ticketId)).toEqual(original)
+ expect(h.store.tickets.get(next.ticketId)!.mandate.scope).toBe(additionalText)
+ const later=fromChat('Explain how to run the example')
+ await expect(h.manager.call(assign,later)).rejects.toThrow(/different Chat message/)
+ expect(h.store.tickets.list()).toHaveLength(2)
+})
+
+it('requires a personal Chat authorization later than the message that created the original task',async()=>{
+ const {h,context,conversation}=fixture(true,false,'List the repository files')
+ const sent=h.chat.send(conversation.id,'owner',{clientMessageId:randomUUID(),text:'Fix the parser in this project'})
+ const trigger=h.store.triggers.get(sent.runId)!,discussion=context.discussion
+ const owner={trigger,discussion,scoped:h.scopes.context(trigger,discussion),singleChatInput:true}
+ const first=await h.manager.call({action:'assign',revision:0,requestId:'fix',id:'local',text:trigger.text},owner)
+ await expect(h.manager.call({action:'assign',additionalTo:first.ticketId,revision:0,requestId:'extra',id:'local',text:'Add a new feature'},
+  {...context,singleChatInput:true})).rejects.toThrow(/subsequent recorded human message/)
+ expect(h.store.tickets.list()).toHaveLength(1)
 })
 
 it('keeps an explicitly assigned Chat scope and external Router connection restrictions',async()=>{

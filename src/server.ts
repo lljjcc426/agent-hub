@@ -826,7 +826,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           res.end(req.method==='HEAD'?undefined:readFileSync(file.path));return
         }
       }
-      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(messages|events|cancel|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|approval-history|approvals|decisions|file-reviews))?$/)
+      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(messages|events|cancel|pause|resume|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|file-reviews))?$/)
       if(match){
         const id=match[1]!,action=match[2]
         if(action==='approval-history'&&req.method==='GET'){
@@ -859,6 +859,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           const input=z.object({task:z.string().min(1).max(500),revision:z.number().int().nonnegative().safe()}).strict().parse(await operatorBody(req))
           const result=runtime.chat.retryTaskAcceptance(id,owner,input.task,input.revision)
           send(res,result.state==='held'?200:202,result);return
+        }
+        if(action==='close-expired-review'&&req.method==='POST'){
+          const input=z.object({ticketId:z.string().min(1).max(500),reviewId:z.string().min(1).max(500)}).strict().parse(await operatorBody(req))
+          send(res,200,await runtime.chat.closeExpiredReview(id,owner,input.ticketId,input.reviewId));return
         }
         if(action==='context'&&req.method==='GET'){send(res,200,runtime.chat.contextUsage(id,owner,query.get('activity')??undefined));return}
         if(action==='file-reviews'){
@@ -912,6 +916,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         if(action==='messages'&&req.method==='POST'){
           const input=z.object({text:z.string().trim().max(messageCharacters),quote:z.object({messageId:z.string().min(1).max(500),excerpt:z.string().trim().min(1).max(8000).optional()}).strict().optional(),attachments:z.array(z.string().uuid()).max(chatUploadLimits.maxFiles).optional(),clientMessageId:z.string().uuid(),skillId:z.string().regex(/^[A-Za-z0-9_-]{28}$/).optional(),startPlan:z.literal(true).optional(),planningId:z.string().uuid().optional(),timeZone:chatTimeZone,openingLocale:z.enum(['en','zh-CN']).optional(),locale:z.string().min(2).max(100).refine(value=>{try{return Intl.getCanonicalLocales(value).length===1}catch{return false}},'Invalid language tag').optional()}).strict().parse(await body(req))
           send(res,202,runtime.chat.send(id,owner,input,(skillId,project)=>library.chatSkill(runtime,endpoint,project,skillId)));return
+        }
+        if((action==='pause'||action==='resume')&&req.method==='POST'){
+          const input=z.object({runId:z.string().min(1).max(500)}).strict().parse(await operatorBody(req))
+          send(res,200,runtime.chat.controlPendingWork(id,owner,input.runId,action));return
         }
         if(action==='cancel'&&req.method==='POST'){
           const input=z.object({runId:z.string().min(1).max(500)}).strict().parse(await body(req))

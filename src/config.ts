@@ -67,6 +67,7 @@ const sourceSchema = z.object({
 import {webhookConfigSchema} from './webhook-protocol.ts'
 export const configSchema = z.object({
   stateDir: z.string().default('.superagent'),
+  personalWorkspace: z.boolean().optional(),
   port: z.number().int().min(0).max(65535).default(4319),
   http:httpDeploymentSchema.optional(),
   webhooks:webhookConfigSchema.optional(),

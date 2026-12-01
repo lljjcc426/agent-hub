@@ -58,7 +58,7 @@ export function SessionSchedules({heartbeat,snapshot,lang,L,changeSchedule,locat
         onMessage={locateMessage} onFile={openFile}/>)}
     </div>
     {snapshot && !snapshot.schedulingAvailable &&
-      <p>{L('Conversation schedules are unavailable on this deployment', '当前部署的会话定时任务不可用')}</p>}
+      <p>{L('Scheduling requires a private chat workspace. On an older personal installation, run the personal-preview command in the Operations guide.', '会话定时任务需要启用个人空间。旧版个人安装可按运维指南运行 personal-preview，核对聊天归属后启用。')}</p>}
   </>
 }
 
@@ -184,7 +184,7 @@ export function TeamOverview({
                 <AgentAvatar id={a.id} kind={a.kind} size={34} />
                 <span>
                   <strong>{a.kind === 'router' ? teamName(a.label) : a.label}</strong>
-                  <small>{a.latestMessage?.text || L('No messages yet', '暂无消息')}</small>
+                  <small>{a.latestMessage?.text || (a.latestMessage?.assignment ? L('Task assigned','已分派任务') : L('No messages yet', '暂无消息'))}</small>
                 </span>
                 <ChevronRight size={15} />
               </button>

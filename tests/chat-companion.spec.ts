@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {companionStatus,pendingWaitLabel} from '../web/chat/companion-state.ts';
+import {activeCallDuration,companionStatus,pendingWaitLabel} from '../web/chat/companion-state.ts';
 import type {ChatSessions} from '../src/chat.ts';
 type Snapshot=ReturnType<ChatSessions['view']>;
 const L=(_en:string,zh:string)=>zh;
@@ -16,6 +16,13 @@ describe('Chat companion reflects current execution',()=>{
   s.pendingCards.push(question('resumed'));expect(pendingWaitLabel(s,L)).toBe('等待你的回答')
   expect(pendingWaitLabel(s,L,'builder')).toBe('等待你的回答')
   expect(pendingWaitLabel(s,L,'reviewer')).toBeUndefined()
+ })
+ it('measures execution time without counting a pause or overlapping tools twice',()=>{
+  const before=call({startedAt:1000,endedAt:3000,state:'interrupted'})
+  const resumed=call({startedAt:103000,state:'running'})
+  const nestedTool=call({kind:'tool',startedAt:104000,endedAt:106000,state:'completed'})
+  expect(activeCallDuration([before,resumed,nestedTool],108000)).toBe(7000)
+  expect(activeCallDuration([before,{...resumed,state:'completed',endedAt:109000},nestedTool])).toBe(8000)
  })
  it('uses public model status only from the active run',()=>{
   const s=base();s.calls=[call({runId:'old',status:{phase:'reviewing',label:'旧任务',updatedAt:100}})];

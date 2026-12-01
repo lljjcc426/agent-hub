@@ -55,14 +55,24 @@ export function proposeChatResult(host:Runtime,event:WorkerEventReceipt,report:W
  return id
 }
 
-export function chatReviewInProgress(host:Runtime,ticket:Ticket){
+export function chatReviewStatus(host:Runtime,ticket:Ticket){
  const current=host.store.get<{assignmentId:string;attemptId:string}>('async-worker-current',ticket.id)
- if(!current||current.assignmentId!==ticket.assignments.at(-1)?.id)return false
+ if(!current||current.assignmentId!==ticket.assignments.at(-1)?.id)return
  const terminal=host.store.get<{eventId:string}>('async-worker-terminal',current.attemptId)
- if(!terminal)return false
+ if(!terminal)return
  const id='chat-result-review:'+terminal.eventId,review=host.store.get<ChatResultReview>('chat-result-review',id)
- if(!review||review.ticketId!==ticket.id||review.assignmentId!==current.assignmentId)return false
- return review.decision==='continue'?ticket.undelivered.length>0:!review.decision&&!host.store.get('router-read',id)
+ if(!review||review.ticketId!==ticket.id||review.assignmentId!==current.assignmentId)return
+ const read=host.store.get<{reason?:string}>('router-read',id)
+ if(review.decision==='continue'?ticket.undelivered.length>0:!review.decision&&!read)return {reviewing:true}
+ if(review.decision||read?.reason!=='worker_result_superseded'||ticket.ended||ticket.attention||
+    ticket.undelivered.length||ticket.assignments.at(-1)?.report?.state!=='waiting'||
+    review.attemptId!==current.attemptId||review.inputDigest!==stableDigest(ticket.inputs.map(i=>i.id)))return
+ const event=host.store.get<WorkerEventReceipt>('async-worker-event',terminal.eventId)
+ // A previously unscoped receipt cannot authorize an answer in the new scope.
+ if(event?.basis.ownerEpoch===null&&event.disposition==='applied'&&event.attemptId===current.attemptId&&
+    host.scopes.ownership(ticket.id)&&host.store.get<{phase:string}>('run',ticket.id)?.phase==='idle'&&
+    !host.memory.cleanup.blocked('chat-result-review',id,review)&&canReview(host,ticket.id,review.assignmentId))
+  return {reviewing:false,expiredReview:id}
 }
 
 export function currentReview(host:Runtime,r:ChatResultReview){
@@ -70,6 +80,22 @@ export function currentReview(host:Runtime,r:ChatResultReview){
  const stored=host.store.get<ChatResultReview>('chat-result-review',r.id)
  return !!stored&&!stored.decision&&!host.store.get('router-read',r.id)&&!!t&&!t.ended&&!t.attention&&!t.undelivered.length&&assignment?.id===r.assignmentId&&assignment.report?.state==='waiting'&&
   stableDigest(t.inputs.map(i=>i.id))===r.inputDigest&&canReview(host,t.id,r.assignmentId)&&!host.memory.cleanup.blocked('chat-result-review',r.id,r)
+}
+
+/** Earlier hosts recorded shutdown during a read-only result review as a failed job. */
+export function recoverInterruptedChatReviews(host:Runtime){
+ const rows=host.store.db.prepare(`SELECT j.id,r.body FROM jobs j JOIN records r
+  ON r.kind='chat-result-review' AND r.id=json_extract(j.payload,'$.messageId')
+  WHERE j.kind='router' AND j.state='failed' AND j.error LIKE 'Error: Codex turn interrupted:%'
+  AND j.id IN ('router:result:' || r.id,'router:review-retry:' || r.id)
+  AND json_extract(j.payload,'$.triggerId')=json_extract(r.body,'$.triggerId')`).all()
+ for(const row of rows){
+  const review=JSON.parse(String(row.body)) as ChatResultReview
+  const run=host.store.get<{cancelled?:boolean;cancelRequested?:boolean}>('chat-run',review.triggerId)
+  if(run&&!run.cancelled&&!run.cancelRequested&&!host.store.get('router-cancelled',review.triggerId)&&
+     !host.store.get('router-result',String(row.id))&&currentReview(host,review))
+   host.store.jobState(String(row.id),'pending')
+ }
 }
 
 /** The Router decision and its one effect commit with the inbox acknowledgement. */

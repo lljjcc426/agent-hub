@@ -3,9 +3,12 @@ import {mkdtempSync,rmSync,readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
+import {DatabaseSync} from 'node:sqlite'
 import {InvalidReplyError} from '../src/backends/plugin-contract.ts'
 import {Runtime} from '../src/runtime.ts'
 import {configSchema} from '../src/config.ts'
+import type {ChatResultReview} from '../src/chat-result-review.ts'
+import type {WorkerEventReceipt} from '../src/async-worker-inbox.ts'
 import {serve} from '../src/server.ts'
 import {RouterHandoff} from '../src/router-handoff.ts'
 import type {ModelRequest} from '../src/model.ts'
@@ -138,6 +141,115 @@ it('retries an interrupted read-only review without repeating the Worker or its 
  expect(ticket!.ended?.outcome).toBe('completed')
  expect(ticket!.inputs.filter(i=>i.kind==='note'&&i.text==='Read the original log')).toHaveLength(1)
  expect([workers,reviews]).toEqual([2,3])
+})
+
+it.each(['shutdown','legacy failure','legacy cancellation'])('recovers only the unfinished independent review after %s',async scenario=>{
+ let workers=0,reviews=0
+ const f=fixture(async r=>{
+  if(r.role==='worker'){workers++;return {state:'ready',summary:'Read both sources',reply:'Two sources available',question:null,handbacks:[]}}
+  if(JSON.parse(r.input).resultReview){
+   reviews++
+   if(reviews===1)throw Error('Transient connection loss')
+   if(reviews===2)await new Promise<void>((_,reject)=>r.signal!.addEventListener('abort',()=>reject(Error('Codex turn interrupted: ')),{once:true}))
+   return {decision:'answer',nextStep:'',reply:'Both sources independently checked.'}
+  }
+  await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:'docs',text:'Compare the two sources'},'assign')
+  return {reply:'Checking.'}
+ },true)
+ f.send('Compare two sources')
+ await settle(f.h,()=>reviews===2)
+ const [review]=f.h.store.list<{id:string;ticketId:string;triggerId:string}>('chat-result-review')
+ const job='router:review-retry:'+review!.id
+ expect(f.view().tasks[0]).toMatchObject({state:'running',reviewing:true})
+ hosts.splice(hosts.indexOf(f.h),1)
+ await f.h.close()
+ const db=new DatabaseSync(join(f.config.stateDir,'state.sqlite'))
+ try{
+  expect(db.prepare('SELECT state FROM jobs WHERE id=?').get(job)?.state).toBe('pending')
+  if(scenario!=='shutdown')db.prepare("UPDATE jobs SET state='failed',error='Error: Codex turn interrupted: ' WHERE id=?").run(job)
+  if(scenario==='legacy cancellation')db.prepare("UPDATE records SET body=json_set(body,'$.cancelRequested',1) WHERE kind='chat-run' AND id=?").run(review!.triggerId)
+ }finally{db.close()}
+ const next=new Runtime(f.config,{model:f.model});hosts.push(next)
+ if(scenario==='legacy cancellation'){
+  expect(next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(job)?.state).toBe('failed')
+  expect(next.store.get('chat-result-review',review!.id)).not.toHaveProperty('decision')
+  return
+ }
+ expect(next.store.jobs().some(j=>j.id===job)).toBe(true)
+ await settle(next,()=>next.store.tickets.get(review!.ticketId)?.ended?.outcome==='completed')
+ expect(next.store.get('chat-result-review',review!.id)).toMatchObject({decision:'answer'})
+ expect(next.chat.view(f.c.id,'local-operator').messages.filter(m=>m.text==='Both sources independently checked.')).toHaveLength(1)
+ expect([workers,reviews]).toEqual([1,3])
+})
+
+it.each([undefined,'比较 CSV 表头'])('keeps the detailed brief available and uses the original request or supplied title in task previews (%s)',async title=>{
+ const work=gate(),request='帮我比较两份文档。',brief='User request: '+request+' Read the official documents in detail.'
+ const f=fixture(async r=>{
+  if(r.role==='worker'){await work.wait;return {state:'ready',summary:'Compared',reply:'Compared',question:null,handbacks:[]}}
+  if(JSON.parse(r.input).resultReview)return {decision:'answer',reply:'已比较。',nextStep:''}
+  const result=await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:'docs',text:brief,...(title?{title}:{})},'assign')
+  expect(result.success).toBe(true)
+  return {reply:'开始比较。'}
+ },true)
+ f.send(request)
+ try{
+  await settle(f.h,()=>!!f.view().tasks.length)
+  const view=f.view()
+  expect(view.tasks[0]?.title).toBe(title??request)
+  expect(view.participants.find(p=>p.id==='research')?.latestMessage?.text).toBe(title??request)
+  expect(view.messages.find(m=>m.handoff==='assignment')?.text).toBe(brief)
+ }finally{work.release()}
+ await settle(f.h,()=>f.view().tasks[0]?.state==='completed')
+})
+
+it('lets the originating Chat close only its expired pre-migration review without accepting or replaying it',async()=>{
+ let workers=0
+ const hold=gate(),f=fixture(async r=>{
+  if(r.role==='worker'){workers++;return {state:'ready',summary:'Read documents',reply:'Stored observation',question:null,handbacks:[]}}
+  if(JSON.parse(r.input).resultReview){await hold.wait;return {decision:'answer',nextStep:'',reply:'Reviewed.'}}
+  await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:'old',text:'Read both documents'},'assign')
+  return {reply:'Checking.'}
+ },true)
+ const sent=f.send('Read both documents')
+ try{
+  await settle(f.h,()=>f.h.store.jobs().some(j=>j.id.startsWith('router:result:chat-result-review:')))
+  const [review]=f.h.store.list<ChatResultReview>('chat-result-review')
+  const ticketId=review!.ticketId,reviewId=review!.id,eventId=reviewId.slice('chat-result-review:'.length)
+  const event=f.h.store.get<WorkerEventReceipt>('async-worker-event',eventId)!
+  const legacy={...event,basis:{...event.basis,ownerEpoch:null,dataRevision:null,bindingRevision:null}}
+  f.h.store.put('async-worker-event',eventId,legacy)
+  await settle(f.h,()=>!!f.h.store.get('router-read',reviewId))
+  expect(f.h.store.get('router-read',reviewId)).toMatchObject({reason:'worker_result_superseded'})
+  const trigger=f.h.store.triggers.get(sent.runId)!,discussion=f.h.store.get<{discussion:string}>('chat-conversation',f.c.id)!.discussion
+  const sibling=await f.h.manager.call({action:'assign',id:'research',revision:0,requestId:'sibling',text:'Independent task'},
+   {trigger,discussion,singleChatInput:true,scoped:f.h.scopes.context(trigger,discussion)})
+  const before=f.h.store.tickets.get(sibling.ticketId)
+  expect(before?.ended).toBeUndefined()
+  expect(f.h.chat.taskDetail(f.c.id,'local-operator','ticket:'+ticketId).activity).toMatchObject({state:'review_expired'})
+  await expect(f.h.chat.closeExpiredReview(f.c.id,'other-owner',ticketId,reviewId)).rejects.toThrow()
+  const other=f.h.chat.create('local-operator')
+  await expect(f.h.chat.closeExpiredReview(other.id,'local-operator',ticketId,reviewId)).rejects.toThrow()
+  await expect(f.h.chat.closeExpiredReview(f.c.id,'local-operator',sibling.ticketId,reviewId)).rejects.toThrow()
+  const server=await serve(f.h)
+  try{
+   const path=server.url+'/api/chat/conversations/'+f.c.id+'/close-expired-review'
+   const headers={authorization:'Bearer '+readFileSync(join(f.root,'state/access-token'),'utf8').trim(),origin:server.url,'content-type':'application/json'}
+   const body=JSON.stringify({ticketId,reviewId})
+   expect((await fetch(path,{method:'POST',headers:{origin:server.url,'content-type':'application/json'},body})).status).toBe(401)
+   const response=await fetch(path,{method:'POST',headers,body})
+   expect(response.status).toBe(200)
+   expect(await response.json()).toEqual({state:'cancelled'})
+  }finally{
+   server.server.closeAllConnections()
+   await new Promise<void>(done=>server.server.close(()=>done()))
+  }
+  expect(f.view().tasks.find(t=>t.id===ticketId)).toMatchObject({state:'cancelled',reviewing:false})
+  expect(f.h.store.tickets.get(sibling.ticketId)).toEqual(before)
+  expect(f.h.store.get('async-worker-event',eventId)).toEqual(legacy)
+  expect(f.h.store.get('chat-result-review',reviewId)).not.toHaveProperty('decision')
+  expect(f.h.store.get('router-cancelled',sent.runId)).toBeUndefined()
+  expect(workers).toBe(1)
+ }finally{hold.release()}
 })
 
 it('respects a human stop while the Router is deciding whether to continue',async()=>{
@@ -535,6 +647,83 @@ it('fences a proposed assignment until a mixed follow-up is read, then continues
  expect(f.view().messages.filter(m=>m.role==='assistant').map(m=>[m.runId,m.text])).toEqual([[change.runId,'我在查，接下来只看 B。'],[main.runId,'B 已核对。']])
  expect(f.h.store.get('chat-run',change.runId)).toMatchObject({interjection:{parentId:main.runId,state:'applied'}})
  expect(manager).toHaveBeenCalledTimes(2)
+})
+
+it('parks the initial Router before delegation, survives restart and resumes the original request exactly once',async()=>{
+ const started=gate(),release=gate();let resumed=false
+ const f=fixture(async r=>{
+   if(r.role==='worker')return {state:'ready',summary:'Completed',reply:'Verified',question:null,askedBy:null,handbacks:[]}
+   if(JSON.parse(r.input).kind==='worker_result')return {reply:'Checked'}
+   if(!resumed){started.release();await release.wait}
+   else expect(JSON.parse(r.input)).toMatchObject({taskControl:{state:'resumed'}})
+   const result=await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:'original-request',text:'Research the original subject'},'assign')
+   expect(result.success).toBe(true)
+   return {reply:'Delegated'}
+ },true)
+ const primary=f.send('帮我做一次小调研'),job='router:'+primary.runId
+ await f.h.tick();await started.wait
+ try{
+   const key=randomUUID(),command=f.send('先暂停刚才的调研，等我说继续再做。',key)
+   expect(f.send('先暂停刚才的调研，等我说继续再做。',key)).toEqual({...command,duplicate:true})
+   expect(f.view().run).toMatchObject({id:primary.runId,state:'paused'})
+   expect(f.h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(job)?.state).toBe('paused')
+ }finally{release.release()}
+ await f.h.close();hosts.splice(hosts.indexOf(f.h),1)
+ const h=new Runtime(f.config,{model:f.model});hosts.push(h)
+ for(let i=0;i<3;i++)await h.tick()
+ expect(h.store.tickets.list()).toEqual([])
+ expect(h.chat.view(f.c.id,'local-operator').run).toMatchObject({id:primary.runId,state:'paused'})
+ resumed=true
+ const key=randomUUID(),input={text:'继续刚才的调研',clientMessageId:key}
+ h.chat.send(f.c.id,'local-operator',input)
+ expect(h.chat.send(f.c.id,'local-operator',input).duplicate).toBe(true)
+ await settle(h,()=>h.store.tickets.list().length>0)
+ expect(h.store.list<{parentTrigger:string}>('worker-assignment').map(a=>a.parentTrigger)).toEqual([primary.runId])
+})
+
+it('handles pause and immediate resume while the old provider drains, without starting duplicate work',async()=>{
+ const started=gate(),release=gate();let turns=0,completed=0
+ const f=fixture(async r=>{
+  if(++turns===1){started.release();await release.wait}
+  r.signal!.throwIfAborted()
+  completed++;return {reply:'Done'}
+ })
+ const first=f.send('Count the lines')
+ await f.h.tick();await started.wait
+ try{
+   expect(f.h.chat.controlPendingWork(f.c.id,'local-operator',first.runId,'resume')).toEqual({state:'running'})
+   f.h.chat.controlPendingWork(f.c.id,'local-operator',first.runId,'pause')
+   expect(f.h.chat.controlPendingWork(f.c.id,'local-operator',first.runId,'resume')).toEqual({state:'queued'})
+ }finally{release.release()}
+ await settle(f.h,()=>!f.view().reply)
+ expect(turns).toBe(2);expect(completed).toBe(1)
+ expect(f.view().messages.filter(m=>m.role==='assistant').map(m=>m.text)).toEqual(['Done'])
+})
+
+it('keeps a parked task discoverable after other conversation and resumes it by its subject',async()=>{
+ const f=fixture(async()=>({reply:'Done'}))
+ const first=f.send('调研报表'),otherTitle='另一个问题'
+ f.send('暂停一下')
+ f.send(otherTitle)
+ await settle(f.h,()=>!f.view().reply)
+ expect(f.view().pausedTasks).toEqual([{id:first.runId,title:'调研报表'}])
+ const command=f.send('继续之前暂停的报表')
+ expect(f.h.store.get('chat-run',command.runId)).toMatchObject({interjection:{parentId:first.runId,state:'answered'}})
+ expect(f.view().pausedTasks).toEqual([])
+ await settle(f.h,()=>!f.view().reply)
+ expect(f.calls.map(r=>JSON.parse(r.input).trigger.text)).toEqual([otherTitle,'调研报表'])
+})
+
+it('does not replay issued effects, resume a different account or consume qualified instructions as a control',async()=>{
+ const f=fixture(async()=>({reply:'Done'}),true),first=f.send('调研天气')
+ expect(()=>f.h.chat.controlPendingWork(f.c.id,'another-owner',first.runId,'pause')).toThrow()
+ const qualified=f.send('如果下雨就暂停刚才的调研。')
+ expect(f.h.store.get('chat-run',qualified.runId)).not.toHaveProperty('interjection')
+ f.h.chat.controlPendingWork(f.c.id,'local-operator',first.runId,'pause')
+ f.h.chat.setApprovalMode('local-operator','full')
+ expect(()=>f.h.chat.controlPendingWork(f.c.id,'local-operator',first.runId,'resume')).toThrow(/permissions/)
+ f.h.chat.beginRouterEffect(qualified.runId)
+ expect(()=>f.h.chat.controlPendingWork(f.c.id,'local-operator',qualified.runId,'pause')).toThrow(/started/)
 })
 
 it('honors an explicit stop during a Router read without accepting its next action',async()=>{

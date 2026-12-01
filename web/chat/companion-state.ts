@@ -5,6 +5,17 @@ export type CompanionPhase='idle'|'thinking'|'working'|'reviewing'|'waiting'|'co
 export interface CompanionStatus {phase:CompanionPhase;label:string;runId?:string}
 type Localize=(en:string,zh:string)=>string;
 
+// Calls arrive in start order. Count overlapping model/tool time once and omit idle gaps.
+export function activeCallDuration(calls:Pick<Snapshot['calls'][number],'startedAt'|'endedAt'|'state'>[],now?:number){
+  let elapsed=0,coveredUntil=0
+  for(const call of calls){
+    const end=call.endedAt??(now!==undefined&&call.state==='running'?now:call.startedAt)
+    elapsed+=Math.max(0,end-Math.max(coveredUntil,call.startedAt))
+    coveredUntil=Math.max(coveredUntil,end)
+  }
+  return elapsed
+}
+
 export function pendingWaitLabel(snapshot:Snapshot,L:Localize,participant?:string){
  const run=snapshot.run
  if(!run)return
@@ -30,6 +41,7 @@ export function companionStatus(snapshot:Snapshot|null, L:Localize, options:{par
  const participant=options.participantId;
  const worker=participant?snapshot.workers.find(w=>w.id===participant):undefined;
  if(participant&&!worker)return result('idle',L('Conversation history','历史协作记录'));
+ if(!participant&&run.state==='paused')return result('stopped',L('Paused before execution','已在执行前暂停'))
  const pending=pendingWaitLabel(snapshot,L,participant)
  if(pending&&run.state!=='cancelled'&&run.state!=='cancel_requested')return result('waiting',pending)
  const tasks=snapshot.workers.filter(w=>!participant||w.id===participant).flatMap(w=>w.tasks);

@@ -16,7 +16,7 @@ export function preparePersonalSetup(directory=join(homedir(),'.agent-hub')){
  if(existsSync(cwd)&&lstatSync(cwd).isSymbolicLink())throw Error('Personal workspace must not be a symbolic link')
  mkdirSync(cwd,{recursive:true,mode:0o700})
  const config=configSchema.parse({
-  stateDir,port:0,effort:'medium',backends:{codex:{kind:'codex',model:'gpt-6.2-sol',defaults:{effort:'medium'}}},
+  stateDir,personalWorkspace:true,port:0,effort:'medium',backends:{codex:{kind:'codex',model:'gpt-6.2-sol',defaults:{effort:'medium'}}},
   execution:{router:{mode:'host'},management:{enabled:true}},
   work:{sandboxDriver:process.platform==='darwin'?'seatbelt':process.platform==='linux'?'bubblewrap':'disabled'},
   sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'source'}}],

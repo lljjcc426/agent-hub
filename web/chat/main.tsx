@@ -495,6 +495,7 @@ function App() {
     location.pathname + location.search + location.hash,
   );
   const [id, setId] = useState<string | null>(null),
+    [spaceLoaded,setSpaceLoaded] = useState(false),
     [display, setDisplay] = useState<ChatSpace["display"]>("group"),
     [detailMode, setDetailMode] = useState<ChatSpace["detailMode"]>("detailed"),
     [progressMode, setProgressMode] = useState<ChatSpace["progressMode"]>("completion"),
@@ -570,6 +571,7 @@ function App() {
       if(!currentId.current)carryInitialDraft(space.conversation.id);
     }
     setId(linked?.conversation || space.conversation?.id || null);setDisplay(space.display);setApprovalMode(space.approvalMode);
+    setSpaceLoaded(true);
     setDetailMode(space.detailMode);
     setProgressMode(space.progressMode);
     receivePersonalization(space.personalization);
@@ -732,6 +734,7 @@ function App() {
         key={id ?? "new"}
         {...{
           id,
+          spaceLoaded,
           display,
           setDisplay,
           detailMode,
@@ -790,6 +793,7 @@ type ChatProps = {
   skipPersonalization: ()=>void;
   route: string;
   id: string | null;
+  spaceLoaded: boolean;
   ready: Ready | null;
   lang: Language;
   L: (en: string, zh: string) => string;
@@ -1102,7 +1106,10 @@ function Chat(p: ChatProps) {
   const outstanding=outgoing.find(m=>m.stage!=='accepted');
   const sending=!!outstanding;
   const accepted=outgoing.findLast(m=>m.stage==='accepted')?.id;
-  const offer=snapshot&&snapshot.conversation.id===id&&connected&&!loading&&!sending&&!readonly&&!around&&!configuring
+  // Model readiness can arrive while /space is still resolving the target conversation.
+  const companionReady=p.spaceLoaded&&(!requestedItem?.conversation||requestedItem.conversation===id)&&
+    connected&&!loading&&!sending&&!readonly&&!around&&!configuring;
+  const offer=companionReady&&snapshot&&snapshot.conversation.id===id
     ?companionOffer(snapshot):undefined;
   const handoff=useHandoffPlayer(p.handoffCursor,id,snapshot,!configuring&&!around&&!offer,participantFilter);
   const companionActor=handoff.event?.to??handoff.holder??selected;
@@ -1747,7 +1754,7 @@ function Chat(p: ChatProps) {
                 <ChatCompanion visible={!configuring} actor={companionActor} event={handoff.event} onFinish={handoff.finish}
                   status={companionStatus(snapshot,L,{participantId:companionWorker,connected,sending,loading:loading&&!localMessages.length})} L={L}
                   offer={offer} openFile={item=>setFile(deliveryFile(item))}
-                  dropDisabled={readonly||!!around||!connected||loading||loadingAttachments||sending||!ready?.ready||!!snapshot?.conversation.archived}
+                  dropDisabled={!companionReady||loadingAttachments||!ready?.ready||!!snapshot?.conversation.archived}
                   panelOpen={panel} onOpen={()=>showPanel(!panel)}/>
                 <div className="chat-float chat-float-end">
                   <button ref={trayButton} type="button" className={'icon-button pending-trigger'+(trayVisible?' selected':'')}

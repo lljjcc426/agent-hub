@@ -24,17 +24,32 @@ with sync_playwright() as pw:
         page.on('pageerror', lambda e: errors.append(str(e)))
         fresh = ctx.request.post(info['base'] + '/api/chat/conversations', data={}, headers={'Origin': info['base']})
         assert fresh.ok, fresh.status
-        page.goto(info['url'] + '#conversation/' + fresh.json()['id'])
+        conversation = fresh.json()['id']
+        held_space = []
+        if width == 1120:
+            page.route('**/api/chat/space', lambda route: held_space.append(route) if route.request.method == 'GET' else route.continue_())
+        page.goto(info['url'] + '#conversation/' + conversation)
         companion = page.locator('.chat-companion')
         capsule = page.locator('.chat-float-center')
         composer = page.locator('.composer-input')
         expect(composer).to_be_editable()
-        expect(companion).to_have_attribute('title', re.compile('可把文件拖给我'))
         data = page.evaluate_handle("""text => {
           const dt = new DataTransfer();
           dt.items.add(new File([text], '活动通知草稿.md', {type:'text/markdown'}));
           return dt;
         }""", draft)
+        if width == 1120:
+            expect(page.locator('.composer-toolbar').get_by_text('gpt-6.1-terra', exact=True)).to_be_visible()
+            assert held_space, 'The workspace response should be held while model readiness is available'
+            expect(companion).not_to_have_attribute('title', re.compile('可把文件拖给我'))
+            companion.dispatch_event('dragenter', {'dataTransfer': data})
+            expect(capsule).not_to_have_attribute('data-dragging', 'true')
+            companion.dispatch_event('drop', {'dataTransfer': data})
+            expect(page.locator('.draft-attachment')).to_have_count(0)
+            for route in held_space:
+                route.continue_()
+            page.unroute('**/api/chat/space')
+        expect(companion).to_have_attribute('title', re.compile('可把文件拖给我'))
         if width == 1120:
             composer.dispatch_event('dragover', {'dataTransfer': data, 'clientX': 250, 'clientY': 420})
             expect(capsule.get_by_text('把文件递给我')).to_be_visible()
@@ -50,7 +65,9 @@ with sync_playwright() as pw:
         companion.dispatch_event('dragenter', {'dataTransfer': data})
         expect(capsule).to_have_attribute('data-dragging', 'true')
         expect(capsule.get_by_text('松手放入草稿')).to_be_visible()
-        companion.dispatch_event('drop', {'dataTransfer': data})
+        with page.expect_response(lambda r: '/conversations/' + conversation + '/attachments/' in r.url and r.request.method == 'POST') as upload:
+            companion.dispatch_event('drop', {'dataTransfer': data})
+        assert upload.value.ok, upload.value.status
         expect(capsule).to_have_attribute('data-receipt', 'received')
         expect(page.locator('.draft-attachment')).to_contain_text('活动通知草稿.md')
         expect(page.locator('.user-message')).to_have_count(0)

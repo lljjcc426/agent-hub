@@ -54,6 +54,7 @@ const projections:Projection[]=[
  {kind:'tool-receipt',stage:'tool',ticket:a=>field(a,'$.ticketId'),state:a=>stateSQL(field(a,'$.state'))},
  {kind:'browser-receipt',stage:'tool',ticket:a=>field(a,'$.ticketId'),state:a=>stateSQL(field(a,'$.state'))},
  {kind:'workflow-action',stage:'tool',ticket:a=>field(a,'$.ticketId'),state:a=>stateSQL(field(a,'$.state'))},
+ ...(['flow-run','flow-step','flow-approval'] as const).map(kind=>({kind,stage:kind==='flow-run'?'run' as const:kind==='flow-step'?'tool' as const:'approval' as const,ticket:(a:string)=>field(a,'$.runId'),state:(a:string)=>stateSQL(field(a,'$.state'))})),
  {key:'project_commit',kind:'project-commit',stage:'commit',ticket:a=>field(a,'$.ticketId'),state:a=>`CASE WHEN length(${field(a,'$.head')}) IN (40,64) AND ${field(a,'$.head')} NOT GLOB '*[^a-f0-9]*' THEN 'completed' WHEN ${field(a,'$.error')} IS NOT NULL THEN 'failed' ELSE 'observed' END`},
  {key:'project_test',kind:'project-commit',stage:'test',ticket:a=>field(a,'$.ticketId'),state:a=>`CASE WHEN ${field(a,'$.test.exit')}=0 THEN 'passed' WHEN typeof(${field(a,'$.test.exit')})='integer' THEN 'failed' ELSE 'observed' END`},
  {kind:'goal-delivery',stage:'result',ticket:a=>field(a,'$.ticketId'),state:a=>`CASE WHEN json_type(${a}.body,'$.retainedOutputs')='object' THEN 'pending' ELSE 'ready' END`},

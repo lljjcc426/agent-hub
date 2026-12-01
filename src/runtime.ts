@@ -105,6 +105,7 @@ import {GoalArtifacts} from './goal-artifacts.ts'
 import {heldArtifactReads,reconcileArtifactReads} from './artifact-read-recovery.ts'
 import {reconcileBackendReceipts} from './backend-receipt-recovery.ts'
 import {WorkflowActions} from './workflow-actions.ts'
+import {FlowEngine} from './flow-engine.ts'
 import {SavedSkills,skillSpecs} from './saved-skills.ts'
 import {turnContext,withTurnContext} from './turn-context.ts'
 import {RouterProactive,proactiveSpecs,type Intervention} from './router-proactive.ts'
@@ -199,6 +200,7 @@ export class Runtime {
   readonly agentMemory:AgentMemory
   readonly artifacts:GoalArtifacts
   readonly workflows:WorkflowActions
+  readonly flows:FlowEngine
   readonly skills:SavedSkills
   readonly proactive:RouterProactive
   readonly knowledge:Knowledge
@@ -287,6 +289,7 @@ export class Runtime {
     this.routerIngress=new RouterIngress(config,this.store,this.sourceRegistry,this.scopes)
     this.artifacts=new GoalArtifacts(this)
     this.workflows=new WorkflowActions(this,options.clock)
+    this.flows=new FlowEngine(this)
     this.skills=new SavedSkills(this)
     this.proactive=new RouterProactive(this,options.clock)
     try{this.knowledge=new Knowledge(this)}catch(error){this.approvals.close();this.store.close();unlinkSync(this.lock);throw error}

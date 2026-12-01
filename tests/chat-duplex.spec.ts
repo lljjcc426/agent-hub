@@ -1484,3 +1484,105 @@ it.each(['before waiting','during background','two clarifications','after natura
     finished();retryNow.release();finishFirst.release();finishNext.release();sendNow.release()
   }
 })
+
+it.each(['live','additional check','replacement twice','permission changed','history deleted','restart','cancelled on restart'] as const)(
+ 'rebuilds one scoped result review after a private memory replacement (%s)',async scenario=>{
+  const workerGate=gate(),reviewGate=gate()
+  let workers=0,reviews=0
+  const f=fixture(async r=>{
+    if(r.role==='worker'){
+      workers++
+      await workerGate.wait
+      return {state:'ready',summary:'Checked local result',reply:'Checked.',question:null,handbacks:[]}
+    }
+    if(JSON.parse(r.input).resultReview){
+      reviews++
+      if(reviews===1){
+        expect(r.input).toContain('Original review memory')
+        await reviewGate.wait
+        return {decision:'answer',nextStep:'',reply:'Stale review output'}
+      }
+      expect(r.threadId).toBeUndefined()
+      expect(r.input).toContain('Updated review memory')
+      expect(r.input).not.toContain('Stale review output')
+      if(scenario==='additional check')return {decision:'continue',nextStep:'Compare the remaining source',reply:''}
+      if(scenario==='replacement twice')replace('Newer review memory')
+      return {decision:'answer',nextStep:'',reply:'Fresh review output'}
+    }
+    await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:'read',text:'Check the local result'},'assign')
+    return {reply:'Checking.'}
+  },true)
+  let h=f.h
+  const {runId}=f.send('Check the local result')
+  const context=()=>h.scopes.context(h.store.triggers.get(runId)!,f.c.discussion)!
+  let ref:{id:string;revision:number}
+  function replace(content:string){
+    const c=context()
+    const candidate=h.memory.command(c,{action:'remember',operationId:'replace-'+content,expectedRevision:0,subject:'result',
+      content,sourceIds:[h.memory.ingest(c).id],visibility:'private',replaces:[ref]}) as typeof ref
+    h.memory.command(c,{action:'confirm',operationId:'confirm-'+content,expectedRevision:candidate.revision,id:candidate.id},true)
+    const next=h.memory.fact(candidate.id)!
+    ref={id:next.id,revision:next.revision}
+  }
+  let retryId='',id='',ticketId=''
+  try{
+    await settle(h,()=>workers===1)
+    const c=context(),old=h.memory.command(c,{action:'remember',operationId:'original',expectedRevision:0,subject:'result',
+      content:'Original review memory',sourceIds:[h.memory.ingest(c).id],visibility:'private',candidate:false},true) as typeof ref
+    ref={id:old.id,revision:old.revision}
+    workerGate.release()
+    await settle(h,()=>reviews===1)
+    const review=h.store.list<ChatResultReview>('chat-result-review')[0]!
+    id=review.id;ticketId=review.ticketId;retryId='router:review-retry:'+id
+    replace('Updated review memory')
+    if(scenario==='permission changed'){
+      const run=h.store.get<any>('chat-run',runId)
+      h.store.put('chat-run',runId,{...run,permissionEpoch:100})
+    }
+    if(scenario==='history deleted'){
+      const entry=h.memory.ingest(c)
+      h.store.put('memory-evidence',entry.id,{...entry,revoked:true,version:entry.version+1})
+    }
+    if(scenario==='restart'||scenario==='cancelled on restart'){
+      // Reproduce the previous release's job ledger. All other records come from the real Router/Worker path.
+      const enqueue=h.store.enqueue.bind(h.store)
+      vi.spyOn(h.store,'enqueue').mockImplementation((id,kind,payload)=>{if(id===retryId)throw Error('Memory audience changed');enqueue(id,kind,payload)})
+    }
+  }finally{workerGate.release();reviewGate.release()}
+  const primary='router:result:'+id
+  if(scenario==='permission changed'||scenario==='history deleted'||scenario==='restart'||scenario==='cancelled on restart'){
+    await settle(h,()=>h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(primary)?.state==='failed'||
+      !!h.store.get('router-read',id))
+    expect(h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(retryId)).toBeUndefined()
+    expect(h.store.get<ChatResultReview>('chat-result-review',id)?.decision).toBeUndefined()
+    if(scenario==='permission changed'||scenario==='history deleted')return
+    if(scenario==='cancelled on restart')h.store.put('chat-run',runId,{...h.store.get<any>('chat-run',runId),cancelRequested:true})
+    hosts.splice(hosts.indexOf(h),1)
+    await h.close()
+    h=new Runtime(f.config,{model:f.model});hosts.push(h)
+    if(scenario==='cancelled on restart'){
+      expect(h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(retryId)).toBeUndefined()
+      return
+    }
+    expect(h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(primary)?.state).toBe('failed')
+    expect(h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(retryId)?.state).toBe('pending')
+  }
+  await settle(h,()=>!!h.store.get('router-read',id))
+  expect([workers,reviews]).toEqual([1,2])
+  const messages=h.chat.view(f.c.id,'local-operator').messages
+  expect(messages.some(m=>m.text==='Stale review output')).toBe(false)
+  if(scenario==='additional check'){
+    expect(h.store.get<ChatResultReview>('chat-result-review',id)?.decision).toBe('ask_user')
+    expect(h.store.tickets.get(ticketId)?.attention?.question).toContain('Compare the remaining source')
+    expect(messages.some(m=>m.text?.includes('Compare the remaining source'))).toBe(true)
+    expect(h.store.db.prepare("SELECT count(*) AS n FROM jobs WHERE kind='execute' AND json_extract(payload,'$.ticketId')=?").get(ticketId)?.n).toBe(1)
+  }else if(scenario==='replacement twice'){
+    expect(h.store.get('router-read',id)).toMatchObject({reason:'review_unavailable'})
+    expect(h.store.tickets.get(ticketId)?.assignments.at(-1)?.report?.state).toBe('blocked')
+    expect(messages.some(m=>m.text?.includes('remains unconfirmed'))).toBe(true)
+    expect(messages.some(m=>m.text==='Fresh review output')).toBe(false)
+  }else{
+    expect(h.store.get<ChatResultReview>('chat-result-review',id)?.decision).toBe('answer')
+    expect(messages.filter(m=>m.text==='Fresh review output')).toHaveLength(1)
+  }
+})

@@ -7,7 +7,7 @@ import {ApiUsage} from './api-usage.ts'
 
 import {splitPendingNotice,withPendingNotice,withoutPendingNotice} from './chat-pending-notice.ts'
 import {existingFileRequest} from './chat-file-pickup.ts'
-import {currentReview,decideChatResult,latestReviewCommand,priorWorkerChecks,proposeChatResult,recoverInterruptedChatReviews,reviewSchema,type ChatResultReview} from './chat-result-review.ts'
+import {currentReview,decideChatResult,freshReviewScope,reviewFactsReplaced,latestReviewCommand,priorWorkerChecks,proposeChatResult,recoverInterruptedChatReviews,reviewSchema,type ChatResultReview} from './chat-result-review.ts'
 import {observationRequest} from './goal-observation.ts'
 import {chatArtifactOpen,chatArtifactSpecs,type ChatWorkerInput,type OpenedChatArtifact} from './chat-retained-artifacts.ts'
 import {ChatError} from './chat-errors.ts'
@@ -559,7 +559,7 @@ export class Runtime {
     const delivery=this.store.get<GoalDelivery>('goal-delivery',receipt.ticketId)
     if(previousGoalDelivery!==undefined&&delivery?.id!==previousGoalDelivery&&delivery?.assignmentId===receipt.assignmentId&&!this.store.get('async-worker-delivery',delivery.id))this.store.put('async-worker-delivery',delivery.id,{ticketId:receipt.ticketId,eventId:receipt.id,attemptId:receipt.attemptId})
   }
-  private workerMessageEvent(messageId:string,ticketId?:string){
+  workerMessageEvent(messageId:string,ticketId?:string){
     const ref=this.store.get<{ticketId:string;eventId:string;attemptId:string}>('async-worker-message',messageId)
     if(!ref)return undefined // Legacy provenance was not captured.
     const event=this.store.get<WorkerEventReceipt>('async-worker-event',ref.eventId),task=ticketId?this.store.tickets.get(ticketId):undefined
@@ -1437,6 +1437,11 @@ export class Runtime {
     if(this.store.get('router-result',job.id)||messageId&&this.store.get('router-read',messageId))return
     const reportMessage=messageId?this.store.get<any>('router-inbox',messageId):undefined
     const review=messageId?this.store.get<ChatResultReview>('chat-result-review',messageId):undefined
+    const freshReview=!!review&&(job.payload as {freshReview?:boolean}).freshReview===true&&job.id==='router:review-retry:'+review.id
+    const validateFreshReview=()=>{
+      if(freshReview&&!freshReviewScope(this,review!,discussion))throw Error('Worker result authorization withdrawn')
+    }
+    validateFreshReview()
     if(review&&(!currentReview(this,review)||!this.workerMessageEvent(review.id,review.ticketId))){
       this.store.put('router-read',review.id,{discussion,reason:'worker_result_superseded'})
       return
@@ -1601,19 +1606,21 @@ export class Runtime {
     if(packet&&batchId)this.memory.inherit(packet.manifest,this.proactive.batchManifest(batchId))
     if(packet)for(const task of scopedTasks){const owner=this.scopes.ownership(task.ticketId)!;if(!packet.manifest.taskOwners.some(ref=>ref.id===task.ticketId))packet.manifest.taskOwners.push({id:task.ticketId,epoch:owner.ownerEpoch,dataRevision:owner.dataRevision??1});if(!indexed&&task.report?.at)readReports.set(task.ticketId,task.report.at)}
     if(candidates&&packet)candidates.bindContext(packet.manifest)
-    const retryHere=job.kind==='router'&&!batchId&&!permissionId&&!fileReviewId&&!teamResultId
+    const retryHere=job.kind==='router'&&!freshReview&&!batchId&&!permissionId&&!fileReviewId&&!teamResultId
     const recoveryChat=chatBinding?this.store.get<{conversationId:string}>('chat-run',triggerId):undefined
     const inspectRecovery=()=>recoveryChat?this.continuity.recoverChatTurn(trigger,scoped,{
       conversationId:recoveryChat.conversationId,discussion,cwd:source.cwd,backendIdentity
     }):undefined
-    let recovery=inspectRecovery()
-    let continuity=scoped&&packet?this.continuity.prepare(scoped,packet,backendIdentity,recovery?.evidence,{paged:canReadHistory,inquiry:!!status,indexed}):undefined
+    let recovery=freshReview?undefined:inspectRecovery()
+    let continuity=scoped&&packet?this.continuity.prepare(scoped,packet,backendIdentity,recovery?.evidence,{paged:canReadHistory,inquiry:!!status,indexed,fresh:freshReview}):undefined
     const sessionKey=continuity?.key??packet?.manifest.sessionKey??discussion,previous=this.store.get<any>('router-session',sessionKey)
     const threadId=recovery?undefined:scoped?continuity?.reuse:!chatBinding||previous?.backendIdentity===backendIdentity?previous?.threadId:undefined
     const knowledgeRefs:{documentId:string;revision:number}[]=[]
     this.controllers.set(key,controller)
+    let reviewOutputFence:Error|undefined
     const validateReplyContext=()=>{
       controller.signal.throwIfAborted()
+      validateFreshReview()
       for(const id of authorityInputs)this.routerIngress.authority(id,scoped?undefined:discussion)
       if(packet)this.memory.validate(packet.manifest)
       if(pendingMessages.some(m=>!authorizedMessage(m)))throw Error('Worker result authorization withdrawn')
@@ -1786,6 +1793,7 @@ export class Runtime {
       }
       const checkedRouterTool=async(name:string,args:unknown,expectedId?:string):Promise<ToolResult>=>{
         controller.signal.throwIfAborted()
+        validateFreshReview()
         const authored=splitPendingNotice(name,args)
         args=authored.args
         const actor=permissionActor(),input=(args??{}) as Record<string,unknown>
@@ -1872,7 +1880,10 @@ export class Runtime {
              event.phase==='answer'&&dispatches().some(item=>item.checkingCheckpoint))return
           // Apply the final-result authority fence to live output as well; native notification callbacks must not throw.
           try{validateReplyContext()}
-          catch(error){controller.abort(error);return}
+          catch(error){
+            if(review&&error instanceof Error&&error.message==='Memory audience changed')reviewOutputFence=error
+            controller.abort(error);return
+          }
           if(review&&!currentReview(this,review))return
           this.chat.output(job.id,triggerId,event,review?()=>{
             validateReplyContext()
@@ -1881,7 +1892,10 @@ export class Runtime {
         }}:{}),
         onThread:id=>!continuity?.isolatedInquiry&&this.store.put('router-session',sessionKey,{...this.store.get<any>('router-session',sessionKey),backendIdentity,discussion,threadId:id,source:source.id,triggerId,routerId:scoped?.route.routerId,contextId:packet?.manifest.id,...(continuity?{signature:continuity.signature,eventIds:continuity.eventIds,contextIds:continuity.contextIds,inputBytes:continuity.inputBytes,turns:continuity.reuse?(previous?.turns??0)+1:1,knowledge:continuity.reuse?previous?.knowledge??[]:[]}:{}),at:Date.now()})}
       const desktop=browserRun?.openingLocale&&!permissionId&&!fileReviewId&&!teamResultId
-      const execute=(input:ModelRequest)=>desktop?this.desktopRouterTurn(input,triggerId,validateReplyContext,handoff):this.runModel(input,triggerId,handoff)
+      const execute=(input:ModelRequest)=>{
+        if(freshReview)validateReplyContext()
+        return desktop?this.desktopRouterTurn(input,triggerId,validateReplyContext,handoff):this.runModel(input,triggerId,handoff)
+      }
       if(singleChatInput&&chatRun&&mandate?.strength==='explicit'&&this.chat.personalManagement({trigger,discussion,scoped})){
         live=new ChatToolTurn(this,chatRun,discussion,{cwd:request.cwd,backendId:request.backendId,model:request.model,
           useConnectionDefault:request.useConnectionDefault,options:request.options,contextId:request.contextId},controller,
@@ -2111,7 +2125,7 @@ export class Runtime {
           validateReplyContext()
           result=dispatchReply()
           rebuildAfterDispatch=true
-        }else if(review&&error instanceof InvalidReplyError&&!controller.signal.aborted){
+        }else if(review&&!freshReview&&error instanceof InvalidReplyError&&!controller.signal.aborted){
           validateReplyContext()
           // Repair only the review decision. This turn has no execution tools
           // and cannot replay the operation reviewed by the failed response.
@@ -2196,9 +2210,16 @@ export class Runtime {
           }
         }
         if(review){
+          validateFreshReview()
           if(!currentReview(this,review)){this.store.put('router-read',review.id,{discussion,reason:'worker_result_superseded'});return}
           // Older reply-only adapters give no new disposition. Preserve the Worker's reported state.
           if(output.decision!=null&&!['answer','continue','ask_user'].includes(output.decision))throw Error('Unknown Worker review decision')
+          if(freshReview&&output.decision==='continue'){
+            const check=typeof output.nextStep==='string'?output.nextStep.trim():''
+            output.decision='ask_user'
+            output.reply=chinese?(check?'复核还需要完成以下检查，是否继续？\n'+check:'复核还需要进一步检查，是否继续？'):
+              (check?'May the Worker continue with this outstanding check?\n'+check:'May the Worker continue with the additional check required by the review?')
+          }
           const decision=output.decision??(review.question?'ask_user':review.reportedState==='blocked'?'retain_blocked':'answer')
           if(output.decision==null&&review.question)output.reply=review.question
           else if(output.decision==null&&!output.reply.trim())output.reply=reportMessage.text
@@ -2242,18 +2263,27 @@ export class Runtime {
       })
       this.goals.finishTurn(triggerId)
     }catch(error){
-      if(review&&!controller.signal.aborted&&!this.closing&&currentReview(this,review)){
-        validateReplyContext()
+      if(review&&(!controller.signal.aborted||reviewOutputFence&&controller.signal.reason===reviewOutputFence)&&!this.closing&&currentReview(this,review)){
+        let replaced=false
+        try{validateReplyContext()}catch(stale){
+          if(!(stale instanceof Error)||stale.message!=='Memory audience changed'||!packet||
+            !reviewFactsReplaced(this,review,discussion,packet.manifest))throw stale
+          replaced=true
+        }
         const retryId='router:review-retry:'+review.id
         if(job.id!==retryId&&!(error instanceof InvalidReplyError)){
-          this.store.enqueue(retryId,'router',{discussion,triggerId,messageId:review.id})
+          this.store.enqueue(retryId,'router',{discussion,triggerId,messageId:review.id,...(replaced?{freshReview:true}:{})})
           this.chat.endOutput(job.id,'interrupted')
           return
         }
         // Review only reads. An unavailable reviewer must never rerun the Worker's effects or claim completion.
         this.store.atomic(()=>{
-          const reply=review.question??reportMessage.text
-          this.commitChatReview(review.ticketId,{state:'blocked',summary:review.summary,question:review.question??null,askedBy:review.askedBy})
+          validateFreshReview()
+          const reply=(replaced||freshReview)?(chinese
+            ?'任务结果复核未能完成，暂时无法确认结果。':'The result review could not be completed. The result remains unconfirmed.')
+            :review.question??reportMessage.text
+          this.commitChatReview(review.ticketId,replaced||freshReview?{state:'blocked',summary:reply,question:null}:
+            {state:'blocked',summary:review.summary,question:review.question??null,askedBy:review.askedBy})
           this.store.put('router-read',review.id,{discussion,reason:'review_unavailable'})
           this.store.put('router-result',job.id,{discussion,reply})
           this.chat.reply(job.id,triggerId,reply)

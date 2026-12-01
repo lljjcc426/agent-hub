@@ -1,3 +1,4 @@
+import type {ChatRun,ChatConversation,ChatMessage} from './chat.ts'
 import type {Runtime} from './runtime.ts'
 import type {WorkerEventReceipt} from './async-worker-inbox.ts'
 import type {Ticket,WorkerReport} from './vendor/dsh-core/index.ts'
@@ -102,19 +103,88 @@ export function latestReviewCommand(host:Runtime,review:ChatResultReview,manifes
  }catch{return}
 }
 
-/** Earlier hosts recorded shutdown during a read-only result review as a failed job. */
+/** A fresh read needs its own current grant. Never carry forward a reply from an expired context. */
+export function freshReviewScope(host:Runtime,r:ChatResultReview,discussion:string){
+ try{
+  const {store}=host,run=store.get<ChatRun>('chat-run',r.triggerId)
+  const chat=run&&store.get<ChatConversation>('chat-conversation',run.conversationId)
+  const trigger=store.triggers.get(r.triggerId),message=store.get<ChatMessage>('chat-message','user:'+r.triggerId)
+  const owner=host.taskAuthority(r.ticketId),proof=host.workerMessageEvent(r.id,r.ticketId)
+  if(!run||run.cancelRequested||run.cancelled||store.get('router-cancelled',r.triggerId)||!chat||chat.archived||
+    !host.chat.currentPermissionEpoch(chat.owner,run.permissionEpoch)||!trigger?.human||!trigger.addressed||
+    !message||message.role!=='user'||message.conversationId!==chat.id||message.runId!==run.id||trigger.text!==message.text||
+    host.memory.cleanup.blocked('chat-message',message.id,message)||owner?.mode!=='host'||!owner.reviewResult||
+    owner.parentTrigger!==r.triggerId||owner.discussion!==discussion||owner.actor!==trigger.actor.id||owner.source!==trigger.source||chat.discussion!==discussion||
+    !proof||proof.attemptId!==r.attemptId||!currentReview(host,r)||host.routerIngress.authority(r.triggerId,discussion).strength!=='explicit')return
+  const scoped=host.scopes.contextForTask(trigger,discussion,r.ticketId)
+  if(scoped&&host.chat.personalManagement({discussion,trigger,scoped})){
+   host.scopes.checkTask(r.ticketId,scoped)
+   host.scopes.checkTaskEntry(host.scopes.ownership(r.ticketId)!,scoped.route.entryId,'result')
+   return scoped
+  }
+ }catch{return}
+}
+
+/** Qualifies a new review only. This adjusted dependency list is never saved or used to publish old output. */
+export function reviewFactsReplaced(host:Runtime,r:ChatResultReview,discussion:string,manifest:ContextManifest){
+ const c=freshReviewScope(host,r,discussion)
+ if(!c||manifest.triggerId!==r.triggerId||manifest.scopeId!==c.route.scopeId||manifest.entryId!==c.route.entryId||
+   manifest.actor!==c.actor||manifest.tenantId!==c.route.tenantId||manifest.routerId!==c.route.routerId||
+   !manifest.taskOwners.some(ref=>ref.id===r.ticketId)||!manifest.facts.length)return false
+ try{
+  const selected=host.agentMemory.selectedPreferences(c).items
+  let changed=false
+  const facts=manifest.facts.map(ref=>{
+   if(selected.some(f=>f.id===ref.id&&f.revision===ref.revision))return ref
+   const old=host.memory.fact(ref.id)
+   if(!old||old.state!=='superseded'||old.revision!==ref.revision+1||old.owner!==c.actor||old.entryId!==manifest.entryId||
+     old.scopeId!==manifest.scopeId||old.generation!==manifest.generation||old.visibility!=='private'||old.dependencies?.length)return ref
+   const replacements=selected.filter(f=>f.proposalAction==='replace'&&f.owner===old.owner&&f.entryId===old.entryId&&
+     f.scopeId===old.scopeId&&f.visibility===old.visibility&&f.generation===old.generation&&f.replaces?.some(x=>x.id===ref.id&&x.revision===ref.revision))
+   if(replacements.length!==1)return ref
+   const source=host.memory.capture(c,old.sources.map(s=>s.id))
+   if(!old.sources.length||stableDigest(source.sourceVersions)!==stableDigest(old.sources))return ref
+   changed=true
+   return {id:replacements[0]!.id,revision:replacements[0]!.revision}
+  })
+  if(!changed)return false
+  host.memory.validate({...manifest,facts})
+  return true
+ }catch{return false}
+}
+
+function recoverReplacedReview(host:Runtime,review:ChatResultReview,discussion:string,errorAt:number){
+ const {store}=host,retryId='router:review-retry:'+review.id
+ if(store.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(retryId))return
+ const c=freshReviewScope(host,review,discussion)
+ if(!c)return
+ const session=store.get<{contextId:string;triggerId:string;discussion:string;at:number}>('router-session',host.continuity.key(c))
+ const proof=host.workerMessageEvent(review.id,review.ticketId)
+ const event=proof&&store.get<WorkerEventReceipt>('async-worker-event',proof.eventId)
+ const manifest=session&&store.get<ContextManifest>('context-manifest',session.contextId)
+ if(session?.triggerId!==review.triggerId||session.discussion!==discussion||!event||!manifest||
+   !(manifest.at>=event.observedAt&&manifest.at<=session.at&&session.at<=errorAt)||!reviewFactsReplaced(host,review,discussion,manifest))return
+ store.enqueue(retryId,'router',{discussion,triggerId:review.triggerId,messageId:review.id,freshReview:true})
+}
+
+/** Recover only the two known failed read-only jobs from earlier releases. */
 export function recoverInterruptedChatReviews(host:Runtime){
- const rows=host.store.db.prepare(`SELECT j.id,r.body FROM jobs j JOIN records r
+ const rows=host.store.db.prepare(`SELECT j.id,j.error,j.payload,r.body FROM jobs j JOIN records r
   ON r.kind='chat-result-review' AND r.id=json_extract(j.payload,'$.messageId')
-  WHERE j.kind='router' AND j.state='failed' AND j.error LIKE 'Error: Codex turn interrupted:%'
+  WHERE j.kind='router' AND j.state='failed' AND (j.error LIKE 'Error: Codex turn interrupted:%' OR j.error='Error: Memory audience changed' AND j.id='router:result:' || r.id)
   AND j.id IN ('router:result:' || r.id,'router:review-retry:' || r.id)
   AND json_extract(j.payload,'$.triggerId')=json_extract(r.body,'$.triggerId')`).all()
  for(const row of rows){
   const review=JSON.parse(String(row.body)) as ChatResultReview
   const run=host.store.get<{cancelled?:boolean;cancelRequested?:boolean}>('chat-run',review.triggerId)
-  if(run&&!run.cancelled&&!run.cancelRequested&&!host.store.get('router-cancelled',review.triggerId)&&
-     !host.store.get('router-result',String(row.id))&&currentReview(host,review))
-   host.store.jobState(String(row.id),'pending')
+  if(!run||run.cancelled||run.cancelRequested||host.store.get('router-cancelled',review.triggerId)||
+    host.store.get('router-result',String(row.id))||!currentReview(host,review))continue
+  if(row.error==='Error: Memory audience changed'){
+   const error=host.store.get<{at:number;triggerId:string;discussion:string;error:string}>('router-error',String(row.id))
+   const {discussion}=JSON.parse(String(row.payload))
+   if(error?.triggerId===review.triggerId&&error.discussion===discussion&&error.error===row.error)
+    recoverReplacedReview(host,review,discussion,error.at)
+  }else host.store.jobState(String(row.id),'pending')
  }
 }
 

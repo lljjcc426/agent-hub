@@ -1,6 +1,9 @@
 import {afterEach,expect,it} from 'vitest'
 import {randomUUID} from 'node:crypto'
+import {once} from 'node:events'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {request} from 'node:http'
+import {createConnection} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -83,7 +86,7 @@ async function events(client:Client,id:string,last?:string){
     })()
     // Awaited on explicit close. A server-side reset may finish the stream first.
     void done.catch(()=>{})
-    return {frames,async close(){controller.abort();await done}}
+    return {frames,done,async close(){controller.abort();await done}}
   }catch(error){controller.abort();throw error}
 }
 
@@ -134,6 +137,49 @@ it('keeps a durable chat revision across service restart and delivers a change t
     expect(Number(resumed.frames[0]!.id)).toBeGreaterThan(Number(last))
     expect((await second.api(chat+'/'+conversation.id)).conversation.title).toBe('Changed while disconnected')
   }finally{await resumed.close()}
+})
+
+it('drains a live chat and an unused browser connection while saving an in-flight write across restart',async()=>{
+  const f=fixture(),first=await f.open(),conversation=await first.api(chat,{})
+  const path=chat+'/'+conversation.id
+  const stream=await events(first,conversation.id)
+  const accepted=once(first.host.server,'connection')
+  const preconnect=createConnection({host:'127.0.0.1',port:Number(new URL(first.host.url).port)})
+  const closed=once(preconnect,'close')
+  await accepted
+  const title='Saved during shutdown',body=JSON.stringify({title})
+  const write=request(first.host.url+path,{method:'PATCH',headers:{...first.headers,'content-length':Buffer.byteLength(body)}})
+  const result=new Promise<number|undefined>((resolve,reject)=>{
+    write.once('response',response=>{response.resume();resolve(response.statusCode)})
+    write.once('error',reject)
+  })
+  void result.catch(()=>{})
+  try{
+    await expect.poll(()=>stream.frames.length).toBe(1)
+    const last=stream.frames[0]!.id!
+    const received=once(first.host.server,'request')
+    write.write(body.slice(0,10))
+    await received
+
+    const stopping=first.host.shutdown()
+    await Promise.all([stream.done,closed])
+    expect(stream.frames.at(-1)?.event).toBe('reconnect')
+    write.end(body.slice(10))
+    expect(await result).toBe(200)
+    await stopping
+    servers.splice(servers.indexOf(first.host),1)
+    const second=await f.open(),resumed=await events(second,conversation.id,last)
+    try{
+      await expect.poll(()=>resumed.frames.length).toBe(1)
+      expect(resumed.frames[0]!.event).toBe('change')
+      expect(Number(resumed.frames[0]!.id)).toBeGreaterThan(Number(last))
+      expect((await second.api(path)).conversation.title).toBe(title)
+    }finally{await resumed.close()}
+  }finally{
+    write.destroy()
+    preconnect.destroy()
+    await stream.close()
+  }
 })
 
 it('fences an open cached stream after chat reset and denies an old Last-Event-ID on reconnection',async()=>{

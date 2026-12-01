@@ -103,15 +103,9 @@ async function main() {
     try {
       const result = await serve(host)
       if(personal)rememberPersonalPort(personal.file,Number(new URL(result.url).port))
-      let stopping = false
-      const shutdown = async () => {
-        if (stopping) return
-        stopping = true
-        result.server.close()
-        await result.closeRuntime()
-      }
-      process.once('SIGINT', () => { void shutdown() })
-      process.once('SIGTERM', () => { void shutdown() })
+      const shutdown = () => { void result.shutdown() }
+      process.once('SIGINT', shutdown)
+      process.once('SIGTERM', shutdown)
       await announceLaunch({ url: result.operatorUrl, tokenFile: result.tokenPath,connectionFile:result.connectionFile,expiresIn:600 },command==='setup'&&launch.open)
     } catch (error) { await host.close(); throw error }
   } else if (command === 'mcp') {

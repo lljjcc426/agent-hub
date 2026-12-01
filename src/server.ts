@@ -40,6 +40,7 @@ import {PluginGitHub} from './plugin-github.ts'
 import {Ajv2020} from 'ajv/dist/2020.js'
 import {decisionConfigSchema} from './decision-config.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import {HttpDrain} from './http-drain.ts'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createReadStream, statSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -163,6 +164,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     if(stopping||unavailable)throw new OnboardingError('configuration_busy','The host is unavailable.',503)
     if(!authorized(req)&&!(account.configured?account.authorized(req):sessions.authorized(req)))throw new OnboardingError('operator_session_ended','Operator session ended',401)
   }
+  const httpDrain=new HttpDrain(server)
   async function operatorBody(req: IncomingMessage) {
     const input=await body(req)
     requireCurrentOperator(req)
@@ -700,7 +702,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     if(path==='/api/browser'||path.startsWith('/api/browser/')){
       const localDesktop=local&&!options.configurationPreview&&!req.headers.forwarded&&!req.headers['x-forwarded-for']&&!req.headers['x-real-ip']
       await browserRequest(runtime,account.status(req).user?.id??'local-operator',req,res,()=>body(req),
-        ()=>!changing&&!unavailable&&!stopping&&(authorized(req)||(account.configured?account.authorized(req):sessions.authorized(req))),localDesktop);return
+        ()=>!changing&&!unavailable&&!stopping&&(authorized(req)||(account.configured?account.authorized(req):sessions.authorized(req))),localDesktop,()=>httpDrain.trackStream(res));return
     }
     if(path.startsWith('/api/chat/')){
       if(options.configurationPreview&&req.method!=='GET'){send(res,403,{code:'preview_restricted'});return}
@@ -927,6 +929,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         }
         if(action==='events'&&req.method==='GET'){
           runtime.chat.revision(id,owner)
+          if(!httpDrain.trackStream(res))return
           res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive','x-accel-buffering':'no'});res.flushHeaders()
           let last=String(req.headers['last-event-id']??''),heartbeat=0
           const update=()=>{
@@ -1171,7 +1174,16 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
   try{atomicPrivateFile(connectionFile,JSON.stringify({application:'agent-hub',version:1,url:endpoint,accessToken:token},null,2)+'\n')}catch(error){await new Promise<void>(r=>server.close(()=>r()));throw error}
   try{delegationServer=runtime.delegation.enabled?await serveDelegation(runtime.delegation,runtime.delegation.preferredPort):undefined}catch(error){await new Promise<void>(resolve=>server.close(()=>resolve()));await runtime.close();throw error}
   runtime.start()
-  return {server,url:endpoint,webhookUrl:webhookListener?.url,operatorUrl:sessions.link(runtime.config.http?.publicOrigin??endpoint),tokenPath,connectionFile,get runtime(){return runtime},async closeRuntime(){stopping=true;feishuPairing.close();officePairing.close();officeAuthorization.close();await webhookListener?.close().catch(()=>{});await stopRuntime()}}
+  async function closeRuntime(){
+    stopping=true;feishuPairing.close();officePairing.close();officeAuthorization.close()
+    await webhookListener?.close().catch(()=>{});await stopRuntime()
+  }
+  let shutdownPromise:Promise<void>|undefined
+  function shutdown(){
+    shutdownPromise??=httpDrain.close().then(closeRuntime)
+    return shutdownPromise
+  }
+  return {server,url:endpoint,webhookUrl:webhookListener?.url,operatorUrl:sessions.link(runtime.config.http?.publicOrigin??endpoint),tokenPath,connectionFile,get runtime(){return runtime},closeRuntime,shutdown}
 }
 function send(response: ServerResponse, status: number, value: unknown) {
   if (!response.headersSent) response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })

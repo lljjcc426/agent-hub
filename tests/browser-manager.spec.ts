@@ -1147,6 +1147,24 @@ it('authorizes browser file transfers over HTTP and preserves selected files unt
  await host.browser.closeOwned('local-operator',s.id,client,s.epoch);expect(()=>readFileSync(path)).toThrow();
 });
 
+it('ends the live browser frame stream with a reconnect event when the host shuts down',async()=>{
+  const {host}=await fixture(),server=await serve(host)
+  servers.push(server.server)
+  const client=randomUUID()
+  const headers={authorization:'Bearer '+readFileSync(server.tokenPath,'utf8').trim()}
+  const profile=host.browser.saveProfile('local-operator',{name:'Live view',allowedWorkers:[]})
+  const session=await host.browser.openPersonal('local-operator',profile.id,client)
+  const response=await fetch(server.url+'/api/browser/sessions/'+session.id+'/stream?client='+client,{headers,signal:AbortSignal.timeout(4000)})
+  expect(response.status).toBe(200)
+  const text=response.text()
+  await server.shutdown()
+  servers.splice(servers.indexOf(server.server),1)
+  hosts.splice(hosts.indexOf(host),1)
+  const events=await text
+  expect(events).toContain('event: frame')
+  expect(events).toContain('event: reconnect')
+});
+
 it('serves screenshot previews only to the owning Chat',async()=>{
  const {host,owner}=await fixture();host.config.execution.router={mode:'host'};
  const c=host.chat.create('local-operator');

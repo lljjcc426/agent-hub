@@ -270,7 +270,7 @@ export class WorkerManager {
    const run=host.store.get<import('./chat.ts').ChatRun>('chat-run',context.trigger.id)
    if(run?.workerReceipt&&run.workerReceipt.ticketId!==input.ticketId)
     throw Error('This Chat clarification already selected a different ticket. Inspect its receipt before any further dispatch.')
-   const target=run?.workerReceipt??run?.workerTargets?.find(t=>t.ticketId===input.ticketId)
+   const target=run?.workerReceipt??run?.workerTargets?.find(t=>t.ticketId===input.ticketId)??(run&&host.chatSteering.parkedTarget(run,input.ticketId))
    if(!target&&host.chat.personalManagement(context)){
     const assignment=host.store.get<Delegation>('worker-assignment',input.ticketId)
     this.checkContext(assignment,context,true)

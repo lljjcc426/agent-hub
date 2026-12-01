@@ -971,7 +971,12 @@ export class Runtime {
   private workCompleted(item:WorkItem){
     const message={kind:'work_completed',id:item.id,state:item.state,resource:'job/'+item.id,error:item.error}
     if(item.agentId)this.store.put('agent-input',item.id,{agentId:item.agentId,...message,read:false})
-    else {const prior=this.store.tickets.get(item.ticketId)?.inputs.map(i=>i.id)??[];this.engine.note(item.ticketId,JSON.stringify(message));allowNewTaskInputs(this.store,item.ticketId,prior)}
+    else {
+      const prior=this.store.tickets.get(item.ticketId)?.inputs.map(i=>i.id)??[]
+      const note=this.engine.note(item.ticketId,JSON.stringify(message)).inputs.at(-1)!
+      allowNewTaskInputs(this.store,item.ticketId,prior)
+      this.chatSteering.shellCompleted(item,note.id)
+    }
   }
   routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
   availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean}={}){
@@ -2413,7 +2418,7 @@ export class Runtime {
     const controller = new AbortController()
     this.controllers.set(ticket.id, controller)
     const steerLifetime=new AbortController()
-    let observedWorkerThread:string|undefined
+    let observedWorkerThread:string|undefined,steerableThread:string|undefined
     const live:LiveInputs={context:context?.manifest,assignmentId,inputs,offered:new Set(),accepting:true,retryAt:0,failures:0}
     this.liveInputs.set(ticket.id,live)
     const run: Run = { ...saved, ticketId: ticket.id, assignmentId, cwd: saved?.cwd ?? source.cwd, phase: 'starting',error:undefined,failure:undefined,...(dispatch?{workerId:dispatch.profile.id,interactiveReserve:dispatch.reserve}:{}) }
@@ -2551,6 +2556,7 @@ export class Runtime {
       }
       this.work.turnStarted(ticket.id,assignmentId)
       const attempt=eventAttempt=beginWorkerAttempt(this,ticket.id,assignmentId,causeJobId)
+      this.chatSteering.attemptStarted(attempt)
       const permissionReceipts:ToolResult[]=[]
       for(const action of this.permissions.forWorker(ticket.id)){
         if(!review&&action.phase==='approved'&&!action.actor.agentId){
@@ -2614,7 +2620,10 @@ export class Runtime {
           return this.approvals.request(ticket.id,request,this.chat.approvalOrigin(ticket.id),actor?.mode==='full')
         },
         onActive:control=>{if(!currentWorkerAttempt(this,attempt))return;this.controls.set(ticket.id,control);this.controlRevisions.set(ticket.id,promptRevision);live.control=control;live.offered.clear();live.retryAt=0
-          if(allowsChatSteering&&run.workerId&&(control.supportsSteering??this.model.describe?.(run.threadId)?.steering)!==false)this.chatSteering.activate(attempt,control,run.workerId,AbortSignal.any([controller.signal,steerLifetime.signal]),observedWorkerThread)
+          if(allowsChatSteering&&run.workerId&&(control.supportsSteering??this.model.describe?.(run.threadId)?.steering)!==false){
+            steerableThread=observedWorkerThread
+            this.chatSteering.activate(attempt,control,run.workerId,AbortSignal.any([controller.signal,steerLifetime.signal]),observedWorkerThread)
+          }else this.chatSteering.unavailable(attempt)
         },
         onProgress:event=>{
           // Liveness belongs to each genuine callback, not the deduplicated envelope.
@@ -2834,6 +2843,8 @@ export class Runtime {
           queueInquiryReplies(this,receipt,inputs,previousInquiries,finalHeld?[]:chatOutput?.inquiryReplies,finalHeld?'':output.reply,finalMessageId)
         }
         run.phase = background?'background':'idle'; run.threadId = result.threadId; run.result = output.reply; persist(true)
+        if(background&&!pending&&steerableThread===result.threadId&&reportedState==='waiting'&&run.workerId)
+          this.chatSteering.background(attempt,receipt,run.workerId,result.threadId)
         const updated = this.store.tickets.get(ticket.id)!
         if (pending&&(!handoff||superseded)) this.queueInputs(updated, latestAssignment(updated)!)
         this.bindWorkerEventMessages(receipt,previousMessages,previousGoalDelivery)
@@ -3143,6 +3154,7 @@ export class Runtime {
   }
   async close(): Promise<void> {
     this.closing = true
+    this.chatSteering.revalidatePending()
     if (this.timer) clearInterval(this.timer)
     this.approvals.close()
     this.subscriptions.close()

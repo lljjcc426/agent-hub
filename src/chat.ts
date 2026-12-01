@@ -165,6 +165,7 @@ export class ChatSessions {
     for(const row of host.store.db.prepare("SELECT body FROM records WHERE kind='chat-message' AND json_extract(body,'$.status')='streaming'").all()){const m=JSON.parse(String(row.body));host.store.put('chat-message',m.id,{...m,status:'interrupted'})}
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_handoff_sequence ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.sequence')) WHERE kind='chat-message' AND json_extract(body,'$.handoff') IS NOT NULL")
     for(const row of host.store.db.prepare("SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.state')='running'").all()){const call=JSON.parse(String(row.body));host.store.put('chat-call',call.id,{...call,state:'interrupted',endedAt:Date.now()})}
+    host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_background_workers ON records(id) WHERE kind='run' AND json_extract(body,'$.phase')='background'")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_interjection_parent ON records(json_extract(body,'$.interjection.parentId')) WHERE kind='chat-run' AND json_extract(body,'$.interjection.parentId') IS NOT NULL")
     this.unsubscribe=host.activity.subscribe(call=>this.recordCall(call))
     // Older Router traces carry an exact chat trigger. Never infer old Worker lineage from a reassigned ticket.

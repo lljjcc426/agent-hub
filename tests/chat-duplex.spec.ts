@@ -1342,3 +1342,145 @@ it.each([
   expect((await result).status).toBe(received?'worker_input_read':'worker_input_missed')
  }finally{vi.useRealTimers();work.release()}
 })
+
+it.each(['before waiting','during background','two clarifications','after natural activation','revoked','different input','different thread','no steering on resume','no anchor','retry after resume','unanchored late send','approval wait','stopped','reassigned','permission changed','deadline','close'] as const)(
+ 'delivers a Chat clarification only on its own shell’s natural resume (%s)',async scenario=>{
+  const finishFirst=gate(),sendNow=gate(),finishNext=gate()
+  const main='Run the existing fixture',clarification='Use only its UTF-8 entries.'
+  let activations=0,ticketId='',followId='',secondId='',resource='',nextRequest:ModelRequest|undefined
+  const ambiguous=['no anchor','retry after resume','unanchored late send'].includes(scenario)
+  const ineligible=ambiguous||scenario==='approval wait'
+  const late=scenario==='after natural activation'||scenario==='unanchored late send'
+  const rejected=['revoked','different input','different thread','no steering on resume','stopped','reassigned','permission changed','deadline'].includes(scenario)
+  const retryNow=gate()
+  const statuses:string[]=[],secondStatuses:string[]=[]
+  const f=fixture(async r=>{
+    const data=JSON.parse(r.input)
+    if(r.role==='worker'){
+      ++activations
+      r.onBackend?.('codex')
+      if(activations===2&&scenario==='different thread')r.onThread?.(randomUUID())
+      r.onActive?.({supportsSteering:!(activations===2&&scenario==='no steering on resume'),interrupt:async()=>{},steer:async(value,ack)=>{
+        resource=JSON.parse(value).resource
+        ack?.()
+      }})
+      if(activations===1){
+        await finishFirst.wait
+        await r.onTool!('superagent_shell',{command:"while [ ! -f finish ]; do sleep 0.03; done",access:'workspace',requestId:'fixture',yieldMs:1},'fixture')
+        if(ambiguous)await r.onTool!('superagent_shell',{command:"while [ ! -f finish ]; do sleep 0.04; done",access:'workspace',requestId:'second',yieldMs:1},'second')
+        if(scenario==='approval wait')await r.onTool!('superagent_shell',{command:'touch approved',access:'write',requestId:'approval',pendingNotice:'Allow writing the fixture?'},'approval')
+        return {state:'waiting',summary:'Waiting for the fixture',reply:'',question:null,handbacks:[],appliedChatInputs:[]}
+      }
+      nextRequest=r
+      await finishNext.wait
+      return {state:'ready',summary:'Checked fixture',reply:'Checked.',question:null,handbacks:[],appliedChatInputs:resource?[followId]:[]}
+    }
+    if(data.resultReview)return {decision:'answer',nextStep:'',reply:'Verified.'}
+    if(data.trigger?.text===main){
+      const result=await r.onTool!('worker_manage',{action:'assign',id:'research',text:main,requestId:'fixture',revision:0},'assign')
+      ticketId=JSON.parse(result.contentItems[0]!.text!).ticketId
+    }
+    if(data.trigger?.text===clarification){
+      await sendNow.wait
+      for(const requestId of ['clarification','clarification-retry']){
+        if(requestId==='clarification-retry'&&scenario==='retry after resume')await retryNow.wait
+        const result=await r.onTool!('worker_manage',{action:'send',ticketId,text:clarification,requestId,revision:0},requestId)
+        statuses.push(JSON.parse(result.contentItems[0]!.text!).status)
+      }
+    }
+    if(data.trigger?.text==='Exclude blank entries too.'){
+      const response=await r.onTool!('worker_manage',{action:'send',ticketId,text:data.trigger.text,requestId:'additional',revision:0},'additional')
+      secondStatuses.push(JSON.parse(response.contentItems[0]!.text!).status)
+    }
+    return {reply:'Recorded.'}
+  },true,true,true)
+  const {h}=f,store=h.store
+  const saved=()=>store.get<any>('chat-run',followId)
+  if(scenario==='deadline')h.config.turnTimeoutMs=1000
+  const original=f.send(main),finished=()=>writeFileSync(join(f.root,'finish'),'done')
+  try{
+    await settle(h,()=>activations===1&&!!store.get('router-result','router:'+original.runId))
+    if(scenario==='before waiting')followId=f.send(clarification).runId
+    finishFirst.release()
+    await settle(h,()=>store.get<any>('run',ticketId)?.phase==='background')
+    const shell=h.work.list(ticketId)[0]!
+    expect(h.work.ownsRunningShell(shell)).toBe(true)
+    const baseInputs=store.tickets.get(ticketId)!.inputs
+    if(!followId)followId=f.send(clarification).runId
+    if(scenario==='two clarifications'){
+      secondId=f.send('Exclude blank entries too.').runId
+      const second=store.get<any>('chat-run',secondId).workerTargets[0],first=saved().workerTargets[0]
+      expect(second).toMatchObject({attemptId:first.attemptId,inputDigest:first.inputDigest})
+      expect(second.captureDigest).toBeTruthy()
+      expect(second.captureDigest).not.toBe(first.captureDigest)
+    }
+    if(ineligible)expect(saved().workerTargets[0].captureDigest).toBeUndefined()
+    else expect(saved().workerTargets).toMatchObject([{attemptId:shell.reviewBasis!.attemptId,inputDigest:shell.reviewBasis!.inputDigest}])
+    if(late){finished();await settle(h,()=>activations===2)}
+    sendNow.release()
+    if(ineligible){
+      if(scenario==='retry after resume'){
+        await settle(h,()=>statuses.length===1)
+        finished()
+        await settle(h,()=>activations===2)
+        retryNow.release()
+      }
+      await settle(h,()=>statuses.length===2)
+      expect(store.tickets.get(ticketId)!.inputs.filter(i=>i.kind==='trigger')).toEqual(baseInputs.filter(i=>i.kind==='trigger'))
+    }else{
+      await settle(h,()=>saved().workerReceipt?.state==='offered')
+      expect(saved().workerReceipt).toMatchObject({backgroundJobId:shell.id})
+      if(!late){
+        expect(activations).toBe(1)
+        expect(store.tickets.get(ticketId)!.inputs).toEqual(baseInputs)
+        if(scenario==='revoked')store.put('async-worker-revoked',shell.reviewBasis!.attemptId,{reason:'revoked'})
+        if(scenario==='different input')h.engine.note(ticketId,'Independently supplied new task input')
+        if(scenario==='permission changed')store.put('chat-run',followId,{...saved(),permissionEpoch:123})
+        if(scenario==='stopped')h.engine.stopTicket(ticketId)
+        if(scenario==='reassigned')h.engine.assignmentInterrupted(ticketId,shell.assignmentId)
+        if(scenario==='close'){
+          hosts.splice(hosts.indexOf(h),1)
+          await h.close()
+          const db=new DatabaseSync(join(h.config.stateDir,'state.sqlite'),{readOnly:true})
+          try{
+            const row=db.prepare("SELECT body FROM records WHERE kind='chat-run' AND id=?").get(followId)!
+            expect(JSON.parse(String(row.body)).workerReceipt.state).toBe('missed')
+          }finally{db.close()}
+          return
+        }
+        if(!rejected||scenario==='different thread'||scenario==='no steering on resume')finished()
+      }
+      if(rejected){
+        await settle(h,()=>statuses.length===2)
+        expect(saved().workerReceipt.state).toBe('missed')
+        expect(resource).toBe('')
+      }else{
+        await settle(h,()=>!!nextRequest&&!!resource)
+        const nextAttempt=store.get<any>('async-worker-current',ticketId).attemptId
+        expect(nextAttempt).not.toBe(shell.reviewBasis!.attemptId)
+        const before=store.tickets.get(ticketId)!.inputs
+        expect(before.slice(baseInputs.length)).toMatchObject([{kind:'note',text:expect.stringContaining(shell.id)}])
+        expect(saved().workerReceipt).toMatchObject({attemptId:nextAttempt,state:'offered',noticeReadAt:expect.any(Number)})
+        const read=await nextRequest!.onTool!('superagent_read',{resource},'claim')
+        expect(read.success).toBe(true)
+        expect(read.contentItems[0]!.text).toContain(clarification)
+        expect((await nextRequest!.onTool!('superagent_read',{resource},'again')).success).toBe(false)
+        await settle(h,()=>statuses.length===2)
+        expect(statuses).toEqual(['worker_input_read','worker_input_read'])
+        if(scenario==='two clarifications'){
+          await settle(h,()=>secondStatuses.length===1)
+          expect(secondStatuses).toEqual(['worker_input_missed'])
+          expect(store.get<any>('chat-run',secondId).workerReceipt.state).toBe('missed')
+        }
+        expect(store.tickets.get(ticketId)!.inputs).toHaveLength(before.length+1)
+        finishNext.release()
+        await settle(h,()=>!!saved().workerReceipt.appliedEventId)
+        expect(activations).toBe(2)
+        return
+      }
+    }
+    expect(statuses).toEqual(['worker_input_missed','worker_input_missed'])
+  }finally{
+    finished();retryNow.release();finishFirst.release();finishNext.release();sendNow.release()
+  }
+})

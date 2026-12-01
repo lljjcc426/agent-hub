@@ -1,7 +1,8 @@
 import {expect,it,vi} from 'vitest'
 import {withProgressiveTools} from '../src/progressive-tools.ts'
 import {protocolBytes,scopeBudget} from '../src/context-budget.ts'
-import {chatOpeningTool} from '../src/chat-status.ts'
+import {workerSpecs} from '../src/worker-tools.ts'
+import {chatOpeningTool,chatStatusTool} from '../src/chat-status.ts'
 import type {ModelRequest,ToolSpec} from '../src/model.ts'
 
 const workTool:ToolSpec={type:'function',name:'test_work',description:'Update the record. Keep the original revision.',
@@ -43,4 +44,29 @@ it('pages exact definitions within the inline result budget',async()=>{
  }
  expect(offset).toBeNull()
  expect(JSON.parse(content)).toEqual({name:spec.name,description:spec.description,inputSchema:spec.inputSchema})
+})
+
+
+it('supplies granted Worker shell and status contracts within the lookup budget and checks each call',async()=>{
+ const shell=workerSpecs.find(tool=>tool.name==='superagent_shell')!
+ const tools=[shell,chatStatusTool,workTool]
+ const invoke=vi.fn(async()=>({success:true,contentItems:[]}))
+ const worker={...request,managed:true,role:'worker' as const,tools,onTool:invoke}
+ const model=withProgressiveTools(worker)
+ expect(model.tools?.slice(0,2)).toEqual([shell,chatStatusTool])
+ expect(model.tools?.find(tool=>tool.name===workTool.name)?.inputSchema.properties).toEqual({})
+ for(const [name,args] of [[shell.name,{command:'pwd'}],[chatStatusTool.name,{label:'Reading files'}]] as const){
+  const result=await model.onTool!(name,args,'invalid')
+  expect(result.success).toBe(false)
+  expect(result.contentItems[0]?.text).toContain('Use the supplied argument schema')
+ }
+ const restricted=withProgressiveTools({...worker,tools:[chatStatusTool]})
+ expect(restricted.tools?.some(tool=>tool.name===shell.name)).toBe(false)
+ expect((await restricted.onTool!(shell.name,{command:'pwd',requestId:'pwd'},'ungranted')).success).toBe(false)
+ expect(invoke).not.toHaveBeenCalled()
+ await model.onTool!(shell.name,{command:'pwd',requestId:'pwd'},'host-call')
+ expect(invoke).toHaveBeenCalledExactlyOnceWith(shell.name,{command:'pwd',requestId:'pwd'},'host-call')
+ for(const model of [withProgressiveTools({...worker,role:'router'}),withProgressiveTools({...worker,contextBudget:scopeBudget(4096)})]){
+  expect(model.tools?.find(tool=>tool.name===shell.name)?.inputSchema.properties).toEqual({})
+ }
 })

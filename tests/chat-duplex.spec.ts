@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest'
-import {mkdtempSync,rmSync,readFileSync} from 'node:fs'
+import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
@@ -17,9 +17,9 @@ const roots:string[]=[],hosts:Runtime[]=[]
 afterEach(async()=>{for(const h of hosts.splice(0))await h.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true})})
 const gate=()=>{let release!:()=>void;const wait=new Promise<void>(r=>{release=r});return {wait,release}}
 async function settle(h:Runtime,done:()=>boolean){for(let i=0;i<500;i++){await h.tick();await new Promise(r=>setTimeout(r,2));if(done())return}throw Error('Chat did not settle')}
-function fixture(run:(r:ModelRequest)=>Promise<unknown>,scoped=false){
+function fixture(run:(r:ModelRequest)=>Promise<unknown>,scoped=false,shell=false){
  const root=mkdtempSync(join(tmpdir(),'chat-duplex-'));roots.push(root)
- const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:'disabled'},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'research',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator']}]})
+ const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:shell?(process.platform==='darwin'?'seatbelt':'bubblewrap'):'disabled'},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'research',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator']}]})
  const calls:ModelRequest[]=[],model={async run(r:ModelRequest){calls.push(r);const threadId=r.threadId??randomUUID(),turnId=randomUUID();r.onThread?.(threadId);r.onTurn?.(turnId);return {threadId,turnId,text:JSON.stringify(await run(r))}}}
  const h=new Runtime(config,{model});hosts.push(h)
  if(scoped)h.scopes.command({action:'scope.put',operationId:'external',expectedRevision:0,scope:{id:'external',tenantId:'external',name:'External',managers:[JSON.stringify(['local','operator'])],workerIds:['research'],backendIds:['codex'],sourceIds:['local']}})
@@ -28,6 +28,52 @@ function fixture(run:(r:ModelRequest)=>Promise<unknown>,scoped=false){
  const view=()=>h.chat.view(c.id,'local-operator')
  return {h,c,send,view,model,config,calls,root}
 }
+
+it.each(['pass','failed check','updated input','earlier attempt','legacy','lost log','restricted reader'] as const)(
+ 'binds a real shell receipt to the Chat review and reads only its tail (%s)',async scenario=>{
+ const code=scenario==='failed check'?1:0,ending=code?'1 failed':'4 passed'
+ const command="printf '%s\\n' '"+'x'.repeat(810)+"' '"+ending+"'; exit "+code
+ let jobId='',called=false
+ const f=fixture(async r=>{
+  if(r.role==='worker'){
+   const ticketId=r.activity!.ticketId!
+   const result=await r.onTool!('superagent_shell',{command,requestId:'check',yieldMs:10000},'check')
+   expect(result.success).toBe(code===0)
+   const job=f.h.work.list(ticketId)[0]!
+   jobId=job.id
+   expect(job.reviewBasis?.attemptId).toBe(f.h.store.get<{attemptId:string}>('async-worker-current',ticketId)?.attemptId)
+   expect(job.reviewBasis?.inputDigest).toBeTruthy()
+   if(scenario==='updated input'){
+    // Deliver an in-scope clarification after the check within this same activation.
+    const input=f.h.engine.note(ticketId,'Also check the unknown room').inputs.at(-1)!
+    f.h.engine.inputsDelivered(ticketId,job.assignmentId,[input.id])
+    f.h.engine.inputsRead(ticketId,[input.id])
+   }
+   if(scenario==='earlier attempt')f.h.store.put('work',job.id,{...job,reviewBasis:{...job.reviewBasis!,attemptId:'earlier'}})
+   if(scenario==='legacy')f.h.store.put('work',job.id,{...job,reviewBasis:undefined})
+   if(scenario==='lost log')rmSync(join(f.h.work.directory,job.id+'.output'))
+   return {state:'ready',summary:'Ran the checks',reply:'Reported checks',question:null,handbacks:[]}
+  }
+  if(JSON.parse(r.input).resultReview){called=true;return {decision:'answer',reply:'Checks reviewed.',nextStep:''}}
+  await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:'inspect',text:'Run checks'},'assign')
+  return {reply:'Checking.'}
+ },true,true)
+ if(scenario==='restricted reader')f.config.execution.router!.tools=['worker_manage']
+ const fullRead=vi.spyOn(f.h.work,'view')
+ const sent=f.send('Please verify the project checks')
+ await vi.waitFor(async()=>{await f.h.tick();expect(called).toBe(true)},{timeout:15000,interval:10})
+ const review=JSON.parse(f.calls.find(r=>JSON.parse(r.input).resultReview)!.input).resultReview
+ // Ordinary shell execution reads the result once. The automatic review must
+ // not scan the whole log again for its short preview.
+ expect(fullRead.mock.calls.filter(([work])=>work.id===jobId)).toHaveLength(1)
+ if(scenario==='pass'||scenario==='failed check'){
+  expect(review.latestCommand).toMatchObject({resource:'chat-job/'+jobId,command:command.slice(0,240),commandTruncated:true,exitCode:code})
+  expect(review.latestCommand.outputTail).toHaveLength(768)
+  expect(review.latestCommand.outputTail.endsWith(ending+'\n')).toBe(true)
+ }else expect(review).not.toHaveProperty('latestCommand')
+ await settle(f.h,()=>!!f.h.store.get('router-read',f.h.store.list<ChatResultReview>('chat-result-review')[0]!.id))
+ expect(f.view().messages.some(m=>m.runId===sent.runId&&m.text==='Checks reviewed.')).toBe(true)
+})
 
 it.each([false,true])('accepts continuous input and serializes the Router without leaking future queued instructions (scoped=%s)',async scoped=>{
  const first=gate();let active=0,maximum=0
@@ -936,4 +982,110 @@ it('keeps adjacent private chats separate and sends only confirmed evidence to a
   expect(f.h.store.get('chat-message','reply:router:'+follow.runId)).toMatchObject({text:'The first read found research.'})
  }finally{release.release()}
  await settle(f.h,()=>!f.view().reply)
+})
+
+it.each(['applied','read only','ended','reassigned','ends during delivery','ended before arrival','permission changed','claim expired','independent'] as const)(
+ 'routes private Chat input against the Worker turn present on arrival (%s)',async scenario=>{
+  const worker=gate(),router=gate(),text='Use the existing UTF-8 fixture for that same test.'
+  const offered:{resource:string}[]=[],receipts:string[]=[]
+  let ticketId='',active=false,read:(()=>void)|undefined,claim:(()=>ReturnType<NonNullable<ModelRequest['onTool']>>)|undefined,followId='',routerRuns=0
+  const f=fixture(async r=>{
+    const d=JSON.parse(r.input)
+    if(r.role==='worker'){
+      r.onActive?.({interrupt:async()=>{},steer:async(value,ack)=>{
+        const notice=JSON.parse(value)
+        offered.push(notice);read=ack
+        claim=()=>r.onTool!('superagent_read',{resource:notice.resource},'claim-'+randomUUID())
+      }})
+      active=true
+      await worker.wait
+      return {state:'ready',summary:'Original test complete',reply:'Completed the test.',question:null,handbacks:[],
+        appliedChatInputs:scenario==='applied'?[followId,'forged-id']:[]}
+    }
+    if(d.resultReview)return {decision:'answer',nextStep:'',reply:'Verified.'}
+    if(d.trigger?.text==='Fix the failing encoding test'){
+      const result=await r.onTool!('worker_manage',{action:'assign',id:'research',text:'Fix the failing encoding test using existing fixtures',requestId:'encoding',revision:0},'assign')
+      ticketId=JSON.parse(result.contentItems[0]!.text!).ticketId
+      return {reply:'Started the test fix.'}
+    }
+    if(d.trigger?.text===text||d.trigger?.text==='What is the capital of Peru?'){
+      routerRuns++
+      if(scenario==='independent')return {reply:'Lima.'}
+      await router.wait
+      const send=(requestId:string)=>r.onTool!('worker_manage',{action:'send',requestId,revision:0,ticketId,text:'Router paraphrase which must not replace the original input'},requestId)
+      const first=await send('clarification')
+      receipts.push(JSON.parse(first.contentItems[0]!.text!).status)
+      const second=await send('retry-with-another-id')
+      receipts.push(JSON.parse(second.contentItems[0]!.text!).status)
+      return {reply:first.success?'The Worker read the clarification.':'Handled by the Router after the turn changed.'}
+    }
+    return {reply:'Recorded.'}
+  },true)
+  if(scenario==='claim expired')f.h.config.turnTimeoutMs=1000
+  const main=f.send('Fix the failing encoding test')
+  try{
+    await settle(f.h,()=>active&&!!f.h.store.get('router-result','router:'+main.runId))
+    const before=f.h.store.tickets.get(ticketId)!,assignmentId=before.assignments.at(-1)!.id
+    const message=scenario==='independent'?'What is the capital of Peru?':text,clientId=randomUUID()
+    if(scenario==='ended before arrival')f.h.engine.stopTicket(ticketId)
+    const foreign=f.h.chat.create('another-owner')
+    const other=f.h.chat.send(foreign.id,'another-owner',{clientMessageId:randomUUID(),text:'Other Chat.'})
+    expect(f.h.store.get('chat-run',other.runId)).not.toHaveProperty('workerTargets')
+    followId=f.send(message,clientId).runId
+    expect(f.send(message,clientId)).toMatchObject({runId:followId,duplicate:true})
+    if(scenario==='ended before arrival')expect(f.h.store.get('chat-run',followId)).not.toHaveProperty('workerTargets')
+    else expect(f.h.store.get('chat-run',followId)).toMatchObject({workerTargets:[{ticketId,assignmentId}]})
+    await settle(f.h,()=>routerRuns===1)
+    if(scenario==='ended')f.h.engine.stopTicket(ticketId)
+    if(scenario==='reassigned')f.h.engine.assignmentInterrupted(ticketId,assignmentId)
+    router.release()
+    if(['applied','read only','ends during delivery','permission changed','claim expired'].includes(scenario)){
+      await settle(f.h,()=>!!read)
+      expect(offered).toHaveLength(1)
+      expect(offered[0]!.resource).toMatch(/^chat-clarification\//)
+      expect(JSON.stringify(offered)).not.toContain(text)
+      expect(f.h.store.get('chat-run',followId)).toMatchObject({workerReceipt:{state:'offered'}})
+      expect(f.h.store.tickets.get(ticketId)!.inputs).toHaveLength(before.inputs.length)
+      read!();read!()
+      expect(f.h.store.get('chat-run',followId)).toMatchObject({workerReceipt:{state:'offered',noticeReadAt:expect.any(Number)}})
+      if(scenario==='ends during delivery')f.h.engine.stopTicket(ticketId)
+      if(scenario==='permission changed')f.h.chat.setApprovalMode('local-operator','full')
+      if(scenario==='claim expired')await settle(f.h,()=>f.h.store.get<any>('chat-run',followId)?.workerReceipt?.state==='missed')
+      const result=await claim!().catch(()=>undefined)
+      if(scenario==='applied'||scenario==='read only'){
+        expect(result?.success).toBe(true)
+        expect(JSON.parse(result!.contentItems[0]!.text!)).toMatchObject({text,inputId:followId})
+        const trigger=f.h.store.triggers.get(followId)!,discussion=f.h.store.get<any>('chat-conversation',f.c.id).discussion
+        await expect(f.h.manager.call({action:'send',ticketId:'different-ticket',text,requestId:'different-target',revision:0},
+          {trigger,discussion,singleChatInput:true,scoped:f.h.scopes.context(trigger,discussion)})).rejects.toThrow('different ticket')
+      }else expect(result?.contentItems[0]?.text??'').not.toContain(text)
+      const duplicate=await claim!().catch(()=>undefined)
+      expect(duplicate?.contentItems[0]?.text??'').not.toContain(text)
+    }
+    await settle(f.h,()=>!!f.h.store.get('router-result','router:'+followId))
+    const applied=scenario==='applied'||scenario==='read only'
+    expect(routerRuns).toBe(1)
+    if(scenario!=='independent')expect(receipts).toEqual(Array(2).fill(applied?'worker_input_read':'worker_input_missed'))
+    const attached=f.h.store.tickets.get(ticketId)!.inputs.filter(i=>i.kind==='trigger'&&f.h.store.triggers.get(i.triggerId)?.text===text)
+    expect(attached).toHaveLength(applied?1:0)
+    if(applied){
+      expect(attached[0]).toMatchObject({deliveredTo:assignmentId,readAt:expect.any(String)})
+      expect(f.h.store.get('chat-run',followId)).toMatchObject({workerReceipt:{state:'read'}})
+      expect(f.h.store.get<any>('chat-run',followId).workerReceipt.appliedEventId).toBeUndefined()
+    }
+    f.h.manager.restoreSubscriptions()
+    expect(f.h.store.threads.get('local:chat:'+f.c.id)?.subscriptions??[]).not.toContain(ticketId)
+    expect(f.h.store.tickets.get(ticketId)?.follows).toEqual(before.follows)
+    if(scenario==='ended'||scenario==='ends during delivery')expect(f.h.store.tickets.get(ticketId)!.ended).toBeDefined()
+    if(scenario==='reassigned')expect(f.h.store.tickets.get(ticketId)!.assignments.at(-1)?.id).not.toBe(assignmentId)
+    if(scenario==='independent')expect(offered).toHaveLength(0)
+  }finally{router.release();worker.release()}
+  if(scenario==='applied'||scenario==='read only'){
+    await settle(f.h,()=>!!f.h.store.tickets.get(ticketId)?.ended)
+    const receipt=f.h.store.get<any>('chat-run',followId).workerReceipt
+    expect(f.h.store.get('async-worker-event',receipt.reportEventId)).toMatchObject({assignmentId:receipt.assignmentId,disposition:'applied'})
+    if(scenario==='applied')expect(f.h.store.get('async-worker-event',receipt.appliedEventId)).toMatchObject({ticketId,assignmentId:receipt.assignmentId,kind:'result',disposition:'applied'})
+    else expect(receipt.appliedEventId).toBeUndefined()
+    expect(f.calls.filter(r=>r.role==='worker')).toHaveLength(1)
+  }
 })

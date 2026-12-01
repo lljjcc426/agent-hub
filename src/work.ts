@@ -18,7 +18,7 @@ export const jobInput=z.object({
 }).strict()
 export class WorkItemUnavailable extends Error {constructor(){super('Work item is outside this worker')}}
 
-export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean}
+export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean;reviewBasis?:{attemptId:string;inputDigest:string}}
 export interface WorkItem extends WorkOwner {
  id:string;kind:'shell'|'agent';state:'starting'|'running'|'completed'|'failed'|'cancelled'|'interrupted';
  patchRoots?:string[];contendedRoots?:string[];
@@ -237,15 +237,17 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
  // Terminal shell receipts already know their character length. Read a bounded UTF-8 suffix
  // instead of scanning a large completed log from the start a second time.
  outputTail(owner:WorkOwner,id:string,characters:number){
-  this.own(owner,id)
-  const fd=openSync(join(this.directory,id+'.output'),'r')
+  return this.savedOutputTail(this.own(owner,id),characters)
+ }
+ savedOutputTail(item:WorkItem,characters:number){
+  const fd=openSync(join(this.directory,item.id+'.output'),'r')
   try{
    const size=fstatSync(fd).size,buffer=Buffer.alloc(Math.min(size,characters*4+4)),start=size-buffer.length
    let read=0

@@ -257,6 +257,48 @@ it('rechecks changed artifacts instead of accepting a verifier result for an old
  await until(f,()=>f.rounds().some(r=>r.state==='stale'))
  expect(f.goal().state).not.toBe('completed');expect(f.h.store.tickets.list()[0]!.ended).toBeUndefined()
 })
+it('keeps a delayed sorting verdict from releasing a replacement contract with room filtering',async()=>{
+ const path='agenda-output.json',sorted={default:['09:00 Red','10:00 Blue']}
+ const complete={...sorted,room:['10:00 Blue'],unknown:[],fresh:['08:00 Blue']}
+ const criteria=Object.entries(complete).map(([id,expected])=>({id,description:'Check the '+id+' agenda',check:{kind:'json_equals',path,pointer:'/'+id,expected}}))
+ const objective='Sort the meeting agenda by time'
+ const node=(ids:string[])=>[{id:'agenda',title:'Agenda',instruction:'Produce the requested agenda outputs',workerId:'one',criterionIds:ids}]
+ let release!:()=>void,oldVerdictReady=false,oldVerdictReturned=false
+ const delayed=new Promise<void>(resolve=>{release=resolve})
+ const f=fixture((r,attempt)=>{
+  // Both tickets initially deliver the sorting-only version in this shared workspace.
+  writeFileSync(join(r.cwd,path),JSON.stringify(attempt===1?sorted:complete))
+  return ready(attempt===1?'Sorted the agenda':'Sorted and filtered the agenda')
+ },async(r,input)=>{
+  for(const e of input.evidence)await r.onTool!('goal_evidence',{id:e.id},'read-'+e.id)
+  const verdict={checks:input.criteria.map((c:any)=>({criterionId:c.id,verdict:'passed',explanation:'Checked the captured agenda outputs',evidenceIds:c.allowedEvidenceIds}))}
+  if(input.objective===objective&&input.stage.kind==='overall'){oldVerdictReady=true;await delayed;oldVerdictReturned=true}
+  return verdict
+ })
+ const first=f.start({objective,criteria:criteria.slice(0,1),nodes:node(['default'])})
+ await until(f,()=>oldVerdictReady)
+ const original=f.h.goals.get(first.id)!,oldRound=f.rounds().find(r=>r.goalId===first.id&&!r.nodeId)!
+ let next:RouterGoal
+ try{
+  expect(oldRound.state).toBe('running')
+  expect(f.rounds().find(r=>r.goalId===first.id&&r.nodeId)?.checks).toMatchObject([{criterionId:'default',verdict:'passed'}])
+  const text='Keep the agenda sorted and add a room filter. Verify a matching room, an unknown room and a fresh schedule.'
+  const message=f.h.receive('local','alice',{id:'add-room',thread:'test',scope:'test',text,addressed:true}) as {triggerId:string}
+  const scoped=f.h.scopes.context(f.h.store.triggers.get(message.triggerId)!,'local:test')!
+  next=f.h.goals.command({action:'start',operationId:'filter-agenda',expectedRevision:0,supersedes:{goalId:first.id,expectedRevision:original.revision},
+   objective:text,authorizationQuote:text,criteria,nodes:node(criteria.map(c=>c.id))},scoped) as RouterGoal
+ }finally{release()}
+ await until(f,()=>oldVerdictReturned&&f.h.goals.get(next.id)?.state==='completed')
+ expect(f.h.goals.get(first.id)).toMatchObject({state:'cancelled',supersededBy:next.id})
+ expect(f.h.store.get<VerificationRound>('goal-verification',oldRound.id)?.state).toBe('stale')
+ const rounds=f.rounds().filter(r=>r.goalId===next.id),failed=rounds.find(r=>r.state==='failed')!,accepted=rounds.find(r=>r.state==='passed'&&!r.nodeId)!
+ expect(failed.checks.filter(c=>c.verdict==='passed').map(c=>c.criterionId)).toEqual(['default'])
+ expect(failed.checks.filter(c=>c.verdict==='failed').map(c=>c.criterionId)).toEqual(['room','unknown','fresh'])
+ expect(accepted.checks.filter(c=>c.method==='program'&&c.verdict==='passed').map(c=>c.criterionId)).toEqual(criteria.map(c=>c.id))
+ expect(accepted.snapshot.contract).not.toBe(oldRound.snapshot.contract)
+ expect(accepted.snapshot.evidence.find(e=>e.key===path)?.content).toBe(JSON.stringify(complete))
+ expect(f.h.store.list<{goalId:string}>('goal-release').map(r=>r.goalId)).toEqual([next.id])
+})
 it('rejects a verifier verdict which cites evidence it never read',async()=>{
  const f=fixture(r=>{writeFileSync(join(r.cwd,'result.json'),JSON.stringify({total:42,padding:'x'.repeat(40000)}));return ready()},async(_r,input)=>{expect(input.inlineEvidence.some((e:any)=>e.id===input.evidence.find((e:any)=>e.kind==='file').id)).toBe(false);return {checks:input.criteria.map((c:any)=>({criterionId:c.id,verdict:'passed',explanation:'Trust me',evidenceIds:input.evidence.map((e:any)=>e.id)}))}});f.start()
  await until(f,()=>f.goal().state==='held');expect(f.rounds().some(r=>r.error?.includes('did not inspect'))).toBe(true);expect(f.h.store.list('goal-release')).toHaveLength(0)

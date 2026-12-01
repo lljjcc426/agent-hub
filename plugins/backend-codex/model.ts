@@ -8,6 +8,7 @@ import {checkBudget,protocolBytes,receiptReference,ContextBudgetExceeded} from '
 import type { Config } from '../../src/config.ts'
 import {hostPrivateFiles} from '../../src/private-files.ts'
 import {codexToolBridge} from '../../src/codex-tools.ts'
+import {isParallelRead,toolDescriptionName} from '../../src/tool-dispatch.ts'
 import {BackendAdapterError} from '../backend-sdk.ts'
 import type {BackendIssue} from '../../src/backends/plugin-contract.ts'
 import {NativeContext} from './context.ts'
@@ -200,7 +201,13 @@ export class CodexModel implements Model {
         for(const path of hostPrivateFiles())filesystem[path]='deny'
         isolated={...managedContext,web_search:search,mcp_servers:mcp,plugins:Object.fromEntries(Object.keys(effective.plugins??{}).map(name=>[name,{enabled:false}])),features:managedFeatures,default_permissions:'superagent-managed',permissions:{'superagent-managed':{extends:request.sandbox==='workspace-write'?':workspace':':read-only',filesystem,network:{enabled:false}}}}
       }
-      const developerInstructions=request.instructions+(bridge?'\nFor this activation use the '+bridge.name+' MCP tools: they expose the current tools and schemas. Older native dynamic tools may remain in history; do not substitute those for this activation’s MCP tools.':'')
+      // Codex can expose either an orchestration cell or flat tools for the same CLI.
+      // Keep the choice conditional on the surface the model actually received.
+      const batchReads=request.managed&&!request.ephemeral&&request.role==='worker'&&guardedTool&&
+        request.tools?.some(tool=>tool.name!==toolDescriptionName&&isParallelRead(tool.name))
+      const readGuidance=batchReads?'\nWhen several authorized, independent reads have known arguments (for example source and test files), request them together in one model step. If Codex exposes functions.exec, call the current Roppo readers directly in one native cell with Promise.allSettled and inspect each result. With flat tools, use parallel tool calls or code_mode({source}) if offered. Sequence dependent reads, writes and approvals.':''
+      const toolGuidance=readGuidance+(bridge?'\nFor this activation use the '+bridge.name+' MCP tools: they expose the current tools and schemas. Older native dynamic tools may remain in history; do not substitute those for this activation’s MCP tools.':'')
+      const developerInstructions=request.instructions+toolGuidance
       context.setInstructions(developerInstructions)
       const params = {
         ...threadOptions,
@@ -245,7 +252,7 @@ export class CodexModel implements Model {
       })
       client.turnId = started.turn.id
       request.onTurn?.(client.turnId!)
-      request.onActive?.({interrupt:()=>client.interrupt(),refresh:async(text:string)=>{const p=request.contextBudget?context.message('developer',text):undefined;try{check('refresh');await client.call('thread/inject_items',{threadId,items:[{type:'message',role:'developer',content:[{type:'input_text',text}]}]})}catch(error){if(p)context.discard(p);throw error}},steer:async(text:string,onRead?:()=>void)=>{
+      request.onActive?.({interrupt:()=>client.interrupt(),refresh:async(instructions:string)=>{const text=instructions+toolGuidance;const p=request.contextBudget?context.message('developer',text):undefined;try{check('refresh');await client.call('thread/inject_items',{threadId,items:[{type:'message',role:'developer',content:[{type:'input_text',text}]}]})}catch(error){if(p)context.discard(p);throw error}},steer:async(text:string,onRead?:()=>void)=>{
         const p=request.contextBudget?context.message('user',text):undefined
         try{check('steer')}catch(error){if(p)context.discard(p);throw error}
         if(onRead)client.inputReceipts.set(text,onRead)

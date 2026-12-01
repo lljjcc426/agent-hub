@@ -1,3 +1,4 @@
+import {missedChatWorkerInput} from './chat-worker-steering.ts'
 import {askAtCheckpoint,authorizedQuestion,recordInquiry} from './worker-inquiry.ts'
 import {workerPoolDefault,messageCharacters} from './execution-limits.ts'
 import {connectorResourceAccess} from './connector-resource-access.ts'
@@ -24,7 +25,7 @@ const ordinaryWorkerCommand=z.object({
  title:z.string().trim().min(1).max(100).optional().describe('On assign, a short task title in the user’s language for the task list. Put detailed Worker instructions in text.'),
  action:z.enum(actions),assignment:assignmentSpecSchema.optional(),requestId:z.string().min(1).max(200).optional(),revision:z.number().int().min(0).optional(),id:z.string().optional(),from:z.string().optional(),profile:workerProfileSchema.optional().describe('Full Worker profile for create; backend is a connection ID returned by list.'),patch:workerProfileSchema.partial().optional().describe('Fields to change for configure, or overrides for clone. Omitted fields are retained.'),unset:z.array(z.string()).optional().describe('Optional profile fields to remove so connection defaults apply. Cannot remove id or backend.'),prompt:z.string().max(messageCharacters).optional(),text:z.string().min(1).max(messageCharacters).optional(),discussion:z.string().min(1).max(300).optional(),ticketId:z.string().optional(),additionalTo:z.string().min(1).optional().describe('On assign, identifies the earlier private Chat ticket when a fresh human message requests an additional deliverable outside its mandate. Use the same Worker and include the project location and new acceptance criteria in text.'),expectReply:z.boolean().optional().describe('On send, ask this Worker to answer the current Chat message.'),questionId:z.string().min(1).max(1000).optional(),decisionVersion:z.string().regex(/^[a-f0-9]{64}$/).optional(),acceptance:z.string().max(64_000).optional(),inputFiles:chatWorkerInputsSchema.optional(),cancelRunning:z.boolean().optional(),workspaceReviewed:z.boolean().optional(),waitMs:z.number().int().min(0).max(30_000).optional()}).strict()
 export const workerCommandSchema=ordinaryWorkerCommand.extend({includeSuppliedSource:z.literal(true).optional()})
-export const managementSpecs:ToolSpec[]=[{type:'function',name:'worker_manage',description:'Manage Workers for the authorized task autonomously. Use the Worker management revision supplied in the current task index, or read list for the current revision, allowed connections, options, tools and per-Worker permissions. Create or configure Workers directly within this task and its policy. Prefer one Worker owning the task end to end. Mutations require the latest revision and a stable requestId. create uses profile. clone uses from, a new id and optional patch; Personal Chat owners may manage shared Workers; external scope managers must clone shared Workers before changing them. Deleting a Worker removes its current contact, while retaining historical messages. configure uses id and patch. When the user asks you to contact an existing Worker and bring back its answer, use send with expectReply=true. For a one-way clarification within the existing mandate omit expectReply. A send never expands the mandate. If the current human adds a feature, output, or acceptance criterion outside that mandate, use assign with additionalTo, the same Worker, and the new request. A shared project keeps its existing files. Do not ask the human to repeat the request. When send answers a pending business question, pass its current attention.id as questionId. Include the decisionVersion returned by inspect for a versioned question. This binds the human follow-up once to that question, not an execution permission. Use assign to delegate work. In private Chat, pass inputFiles with the known file IDs or exact declared retained workspace paths from the original task. The Worker receives read-only copies. Supply these with the assignment instead of delegating a retrieval task. In private Chat, you and successor Workers can read chat-operations/<ticket-id> directly for actual tool results, even if the task report failed. Inspect/result return actual state and workspaceInputs for declared files in the original task, including drafts awaiting review. Pass those references unchanged to assign when the user asks to work from the retained workspace. A blocked send cannot resume its goal. Use router_goal resume for one requested goal or resume_many for several. pause stops future scheduling; retire drains existing work; destroy requires cancelRunning for active tasks. Backend/model changes apply to new tasks; migrate hands an idle task to the new backend. rebuild prepares a budget or permission-held task. Permission rebuild requires a scope manager, fresh text and workspaceReviewed=true after reviewing retained artifacts. It quarantines old text and starts a new session on the same task/backend/workspace; it runs only after a new authorized follow-up.',inputSchema:z.toJSONSchema(ordinaryWorkerCommand,{target:'draft-7',io:'input'})}]
+export const managementSpecs:ToolSpec[]=[{type:'function',name:'worker_manage',description:'Assign with action, id, text, revision and requestId, inspect a task by ticketId or a Worker by id, and list if IDs or revision are missing. Use the Worker management revision supplied in the current task index, or read list for the current revision, allowed connections, options, tools and per-Worker permissions. Create or configure Workers directly within this task and its policy. Prefer one Worker owning the task end to end. Mutations require the latest revision and a stable requestId. create uses profile. clone uses from, a new id and optional patch; Personal Chat owners may manage shared Workers; external scope managers must clone shared Workers before changing them. Deleting a Worker removes its current contact, while retaining historical messages. configure uses id and patch. When the user asks you to contact an existing Worker and bring back its answer, use send with expectReply=true. For a one-way clarification within the existing mandate omit expectReply. A send never expands the mandate. Use assign with additionalTo and the owning Worker for a separate additional deliverable. If the user explicitly revises an active goal for one combined delivery, use router_goal start with supersedes and all required criteria. A shared project keeps its existing files. Do not ask the human to repeat the request. When send answers a pending business question, pass its current attention.id as questionId. Include the decisionVersion returned by inspect for a versioned question. This binds the human follow-up once to that question, not an execution permission. Use assign to delegate work. In private Chat, pass inputFiles with the known file IDs or exact declared retained workspace paths from the original task. The Worker receives read-only copies. Supply these with the assignment instead of delegating a retrieval task. In private Chat, you and successor Workers can read chat-operations/<ticket-id> directly for actual tool results, even if the task report failed. Inspect/result return actual state and workspaceInputs for declared files in the original task, including drafts awaiting review. Pass those references unchanged to assign when the user asks to work from the retained workspace. A blocked send cannot resume its goal. Use router_goal resume for one requested goal or resume_many for several. pause stops future scheduling; retire drains existing work; destroy requires cancelRunning for active tasks. Backend/model changes apply to new tasks; migrate hands an idle task to the new backend. rebuild prepares a budget or permission-held task. Permission rebuild requires a scope manager, fresh text and workspaceReviewed=true after reviewing retained artifacts. It quarantines old text and starts a new session on the same task/backend/workspace; it runs only after a new authorized follow-up.',inputSchema:z.toJSONSchema(ordinaryWorkerCommand,{target:'draft-7',io:'input'})}]
 
 export interface RouterContext {discussion:string;singleChatInput?:boolean;trigger?:Trigger;scoped?:ScopeContext;manifest?:ContextManifest;
  suppliedSource?:(workerId:string)=>string|undefined; scopedBrief?:boolean
@@ -38,7 +39,8 @@ export class WorkerManager {
  restoreSubscriptions(){
   for(const original of this.host.store.list<Delegation>('worker-assignment')){
    const owner=this.host.taskAuthority(original.ticketId),ticket=this.host.store.tickets.get(original.ticketId)
-   if(original.sourceFromChat||original.scopedBrief||owner?.mode!=='host'||!owner.parentTrigger||!ticket||ticket.ended)continue
+   if(original.sourceFromChat||original.scopedBrief||owner?.mode!=='host'||!owner.parentTrigger||!ticket||ticket.ended||
+      this.host.store.get('chat-run',owner.parentTrigger))continue
    try{
     this.host.routerIngress.authority(owner.parentTrigger,owner.discussion)
     const trigger=this.host.store.triggers.get(owner.parentTrigger)!,source=this.host.sources.get(owner.source)
@@ -174,6 +176,8 @@ export class WorkerManager {
    if(receipt.fingerprint!==fingerprint)throw Error('requestId reused with different content')
    if(receipt.status==='completed'){
     const result=receipt.result
+    if(['worker_input_read','worker_input_missed'].includes(result.status)&&result.triggerId!==context?.trigger?.id)
+     throw Error('This clarification receipt belongs to a different Chat message')
     if(input.additionalTo&&result.parentTrigger!==context?.trigger?.id)throw Error('This additional task belongs to a different Chat message')
     if(input.expectReply&&(result.status==='recorded_status'?result.triggerId:host.store.get<{triggerId:string}>('worker-inquiry','router-followup:'+key)?.triggerId)!==context?.trigger?.id)
      throw Error('This inquiry belongs to a different Chat message')
@@ -206,6 +210,7 @@ export class WorkerManager {
    host.store.put('worker-command',key,{fingerprint,status:'completed',scopeId:context?.scoped?.route.scopeId,result})
    if((input.action==='assign'||input.action==='send')&&result.status==='queued'&&result.ticketId)
     context?.onDispatch?.(input.action,result.ticketId)
+   if(input.action==='send'&&result.status==='worker_input_read')context?.onDispatch?.('send',result.ticketId)
    if(input.action==='send'&&result.status==='already_running')context?.onDispatch?.('running',result.ticketId)
    return result
   }
@@ -256,11 +261,31 @@ export class WorkerManager {
    if(input.inputFiles)assignment.inputFiles=input.inputFiles
    if(assignment.reviewResult)host.store.requireChatResultReviewSchema()
    host.store.put('worker-assignment',decision.ticketId,assignment)
-   if(context?.trigger&&!assignment.sourceFromChat&&!assignment.scopedBrief)for(const ref of origin.threads)if(ref.source===source.id)host.engine.followForContext(decision.ticketId,ref)
+   if(context?.trigger&&!host.store.get('chat-run',context.trigger.id)&&!assignment.sourceFromChat&&!assignment.scopedBrief)for(const ref of origin.threads)if(ref.source===source.id)host.engine.followForContext(decision.ticketId,ref)
    if(context?.scoped){const owner=host.scopes.own(decision.ticketId,context.scoped,worker.backend);if(context.manifest)host.store.put('task-context',decision.ticketId,{manifest:{...context.manifest,taskOwners:[...context.manifest.taskOwners,{id:decision.ticketId,epoch:owner.ownerEpoch,dataRevision:owner.dataRevision??1}]}})}
    if(context?.trigger)host.chat.delegated(key,context.trigger.id,decision.ticketId,worker.id,(input.text??text)+(input.acceptance?'\n'+input.acceptance:''),true)
    return complete({...assignment,status:'queued',revision:host.settings.current().revision})
   })
+  if(input.action==='send'&&!input.questionId&&!input.expectReply&&context?.singleChatInput&&context.trigger?.human&&input.ticketId){
+   const run=host.store.get<import('./chat.ts').ChatRun>('chat-run',context.trigger.id)
+   if(run?.workerReceipt&&run.workerReceipt.ticketId!==input.ticketId)
+    throw Error('This Chat clarification already selected a different ticket. Inspect its receipt before any further dispatch.')
+   const target=run?.workerReceipt??run?.workerTargets?.find(t=>t.ticketId===input.ticketId)
+   if(!target&&host.chat.personalManagement(context)){
+    const assignment=host.store.get<Delegation>('worker-assignment',input.ticketId)
+    this.checkContext(assignment,context,true)
+    const authority=host.taskAuthority(input.ticketId)
+    if(!run||authority?.mode!=='host'||authority.discussion!==context.discussion||authority.actor!==context.trigger.actor.id||
+      authority.source!==context.trigger.source||!authority.parentTrigger||host.store.get<import('./chat.ts').ChatRun>('chat-run',authority.parentTrigger)?.conversationId!==run.conversationId)
+     throw Error('Choose an authorized task from this Chat')
+    if(host.store.tickets.get(input.ticketId)?.ended)return complete({...missedChatWorkerInput,triggerId:run.id,revision:host.settings.current().revision})
+   }
+   if(run&&target&&(run.workerReceipt||host.chat.runningNudge(context)?.id!==target.ticketId)){
+    return Promise.resolve(host.chatSteering.send(run,target)).then(result=>{
+     return host.store.atomic(()=>complete({...result,triggerId:run.id,revision:host.settings.current().revision}))
+    })
+   }
+  }
   if(input.action==='send')return host.store.atomic(()=>{
    if(!input.ticketId||!input.text)throw Error('Task and text required')
    const a=host.store.get<Delegation>('worker-assignment',input.ticketId);if(!a)throw Error('Unknown delegated task')

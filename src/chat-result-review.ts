@@ -3,6 +3,7 @@ import type {WorkerEventReceipt} from './async-worker-inbox.ts'
 import type {Ticket,WorkerReport} from './vendor/dsh-core/index.ts'
 import {stableDigest} from './sources.ts'
 import {allowNewTaskInputs} from './task-context.ts'
+import type {ContextManifest} from './router-memory.ts'
 
 export interface ChatResultReview {
  id:string;ticketId:string;assignmentId:string;attemptId?:string;triggerId:string;inputDigest:string;summary:string;reportedState:WorkerReport['state'];question?:string;askedBy?:string;decision?:Decision;nextStep?:string;reviewedAnswer?:string;
@@ -80,6 +81,25 @@ export function currentReview(host:Runtime,r:ChatResultReview){
  const stored=host.store.get<ChatResultReview>('chat-result-review',r.id)
  return !!stored&&!stored.decision&&!host.store.get('router-read',r.id)&&!!t&&!t.ended&&!t.attention&&!t.undelivered.length&&assignment?.id===r.assignmentId&&assignment.report?.state==='waiting'&&
   stableDigest(t.inputs.map(i=>i.id))===r.inputDigest&&canReview(host,t.id,r.assignmentId)&&!host.memory.cleanup.blocked('chat-result-review',r.id,r)
+}
+
+/** Only attach commands submitted by this report's activation under the same inputs. */
+export function latestReviewCommand(host:Runtime,review:ChatResultReview,manifest?:ContextManifest){
+ if(!review.attemptId||!currentReview(host,review))return
+ const row=host.store.db.prepare(`SELECT id FROM records WHERE kind='work' AND json_extract(body,'$.ticketId')=?
+   AND json_extract(body,'$.assignmentId')=? AND json_extract(body,'$.kind')='shell' AND json_extract(body,'$.agentId') IS NULL
+   AND json_extract(body,'$.reviewBasis.attemptId')=? AND json_extract(body,'$.reviewBasis.inputDigest')=?
+   AND json_type(body,'$.exitCode')='integer' ORDER BY json_extract(body,'$.endedAt') DESC,rowid DESC LIMIT 1`)
+  .get(review.ticketId,review.assignmentId,review.attemptId,review.inputDigest)
+ if(!row)return
+ // An optional preview cannot prevent review of the Worker report. Roll back any
+ // partially imported receipt dependencies if its authority or output is unavailable.
+ const bound=manifest&&structuredClone(manifest)
+ try{
+  const preview=host.store.atomic(()=>host.resources.reviewCommand(review.triggerId,String(row.id),bound))
+  if(preview&&manifest&&bound)Object.assign(manifest,bound)
+  return preview
+ }catch{return}
 }
 
 /** Earlier hosts recorded shutdown during a read-only result review as a failed job. */

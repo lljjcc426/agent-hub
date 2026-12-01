@@ -7,7 +7,7 @@ import {ApiUsage} from './api-usage.ts'
 
 import {splitPendingNotice,withPendingNotice,withoutPendingNotice} from './chat-pending-notice.ts'
 import {existingFileRequest} from './chat-file-pickup.ts'
-import {currentReview,decideChatResult,priorWorkerChecks,proposeChatResult,recoverInterruptedChatReviews,reviewSchema,type ChatResultReview} from './chat-result-review.ts'
+import {currentReview,decideChatResult,latestReviewCommand,priorWorkerChecks,proposeChatResult,recoverInterruptedChatReviews,reviewSchema,type ChatResultReview} from './chat-result-review.ts'
 import {observationRequest} from './goal-observation.ts'
 import {chatArtifactOpen,chatArtifactSpecs,type ChatWorkerInput,type OpenedChatArtifact} from './chat-retained-artifacts.ts'
 import {ChatError} from './chat-errors.ts'
@@ -137,6 +137,7 @@ interface LiveInputs {
   failures:number
 }
 import {ChatSessions,chatToolDetails} from './chat.ts'
+import {ChatWorkerSteering} from './chat-worker-steering.ts'
 
 function latestSourceTrigger(inputs: TicketInput[]) {
   const latest=inputs.findLast((i): i is Extract<TicketInput,{kind:'trigger'}> => i.kind==='trigger'&&!i.context)
@@ -171,6 +172,7 @@ export class Runtime {
       else for(const stage of ['plan','review'])this.controllers.get('goal-replan:'+roundId+':'+stage)?.abort()
     }
   }
+  readonly chatSteering=new ChatWorkerSteering(this)
   readonly chatToolTurns=new Map<string,ChatToolTurn>()
   readonly chat:ChatSessions
   readonly heartbeat:Heartbeat
@@ -1338,7 +1340,7 @@ export class Runtime {
     } finally { this.ticking = false;tickFinished() }
   }
   taskAuthority(ticketId:string){
-    const original=this.store.get<{ticketId:string;actor:string;mode:string;source:string;parentTrigger?:string;discussion:string}>('worker-assignment',ticketId),continuation=this.store.get<TaskContinuation>('task-continuation',ticketId)
+    const original=this.store.get<Delegation>('worker-assignment',ticketId),continuation=this.store.get<TaskContinuation>('task-continuation',ticketId)
     if(!original)return
     const routing=this.store.get<Partial<typeof original>>('task-routing',ticketId)
     return routing?{...original,...routing}:continuation?{...original,parentTrigger:continuation.triggerId,discussion:continuation.discussion}:original
@@ -1501,7 +1503,9 @@ export class Runtime {
     const workflowCommand=browserRun?this.store.db.prepare("SELECT state FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+triggerId):undefined
     const hostCommand=reviewCommand?{kind:'project_review',message:reviewCommand.message}:
       workflowCommand?{kind:'workflow_decision',state:workflowCommand.state}:undefined
+    const activeWorkerClarifications=browserRun&&!hostCommand&&!selectedSkill&&!approvedPlan?this.chatSteering.context(chatRun):undefined
     const currentInput=(job.payload as any).teamResultId?this.delegation.context((job.payload as any).teamResultId,triggerId):followups?followups.card():candidates?candidates.card():messageId?undefined:{kind:this.chat.isReactionInput(triggerId)?'chat_reaction':trigger.human?'user_message':'event',trigger,chat:this.chat.interactionContext(triggerId),replyLocale:this.chat.locale(triggerId),quotedMessage:this.chat.quoteForTrigger(triggerId),mandate,assessment:this.routerIngress.get(triggerId)?.assessment,
+      ...(activeWorkerClarifications?{activeWorkerClarifications}:{}),
       ...(approvedPlan?{approvedPlan}:{}),
       ...(chatRun?.interjection?.state==='update'?{taskUpdate:{parentTriggerId:chatRun.interjection.parentId,
         instruction:'This message changed a task that ended before confirming the change. Use the authorized conversation and verify existing task or tool receipts before continuing. Do not repeat prior effects.'}}:{}),
@@ -1754,7 +1758,7 @@ export class Runtime {
                   ...(kind==='send'&&(args as {expectReply?:boolean}).expectReply?{inquiry:true,...(hostRouted?{hostRouted:true}:{})}:{})})
               }
             })),ticketId=(args as {ticketId?:string})?.ticketId
-            if(result.status==='goal_blocked')return {success:false,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
+            if(result.status==='goal_blocked'||result.status==='worker_input_missed')return {success:false,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
             if(result.ticketId)this.proactive.noteTask(triggerId,result.ticketId)
             if(result.ticketId)this.goals.noteTask(triggerId,result.ticketId)
             if((action==='send'||action==='rebuild')&&typeof ticketId==='string')refreshTaskRevisions([ticketId])
@@ -1812,12 +1816,13 @@ export class Runtime {
         }else if(!fullAccess)permissionReceipt={tool:action.tool,state:action.phase,receipt:action.receipt}
       }
       const publishedFiles=chatBinding&&messageId?this.chat.publishedReplyFiles(triggerId,new Set(pendingMessages.map(m=>m.ticketId))):[]
+      const latestCommand=review&&canReadHistory&&chatBinding?latestReviewCommand(this,review,packet?.manifest):undefined
       const github=chatBinding&&this.chat.personalManagement({discussion,trigger,scoped})?this.github.taskConnection():undefined
       const taskControl=chatRun?.resumedAt?{state:'resumed',at:chatRun.resumedAt,
         message:'The user resumed this exact task after the earlier pause. Proceed with the original request under its original permissions.'}:undefined
       const decorateInput=(input:string)=>taskControl||github||publishedFiles.length||review||auxiliaryDecision||permissionReceipt||operationOutcome||fileReviewReceipt||replyPreferences
         ?JSON.stringify({...JSON.parse(input),taskControl,...(github?{githubConnection:github}:{}),...(publishedFiles.length?{publishedChatFiles:{files:publishedFiles,status:'Available for download in this Chat. The host has published the file cards.'}}:{}),...(review?{resultReview:{ticketId:review.ticketId,originalRequest:trigger.text,reportedState:review.reportedState,
-          proposedQuestion:review.question,previousChecks:priorWorkerChecks(this,review.ticketId,review.assignmentId,triggerId),
+          proposedQuestion:review.question,previousChecks:priorWorkerChecks(this,review.ticketId,review.assignmentId,triggerId),...(latestCommand?{latestCommand}:{}),
           availableFiles:this.chat.retained.recentInputs(triggerId,review.ticketId)}}:{}),auxiliaryDecision,permissionReceipt,operationOutcome,fileReviewReceipt,replyPreferences}):input
       const replyReads:{tool:string;text:string}[]=[]
       const chatOutput=!!chatBinding&&!candidates&&!followups
@@ -2404,6 +2409,7 @@ export class Runtime {
     if (!inputs.length && saved?.assignmentId === assignmentId) return
     const controller = new AbortController()
     this.controllers.set(ticket.id, controller)
+    const steerLifetime=new AbortController()
     const live:LiveInputs={context:context?.manifest,assignmentId,inputs,offered:new Set(),accepting:true,retryAt:0,failures:0}
     this.liveInputs.set(ticket.id,live)
     const run: Run = { ...saved, ticketId: ticket.id, assignmentId, cwd: saved?.cwd ?? source.cwd, phase: 'starting',error:undefined,failure:undefined,...(dispatch?{workerId:dispatch.profile.id,interactiveReserve:dispatch.reserve}:{}) }
@@ -2489,7 +2495,9 @@ export class Runtime {
       const chatDelivery=builtInChat||!!delegated&&this.chat.canDeliverWorkerFiles(ticket.id)
       const previousInquiries=chatDelivery?unansweredInquiries(this,ticket.id,ticket.inputs,inputs):[]
       const hasInquiry=!!previousInquiries.length||inputs.some(i=>inquiryForInput(this,i))
-      const schema=hasInquiry&&chatDelivery?inquiryChatReportSchema:chatDelivery?chatReportSchema:reportSchema
+      const baseSchema=hasInquiry&&chatDelivery?inquiryChatReportSchema:chatDelivery?chatReportSchema:reportSchema
+      const allowsChatSteering=builtInChat&&delegated?.mode==='host'&&!review&&!delegatedTask
+      const schema=allowsChatSteering?{...baseSchema,properties:{...baseSchema.properties,appliedChatInputs:{type:'array',items:{type:'string'},description:'Input IDs of live Chat clarifications actually used in this work. Otherwise [].'}},required:[...baseSchema.required,'appliedChatInputs']}:baseSchema
       const owner:WorkOwner={ticketId:ticket.id,assignmentId,cwd:run.cwd,sandbox:source.sandbox,depth:0,network:delegatedTask?delegatedTask.contract.permissions.network&&this.config.work.network:this.config.work.network}
       const localNode=projectGoal?.nodes?.find(n=>n.ticketId===ticket.id)
       const localOutputs=!!localNode?.derivedFrom&&!!localNode.outputs?.length&&this.artifacts.canCapture(projectGoal)
@@ -2577,6 +2585,14 @@ export class Runtime {
             if(!currentWorkerAttempt(this,attempt)||!this.validWork(owner))throw Error('Assignment authority ended before sending images')
             return this.chat.sendImages({ticketId:ticket.id},run.cwd,args,assignmentId)
           }
+          if(name==='superagent_shell'&&builtInChat&&delegated?.reviewResult&&!projectGoal){
+            // Stamp the request before any async tool processing or permission wait. Inputs
+            // offered to this turn but not yet acknowledged cannot vouch for this command.
+            const current=this.store.tickets.get(ticket.id)!
+            const known=current.inputs.filter(i=>!current.undelivered.includes(i.id)||inputs.some(sent=>sent.id===i.id))
+            const reviewBasis={attemptId:attempt.id,inputDigest:stableDigest(known.map(i=>i.id))}
+            return this.workerTools.call({...owner,reviewBasis},name,args,undefined,attempt,controller.signal,true)
+          }
           return this.workerTools.call(owner,name,args,undefined,attempt,controller.signal,true)
         },onCapabilities:cap=>{if(currentWorkerAttempt(this,attempt))this.store.put('capabilities',ticket.id,{ticketId:ticket.id,...cap})},
         input: JSON.stringify({...(builtInChat&&chatActor&&!delegatedTask?{githubConnection:this.github.taskConnection()}:{}),...(previousInquiries.length?{unansweredInquiries:previousInquiries}:{}),...(handoffInput?{chatFileHandoffEvidence:handoffInput}:{}),...(permissionReceipts.length?(fullAccess?{operationResults:permissionReceipts.map(operationResult)}:{permissionReceipts}):{}),...(chatFiles.length?{chatFiles}:{}),...(missingChatFiles.length?{missingChatFiles}:{}),...(recentFiles.length?{recentChatFiles:{openWith:'chat_artifact_open',files:recentFiles,usage:'Open a matching ID directly. For a diagnostic, trace the visible error through the failing entry point to its actual inputs and build-specific configuration. Test the explanation against another observation. For archives, use the shell to read selected app-owned members in place; avoid dumping the full archive index or vendor dependencies.'}}:{}),...(toolsChanged?{toolsChanged:{notice:'This activation has updated tools and schemas. Reassess earlier capability blockers using the current tool definitions before asking for user intervention. Continue the retained task; do not repeat completed effects.',tools:specs.map(({name})=>name)}}:{}),...(phaseInput?{phaseHandoff:phaseInput}:saved?.rebuild?{handoff:this.store.get('context-handoff',saved.rebuild),notice:'Explicit context rebuild. This is the same task and reviewed workspace. Only the current authorized mandate and permitted inputs are included. Retained effect identities prevent duplicate execution; old text is quarantined when permissions changed.'}:{}), ...(saved?.migration?{migration:this.store.get('worker-migration',saved.migration),notice:'Continue this logical task in a new backend session. Inspect prior results and artifacts; never repeat completed effects blindly.'}:{}),sourceContext, mandate: ticket.mandate, connectionCheck:this.connectionCheck(ticket.origin.triggerIds.map(id=>this.store.triggers.get(id)).filter((t):t is Trigger=>!!t)), relatedThreads:ticket.follows, ...(!saved ? { origin: ticket.origin.triggerIds.map(id=>this.store.triggers.get(id)) } : {}), inputs:this.workerModelInputs(phaseInputs(inputs,ticket.id,phaseInput?.inputId),fullAccess) }),
@@ -2589,7 +2605,9 @@ export class Runtime {
           }
           return this.approvals.request(ticket.id,request,this.chat.approvalOrigin(ticket.id),actor?.mode==='full')
         },
-        onActive:control=>{if(!currentWorkerAttempt(this,attempt))return;this.controls.set(ticket.id,control);this.controlRevisions.set(ticket.id,promptRevision);live.control=control;live.offered.clear();live.retryAt=0},
+        onActive:control=>{if(!currentWorkerAttempt(this,attempt))return;this.controls.set(ticket.id,control);this.controlRevisions.set(ticket.id,promptRevision);live.control=control;live.offered.clear();live.retryAt=0
+          if(allowsChatSteering&&run.workerId&&(!fileTools||fileTools.includes('superagent_read'))&&this.model.describe?.(run.threadId)?.steering!==false)this.chatSteering.activate(attempt,control,run.workerId,AbortSignal.any([controller.signal,steerLifetime.signal]))
+        },
         onProgress:event=>{
           // Liveness belongs to each genuine callback, not the deduplicated envelope.
           if(currentWorkerAttempt(this,attempt))this.store.put('progress',ticket.id,{ticketId:ticket.id,at:Date.now(),event})
@@ -2665,6 +2683,7 @@ export class Runtime {
       if(phaseInput)delete run.rebuild
       delete run.webFetchReplay
       live.accepting=false
+      steerLifetime.abort()
       await live.delivery
       let current = this.store.tickets.get(ticket.id)
       if (controller.signal.aborted || !current || current.ended || latestAssignment(current)?.id !== assignmentId || !currentWorkerAttempt(this,attempt)) {
@@ -2743,6 +2762,7 @@ export class Runtime {
       const background=!handoff&&this.work.active(ticket.id,assignmentId).length>0
       if(background)this.work.turnEnded(ticket.id,assignmentId)
       observeWorkerEvent(this,attempt,{kind:['blocked','failed'].includes(output.state)?'blocked':'result',payload:result.text,nativeTurnId:result.turnId},receipt=>{
+        if(allowsChatSteering)this.chatSteering.recordReport(chatOutput?.appliedChatInputs??[],receipt)
         if((opinion||relinquished)&&assignmentGoal){
           const fresh=this.goals.get(assignmentGoal.id)!,target=fresh.nodes!.find(n=>n.ticketId===ticket.id)!
           if(opinion)target.opinion=opinion
@@ -2854,6 +2874,7 @@ export class Runtime {
         if(eventAttempt){const receipt=observeWorkerEvent(this,eventAttempt,{kind:'blocked',payload:run.error,nativeTurnId:run.turnId??null},apply);if(receipt.disposition==='archived')continueChangedInput()}else apply()
       }
     } finally {
+      steerLifetime.abort()
       live.accepting=false
       await live.delivery
       this.liveInputs.delete(ticket.id)

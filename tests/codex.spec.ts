@@ -3,8 +3,10 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {it,expect,afterEach} from 'vitest'
 import {CodexModel,nativeProtocolHistory} from '../src/codex.ts'
+import {workerSpecs} from '../src/worker-tools.ts'
 import {scopeBudget} from '../src/context-budget.ts'
 import type {BackendIssue} from '../src/backends/plugin-contract.ts'
+const readTool=workerSpecs.find(tool=>tool.name==='superagent_read')!
 const roots:string[]=[]
 const originalEnvFile=process.env.AGENTHUB_ENV_FILE
 afterEach(()=>{for(const r of roots.splice(0))rmSync(r,{recursive:true,force:true});if(originalEnvFile===undefined)delete process.env.AGENTHUB_ENV_FILE;else process.env.AGENTHUB_ENV_FILE=originalEnvFile})
@@ -27,7 +29,7 @@ it.each([{role:'router',discovered:true},{role:'router',discovered:false},{role:
  const binary=join(root,'codex'),log=join(root,'rpc.jsonl'),history=join(root,'history.jsonl'),invoked:string[]=[],retained:unknown[]=[],budgetPhases:string[]=[];writeFileSync(history,'')
  writeFileSync(binary,'#!'+process.execPath+`\nconst fs=require('node:fs');let bridge;const discovered=${JSON.stringify(discovered)};const send=x=>console.log(JSON.stringify(x));const rpc=async(method,params)=>{const res=await fetch(bridge.url,{method:'POST',headers:{...bridge.http_headers,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});const data=await res.json();if(data.error)throw Error(data.error.message);return data.result};require('node:readline').createInterface({input:process.stdin}).on('line',async line=>{const m=JSON.parse(line);fs.appendFileSync(${JSON.stringify(log)},line+'\\n');if(!m.id)return;try{let result={};if(m.method==='config/read')result={config:{mcp_servers:{old:{command:'unused'}},plugins:{}}};if(m.method==='thread/start')throw Error('Must preserve native Router identity');if(m.method==='thread/resume'){bridge=m.params.config.mcp_servers[${JSON.stringify(bridgeName)}];result={thread:{id:'existing-router',path:${JSON.stringify(history)}}}}if(m.method==='mcpServerStatus/list'){const list=await rpc('tools/list',{});result={data:discovered?[{name:${JSON.stringify(bridgeName)},tools:Object.fromEntries(list.tools.map(t=>[t.name,t]))}]:[]}}if(m.method==='turn/start')result={turn:{id:'followup-turn'}};send({id:m.id,result});if(m.method==='turn/start'){await rpc('tools/call',{name:'orchestrator_followup_stop',arguments:{ticketId:'owned'}});send({method:'item/completed',params:{threadId:'existing-router',item:{type:'agentMessage',text:'{"reply":"stopped"}'}}});send({method:'turn/completed',params:{threadId:'existing-router',turn:{id:'followup-turn',status:'completed'}}})}}catch(error){send({id:m.id,error:{code:-32603,message:String(error)}})}})\n`,{mode:0o700})
  const model=new CodexModel({codex:binary,effort:'medium',turnTimeoutMs:10000})
- const pending=model.run({cwd:root,instructions:'Stop only the reached task',input:'stop',schema:{},role,managed:true,threadId:'existing-router',tools:[{type:'function',name:'orchestrator_followup_stop',description:'Stop',inputSchema:{type:'object'}}],contextBudget:scopeBudget(100000),onBudget:receipt=>budgetPhases.push(receipt.phase),retainToolResult:(id,result)=>{retained.push(result);return id},onTool:async(name)=>{invoked.push(name);return {success:true,contentItems:[{type:'inputText',text:'stopped'.repeat(2500)}]}}})
+ const pending=model.run({cwd:root,instructions:'Stop only the reached task',input:'stop',schema:{},role,managed:true,threadId:'existing-router',tools:[readTool,{type:'function',name:'orchestrator_followup_stop',description:'Stop',inputSchema:{type:'object'}}],contextBudget:scopeBudget(100000),onBudget:receipt=>budgetPhases.push(receipt.phase),retainToolResult:(id,result)=>{retained.push(result);return id},onTool:async(name)=>{invoked.push(name);return {success:true,contentItems:[{type:'inputText',text:'stopped'.repeat(2500)}]}}})
  if(discovered)await expect(pending).resolves.toMatchObject({threadId:'existing-router',turnId:'followup-turn'})
  else await expect(pending).rejects.toThrow('Current Agent tools are unavailable')
  expect(invoked).toEqual(discovered?['orchestrator_followup_stop']:[]);expect(retained).toHaveLength(discovered?1:0);if(discovered)expect(budgetPhases).toContain('before_tool')
@@ -37,6 +39,7 @@ it.each([{role:'router',discovered:true},{role:'router',discovered:false},{role:
  expect(resume.params.config.mcp_servers.old).toEqual({enabled:false})
  expect(resume.params.config.mcp_servers[bridgeName].required).toBe(true)
  expect(resume.params.developerInstructions).toContain('current tools and schemas')
+ expect(resume.params.developerInstructions.includes('If Codex exposes functions.exec')).toBe(role==='worker')
  await expect(fetch(resume.params.config.mcp_servers[bridgeName].url)).rejects.toThrow()
 })
 it('forwards scoped native assistant deltas before terminal and keeps commentary separate',async()=>{
@@ -81,8 +84,11 @@ it('does not create invalid startup entries for absent MCP aliases and disables 
  writeFileSync(binary,'#!'+process.execPath+`\nconst fs=require('node:fs');if(process.argv.slice(2).some(x=>x.startsWith('mcp_servers.')))process.exit(1);const send=x=>console.log(JSON.stringify(x));require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);fs.appendFileSync(${JSON.stringify(log)},line+'\\n');if(!m.id)return;const result=m.method==='config/read'?{config:{mcp_servers:{existing:{command:'safe'}},plugins:{example:{enabled:true}}}}:m.method==='thread/start'?{thread:{id:'native-managed'}}:m.method==='mcpServerStatus/list'?{data:[]}:m.method==='turn/start'?{turn:{id:'turn-managed'}}:{};send({id:m.id,result});if(m.method==='turn/start'){send({method:'item/completed',params:{threadId:'native-managed',item:{type:'agentMessage',text:'done'}}});send({method:'turn/completed',params:{threadId:'native-managed',turn:{id:'turn-managed',status:'completed'}}})}})\n`,{mode:0o700})
  const model=new CodexModel({codex:binary,effort:'high',turnTimeoutMs:10000})
  const privateState=join(root,'state'),attachment=join(privateState,'assets','file','upload.pdf')
- await expect(model.run({cwd:root,instructions:'test',input:'test',schema:{},managed:true,privateState,attachments:[attachment,envFile]})).resolves.toMatchObject({text:'done'})
+ await expect(model.run({cwd:root,instructions:'test',input:'test',schema:{},role:'worker',managed:true,privateState,attachments:[attachment,envFile],tools:[readTool],onTool:async()=>({success:true,contentItems:[]})})).resolves.toMatchObject({text:'done'})
  const calls=readFileSync(log,'utf8').trim().split('\n').map(s=>JSON.parse(s)),config=calls.find(c=>c.method==='thread/start').params.config
+ const fresh=calls.find(c=>c.method==='thread/start').params
+ expect(fresh.dynamicTools).toEqual([readTool])
+ expect(fresh.developerInstructions).toContain('If Codex exposes functions.exec')
  expect(config.mcp_servers).toEqual({existing:{enabled:false}})
  expect(config.plugins).toEqual({example:{enabled:false}})
  expect(config.web_search).toBe('disabled')

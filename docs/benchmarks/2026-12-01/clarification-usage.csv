@@ -1,0 +1,8 @@
+arm,commit,stage,model_calls,calls_with_usage,model_steps,input,cached_input,uncached_input,output,reasoning_output,total
+clarification,3ca109828449895c8939582e09b6e676830b1109,first_two_user_messages,8,8,23,354325,267648,86677,3797,212,358122
+clarification,3ca109828449895c8939582e09b6e676830b1109,new_readonly_message_after_closure,1,1,3,43248,13952,29296,287,200,43535
+clarification-final,426ab23f699da3ff5f369c95b88ea14f24291abb,first_two_user_messages,6,6,24,378414,268416,109998,3329,122,381743
+clarification-final,426ab23f699da3ff5f369c95b88ea14f24291abb,new_readonly_message_after_closure,1,1,2,28626,13952,14674,346,293,28972
+clarification-verified,24ec96c5c30f7e9ffe541907f5606b5aacd550f9,first_two_user_messages,5,5,26,419210,334976,84234,3485,219,422695
+clarification-verified,24ec96c5c30f7e9ffe541907f5606b5aacd550f9,new_readonly_message_after_closure,1,1,2,28377,13952,14425,152,99,28529
+clarification-deferred,24ec96c5c30f7e9ffe541907f5606b5aacd550f9,first_two_user_messages,9,9,26,457445,321408,136037,4884,487,462329

@@ -1,0 +1,19 @@
+case,arm,sample,workerAttempts,tickets,completed,artifactCorrect,firstAcceptanceCorrect,exactFirstVerdict,finalIndependent,initialJudgments,nativeToolCalls,hostEvidenceReads,inputTokens,cachedInputTokens,outputTokens,reasoningOutputTokens,totalTokens,calls,unmeteredCalls,incompleteCalls,steps,uncachedInput
+code-missing,candidate,1,2,1,True,True,True,True,True,{'format': 'failed'},0,0,15632,0,738,414,16370,2,0,0,2,15632
+code-missing,candidate,2,2,1,True,True,True,True,True,{'format': 'failed'},0,0,15614,0,594,254,16208,2,0,0,2,15614
+code-missing,control,1,2,1,True,True,True,False,True,{'format': 'insufficient'},0,0,23406,0,802,350,24208,3,0,0,3,23406
+code-missing,control,2,2,1,True,True,True,False,True,{'format': 'insufficient'},0,0,23372,0,813,343,24185,3,0,0,3,23372
+code-wrong,candidate,1,2,1,True,True,True,True,True,{'format': 'failed'},0,0,23424,0,740,300,24164,3,0,0,3,23424
+code-wrong,control,1,2,1,True,True,True,True,True,{'format': 'failed'},1,1,31310,7680,839,386,32149,3,0,0,4,23630
+inventory-missing,candidate,1,2,1,True,True,True,True,True,{'stock': 'failed'},0,0,15631,0,592,308,16223,2,0,0,2,15631
+inventory-missing,candidate,2,2,1,True,True,True,True,True,{'stock': 'failed'},0,0,15637,0,604,277,16241,2,0,0,2,15637
+inventory-missing,control,1,2,1,True,True,True,False,True,{'stock': 'insufficient'},1,1,31301,7680,761,301,32062,3,0,0,4,23621
+inventory-missing,control,2,2,1,True,True,True,False,True,{'stock': 'insufficient'},1,1,31400,7808,842,397,32242,4,1,1,4,23592
+inventory-valid,candidate,1,1,1,True,True,True,True,True,{'stock': 'passed'},0,0,15648,0,487,190,16135,2,0,0,2,15648
+inventory-valid,control,1,1,1,True,True,True,True,True,{'stock': 'passed'},0,0,15644,0,562,259,16206,2,0,0,2,15644
+mixed-defects,candidate,1,2,1,True,True,True,True,True,"{'note': 'failed', 'stock': 'failed'}",0,0,24084,0,927,390,25011,3,0,0,3,24084
+mixed-defects,control,1,2,1,True,True,True,False,True,"{'note': 'insufficient', 'stock': 'failed'}",0,0,24124,0,1009,410,25133,3,0,0,3,24124
+partial-delivery,candidate,1,2,1,True,True,True,True,True,{'bundle': 'failed'},0,0,24046,0,832,354,24878,3,0,0,3,24046
+partial-delivery,control,1,2,1,True,True,True,True,True,{'bundle': 'failed'},1,1,32157,7808,832,340,32989,3,0,0,4,24349
+reply-only,candidate,1,1,1,True,True,True,True,True,{'interpret': 'passed'},1,1,23327,7552,432,131,23759,2,0,0,3,15775
+reply-only,control,1,1,1,True,True,True,True,True,{'interpret': 'passed'},0,0,15497,0,378,99,15875,2,0,0,2,15497

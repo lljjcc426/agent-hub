@@ -18,6 +18,14 @@ type Subpage = Exclude<ChatCommand, 'attach' | 'commits' | 'plan' | 'diff'>
 type Source = Exclude<Subpage, 'ref'> | 'slash' | 'plus'
 type Menu = { source: Source; page: Subpage | 'commands'; query: string }
 
+function fitPaletteHeight(panel: HTMLElement, body: HTMLElement) {
+  const available = parseFloat(panel.style.getPropertyValue('--palette-available-height'))
+  const limit = panel.hasAttribute('data-slash-list')
+    ? Math.min(available, parseFloat(panel.style.getPropertyValue('--palette-slash-limit'))) : available
+  const content = Math.ceil(parseFloat(getComputedStyle(body).height))
+  panel.style.setProperty('--palette-height', Math.min(content + 2, limit) + 'px')
+}
+
 function SendMessage({ canSend, sending, shortcut, L, onClick }: {
   canSend: boolean; sending: boolean; shortcut: SendShortcut; L: Localize; onClick: () => void
 }) {
@@ -215,8 +223,8 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
   useLayoutEffect(() => {
     const panel = palette.current, body = paletteBody.current, form = input.current?.form
     if (!panel || !body || !form || !open) return
-    panel.showPopover()
     let anchor: DOMRect
+    const measure = () => fitPaletteHeight(panel, body)
     const place = () => {
       const rect = form.getBoundingClientRect(), viewport = window.visualViewport
       anchor = rect
@@ -233,6 +241,7 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
       panel.style.bottom = up ? innerHeight - rect.top + 8 + 'px' : 'auto'
       panel.style.setProperty('--palette-available-height', Math.max(0, up ? above : below) + 'px')
       panel.style.setProperty('--palette-slash-limit', height / 4 + 'px')
+      if (panel.matches(':popover-open')) measure()
     }
     function dismiss(event: Event) {
       const target = event.target
@@ -242,8 +251,9 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
       setClosing(true)
     }
     place()
-    panel.style.setProperty('--palette-height', body.offsetHeight + 'px')
-    const observer = new ResizeObserver(() => panel.style.setProperty('--palette-height', body.offsetHeight + 'px'))
+    panel.showPopover()
+    measure()
+    const observer = new ResizeObserver(measure)
     observer.observe(body)
     // The welcome layout can move the composer while its dimensions stay the same.
     const follow = () => {
@@ -270,6 +280,13 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
       document.removeEventListener('focusin', dismiss)
     }
   }, [open])
+  useLayoutEffect(() => {
+    const panel = palette.current, body = paletteBody.current
+    if (!panel || !body || !open) return
+    // Size a new page before the slash-only height limit is lifted on screen.
+    fitPaletteHeight(panel, body)
+    if (page !== 'commands') panel.scrollTop = 0
+  }, [open, page, source])
   useLayoutEffect(() => {
     if (closing && palette.current) return finishLayerExit(palette.current, () => setMenu(null))
   }, [closing])

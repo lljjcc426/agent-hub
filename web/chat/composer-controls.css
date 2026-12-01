@@ -37,10 +37,11 @@
   inset: auto;
   margin: 0;
   box-sizing: border-box;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0;
-  height: calc(var(--palette-height) + 2px);
+  height: var(--palette-height);
   max-height: var(--palette-available-height);
   border: 1px solid var(--rp-line);
   border-radius: 15px;

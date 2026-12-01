@@ -6,11 +6,47 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
+def check_model_palette(page, box):
+    skills = [{"id": f"palette-{i}", "name": f"palette-skill-{i}", "source": "local"} for i in range(28)]
+    catalog = "**/api/chat/skills*"
+    page.route(catalog, lambda route: route.fulfill(json={"items": skills, "refreshing": False}))
+    box.fill("/")
+    expect(page.get_by_role("option", name="/palette-skill-27", exact=True)).to_have_count(1)
+    model = page.get_by_role("option", name="Model connection /model", exact=True)
+    model.evaluate("""option => option.addEventListener('click', () => {
+      const panel = option.closest('.composer-palette');
+      const before = panel.offsetHeight;
+      window.paletteHeights = new Promise(resolve => {
+        const heights = [];
+        const sample = () => {
+          heights.push(panel.offsetHeight);
+          if (heights.length < 8) requestAnimationFrame(sample);
+          else resolve({before, heights});
+        };
+        requestAnimationFrame(sample);
+      });
+    }, { capture: true, once: true })""")
+    model.click()
+    expect(page.get_by_role("slider", name="Reasoning effort")).to_be_visible()
+    transition = page.evaluate("window.paletteHeights")
+    palette = page.locator(".composer-palette:popover-open")
+    geometry = palette.evaluate("""async el => {
+      await Promise.allSettled(el.getAnimations().map(animation => animation.finished));
+      return {height: el.offsetHeight, x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight};
+    }""")
+    assert max(transition["heights"]) <= max(transition["before"], geometry["height"]) + 2, transition
+    assert geometry["x"] <= 1 and geometry["y"] <= 1, geometry
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    expect(palette).to_have_count(0)
+    page.unroute(catalog)
+
+
 info = json.loads((Path(sys.argv[1]) / "browser.json").read_text())
 name, value = info["cookie"].split("=", 1)
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(channel="msedge", headless=True)
+    browser = pw.chromium.launch(channel="msedge", headless=True, ignore_default_args=["--hide-scrollbars"])
     for width in (1440, 390):
         context = browser.new_context(viewport={"width": width, "height": 900})
         context.add_init_script("localStorage.setItem('agenthub.configuration.language','en')")
@@ -21,6 +57,7 @@ with sync_playwright() as pw:
         page.goto(info["url"])
         box = page.locator(".composer-input")
         expect(box).to_be_visible()
+        check_model_palette(page, box)
         if width == 1440:
             box.fill("/plan")
             expect(page.get_by_role("option", name="Plan before executing /plan")).to_be_visible()
@@ -74,10 +111,16 @@ with sync_playwright() as pw:
         expect(page.locator(".composer-quote")).to_contain_text("Approved report evidence")
         expect(box).to_be_focused()
         page.get_by_role("button", name="Cancel quote").click()
+        sidebar = page.get_by_role("complementary", name="Session panel")
+        if width == 1440:
+            page.locator(".chat-companion").click()
+            sidebar.get_by_role("tab", name="Agents").click()
         box.fill("/context")
         box.press("Enter")
         page.get_by_role("button", name="View usage details").click()
-        panel = page.get_by_role("region", name="Context usage")
+        expect(sidebar.get_by_role("tab", name="Overview")).to_have_attribute("aria-selected", "true")
+        panel = sidebar.get_by_role("region", name="Context usage")
+        expect(page.get_by_role("dialog", name="Context usage")).to_have_count(0)
         agent = panel.get_by_role("combobox", name="Agent")
         expect(agent).to_be_visible()
         agent.select_option(label="Research")
@@ -87,8 +130,15 @@ with sync_playwright() as pw:
         expect(meter).to_have_attribute("aria-valuetext", "12.5%")
         agent.select_option(label="Router")
         expect(panel.get_by_role("region", name="Model window")).to_be_visible()
+        panel.get_by_role("button", name="Close context usage").click()
+        expect(panel).to_have_count(0)
+        if width == 1440:
+            expect(sidebar.get_by_role("tab", name="Agents")).to_have_attribute("aria-selected", "true")
+            expect(box).to_be_focused()
+        else:
+            expect(sidebar.get_by_role("tab", name="Overview")).to_be_focused()
         assert not errors, errors
         context.close()
     browser.close()
 
-print("PASS: two planning questions, revision and reload, confirmed Worker dispatch, reference search and Worker context at 1440px and 390px")
+print("PASS: model palette, planning and confirmed dispatch, message references, and Router/Worker usage in Overview at 1440px and 390px")

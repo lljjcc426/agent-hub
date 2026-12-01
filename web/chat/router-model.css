@@ -33,13 +33,14 @@
   position: absolute; content: ''; inset-block: 0; left: 0; width: calc(var(--thumb-size) / 2 + .5px);
   border-radius: 99px 0 0 99px; background: var(--effort-fill);
 }
-.effort-fill, .effort-travel {
-  position: absolute; inset: 0; transition: transform .28s var(--rp-settle);
-}
 .effort-fill {
+  position: absolute; inset: 0; transition: transform .28s var(--rp-settle);
   transform-origin: left center; background: var(--effort-fill); transform: scaleX(var(--effort-progress));
 }
-.effort-travel { pointer-events: none; transform: translateX(calc(var(--effort-progress) * 100%)); }
+.effort-travel {
+  position: absolute; inset-block: 0; left: calc(var(--effort-progress) * 100%); width: 0;
+  pointer-events: none; transition: left .28s var(--rp-settle);
+}
 .effort-stops i {
   position: relative; width: 0; height: 0; display: grid; place-content: center;
 }

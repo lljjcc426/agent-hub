@@ -53,6 +53,37 @@ function fixture(worker?:(r:ModelRequest,attempt:number)=>any,verify?:(r:ModelRe
  return {get h(){return h},root,config,calls,attempts,start,context,advance:(ms:number)=>{now+=ms},goal:()=>h.store.list<RouterGoal>('router-goal')[0]!,rounds:()=>h.store.list<VerificationRound>('goal-verification'),restart:async()=>{hosts.splice(hosts.indexOf(h),1);await h.close();open()}}
 }
 
+it('repairs a confirmed missing local deliverable on its open ticket and reviews the actual replacement',async()=>{
+ const f=fixture((r,attempt)=>{
+  if(attempt===2)writeFileSync(join(r.cwd,'answer.txt'),'forty-two')
+  return ready('The file is ready')
+ })
+ f.start({criteria:[{id:'sum',description:'Explain the answer in answer.txt',files:['answer.txt']}]})
+ await until(f,()=>f.goal().state==='completed')
+ const [missing]=f.rounds().filter(round=>round.state==='failed')
+ expect(missing!.threadId).toBeUndefined()
+ const absent=missing!.snapshot.evidence.find(e=>e.kind==='file'&&e.key==='answer.txt'&&e.missing)!
+ expect(missing!.checks).toMatchObject([{criterionId:'sum',method:'program',verdict:'failed',evidenceIds:[absent.id]}])
+ expect([...f.attempts.values()]).toEqual([2])
+ expect(f.rounds().filter(round=>round.state==='passed').map(r=>[r.nodeId??'overall',!!r.threadId]).sort()).toEqual([['build',true],['overall',true]])
+})
+
+it('still reviews other criteria and partially supplied evidence when a sibling deliverable is absent',async()=>{
+ const requests:string[][]=[]
+ const f=fixture(r=>{writeFileSync(join(r.cwd,'counts.json'),'{"booked":-3}');return ready()},async(_r,input)=>{
+  requests.push(input.criteria.map((cr:any)=>cr.id))
+  return {checks:input.criteria.map((cr:any)=>({criterionId:cr.id,verdict:'failed',explanation:'The supplied count is negative.',evidenceIds:cr.requiredEvidenceIds}))}
+ })
+ const criteria=[{id:'note',description:'Deliver the handover note.',files:['note.md']},
+  {id:'count',description:'Report a nonnegative count.',files:['counts.json']},
+  {id:'pair',description:'Reconcile the count with the handover note.',files:['counts.json','note.md']}]
+ f.start({criteria,nodes:[{id:'build',title:'Build',instruction:'Prepare both files',workerId:'one',criterionIds:criteria.map(c=>c.id)}],maxRepairs:0})
+ await until(f,()=>f.rounds().some(round=>round.state==='failed'))
+ expect(requests).toEqual([['count','pair']])
+ expect(f.rounds().find(r=>r.state==='failed')!.checks.map(c=>[c.criterionId,c.method,c.verdict])).toEqual([
+  ['note','program','failed'],['count','agent','failed'],['pair','agent','failed']])
+})
+
 it('lets an independent verifier inspect the original request and rejected file read without a Worker transcription',async()=>{
  const original={id:'missing-prerequisite'},reviewed:string[]=[]
  const f=fixture(async r=>{

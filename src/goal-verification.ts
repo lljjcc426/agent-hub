@@ -1,4 +1,4 @@
-import {matchesOutsideOutputs,originalReviewReport} from './goal-supervision.ts'
+import {matchesOutsideOutputs,originalReviewReport,reviewNode} from './goal-supervision.ts'
 import {workflowEffectSummary,workflowEffectState} from './effect-receipt.ts'
 import {evidenceBytes} from './goal-artifacts.ts'
 import {goalShellApprovals} from './goal-shell-approvals.ts'
@@ -399,9 +399,23 @@ export class GoalVerification {
     const missing=round.snapshot.evidence.filter(e=>e.kind==='file'&&e.commit===finalCommit&&e.missing&&cr.files.includes(e.key))
     if(missing.length)checks.push({criterionId:cr.id,verdict:'failed',explanation:'Required file missing from final commit: '+missing.map(e=>e.key).join(', '),evidenceIds:missing.map(e=>e.id),method:'program'})
    }
-   const semantic:{id:string;description:string;githubEvidence?:GoalCriterion['githubEvidence']}[]=semanticCriteria.map(cr=>({id:cr.id,description:cr.description,...(cr.githubEvidence?{githubEvidence:cr.githubEvidence}:{})}))
+   const reviewPending=checks.every(c=>c.verdict==='passed')
+   const semantic:{id:string;description:string;githubEvidence?:GoalCriterion['githubEvidence']}[]=[]
+   for(const cr of semanticCriteria){
+    // A missing review opinion, remote receipt or unreadable file is not a local file observation.
+    if(reviewPending&&node?.ticketId&&!reviewNode(node)&&!g.contract?.authorizingUpdates?.length&&
+       !cr.check&&!cr.githubEvidence&&!cr.documents?.length&&cr.files?.length){
+     const required=round.snapshot.evidence.filter(e=>requiredEvidence(e,cr.id))
+     if(required.every(e=>e.kind==='file'&&e.ticketId===node.ticketId&&e.missing&&cr.files.includes(e.key))&&
+        cr.files.every(path=>required.some(e=>e.key===path))){
+      checks.push({criterionId:cr.id,verdict:'failed',explanation:'Required files missing from the assigned task: '+required.map(e=>e.key).join(', '),evidenceIds:required.map(e=>e.id),method:'program'})
+      continue
+     }
+    }
+    semantic.push({id:cr.id,description:cr.description,...(cr.githubEvidence?{githubEvidence:cr.githubEvidence}:{})})
+   }
    if(!node)semantic.push({id:'__goal__',description:'The combined deliverables satisfy the original overall objective and every stated constraint: '+g.objective})
-   if(semantic.length&&checks.every(c=>c.verdict==='passed')){
+   if(semantic.length&&reviewPending){
     const snapshot=round.snapshot
     const stage=node?{kind:'node',node:{id:node.id,title:node.title,instruction:node.instruction},otherNodes:g.nodes?.filter(n=>n.id!==node.id).map(n=>({id:n.id,title:n.title,criterionIds:n.criterionIds}))}:{kind:'overall',owners:g.nodes?.map(n=>({id:n.id,title:n.title,criterionIds:n.criterionIds})),...(finalCommit?{finalCommit}:{})}
     // Use short round-local references for every task. Ledger records retain the full evidence hashes.

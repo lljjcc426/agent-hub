@@ -359,6 +359,12 @@ export class WorkerTools {
   else if(name==='superagent_tool')return this.host.toolConnections.call(owner,args)
   else if(name==='superagent_tools')result=await this.host.toolConnections.catalog(owner,args)
   else if(name==='superagent_read'){
+   if(args.resource.startsWith('chat-clarification/')){
+    checkAuthority()
+    const input=!owner.agentId&&this.host.chatSteering.claim(args.resource,attempt)
+    return input?{success:true,contentItems:[{type:'inputText',text:JSON.stringify(input)}]}:
+      {success:false,contentItems:[{type:'inputText',text:'This clarification is unavailable for this turn. Continue the original mandate.'}]}
+   }
    const read=await this.host.resources.readTool(args,owner)
    if(read.failure){checkAuthority();return read.failure}
    result=read.value

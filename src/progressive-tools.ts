@@ -11,8 +11,11 @@ const describeTool:ToolSpec={type:'function',name:toolDescriptionName,
 
 // These tools start a Chat turn or read a retained receipt, including after compaction.
 const inlineTools=new Set(['chat_opening','router_read','superagent_read'])
+// Frequent Worker calls have small, stable schemas. Keep validating them on the host
+// even when the current provider also receives their full definitions.
+const workerInlineTools=new Set(['superagent_shell','superagent_status'])
 const deferredInput={type:'object',properties:{},additionalProperties:true}
-const instructions='\nRoppo tools show short summaries. Use tool_describe (roppo_tool_describe in OpenCode) with a tool name to get its full instructions and parameters when you need them. Then call the original tool by name with those parameters. Reuse details already known for this activation. The receipt reader and Chat opening have their parameters inline.'
+const instructions='\nUse the current inline tool definitions directly. For tools with only a summary, call tool_describe (roppo_tool_describe in OpenCode) when you need their full parameters or instructions. Reuse definitions already read in this activation.'
 
 function summary(description:string){
  const sentence=description.trim().split(/(?<=[.!?])\s+/u,1)[0]??''
@@ -27,9 +30,21 @@ export function withProgressiveTools(request:ModelRequest):ModelRequest{
  if(!onTool||!tools?.some(tool=>!inlineTools.has(tool.name)))return request
  const available=new Map(tools.map(tool=>[tool.name,tool]))
  const resultBudget=Math.min(24*1024,request.contextBudget?.toolReserveBytes??Infinity)
+ const inline=new Set(inlineTools)
+ if(request.managed&&request.role==='worker'&&!request.ephemeral){
+  // Keep optional definitions together within the space allowed for one lookup.
+  let remaining=resultBudget
+  for(const tool of tools){
+   if(!workerInlineTools.has(tool.name))continue
+   const bytes=protocolBytes(tool)
+   if(bytes>remaining)continue
+   inline.add(tool.name)
+   remaining-=bytes
+  }
+ }
  let validator:Ajv|undefined
  return {...request,instructions:request.instructions+instructions,
-  tools:[...tools.map(tool=>inlineTools.has(tool.name)?tool:{...tool,description:summary(tool.description),inputSchema:deferredInput}),describeTool],
+  tools:[...tools.map(tool=>inline.has(tool.name)?tool:{...tool,description:summary(tool.description),inputSchema:deferredInput}),describeTool],
   onActive:onActive?control=>onActive({...control,...(control.refresh?{refresh:text=>control.refresh!(text+instructions)}:{})}):undefined,
   onTool:async(name,args,id)=>{
    signal?.throwIfAborted()
@@ -50,7 +65,10 @@ export function withProgressiveTools(request:ModelRequest):ModelRequest{
    if(!spec)return textResult('Tool is unavailable in this activation.',false)
    if(!inlineTools.has(name)){
     validator??=new Ajv({strict:false,addUsedSchema:false})
-    if(!validator.validate(spec.inputSchema,args))return textResult('Invalid tool arguments for '+name+': '+validator.errorsText()+'. Read its schema with tool_describe and correct the arguments.',false)
+    if(!validator.validate(spec.inputSchema,args)){
+     const hint=inline.has(name)?'Use the supplied argument schema.':'Read its schema with tool_describe and correct the arguments.'
+     return textResult('Invalid tool arguments for '+name+': '+validator.errorsText()+'. '+hint,false)
+    }
    }
    return onTool(name,args,id)
   },

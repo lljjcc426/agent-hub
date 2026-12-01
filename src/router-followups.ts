@@ -25,7 +25,7 @@ export function relayRouterFollowups(host:Runtime,trigger:Trigger):string[]{
  const discussion=trigger.source+':'+trigger.threads[0]!.id,owners:string[]=[]
  for(const original of host.store.list<Owner>('worker-assignment')){
   const owner=host.taskAuthority(original.ticketId)!
-  if(owner.mode!=='host'||!owner.parentTrigger||owner.discussion!==discussion||owner.source!==trigger.source||owner.actor!==trigger.actor.id)continue
+  if(owner.mode!=='host'||!owner.parentTrigger||host.store.get('chat-run',owner.parentTrigger)||owner.discussion!==discussion||owner.source!==trigger.source||owner.actor!==trigger.actor.id)continue
   const ticket=host.store.tickets.get(owner.ticketId),origin=ticket&&host.store.triggers.get(ticket.origin.triggerId)
   if(!ticket||!origin||ticket.ended?.by==='human')continue
   // Completed work resumes only on a human follow-up and a still-valid original mandate.

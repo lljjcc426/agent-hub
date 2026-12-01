@@ -1,6 +1,7 @@
 import type {ChatConversation,ChatMessage,ChatRun} from './chat.ts'
 import {ChatError} from './chat-errors.ts'
 import type {Runtime} from './runtime.ts'
+import type {RouterGoal} from './router-goals.ts'
 import type {ModelRequest,ModelResult} from './model.ts'
 import type {ToolResult} from './chat-permissions.ts'
 import type {RouterDispatch} from './router-handoff.ts'
@@ -21,6 +22,48 @@ const publicOnly=new Set(['chat_opening','superagent_status','superagent_plan'])
 // Tool output cannot supply the user's intent to stop. Other phrasings can still steer the original writer.
 const mentionsStopping=/停|取消|终止|别再|不用再|\b(?:stop|cancel|abort|abandon|discontinue|call off)\b/iu
 
+export interface ChatGoalUpdate {triggerId:string;triggerHash:string;mandateHash:string}
+function chatUpdateSource(host:Runtime,parent:ChatRun,id:string,discussion:string){
+  const {store,chat}=host
+  const run=store.get<ChatRun>('chat-run',id),message=store.get<ChatMessage>('chat-message','user:'+id)
+  const c=store.get<ChatConversation>('chat-conversation',parent.conversationId)
+  if(!c||c.archived||run?.conversationId!==c.id||run.cancelRequested||run.cancelled||run.feedback||
+    !host.chat.currentPermissionEpoch(c.owner,run.permissionEpoch)||
+    !message||message.role!=='user'||message.runId!==id||message.conversationId!==c.id||
+    message.attachments?.length||message.skill||!chat.permissionActor(id)||!chat.permissionActor(parent.id)||
+    host.memory.cleanup.blocked('chat-message',message.id,message))return
+  const trigger=store.triggers.get(id)
+  if(!trigger?.human||trigger.text!==message.text||trigger.source!==c.sourceId||trigger.actor.id!==c.actor||
+    (run.permissionEpoch??0)!==(parent.permissionEpoch??0)||stableDigest(chat.binding(id)??{})!==stableDigest(chat.binding(parent.id)??{}))return
+  try{
+    const mandate=host.routerIngress.authority(id,discussion)
+    if(mandate.strength!=='explicit')return
+    const scoped=host.scopes.context(trigger,discussion)
+    if(!chat.personalManagement({trigger,discussion,scoped}))return
+    return {run,message,c,trigger,scoped,mandate}
+  }catch{return}
+}
+
+/** Only the original live Router activation can select inputs. Re-resolve their independent grants on every use. */
+export function goalUpdateSources(host:Runtime,goal:Pick<RouterGoal,'contract'|'discussion'|'entryId'|'scopeId'|'actor'>,refs:ChatGoalUpdate[]){
+  // A resume changes the operating trigger. The immutable contract keeps the original Chat writer.
+  const contract=goal.contract,parent=contract&&host.store.get<ChatRun>('chat-run',contract.triggerId)
+  const trigger=parent&&host.store.triggers.get(parent.triggerId)
+  if(!contract||!parent||parent.triggerId!==contract.triggerId||!trigger||stableDigest(trigger)!==contract.triggerHash||
+    stableDigest(host.routerIngress.authority(parent.id,goal.discussion))!==stableDigest(contract.mandate))
+    throw Error('Original Chat authorization changed or is unavailable')
+  return refs.map(ref=>{
+    // Context resolution must not mint a new route for a missing historical source.
+    if(!host.store.get('router-route',ref.triggerId))throw Error('Goal authorizing Chat route is unavailable')
+    const source=chatUpdateSource(host,parent,ref.triggerId,goal.discussion),link=source?.run.interjection
+    if(!source?.scoped||source.run.triggerId!==ref.triggerId||link?.parentId!==parent.id||!['update','applied'].includes(link.state)||
+      source.scoped.route.entryId!==goal.entryId||source.scoped.route.scopeId!==goal.scopeId||source.scoped.actor!==goal.actor||
+      stableDigest(source.trigger)!==ref.triggerHash||stableDigest(source.mandate)!==ref.mandateHash)
+      throw Error('Goal authorizing Chat update changed or is unavailable')
+    return {triggerId:ref.triggerId,text:source.message.text,authorizationScope:source.mandate.scope}
+  })
+}
+
 /** One live Router writer owns tools. Inputs and their dispositions live on the original Chat records. */
 export class ChatToolTurn {
   private accepting=false
@@ -30,7 +73,7 @@ export class ChatToolTurn {
   private readonly lifetime=new AbortController()
   private readonly updates:string[]=[]
   private delivered=0
-  private readonly used=new Set<string>()
+  private readonly used=new Map<string,ChatGoalUpdate>()
   constructor(private readonly host:Runtime,readonly parent:ChatRun,private readonly discussion:string,
     private readonly request:Pick<ModelRequest,'cwd'|'backendId'|'model'|'useConnectionDefault'|'options'|'contextId'>,
     private readonly controller:AbortController,private readonly validate:()=>void,
@@ -49,25 +92,10 @@ export class ChatToolTurn {
     }
   }
   private input(id:string){
-    const {store,chat}=this.host
-    const run=store.get<ChatRun>('chat-run',id),message=store.get<ChatMessage>('chat-message','user:'+id)
-    const c=store.get<ChatConversation>('chat-conversation',this.parent.conversationId)
-    if(!c||c.archived||run?.conversationId!==c.id||run.cancelRequested||run.cancelled||run.feedback||
-      !this.host.chat.currentPermissionEpoch(c.owner,run.permissionEpoch)||
-      !message||message.role!=='user'||message.runId!==id||message.conversationId!==c.id||
-      message.attachments?.length||message.skill||!chat.permissionActor(id)||!chat.permissionActor(this.parent.id)||
-      this.host.memory.cleanup.blocked('chat-message',message.id,message))return
-    const trigger=store.triggers.get(id)
-    if(!trigger?.human||trigger.text!==message.text||trigger.source!==c.sourceId||trigger.actor.id!==c.actor||
-      (run.permissionEpoch??0)!==(this.parent.permissionEpoch??0)||stableDigest(chat.binding(id)??{})!==stableDigest(chat.binding(this.parent.id)??{}))return
-    try{
-      this.validate()
-      if(this.host.routerIngress.authority(id,this.discussion).strength!=='explicit')return
-      const scoped=this.host.scopes.context(trigger,this.discussion)
-      if(!chat.personalManagement({trigger,discussion:this.discussion,scoped}))return
-    }catch{return}
-    return {run,message,c}
+    const source=chatUpdateSource(this.host,this.parent,id,this.discussion)
+    if(source)try{this.validate();return source}catch{return}
   }
+  goalAuthorizingUpdates(){return [...this.used.values()]}
   private save(run:ChatRun,state:State){
     this.host.store.put('chat-run',run.id,{...run,interjection:{parentId:this.parent.id,state}})
   }
@@ -191,10 +219,11 @@ export class ChatToolTurn {
     if(this.storageFailure)throw this.storageFailure
     const inputs=this.updates.slice(this.delivered).flatMap(id=>{
       const source=this.input(id)
-      return source?.run.interjection?.state==='update'?[{id,text:source.message.text}]:[]
+      if(source?.run.interjection?.state!=='update'||source.run.interjection.parentId!==this.parent.id)return []
+      this.used.set(id,{triggerId:id,triggerHash:stableDigest(source.trigger),mandateHash:stableDigest(source.mandate)})
+      return [{id,text:source.message.text}]
     })
     this.delivered=this.updates.length
-    for(const input of inputs)this.used.add(input.id)
     return inputs
   }
   tool(name:string,invoke:()=>Promise<ToolResult>):Promise<ToolResult>{
@@ -211,7 +240,7 @@ export class ChatToolTurn {
   }
   seal(){this.accepting=false}
   complete(){
-    for(const id of this.used){
+    for(const id of this.used.keys()){
       const run=this.host.store.get<ChatRun>('chat-run',id)
       if(run?.interjection?.state!=='update'||run.cancelled||run.cancelRequested)continue
       this.save(run,'applied')

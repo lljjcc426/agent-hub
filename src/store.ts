@@ -21,7 +21,8 @@ export const CHAT_RESULT_REVIEW_DB_SCHEMA=20
 export const CHAT_INTERJECTION_DB_SCHEMA=21
 export const HISTORY_SCOPE_REPAIR_SCHEMA=22
 export const WORKFLOW_COMMITMENTS_DB_SCHEMA=24
-export const MAX_DB_SCHEMA=WORKFLOW_COMMITMENTS_DB_SCHEMA
+export const GOAL_UPDATE_SOURCES_DB_SCHEMA=25
+export const MAX_DB_SCHEMA=GOAL_UPDATE_SOURCES_DB_SCHEMA
 
 export interface Job { id: string; kind: string; payload: unknown; state: string; attempts: number; nextAt: number }
 export interface Delivery extends OutboundMessage { inquiryId?:string; inquiryReadback?:boolean; taskResult?:number; status: string; attempts: number; nextAt: number; error?: string }
@@ -141,7 +142,12 @@ export class Store implements Repositories {
   requireChatResultReviewSchema(){this.db.exec('PRAGMA user_version='+Math.max(CHAT_RESULT_REVIEW_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
   requireWorkflowCommitmentsSchema(){
     retainWebhookProtocol(this.db)
-    this.db.exec('PRAGMA user_version='+WORKFLOW_COMMITMENTS_DB_SCHEMA)
+    this.db.exec('PRAGMA user_version='+Math.max(WORKFLOW_COMMITMENTS_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))
+  }
+  /** Older hosts resolve only the initial Chat authorization when executing or verifying a Goal. */
+  requireGoalUpdateSourcesSchema(){
+    retainWebhookProtocol(this.db)
+    this.db.exec('PRAGMA user_version='+Math.max(GOAL_UPDATE_SOURCES_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))
   }
   requireAsyncWorkerSchema(){this.db.exec('PRAGMA user_version='+Math.max(ASYNC_WORKER_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
   /** Older hosts would send a correlated result to the task creator instead of the asking message. */

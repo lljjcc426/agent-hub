@@ -9,7 +9,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {readRevocations} from './router-memory.ts'
 import {configSchema,type Config} from './config.ts'
 import {managedFiles,recoverManagedFiles,prepareManagedFiles,validateManagedSnapshot,atomicPrivateFile} from './managed-config.ts'
-import {MAX_DB_SCHEMA,WORKFLOW_COMMITMENTS_DB_SCHEMA,WEBHOOK_REHEARSAL_DB_SCHEMA,GOAL_REPLACEMENT_DB_SCHEMA,ASYNC_WORKER_DB_SCHEMA,WORKER_INQUIRY_DB_SCHEMA,CHAT_RESULT_REVIEW_DB_SCHEMA,CHAT_INTERJECTION_DB_SCHEMA} from './store.ts'
+import {MAX_DB_SCHEMA,GOAL_UPDATE_SOURCES_DB_SCHEMA,WORKFLOW_COMMITMENTS_DB_SCHEMA,WEBHOOK_REHEARSAL_DB_SCHEMA,GOAL_REPLACEMENT_DB_SCHEMA,ASYNC_WORKER_DB_SCHEMA,WORKER_INQUIRY_DB_SCHEMA,CHAT_RESULT_REVIEW_DB_SCHEMA,CHAT_INTERJECTION_DB_SCHEMA} from './store.ts'
 const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex')
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex')
 function captureManaged(state:string){const files=managedFiles(state);if(existsSync(files.journal))throw Error('Setup is changing; retry backup after configuration recovery');return {connections:existsSync(files.connections)?readFileSync(files.connections,'utf8'):undefined,secrets:existsSync(files.secrets)?readFileSync(files.secrets,'utf8'):undefined}}
@@ -100,6 +100,26 @@ export async function restoreState(config:Config,directory:string){
    try{
     const liveSchema=Number(live.prepare('PRAGMA user_version').get()!.user_version)
     const hasEffectReceipt=(db:DatabaseSync)=>!!db.prepare("SELECT 1 AS found FROM records WHERE kind='workflow-action' AND json_type(body,'$.effectReceipt')='object' LIMIT 1").get()
+    if(liveSchema>=GOAL_UPDATE_SOURCES_DB_SCHEMA){
+     const updates=(db:DatabaseSync)=>db.prepare(`WITH goals AS (
+       SELECT id,body FROM records WHERE kind='router-goal' AND json_type(body,'$.contract.authorizingUpdates')='array'
+      ), inputs AS (
+       SELECT id,-1 AS position,json_extract(body,'$.contract.triggerId') AS input,NULL AS ref FROM goals
+       UNION ALL SELECT g.id,u.key,json_extract(u.value,'$.triggerId'),u.value FROM goals g,json_each(g.body,'$.contract.authorizingUpdates') u
+      )
+      SELECT i.*,a.body AS admission,t.body AS original,x.body AS cancellation,
+       json_extract(m.body,'$.text') AS text,json_extract(r.body,'$.cancelled') AS stopped,
+       json_extract(c.body,'$.archived') AS archived,coalesce(json_extract(s.body,'$.permissionEpoch'),0) AS permissionEpoch
+      FROM inputs i LEFT JOIN records a ON a.kind='router-admission' AND a.id=i.input
+       LEFT JOIN records t ON t.kind='trigger' AND t.id=i.input
+       LEFT JOIN records x ON x.kind='router-cancelled' AND x.id=i.input
+       LEFT JOIN records m ON m.kind='chat-message' AND m.id='user:'||i.input
+       LEFT JOIN records r ON r.kind='chat-run' AND r.id=i.input
+       LEFT JOIN records c ON c.kind='chat-conversation' AND c.id=json_extract(r.body,'$.conversationId')
+       LEFT JOIN records s ON s.kind='settings' AND s.id='chat-space:'||json_extract(c.body,'$.owner')
+      ORDER BY i.id,i.position`).all()
+     if(verified.schema<GOAL_UPDATE_SOURCES_DB_SCHEMA||JSON.stringify(updates(live))!==JSON.stringify(updates(old)))throw Error('Goal authorizing Chat updates advanced after backup; reconcile before restore')
+    }
     if(liveSchema>=WORKFLOW_COMMITMENTS_DB_SCHEMA&&verified.schema<WORKFLOW_COMMITMENTS_DB_SCHEMA){
      if(hasEffectReceipt(live))throw Error('Downgrade cannot preserve effect receipt semantics')
      throw Error('Downgrade cannot preserve workflow and reminder state')

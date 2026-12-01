@@ -13,6 +13,7 @@ import { downloadUrl } from './delivery-links.ts'
 type Tab = 'progress' | 'tools'
 type LoadTask = (id: string, signal: AbortSignal) => Promise<TaskExecutionDetail>
 type RetryAcceptance = (id: string, revision: number) => Promise<AcceptanceRetryResult>
+type CloseExpiredReview = (ticketId:string, reviewId:string) => Promise<unknown>
 type Entry = { id: string; at: number; event?: TaskExecutionEvent; call?: TaskExecutionCall }
 type Tone = 'working' | 'problem' | 'done' | 'recorded'
 const problems = new Set(['cancelled'])
@@ -155,10 +156,29 @@ function TaskAcceptance({id, acceptance, retry, refresh, locale, L}: {
   </section>
 }
 
-function TaskRecord({record, locale, L, agentName, selectAgent, retryAcceptance, refresh}: {
+function ExpiredReview({ticketId,reviewId,title,close,refresh,L}:{
+  ticketId:string; reviewId:string; title:string; close:CloseExpiredReview; refresh:()=>void; L:Localize
+}) {
+  const [pending,setPending]=useState(false),[failed,setFailed]=useState(false)
+  async function stop(){
+    setPending(true);setFailed(false)
+    try{await close(ticketId,reviewId)}
+    catch{setFailed(true)}
+    finally{setPending(false);refresh()}
+  }
+  return <section className="task-run-acceptance">
+    <h4>{L('Previous review expired','旧结果待确认')} · {title}</h4>
+    <p>{L('Workspace permissions changed. The previous result could not be accepted. Close this task, then send a new request if you want another check.',
+      '工作区权限已变更，旧结果无法通过本次验收。可以结束这项任务。如需重新核对，请在对话中发送新请求。')}</p>
+    <Button disabled={pending} onClick={()=>void stop()}>{pending?L('Closing…','正在结束…'):L('End this task','结束旧任务')}</Button>
+    {failed&&<p role="alert">{L('Could not close this task. Check its latest status.','未能结束任务，请查看最新状态。')}</p>}
+  </section>
+}
+
+function TaskRecord({record, locale, L, agentName, selectAgent, retryAcceptance, closeExpiredReview, refresh}: {
   record: TaskExecutionDetail; locale: string; L: Localize;
   agentName: (id?: string) => string; selectAgent: (id: string) => void;
-  retryAcceptance: RetryAcceptance; refresh: () => void;
+  retryAcceptance: RetryAcceptance; closeExpiredReview:CloseExpiredReview; refresh: () => void;
 }) {
   const [tab, setTab] = useState<Tab>('progress')
   const [expanded, setExpanded] = useState<string>()
@@ -238,6 +258,8 @@ function TaskRecord({record, locale, L, agentName, selectAgent, retryAcceptance,
       </span>
     </div>
     {(activity.objective || activity.nextAction) && <p className="task-run-note">{activity.objective || activity.nextAction}</p>}
+    {activity.tickets.map(ticket=>ticket.expiredReview&&<ExpiredReview key={ticket.id} ticketId={ticket.id} reviewId={ticket.expiredReview}
+      title={ticket.title} close={closeExpiredReview} refresh={refresh} L={L}/>)}
     {record.acceptance && <TaskAcceptance key={record.acceptance.state==='held'?record.acceptance.revision:record.acceptance.state}
       id={activity.id} acceptance={record.acceptance} retry={retryAcceptance} refresh={refresh} locale={locale} L={L}/>}
 
@@ -295,7 +317,7 @@ function TaskRecord({record, locale, L, agentName, selectAgent, retryAcceptance,
         {activity.tickets.map(ticket => <div key={ticket.id} className="task-run-ticket">
           {ticket.title !== activity.title && <strong>{ticket.title}</strong>}
           <button type="button" className="task-run-link" onClick={() => selectAgent(ticket.workerId)}>
-            {agentName(ticket.workerId)} · {taskStatus(ticket.reviewing?'reviewing':ticket.state,L)} <ArrowRight size={13} aria-hidden="true"/>
+            {agentName(ticket.workerId)} · {taskStatus(ticket.expiredReview?'review_expired':ticket.reviewing?'reviewing':ticket.state,L)} <ArrowRight size={13} aria-hidden="true"/>
           </button>
           {(ticket.question || ticket.summary) && <p>{ticket.question || ticket.summary}</p>}
         </div>)}
@@ -323,9 +345,9 @@ function TaskRecord({record, locale, L, agentName, selectAgent, retryAcceptance,
   </>
 }
 
-export function TaskDetail({id, load, retryAcceptance, active, closing, layerRef, back, close, locale, L, agentName, selectAgent}: {
+export function TaskDetail({id, load, retryAcceptance, closeExpiredReview, active, closing, layerRef, back, close, locale, L, agentName, selectAgent}: {
   id: string; load: LoadTask; active: boolean; closing: boolean; layerRef: Ref<HTMLElement>;
-  retryAcceptance: RetryAcceptance;
+  retryAcceptance: RetryAcceptance; closeExpiredReview:CloseExpiredReview;
   back: () => void; close: () => void; locale: string; L: Localize;
   agentName: (id?: string) => string; selectAgent: (id: string) => void;
 }) {
@@ -348,7 +370,7 @@ export function TaskDetail({id, load, retryAcceptance, active, closing, layerRef
         <Button onClick={retry}>{L('Retry','重试')}</Button>
       </div>}
       {record ? <TaskRecord record={record} locale={locale} L={L} agentName={agentName} selectAgent={selectAgent}
-        retryAcceptance={retryAcceptance} refresh={retry}/>
+        retryAcceptance={retryAcceptance} closeExpiredReview={closeExpiredReview} refresh={retry}/>
         : !failed && <p className="task-run-note" role="status">{L('Loading task history…','正在读取任务记录…')}</p>}
     </div>
   </section>

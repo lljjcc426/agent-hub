@@ -18,7 +18,7 @@ export const jobInput=z.object({
 }).strict()
 export class WorkItemUnavailable extends Error {constructor(){super('Work item is outside this worker')}}
 
-export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean}
+export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean;reviewBasis?:{attemptId:string;inputDigest:string}}
 export interface WorkItem extends WorkOwner {
  id:string;kind:'shell'|'agent';state:'starting'|'running'|'completed'|'failed'|'cancelled'|'interrupted';
  patchRoots?:string[];contendedRoots?:string[];
@@ -132,6 +132,8 @@ export class WorkManager {
  private matching(owner:WorkOwner,item:WorkItem){return item.ticketId===owner.ticketId&&item.assignmentId===owner.assignmentId&&item.agentId===owner.agentId}
  private own(owner:WorkOwner,id:string){this.assert(owner);const item=this.store.get<WorkItem>('work',id);if(!item||!this.matching(owner,item))throw new WorkItemUnavailable();return item}
  private key(owner:WorkOwner,requestId:string){return owner.ticketId+':'+owner.assignmentId+':'+(owner.agentId??'root')+':'+requestId}
+ /** Approved shell work uses the host permission receipt ID as its execution request key. */
+ matchesRequest(item:WorkItem,requestId:string){return this.store.get<string>('work-request',this.key(item,requestId))===item.id}
  private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
@@ -237,15 +239,17 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
  // Terminal shell receipts already know their character length. Read a bounded UTF-8 suffix
  // instead of scanning a large completed log from the start a second time.
  outputTail(owner:WorkOwner,id:string,characters:number){
-  this.own(owner,id)
-  const fd=openSync(join(this.directory,id+'.output'),'r')
+  return this.savedOutputTail(this.own(owner,id),characters)
+ }
+ savedOutputTail(item:WorkItem,characters:number){
+  const fd=openSync(join(this.directory,item.id+'.output'),'r')
   try{
    const size=fstatSync(fd).size,buffer=Buffer.alloc(Math.min(size,characters*4+4)),start=size-buffer.length
    let read=0

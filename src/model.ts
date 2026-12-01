@@ -1,6 +1,8 @@
 import type {ExecutionContext} from './execution-activity.ts'
 import type {AgentOptions} from './backend-config.ts'
 export interface NativeControl {
+  /** Capability of the executor serving this specific turn, including any harness. */
+  supportsSteering?:boolean
   /** onRead acknowledges a durable source input only once it enters model history. */
   steer(text:string,onRead?:()=>void):Promise<void>
   interrupt():Promise<void>

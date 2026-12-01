@@ -57,6 +57,9 @@ export class Resources {
  }
  private history:ChatHistoryResources
  constructor(private host:Runtime){this.history=new ChatHistoryResources(host)}
+ reviewCommand(triggerId:string,jobId:string,manifest?:ContextManifest){
+  return this.history.reviewCommand(triggerId,jobId,manifest)
+ }
  private ticket(principal:Principal,id?:string):Ticket{
   const ticket=this.host.store.tickets.get(id??principal.ticketId??'')
   if(!ticket||(principal.ticketId&&principal.ticketId!==ticket.id))throw Error('Ticket is outside this reader')

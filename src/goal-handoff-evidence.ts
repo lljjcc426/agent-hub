@@ -19,7 +19,7 @@ function visible<T>(h:Runtime,kind:string,id:string){
 function sameActor(actor:ActorRef|undefined,chat:ChatConversation){
  return actor?.id===chat.actor&&actor.source===chat.sourceId
 }
-function humanRun(h:Runtime,id:string,chat:ChatConversation){
+export function humanRun(h:Runtime,id:string,chat:ChatConversation){
  const run=visible<ChatRun>(h,'chat-run',id),trigger=visible<Trigger>(h,'trigger',id)
  if(run?.conversationId!==chat.id||run.id!==id||run.triggerId!==id||run.cancelled||run.cancelRequested||
     !trigger?.human||trigger.meta.delegatedBy||!sameActor(trigger.actor,chat))return

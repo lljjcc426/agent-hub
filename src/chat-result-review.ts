@@ -1,4 +1,5 @@
 import type {ChatRun,ChatConversation,ChatMessage} from './chat.ts'
+import type {ExecutionCall} from './execution-activity.ts'
 import type {Runtime} from './runtime.ts'
 import type {WorkerEventReceipt} from './async-worker-inbox.ts'
 import type {Ticket,WorkerReport} from './vendor/dsh-core/index.ts'
@@ -158,12 +159,24 @@ function recoverReplacedReview(host:Runtime,review:ChatResultReview,discussion:s
  if(store.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(retryId))return
  const c=freshReviewScope(host,review,discussion)
  if(!c)return
- const session=store.get<{contextId:string;triggerId:string;discussion:string;at:number}>('router-session',host.continuity.key(c))
+ const session=store.get<{threadId?:string;contextId:string;triggerId:string;discussion:string;at:number}>('router-session',host.continuity.key(c))
  const proof=host.workerMessageEvent(review.id,review.ticketId)
  const event=proof&&store.get<WorkerEventReceipt>('async-worker-event',proof.eventId)
  const manifest=session&&store.get<ContextManifest>('context-manifest',session.contextId)
- if(session?.triggerId!==review.triggerId||session.discussion!==discussion||!event||!manifest||
-   !(manifest.at>=event.observedAt&&manifest.at<=session.at&&session.at<=errorAt)||!reviewFactsReplaced(host,review,discussion,manifest))return
+ if(session?.triggerId!==review.triggerId||session.discussion!==discussion||!session.threadId||!event||!manifest||
+   !(manifest.at>=event.observedAt&&manifest.at<=session.at&&session.at<=errorAt))return
+ // Older jobs did not bind their context ID. Multiple reports for one human turn or multiple
+ // Router calls in this window make the retained native session ambiguous.
+ const sibling=store.db.prepare(`SELECT 1 FROM records WHERE kind='chat-result-review' AND id<>?
+   AND json_extract(body,'$.triggerId')=? LIMIT 1`).get(review.id,review.triggerId)
+ if(sibling)return
+ const calls=store.db.prepare(`SELECT id FROM records WHERE kind='chat-call' AND json_extract(body,'$.kind')='router'
+   AND json_extract(body,'$.triggerId')=? AND json_extract(body,'$.startedAt') BETWEEN ? AND ? LIMIT 2`).all(review.triggerId,event.observedAt,errorAt)
+ const native=store.get<{contextId?:string;triggerId?:string;activity?:string}>('model-session',session.threadId)
+ if(calls.length!==1||!native?.activity||native.activity!==calls[0]!.id||native.contextId!==manifest.id||native.triggerId!==review.triggerId)return
+ const call=store.get<ExecutionCall>('chat-call',native.activity)
+ if(call?.state!=='completed'||!call.endedAt||call.endedAt>errorAt||call.startedAt<manifest.at||
+   host.memory.cleanup.blocked('chat-call',call.id,call)||!reviewFactsReplaced(host,review,discussion,manifest))return
  store.enqueue(retryId,'router',{discussion,triggerId:review.triggerId,messageId:review.id,freshReview:true})
 }
 

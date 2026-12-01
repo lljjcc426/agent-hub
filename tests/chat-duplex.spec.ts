@@ -1485,9 +1485,10 @@ it.each(['before waiting','during background','two clarifications','after natura
   }
 })
 
-it.each(['live','additional check','replacement twice','permission changed','history deleted','restart','cancelled on restart'] as const)(
+it.each(['live','additional check','replacement twice','permission changed','history deleted','restart','cancelled on restart','ambiguous review','ambiguous Router call'] as const)(
  'rebuilds one scoped result review after a private memory replacement (%s)',async scenario=>{
   const workerGate=gate(),reviewGate=gate()
+  const restart=['restart','cancelled on restart','ambiguous review','ambiguous Router call'].includes(scenario)
   let workers=0,reviews=0
   const f=fixture(async r=>{
     if(r.role==='worker'){
@@ -1514,7 +1515,7 @@ it.each(['live','additional check','replacement twice','permission changed','his
   },true)
   let h=f.h
   const {runId}=f.send('Check the local result')
-  const context=()=>h.scopes.context(h.store.triggers.get(runId)!,f.c.discussion)!
+  const context=()=>h.scopes.context(h.store.triggers.get(runId)!,h.store.get<{discussion:string}>('chat-conversation',f.c.id)!.discussion)!
   let ref:{id:string;revision:number}
   function replace(content:string){
     const c=context()
@@ -1543,24 +1544,32 @@ it.each(['live','additional check','replacement twice','permission changed','his
       const entry=h.memory.ingest(c)
       h.store.put('memory-evidence',entry.id,{...entry,revoked:true,version:entry.version+1})
     }
-    if(scenario==='restart'||scenario==='cancelled on restart'){
+    if(restart){
       // Reproduce the previous release's job ledger. All other records come from the real Router/Worker path.
       const enqueue=h.store.enqueue.bind(h.store)
       vi.spyOn(h.store,'enqueue').mockImplementation((id,kind,payload)=>{if(id===retryId)throw Error('Memory audience changed');enqueue(id,kind,payload)})
     }
   }finally{workerGate.release();reviewGate.release()}
   const primary='router:result:'+id
-  if(scenario==='permission changed'||scenario==='history deleted'||scenario==='restart'||scenario==='cancelled on restart'){
+  if(scenario==='permission changed'||scenario==='history deleted'||restart){
     await settle(h,()=>h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(primary)?.state==='failed'||
       !!h.store.get('router-read',id))
     expect(h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(retryId)).toBeUndefined()
     expect(h.store.get<ChatResultReview>('chat-result-review',id)?.decision).toBeUndefined()
     if(scenario==='permission changed'||scenario==='history deleted')return
     if(scenario==='cancelled on restart')h.store.put('chat-run',runId,{...h.store.get<any>('chat-run',runId),cancelRequested:true})
+    if(scenario==='ambiguous review'){
+      const sibling='chat-result-review:other-worker'
+      h.store.put('chat-result-review',sibling,{...h.store.get<ChatResultReview>('chat-result-review',id),id:sibling,ticketId:'another-ticket'})
+    }
+    if(scenario==='ambiguous Router call'){
+      const last=h.store.list<any>('chat-call').filter(c=>c.kind==='router'&&c.triggerId===runId).sort((a,b)=>b.startedAt-a.startedAt)[0]
+      h.store.put('chat-call','other-model-activation',{...last,id:'other-model-activation'})
+    }
     hosts.splice(hosts.indexOf(h),1)
     await h.close()
     h=new Runtime(f.config,{model:f.model});hosts.push(h)
-    if(scenario==='cancelled on restart'){
+    if(scenario!=='restart'){
       expect(h.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(retryId)).toBeUndefined()
       return
     }

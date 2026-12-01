@@ -43,7 +43,26 @@ export function withCodeMode(request: ModelRequest, maxToolCalls = request.optio
   }}
 }
 
-async function runCell(source:string, tools:ToolSpec[], invoke:Invoke, parent:string, request:ModelRequest):Promise<ToolResult> {
+type CellContext = Partial<Pick<ModelRequest,'role'|'signal'|'contextBudget'|'retainToolResult'>>
+interface FlowCodeOptions {
+  source:string; inputs:unknown; tools:ToolSpec[]; invoke:Invoke; signal?:AbortSignal
+  timeoutMs:number; maxToolCalls:number; maxOutputBytes:number; callId?:string
+}
+export async function runFlowCodeNode(options:FlowCodeOptions){
+  const receipts:{callId:string;name:string;args:unknown;resultSummary:string;durationMs:number}[]=[]
+  const invoke:Invoke=async(name,args,id)=>{
+    const start=performance.now()
+    const result=await options.invoke(name,args,id)
+    receipts.push({callId:id,name,args,resultSummary:result.success?'returned':'failed',durationMs:performance.now()-start})
+    return result
+  }
+  const result=await runCell(options.source,options.tools,invoke,options.callId??'flow',options,options)
+  const content=result.contentItems[0]
+  if(!content || content.type!=='inputText' || typeof content.text!=='string')throw Error('Missing flow code output')
+  if(!result.success)throw Error(content.text)
+  return {output:JSON.parse(content.text) as unknown,receipts}
+}
+async function runCell(source:string, tools:ToolSpec[], invoke:Invoke, parent:string, request:CellContext, flow?:FlowCodeOptions):Promise<ToolResult> {
   const allowed=new Map(tools.map(tool=>[tool.name,ajv.compile(tool.inputSchema)]))
   const wasm=await getQuickJS()
   request.signal?.throwIfAborted()
@@ -53,18 +72,19 @@ async function runCell(source:string, tools:ToolSpec[], invoke:Invoke, parent:st
   const vm=runtime.newContext(),dispatch=new ToolDispatch()
   const promises:QuickJSDeferredPromise[]=[]
   const running:Promise<void>[]=[]
-  const outputLimit=Math.min(maxOutput,request.contextBudget?.toolReserveBytes??maxOutput)
-  const deadline=performance.now()+maxWallMs
+  const outputLimit=Math.min(maxOutput,flow?.maxOutputBytes??request.contextBudget?.toolReserveBytes??maxOutput)
+  const wallMs=Math.min(maxWallMs,flow?.timeoutMs??maxWallMs)
+  const deadline=performance.now()+wallMs
   let until=deadline,open=true,count=0,outstanding=0
   let wake:(()=>void)|undefined
   const notify=()=>{wake?.();wake=undefined}
   const stop=()=>{open=false;notify()}
-  const timer=setTimeout(stop,maxWallMs)
+  const timer=setTimeout(stop,wallMs)
   request.signal?.addEventListener('abort',stop,{once:true})
   runtime.setInterruptHandler(()=>!open||performance.now()>=until)
   const wrap=(value:ToolResult)=>vm.newString(JSON.stringify(value))
   const call=vm.newFunction('invokeTool',(nameHandle:QuickJSHandle,argsHandle:QuickJSHandle)=>{
-    if(!open||request.signal?.aborted||count>=maxCellCalls)return wrap(message('Code Mode tool-call limit reached',false))
+    if(!open||request.signal?.aborted||count>=Math.min(flow?.maxToolCalls??maxCellCalls,maxCellCalls))return wrap(message('Code Mode tool-call limit reached',false))
     if(vm.typeof(nameHandle)!=='string'||vm.typeof(argsHandle)!=='string')return wrap(message('Tool name and JSON arguments required',false))
     const name=vm.getString(nameHandle),encoded=vm.getString(argsHandle)
     const validate=allowed.get(name)
@@ -108,10 +128,11 @@ async function runCell(source:string, tools:ToolSpec[], invoke:Invoke, parent:st
     'const tools=Object.create(null);',
     'const names='+JSON.stringify([...allowed.keys()])+';',
     'for(const name of names) tools[name]=async(args={})=>JSON.parse(await invoke(name,JSON.stringify(args)));',
-    'for(const name of names) if(!Object.hasOwn(tools,"roppo_"+name)) Object.defineProperty(tools,"roppo_"+name,{value:tools[name]});',
+    flow?'const inputs=Object.freeze(JSON.parse('+JSON.stringify(JSON.stringify(flow.inputs))+'));':
+      'for(const name of names) if(!Object.hasOwn(tools,"roppo_"+name)) Object.defineProperty(tools,"roppo_"+name,{value:tools[name]});',
     'Object.freeze(tools);',
     'const result=await (async()=>{',source,'})();',
-    'return JSON.stringify(result ?? null);',
+    flow?'return JSON.stringify(result);':'return JSON.stringify(result ?? null);',
     '})(globalThis.__roppoInvoke)',
   ].join('\n')
   try{

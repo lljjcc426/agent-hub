@@ -193,6 +193,7 @@ export class FlowEngine {
             const write=spec.mode==='write'||!permission.readOnly
             if(write && options.mode==='shadow'){
               if(!fixture || fixture.toolName!==name || fixture.requestDigest!==requestDigest || stableDigest(fixture.args)!==stableDigest(args))throw Error('Shadow write mismatch: '+b.id)
+              store.put('flow-command',callId,{runId,nodeId:b.id,toolName:name,state:'confirmed',shadow:true,requestDigest,output:fixture.mockResult})
               return fixture.mockResult
             }
             if(write||spec.highRisk)requireApproval(callId+':approval',name)

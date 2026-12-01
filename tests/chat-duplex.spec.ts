@@ -1203,3 +1203,53 @@ it('binds a manual write approval to its actual shell job in independent goal ev
  f.h.store.put('work-request',[job.ticketId,job.assignmentId,'root',action.id].join(':'),'different-job')
  expect(evidence()).toBeUndefined()
 })
+
+it.each([
+ {name:'acknowledged notice while a 45-second job is running',ack:true,wait:45_000,received:true},
+ {name:'transport success without a history acknowledgment',ack:false,wait:12_001,received:false},
+ {name:'acknowledged notice after the maximum job wait',ack:true,wait:120_001,received:false},
+ {name:'acknowledged notice near the original turn deadline',ack:true,wait:10_001,received:false,turnAge:20_000},
+])('limits private clarification claims for $name',async({ack,wait,received,turnAge})=>{
+ const work=gate()
+ let worker:ModelRequest|undefined,resource='',acknowledge:(()=>void)|undefined,ticketId=''
+ const f=fixture(async request=>{
+  if(request.role==='worker'){
+   request.onActive?.({interrupt:async()=>{},steer:async(value,onRead)=>{resource=JSON.parse(value).resource;acknowledge=onRead}})
+   worker=request
+   await work.wait
+   return {state:'waiting',summary:'Checked',reply:'',question:null,handbacks:[]}
+  }
+  if(JSON.parse(request.input).trigger?.text==='Check the original file'){
+   const result=await request.onTool!('worker_manage',{action:'assign',id:'research',text:'Check the original file',requestId:'write',revision:0},'assign')
+   ticketId=JSON.parse(result.contentItems[0]!.text!).ticketId
+  }
+  return {reply:'Recorded.'}
+ },true)
+ if(turnAge)f.h.config.turnTimeoutMs=30_000
+ const original=f.send('Check the original file')
+ try{
+  await settle(f.h,()=>!!worker&&!!f.h.store.get('router-result','router:'+original.runId))
+  const input=f.send('Use the Friday wording in that file'),trigger=f.h.store.triggers.get(input.runId)!
+  const discussion=f.h.store.get<any>('chat-conversation',f.c.id).discussion,attempt=f.h.store.list<any>('async-worker-attempt')[0]!
+  vi.useFakeTimers({toFake:['Date','setTimeout','clearTimeout']})
+  if(turnAge)vi.setSystemTime(attempt.startedAt+turnAge)
+  const result=f.h.manager.call({action:'send',ticketId,text:trigger.text,requestId:'clarify',revision:0},
+   {trigger,discussion,singleChatInput:true,scoped:f.h.scopes.context(trigger,discussion)})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(resource).toMatch(/^chat-clarification\//)
+  expect(f.h.store.get<any>('chat-run',input.runId).workerReceipt.submittedAt).toBeDefined()
+  if(ack)acknowledge!()
+  await vi.advanceTimersByTimeAsync(Math.floor(wait/2))
+  // Duplicate history receipts must not restart the acknowledged window.
+  if(ack)acknowledge!()
+  await vi.advanceTimersByTimeAsync(wait-Math.floor(wait/2))
+  if(!received){
+   expect(await result).toMatchObject({status:'worker_input_missed'})
+   acknowledge!()
+  }
+  const read=await worker!.onTool!('superagent_read',{resource},'claim')
+  expect(read.success).toBe(received)
+  expect(read.contentItems[0]!.text!.includes(trigger.text)).toBe(received)
+  expect((await result).status).toBe(received?'worker_input_read':'worker_input_missed')
+ }finally{vi.useRealTimers();work.release()}
+})

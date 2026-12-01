@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto'
+import {maxJobWaitMs} from './execution-limits.ts'
 import {previewText} from './working-context.ts'
 import {isCurrent,type WorkerAttempt,type WorkerEventReceipt} from './async-worker-inbox.ts'
 import type {ChatConversation,ChatMessage,ChatRun} from './chat.ts'
@@ -25,7 +26,7 @@ export const missedChatWorkerInput={status:'worker_input_missed',next:'The selec
 const received=(ticketId:string)=>({status:'worker_input_read',ticketId,next:'The active Worker retrieved the clarification. Actual use is reported separately in its result.'} as const)
 
 export class ChatWorkerSteering {
-  private claims=new Map<string,{attemptId:string;ticketId:string;read:()=>{inputId:string;text:string}|undefined}>()
+  private claims=new Map<string,{attemptId:string;ticketId:string;revalidate:()=>void;read:()=>{inputId:string;text:string}|undefined}>()
   private turns=new Map<string,Turn>()
   private pending=new Map<string,Promise<typeof missedChatWorkerInput|ReturnType<typeof received>>>()
   constructor(private host:Runtime){}
@@ -43,6 +44,10 @@ export class ChatWorkerSteering {
     const claim=this.claims.get(resource)
     if(!claim||!attempt||claim.attemptId!==attempt.id||claim.ticketId!==attempt.ticketId)return
     return claim.read()
+  }
+
+  revalidatePending(){
+    for(const claim of this.claims.values())claim.revalidate()
   }
 
   private authorized(run:ChatRun,turn:Turn){
@@ -144,18 +149,21 @@ export class ChatWorkerSteering {
       store.put('chat-run',run.id,{...run,workerReceipt:{...target,state:'missed'} satisfies ChatWorkerReceipt})
       return missedChatWorkerInput
     }
-    store.put('chat-run',run.id,{...run,workerReceipt:{...target,state:'offered',offeredAt:Date.now()} satisfies ChatWorkerReceipt})
+    const offeredAt=Date.now(),turnEndsAt=turn.attempt.startedAt+host.config.turnTimeoutMs
+    store.put('chat-run',run.id,{...run,workerReceipt:{...target,state:'offered',offeredAt} satisfies ChatWorkerReceipt})
     const resource='chat-clarification/'+randomUUID()
-    // The notice carries no user text. An unclaimed reference can safely expire even if a provider replays it later.
-    const deadline=AbortSignal.timeout(Math.min(12_000,host.config.turnTimeoutMs))
-    const stopped=AbortSignal.any([turn.closed,deadline])
+    // Submission does not prove the notice reached the Worker. A confirmed notice can wait
+    // for a running job to return control to the model, within the original turn budget.
+    let deadlineAt=Math.min(offeredAt+12_000,turnEndsAt)
     const result=new Promise<typeof missedChatWorkerInput|ReturnType<typeof received>>(resolve=>{
+      const expired=()=>turn.closed.aborted||Date.now()>=deadlineAt
       const finish=(read:boolean)=>{
         if(!this.claims.delete(resource))return
-        stopped.removeEventListener('abort',miss)
+        clearTimeout(timer)
+        turn.closed.removeEventListener('abort',miss)
         this.pending.delete(run.id)
         try{
-          const input=this.finishDelivery(run.id,turn,read&&!stopped.aborted)
+          const input=this.finishDelivery(run.id,turn,read&&!expired())
           resolve(input?received(target.ticketId):missedChatWorkerInput)
           return input
         }catch{
@@ -164,16 +172,32 @@ export class ChatWorkerSteering {
         }
       }
       const miss=()=>{finish(false)}
-      this.claims.set(resource,{attemptId:target.attemptId,ticketId:target.ticketId,read:()=>finish(true)})
-      stopped.addEventListener('abort',miss,{once:true})
+      const arm=()=>setTimeout(miss,Math.max(0,deadlineAt-Date.now())).unref()
+      let timer=arm()
+      const revalidate=()=>{
+        const latest=store.get<ChatRun>('chat-run',run.id)
+        if(expired()||!latest||this.turns.get(target.ticketId)!==turn||!this.authorized(latest,turn))miss()
+      }
+      this.claims.set(resource,{attemptId:target.attemptId,ticketId:target.ticketId,revalidate,read:()=>finish(true)})
+      turn.closed.addEventListener('abort',miss,{once:true})
       const markNotice=(key:'submittedAt'|'noticeReadAt')=>{
         const latest=store.get<ChatRun>('chat-run',run.id),receipt=latest?.workerReceipt
-        if(receipt?.attemptId===target.attemptId&&receipt.state!=='missed')
-          store.put('chat-run',run.id,{...latest,workerReceipt:{...receipt,[key]:Date.now()}})
+        if(receipt?.attemptId!==target.attemptId||receipt.state==='missed'||receipt[key]!==undefined)return
+        const now=Date.now()
+        if(receipt.state==='offered'){
+          revalidate()
+          if(!this.claims.has(resource))return
+          if(key==='noticeReadAt'){
+            clearTimeout(timer)
+            deadlineAt=Math.min(now+maxJobWaitMs,turnEndsAt)
+            timer=arm()
+          }
+        }
+        store.put('chat-run',run.id,{...latest,workerReceipt:{...receipt,[key]:now}})
       }
       void Promise.resolve().then(()=>{
-        const latest=store.get<ChatRun>('chat-run',run.id)
-        if(stopped.aborted||!latest||this.turns.get(target.ticketId)!==turn||!this.authorized(latest,turn)){miss();return}
+        revalidate()
+        if(!this.claims.has(resource))return
         return turn.control.steer(JSON.stringify({kind:'chat_task_clarification',resource,
           instruction:'Call superagent_read with this resource now to claim the current user clarification. Apply it only within your mandate. List its returned inputId in appliedChatInputs only if your work actually used it.'}),()=>markNotice('noticeReadAt'))
           .then(()=>markNotice('submittedAt'))

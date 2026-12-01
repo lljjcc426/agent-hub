@@ -1261,6 +1261,7 @@ export class Runtime {
       this.engine.evaluateDue()
       if(!this.paused)this.chat.flushReactions()
       reconsiderRouterFollowups(this)
+      this.chatSteering.revalidatePending()
       for(const id of this.liveInputs.keys())void this.deliverLiveInputs(id)
       const interactive=(job:Job)=>schedulerInteractiveJob(this.store,job)
       const priority=(job:Job)=>schedulerUserChatTurn(this.store,job)?2:interactive(job)?1:0

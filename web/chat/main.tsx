@@ -107,7 +107,7 @@ import {chatPersonalizationCopy} from './personalization-copy.ts';
 
 import {useHandoffPlayer,type HandoffCursor} from './use-handoff.ts';
 import {ChatCompanion} from "./companion.tsx";
-import {companionStatus,pendingWaitLabel} from "./companion-state.ts";
+import {companionOffer,companionStatus,pendingWaitLabel} from "./companion-state.ts";
 import {InteractionProvider,MessageActions,MessageTimestamp,Reactions,QuotePreview,QuotedMessage,type DraftQuote} from './message-interactions.tsx';
 import {useChatMotion} from './chat-motion.ts';
 import type {ChatQuote,ChatQuoteView} from '../../src/chat-interactions.ts';
@@ -1102,7 +1102,9 @@ function Chat(p: ChatProps) {
   const outstanding=outgoing.find(m=>m.stage!=='accepted');
   const sending=!!outstanding;
   const accepted=outgoing.findLast(m=>m.stage==='accepted')?.id;
-  const handoff=useHandoffPlayer(p.handoffCursor,id,snapshot,!configuring&&!around,participantFilter);
+  const offer=snapshot&&snapshot.conversation.id===id&&connected&&!loading&&!sending&&!readonly&&!around&&!configuring
+    ?companionOffer(snapshot):undefined;
+  const handoff=useHandoffPlayer(p.handoffCursor,id,snapshot,!configuring&&!around&&!offer,participantFilter);
   const companionActor=handoff.event?.to??handoff.holder??selected;
   const companionWorker=companionActor.kind==="worker"?companionActor.id:undefined;
   const viewKey=JSON.stringify([id,participantFilter,around]),viewRef=useRef(viewKey);viewRef.current=viewKey;
@@ -1648,7 +1650,7 @@ function Chat(p: ChatProps) {
         planning,
         confirmPlan:async messageId=>{try{await api('/conversations/'+id+'/planning',{action:'confirm',messageId});motion.latest()}finally{await refresh()}},
         revisePlan:()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus(),
-        decide:async(messageId,answer)=>{try{await api('/conversations/'+id+'/decisions',{messageId,answer,locale:navigator.language||lang,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});if(matchMedia('(max-width:600px)').matches)closeTray()}finally{await refresh()}},
+        decide:async(messageId,answer)=>{try{await api('/conversations/'+id+'/decisions',{messageId,answer,locale:navigator.language||lang,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});if(trayVisible&&matchMedia('(max-width:600px)').matches)closeTray()}finally{await refresh()}},
         answerWorker:body=>api('/conversations/'+id+'/decisions',body),refresh,
         readDraft:(messageId)=>api('/conversations/'+id+'/file-reviews?message='+encodeURIComponent(messageId)),
         reviewFile:async(messageId,state)=>{try{await api('/conversations/'+id+'/file-reviews',{messageId,state});closeTray()}finally{await refresh()}},
@@ -1743,7 +1745,9 @@ function Chat(p: ChatProps) {
                   {display === "agents" && <ChatMemberPicker L={L} participants={participants} selected={selected.id} select={readAgent}/>}
                 </div>
                 <ChatCompanion visible={!configuring} actor={companionActor} event={handoff.event} onFinish={handoff.finish}
-                  status={companionStatus(snapshot,L,{participantId:companionWorker,connected,loading:loading&&!localMessages.length})} L={L}
+                  status={companionStatus(snapshot,L,{participantId:companionWorker,connected,sending,loading:loading&&!localMessages.length})} L={L}
+                  offer={offer} openFile={item=>setFile(deliveryFile(item))}
+                  dropDisabled={readonly||!!around||!connected||loading||loadingAttachments||sending||!ready?.ready||!!snapshot?.conversation.archived}
                   panelOpen={panel} onOpen={()=>showPanel(!panel)}/>
                 <div className="chat-float chat-float-end">
                   <button ref={trayButton} type="button" className={'icon-button pending-trigger'+(trayVisible?' selected':'')}

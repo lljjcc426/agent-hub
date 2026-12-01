@@ -8,7 +8,8 @@ import {configSchema} from '../src/config.ts'
 import {serve} from '../src/server.ts'
 import type {ModelRequest} from '../src/model.ts'
 const mode=process.argv[2],schedule=mode==='schedule-native'||mode==='schedule-fixture'
-const native=mode==='native'||mode==='schedule-native',workflow=mode==='workflow'
+const exchange=mode==='exchange'
+const native=mode==='native'||mode==='schedule-native',workflow=mode==='workflow'||exchange
 const root=resolve(process.argv[3]??('.local/chat-'+(native?'native':'fixture')+'-20261107'))
 mkdirSync(join(root,'workspace'),{recursive:true})
 const config=configSchema.parse({stateDir:join(root,'state'),port:Number(process.env.ROPPO_CHAT_PORT??0),work:{sandboxDriver:'disabled',network:false},turnTimeoutMs:180000,
@@ -28,8 +29,8 @@ const model={
     if(!assigned.success)throw Error('Could not assign the file task')
     return {threadId,turnId,text:JSON.stringify({reply:''})}
   }
-  const deliverFile=async(args:{name:string;content:string;requireApproval?:boolean;pendingNotice?:string},summary:string)=>{
-    const delivered=await r.onTool!('chat_deliver_file',args,'file')
+  const deliverFile=async(args:{name:string;content:string;requireApproval?:boolean;pendingNotice?:string},summary:string,callId='file')=>{
+    const delivered=await r.onTool!('chat_deliver_file',args,callId)
     if(!delivered.success)throw Error('File delivery failed')
     return {threadId,turnId,text:JSON.stringify({state:'ready',summary,reply:args.requireApproval?'':summary,question:null,askedBy:null,handbacks:[]})}
   }
@@ -49,6 +50,12 @@ const model={
   }
   if(workflow){
     if(r.role==='worker'){
+      const time=exchange&&r.input.match(/将活动通知定稿为 (\d{2}:\d{2})/)
+      if(time)return deliverFile({name:'活动通知.md',content:'# 活动通知\n\n活动于 '+time[1]+' 开始，请提前十分钟到场。\n'},'活动通知.md 已定稿。')
+      if(exchange&&r.input.includes('交付签到表和座位表')){
+        await deliverFile({name:'签到表.md',content:'# 签到表\n姓名'},'签到表完成。','attendance-file')
+        return deliverFile({name:'座位表.md',content:'# 座位表\n第一排'},'两份表格已定稿。')
+      }
       if(r.input.includes('Check the approved report')){
         r.onUsage?.({id:'measured',inputTokens:512,contextWindowTokens:4096})
         return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Approved report evidence',reply:'Approved report evidence',question:null,askedBy:null,handbacks:[]})}
@@ -85,7 +92,24 @@ const model={
     r.onUsage?.({id:'preflight',inputTokens:3000})
     r.onUsage?.({id:'latest',inputTokens:137,contextWindowTokens:8192})
     if(data.fileReviewReceipt)return {threadId,turnId,text:JSON.stringify({reply:''})}
-    if(data.kind!=='user_message')return reply(r.input.includes('Checklist drafted.')?'Checklist ready.':'The Worker verified the layout.')
+    if(data.kind!=='user_message'){
+      if(exchange)return reply('文件已定稿。')
+      return reply(r.input.includes('Checklist drafted.')?'Checklist ready.':'The Worker verified the layout.')
+    }
+    const notice=exchange&&data.trigger?.meta?.attachments?.find((file:{name:string})=>file.name==='活动通知草稿.md')
+    if(notice){
+      const read=await r.onTool!('router_read',{resource:notice.id},'read-notice')
+      if(!read.success)throw Error('Could not read the notice draft')
+      const draft=String(JSON.parse(read.contentItems[0]!.text!).text)
+      const times=[...new Set(draft.match(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/g))]
+      if(times.length!==2)throw Error('The notice fixture expects two different times')
+      const asked=await r.onTool!('chat_request_decision',{question:'通知里写了 '+times.join(' 和 ')+'，活动几点开始？',
+        options:times.map(label=>({label}))},'confirm-time')
+      if(!asked.success)throw Error('Could not ask for the start time')
+      return {threadId,turnId,text:JSON.stringify({reply:''})}
+    }
+    if(exchange&&/^\d{2}:\d{2}$/.test(text))return assignFile('将活动通知定稿为 '+text)
+    if(exchange&&text==='交付签到表和座位表')return assignFile(text)
     if(text==='Draft a checklist; pick the layout.'){
       await r.onTool!('chat_request_decision',{question:'Checklist layout?',options:[{label:'List'},{label:'Table'}],defaultOption:'List'},'layout')
       return assignFile('Write the checklist as a list')
@@ -121,7 +145,7 @@ const model={
   }
   return reply('The team has returned its findings.\n\n## Recommended next steps\n\n1. Start with individual users.\n2. Make the first Router conversation easy to begin.\n3. Keep Worker progress visible and results easy to review.')
 }}
-const runtime=new Runtime(config,native?{}:{model:desktopChatFixture(model,'I’ll check the requested task and its inputs.')}),host=await serve(runtime)
+const runtime=new Runtime(config,native?{}:{model:desktopChatFixture(model,exchange?'我先核对这次要用的资料。':'I’ll check the requested task and its inputs.')}),host=await serve(runtime)
 if(schedule&&!runtime.scopes.enabled())runtime.scopes.command({action:'scope.put',operationId:'acceptance-scope',expectedRevision:0,
   scope:{id:'local',tenantId:'local',name:'Acceptance',managers:[JSON.stringify(['local','operator'])],sourceIds:['local'],workerIds:['research'],backendIds:['codex']}})
 runtime.start()

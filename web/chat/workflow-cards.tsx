@@ -492,6 +492,17 @@ function HistoryList({read,select,version}:{read:ReadHistory;select:(id:string)=
   </>
 }
 
+export function PendingWorkflowCard({card}:{card:Snapshot['pendingCards'][number]}){
+  const flow=useContext(Flow)!
+  switch(card.kind){
+    case 'choice': return <RouterDecision id={card.id} decision={card.decision}/>
+    case 'file': return <FileReviewCard id={card.id} name={card.name} review={card.review}/>
+    case 'approval': return <NativeCard request={card.request}/>
+    case 'question': return <WorkerQuestion key={card.question.version} item={card.question} L={flow.L}
+      readonly={flow.readonly} send={flow.answerWorker} refresh={flow.refresh}/>
+  }
+}
+
 // Owner actions remain available in the tray even when viewing a read-only Worker transcript.
 export function PendingTray({cards,loading,selectedId,close,read,clearSelection}:{
   selectedId?:string;cards:Snapshot['pendingCards'];loading:boolean;close:()=>void
@@ -517,12 +528,7 @@ export function PendingTray({cards,loading,selectedId,close,read,clearSelection}
   return <Flow.Provider value={{...flow,readonly:false}}>
     <PendingRequests L={L} loading={loading} selectedId={selectedId} close={close}
       heading={historyVisible?L('Approval history','审批记录'):undefined} navigation={archiveButton}
-      items={historyVisible?[]:cards.map(card=>({id:card.id,content:
-        card.kind==='choice'?<RouterDecision id={card.id} decision={card.decision}/>:
-        card.kind==='file'?<FileReviewCard id={card.id} name={card.name} review={card.review}/>:
-        card.kind==='approval'?<NativeCard request={card.request}/>:
-        <WorkerQuestion key={card.question.version} item={card.question} L={L} readonly={false} send={flow.answerWorker} refresh={flow.refresh}/>,
-      }))}>
+      items={historyVisible?[]:cards.map(card=>({id:card.id,content:<PendingWorkflowCard card={card}/>}))}>
       {historyVisible ? <>
         {history && <div hidden={!!recordId} className="history-page">
           <HistoryList read={read} select={setOpened} version={cards.map(card=>card.id).join(' ')}/>

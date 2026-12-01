@@ -1,11 +1,51 @@
 import {describe,expect,it} from 'vitest';
-import {companionStatus,pendingWaitLabel} from '../web/chat/companion-state.ts';
+import {companionOffer,companionStatus,pendingWaitLabel} from '../web/chat/companion-state.ts';
 import type {ChatSessions} from '../src/chat.ts';
 type Snapshot=ReturnType<ChatSessions['view']>;
 const L=(_en:string,zh:string)=>zh;
 const base=()=>({run:{id:'current',state:'running',createdAt:1},workers:[],calls:[],browsers:[]} as unknown as Snapshot);
 const options={connected:true};
 const call=(changes:Record<string,unknown>={})=>({id:'model',kind:'router',name:'router',conversationId:'chat',runId:'current',startedAt:10,state:'running',...changes}) as Snapshot['calls'][number];
+
+describe('objects offered by the Chat companion',()=>{
+ const view=():Snapshot=>({...base(),conversation:{id:'chat'} as Snapshot['conversation'],messages:[],pendingCards:[],deliveries:[]})
+ const file=(id:string,runId='current',conversationId='chat')=>({id,runId,conversationId,name:id+'.md'} as Snapshot['deliveries'][number])
+ const choice=(runId:string,defaultOption?:string)=>({id:'when',kind:'choice',runId,decision:{question:'When?',defaultOption}} as Snapshot['pendingCards'][number])
+ it('can open an actual question even when its source has scrolled out of the transcript page',()=>{
+   const s=view()
+   s.pendingCards=[choice('earlier'),choice('current','3pm')]
+   expect(companionOffer(s)).toBeUndefined()
+   const pending=choice('current')
+   s.pendingCards.push(pending)
+   expect(companionOffer(s)).toMatchObject({kind:'question',card:pending,title:'When?'})
+   s.pendingCards=[];expect(companionOffer(s)).toBeUndefined()
+ })
+ it('follows only the exact resumed Worker ticket',()=>{
+   const s=view()
+   s.pendingCards=[{id:'time',kind:'question',question:{question:'Start time?',runId:'old',ticketId:'ticket'}}] as Snapshot['pendingCards']
+   expect(companionOffer(s)).toBeUndefined()
+   s.run!.questionTicketIds=['ticket']
+   expect(companionOffer(s)).toMatchObject({kind:'question',title:'Start time?'})
+   s.run!.state='cancelled';expect(companionOffer(s)).toBeUndefined()
+ })
+ it('distinguishes native questions from approvals and file reviews',()=>{
+   const s=view();s.run!.state='completed';s.deliveries=[file('published')]
+   s.pendingCards=[{id:'permission',kind:'approval',request:{method:'item/commandExecution/requestApproval',runId:'current'}},
+     {id:'review',kind:'file',runId:'current'}] as Snapshot['pendingCards']
+   expect(companionOffer(s)).toBeUndefined()
+   s.pendingCards.push({id:'input',kind:'approval',request:{method:'item/tool/requestUserInput',runId:'current',questions:[{question:'Which layout?'}]}} as Snapshot['pendingCards'][number])
+   expect(companionOffer(s)).toMatchObject({kind:'question',title:'Which layout?'})
+ })
+ it('offers every published file of the completed run in this conversation, and drops stale offers',()=>{
+   const s=view(),one=file('one'),two=file('two')
+   s.deliveries=[one,file('older','old'),file('elsewhere','current','another'),two]
+   expect(companionOffer(s)).toBeUndefined()
+   s.run!.state='completed';expect(companionOffer(s)).toEqual({kind:'files',files:[one,two]})
+   s.reply={id:'followup',runId:'old',state:'running'};expect(companionOffer(s)).toBeUndefined();s.reply=null
+   s.run!.id='next';expect(companionOffer(s)).toBeUndefined()
+   s.run!.id='current';s.conversation.archived=true;expect(companionOffer(s)).toBeUndefined()
+ })
+})
 
 describe('Chat companion reflects current execution',()=>{
  it('keeps the exact resumed ticket question on the current goal without borrowing unrelated pending requests',()=>{

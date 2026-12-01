@@ -105,8 +105,8 @@ interface Message {
 }
 export type {Conversation as ChatConversation, Message as ChatMessage, ChatRun}
 type PendingCard =
-  | {kind:'choice';id:string;createdAt:number;decision:ChatDecision}
-  | {kind:'file';id:string;createdAt:number;name:string;review:FileReview}
+  | {kind:'choice';id:string;runId:string;createdAt:number;decision:ChatDecision}
+  | {kind:'file';id:string;runId:string;createdAt:number;name:string;review:FileReview}
   | {kind:'approval';id:string;messageId:string;createdAt:number;request:ReturnType<typeof publicApproval>|ReturnType<typeof permissionCard>}
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
@@ -1845,7 +1845,7 @@ export class ChatSessions {
       }else{
         try{this.host.routerIngress.authority(m.runId,c.discussion)}catch{continue}
       }
-      const base={id:m.id,createdAt:m.createdAt}
+      const base={id:m.id,runId:m.runId,createdAt:m.createdAt}
       if(m.decision&&!m.decision.closed)cards.push({...base,kind:'choice',decision:m.decision})
       else if(m.fileReview)cards.push({...base,kind:'file',name:m.text,review:m.fileReview})
     }

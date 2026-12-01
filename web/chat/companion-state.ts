@@ -5,21 +5,49 @@ export type CompanionPhase='idle'|'thinking'|'working'|'reviewing'|'waiting'|'co
 export interface CompanionStatus {phase:CompanionPhase;label:string;runId?:string}
 type Localize=(en:string,zh:string)=>string;
 
-export function pendingWaitLabel(snapshot:Snapshot,L:Localize,participant?:string){
+function currentRequests(snapshot:Snapshot,participant?:string){
  const run=snapshot.run
- if(!run)return
+ if(!run)return []
  // A follow-up can own the goal while its open request still belongs to the
  // original Worker assignment. Match that exact ticket across turns.
  const resumedTasks=new Set([...(run.questionTicketIds??[]),...(snapshot.plans??[]).filter(plan=>plan.runId===run.id).flatMap(plan=>plan.ticketIds)])
- const items=(snapshot.pendingCards??[]).filter(card=>{
+ return (snapshot.pendingCards??[]).filter(card=>{
    if(card.kind==='approval')return (card.request.runId===run.id||resumedTasks.has(card.request.ticketId)) && (!participant||participant===card.request.workerId)
    if(card.kind==='question')return (card.question.runId===run.id||resumedTasks.has(card.question.ticketId)) && (!participant||participant===card.question.workerId)
-   return !participant && snapshot.messages.some(m=>m.id===card.id && m.runId===run.id) && (card.kind!=='choice'||!card.decision.defaultOption)
+   const origin=card.runId??snapshot.messages.find(m=>m.id===card.id)?.runId
+   return !participant && origin===run.id && (card.kind!=='choice'||!card.decision.defaultOption)
  })
+}
+
+export function pendingWaitLabel(snapshot:Snapshot,L:Localize,participant?:string){
+ const items=currentRequests(snapshot,participant)
  if(items.some(c=>c.kind==='approval'&&c.request.method!=='item/tool/requestUserInput'))return L('Awaiting your approval','等待你的审批')
  if(items.some(c=>c.kind==='file'))return L('Awaiting file review','等待你审阅文件')
  if(items.length)return L('Awaiting your answer','等待你的回答')
 }
+
+export type CompanionOffer =
+ | {kind:'question';card:Snapshot['pendingCards'][number];title:string}
+ | {kind:'files';files:Snapshot['deliveries']}
+
+export function companionOffer(snapshot:Snapshot):CompanionOffer|undefined {
+ const run=snapshot.run
+ if(!run||snapshot.conversation.archived||run.state==='cancelled'||run.state==='cancel_requested')return
+ const requests=currentRequests(snapshot)
+ for(const card of requests){
+   if(card.kind==='choice')return {kind:'question',card,title:card.decision.question}
+   if(card.kind==='question')return {kind:'question',card,title:card.question.question}
+   if(card.kind==='approval'&&card.request.method==='item/tool/requestUserInput'&&'questions' in card.request){
+     const title=card.request.questions[0]?.question
+     if(title)return {kind:'question',card,title}
+   }
+ }
+ if(requests.length||run.state!=='completed'||snapshot.reply)return
+ if(snapshot.workers.some(worker=>worker.tasks.some(task=>['queued','running','waiting','blocked'].includes(task.state))))return
+ const files=snapshot.deliveries.filter(file=>file.conversationId===snapshot.conversation.id&&file.runId===run.id)
+ if(files.length)return {kind:'files',files}
+}
+
 export function companionStatus(snapshot:Snapshot|null, L:Localize, options:{participantId?:string;connected:boolean;sending?:boolean;loading?:boolean}):CompanionStatus{
  const result=(phase:CompanionPhase,label:string):CompanionStatus=>({phase,label,runId:snapshot?.run?.id});
  if(!options.connected)return result('offline',L('Reconnecting','正在重新连接'));

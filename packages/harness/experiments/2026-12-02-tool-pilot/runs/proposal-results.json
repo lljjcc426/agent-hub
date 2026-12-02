@@ -1,0 +1,169 @@
+{
+  "node": "v26.0.0",
+  "distHash": "ec409dd43e4d03d0e5fcef68349086b47345cf0958559879b6f943b5b873038b",
+  "provider": "deterministic; zero model requests",
+  "scope": "runHarness delegate -> child file_read/file_edit -> parent apply_artifact -> trusted local workspace; SQLite in memory. One process; parent applies sequentially. External update completes before apply.",
+  "scenarios": [
+    {
+      "kind": "same-file",
+      "toolSets": {
+        "root": [
+          "apply_artifact",
+          "delegate",
+          "file_edit",
+          "file_list",
+          "file_read",
+          "read_artifact"
+        ],
+        "writer-0": [
+          "file_edit",
+          "file_read"
+        ],
+        "writer-1": [
+          "file_edit",
+          "file_read"
+        ],
+        "reviewer": [
+          "file_read"
+        ]
+      },
+      "baseReads": {
+        "writer-0": "213637127a85071dc883b8c4e02b128a09e134a49551fff1e5d51d4e3d86bba8",
+        "writer-1": "213637127a85071dc883b8c4e02b128a09e134a49551fff1e5d51d4e3d86bba8"
+      },
+      "beforeApply": {
+        "a": "base-a"
+      },
+      "reviewerRejection": {
+        "error": "Tool is not available to this task",
+        "executed": false
+      },
+      "receipts": [
+        {
+          "result": {
+            "path": "a",
+            "revision": "635cc4b6dd601c16f67b39d88a5ba983dd151b5fefcf1eef342bff70ae38c35d"
+          },
+          "disk": {
+            "a": "writer-0"
+          }
+        },
+        {
+          "result": {
+            "error": "Revision conflict. Read the current version.",
+            "executed": false
+          },
+          "disk": {
+            "a": "writer-0"
+          }
+        }
+      ],
+      "applyEvents": [
+        "tool.completed",
+        "tool.rejected"
+      ],
+      "final": {
+        "a": "writer-0"
+      }
+    },
+    {
+      "kind": "disjoint",
+      "toolSets": {
+        "root": [
+          "apply_artifact",
+          "delegate",
+          "file_edit",
+          "file_list",
+          "file_read",
+          "read_artifact"
+        ],
+        "writer-0": [
+          "file_edit",
+          "file_read"
+        ],
+        "writer-1": [
+          "file_edit",
+          "file_read"
+        ]
+      },
+      "baseReads": {
+        "writer-0": "213637127a85071dc883b8c4e02b128a09e134a49551fff1e5d51d4e3d86bba8",
+        "writer-1": "df4e503e1b03a35a83492fde99f377baf8f9d5d861e1afb2f660dff00cca103e"
+      },
+      "beforeApply": {
+        "a": "base-a",
+        "b": "base-b"
+      },
+      "receipts": [
+        {
+          "result": {
+            "path": "a",
+            "revision": "635cc4b6dd601c16f67b39d88a5ba983dd151b5fefcf1eef342bff70ae38c35d"
+          },
+          "disk": {
+            "a": "writer-0",
+            "b": "base-b"
+          }
+        },
+        {
+          "result": {
+            "path": "b",
+            "revision": "0beb760a1e27209b1db14021d4964c4c6a4a79e8e2bcdef97de860eb81e69aab"
+          },
+          "disk": {
+            "a": "writer-0",
+            "b": "writer-1"
+          }
+        }
+      ],
+      "applyEvents": [
+        "tool.completed",
+        "tool.completed"
+      ],
+      "final": {
+        "a": "writer-0",
+        "b": "writer-1"
+      }
+    },
+    {
+      "kind": "external-update",
+      "toolSets": {
+        "root": [
+          "apply_artifact",
+          "delegate",
+          "file_edit",
+          "file_list",
+          "file_read",
+          "read_artifact"
+        ],
+        "writer-0": [
+          "file_edit",
+          "file_read"
+        ]
+      },
+      "baseReads": {
+        "writer-0": "213637127a85071dc883b8c4e02b128a09e134a49551fff1e5d51d4e3d86bba8"
+      },
+      "beforeApply": {
+        "a": "base-a"
+      },
+      "receipts": [
+        {
+          "result": {
+            "error": "Revision conflict. Read the current version.",
+            "executed": false
+          },
+          "disk": {
+            "a": "external"
+          }
+        }
+      ],
+      "applyEvents": [
+        "tool.rejected"
+      ],
+      "final": {
+        "a": "external"
+      }
+    }
+  ]
+}

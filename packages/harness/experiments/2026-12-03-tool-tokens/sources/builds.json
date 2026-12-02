@@ -1,0 +1,44 @@
+{
+  "baseline": {
+    "base": "192ba3cd1bc1fd12c90150f52ffd0514b7eee539",
+    "sourceDigest": "b62b8eec4154d2a94d8be5ea38a38b683a326238e8ad70f1c25512c9e0c3b024",
+    "distDigest": "04294e1128d469f791d2445525f4ed520110055685f1fa7e971e895fc2d30fd1",
+    "lockSha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f"
+  },
+  "candidate": {
+    "base": "192ba3cd1bc1fd12c90150f52ffd0514b7eee539",
+    "sourceDigest": "2e342c948fb9168a4278bbe1ae9e6e63bc87c360beaa1918758bf86cf3501085",
+    "distDigest": "6374635bb397d6a96ec97229b18b30d03acee6579e5cde974bf367525d14a834",
+    "lockSha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f",
+    "sourceArchive": "sources/candidate.tar.gz",
+    "archiveSha256": "b2941225b5083d41f2e2a32767e56e6c63170cf0cd772b79e3b7dbb8b69b874d"
+  },
+  "release": {
+    "base": "192ba3cd1bc1fd12c90150f52ffd0514b7eee539",
+    "sourceDigest": "29574e35d2059081f7dbf39ad50fbe738ecbe28980cebab725232ad764d5fd87",
+    "distDigest": "b39bcd15f27968b10c178bbf73861c494bc344638c4d1f0b7f676ac6a2ae5d61",
+    "lockSha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f",
+    "sourceArchive": "sources/release.tar.gz",
+    "archiveSha256": "7e722f0550a685817caa079a7475609140995687d884c2fa7c60843592c14c56"
+  },
+  "final": {
+    "base": "192ba3cd1bc1fd12c90150f52ffd0514b7eee539",
+    "sourceDigest": "048c5eb97c48cdebadc6aa8589a0da07ba44b90a9e258814aea899ba1e2061e7",
+    "distDigest": "42fb732ffa8329b31713773eb6b2d522cf864bca315fe3ce9d1be63be42ce494",
+    "lockSha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f",
+    "sourceArchive": "sources/final.tar.gz",
+    "archiveSha256": "f3c3157a9f37f46a7b5b707a95b5da6d7ea4715167301a1a11fddd0d0ea7f3f3"
+  },
+  "latest": {
+    "base": "dc04dbb365c5eaa970d1ce4a7f322870c7cc4429",
+    "sourceDigest": "4b96fab8ca4956b25bd569e432de53a02637467b24f7833f6d43dfb574bab78b",
+    "distDigest": "c209fe9cae642408640f5eabe1e94b224086063dfce0aeb51f1b1533ee0f9eaf",
+    "lockSha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f"
+  },
+  "staged": {
+    "base": "a2d077ba73cfa2e1430cfbc6d34f0b0b523e24fe",
+    "sourceDigest": "ba95fc64c6ac6c9e8de7ca1ce1ad1e480f67b82879de9a54966e8a07544ddb23",
+    "distDigest": "135f616ec1fb7da6b4cc629bc24860da997db927aa75b7d386a0bc6c243bb18a",
+    "lockSha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f"
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "version": "final",
+  "delivery": "compact",
+  "build": "42fb732ffa8329b31713773eb6b2d522cf864bca315fe3ce9d1be63be42ce494",
+  "method": "First delegate and all six child steps are deterministic. All coordinator steps after delegation are real unmodified Qwen inference. Worker model usage is exactly zero in this fixture. Input and output totals include every actual model call.",
+  "attemptedQwenCalls": 1,
+  "completeMetering": true,
+  "expected": [
+    "AMD8",
+    "QFX2",
+    "LKJ7"
+  ],
+  "reportBytes": [
+    5696,
+    5696,
+    5696
+  ],
+  "correctReports": true,
+  "passed": true,
+  "run": {
+    "runId": "2e34a21c-c66d-432b-8842-5258343a1dd2",
+    "principal": "mixed",
+    "requestId": "mixed",
+    "status": "completed",
+    "output": "[\"AMD8\", \"QFX2\", \"LKJ7\"]"
+  },
+  "modelSamples": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are the release coordinator. Given the three ordered assistant reports, return the RESULT_CODE values as a JSON array of strings in their original order. Reply with the array alone."
+        },
+        {
+          "role": "user",
+          "content": "Get the three full group reports using delegation, then return their three RESULT_CODE values in order."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "delegate",
+              "name": "delegate",
+              "arguments": "{\"tasks\":[{\"files\":[\"group-0.txt\"],\"prompt\":\"Read group-0.txt and return its full report.\"},{\"files\":[\"group-1.txt\"],\"prompt\":\"Read group-1.txt and return its full report.\"},{\"files\":[\"group-2.txt\"],\"prompt\":\"Read group-2.txt and return its full report.\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "delegate",
+          "content": "[{\"taskId\":\"d6b7b9895e03c55adfa57e5d7f0207075e11df2de25309ad4a48cfa619bebb1e\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=AMD8\\ncheck 01 service 1 endpoints passed integration tests at revision 2023\\ncheck 02 service 1 endpoints passed integration tests at revision 2024\\ncheck 03 service 1 endpoints passed integration tests at revision 2025\\ncheck 04 service 1 endpoints passed integration tests at revision 2026\\ncheck 05 service 1 \",\"nextOffset\":320},{\"taskId\":\"3c0814380da1261e57b1248e86605295027ce7f347b96677b6097dfc17add296\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=QFX2\\ncheck 01 service 2 endpoints passed integration tests at revision 2023\\ncheck 02 service 2 endpoints passed integration tests at revision 2024\\ncheck 03 service 2 endpoints passed integration tests at revision 2025\\ncheck 04 service 2 endpoints passed integration tests at revision 2026\\ncheck 05 service 2 \",\"nextOffset\":320},{\"taskId\":\"b89537a9306e79516623449d908a746195801c742dd407b3d957b4395d8d43b8\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=LKJ7\\ncheck 01 service 3 endpoints passed integration tests at revision 2023\\ncheck 02 service 3 endpoints passed integration tests at revision 2024\\ncheck 03 service 3 endpoints passed integration tests at revision 2025\\ncheck 04 service 3 endpoints passed integration tests at revision 2026\\ncheck 05 service 3 \",\"nextOffset\":320}]"
+        }
+      ],
+      "reply": {
+        "text": "[\"AMD8\", \"QFX2\", \"LKJ7\"]",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 1538,
+        "outputTokens": 15,
+        "cachedInputTokens": 663,
+        "totalTokens": 1553
+      },
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate",
+        "task_result"
+      ]
+    }
+  ],
+  "totals": {
+    "input": 1538,
+    "output": 15,
+    "cached": 663
+  },
+  "excerpts": [
+    [
+      true,
+      true,
+      true
+    ]
+  ],
+  "reportCoordinates": [
+    [
+      {
+        "characters": null,
+        "nextOffset": 320
+      },
+      {
+        "characters": null,
+        "nextOffset": 320
+      },
+      {
+        "characters": null,
+        "nextOffset": 320
+      }
+    ]
+  ]
+}

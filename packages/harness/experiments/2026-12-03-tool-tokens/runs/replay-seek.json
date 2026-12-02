@@ -1,0 +1,421 @@
+{
+  "build": "handoff.js sha256 54208f30b0f8dc37d20d42dd4b5789a285d13fcd87bf18a2b7a32bedf1589dac",
+  "method": "Fixed actions and report text, live Qwen template plus GGUF tokenizer, no inference or generated tokens. Includes every role and repeated turn input.",
+  "calibration": [
+    {
+      "ours": 355,
+      "reported": 355
+    },
+    {
+      "ours": 491,
+      "reported": 491
+    }
+  ],
+  "reportBytes": 5709,
+  "results": [
+    {
+      "delivery": "inline",
+      "mode": "tail",
+      "passed": true,
+      "samples": [
+        {
+          "role": "parent",
+          "input": 688,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1909,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 5575,
+          "visibleToolReplyBytes": 17704,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 5688,
+          "visibleToolReplyBytes": 17852,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        }
+      ],
+      "input": 18483,
+      "parent": 11951,
+      "child": 6532,
+      "visibleToolReplyBytes": 53310
+    },
+    {
+      "delivery": "compact",
+      "mode": "tail",
+      "passed": true,
+      "samples": [
+        {
+          "role": "parent",
+          "input": 688,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1909,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 1482,
+          "visibleToolReplyBytes": 1549,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 2211,
+          "visibleToolReplyBytes": 3754,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 2937,
+          "visibleToolReplyBytes": 5958,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 3462,
+          "visibleToolReplyBytes": 7398,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 3575,
+          "visibleToolReplyBytes": 7546,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        }
+      ],
+      "input": 20887,
+      "parent": 14355,
+      "child": 6532,
+      "visibleToolReplyBytes": 43959
+    },
+    {
+      "delivery": "inline",
+      "mode": "tail-seek",
+      "passed": true,
+      "samples": [
+        {
+          "role": "parent",
+          "input": 688,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1909,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 5566,
+          "visibleToolReplyBytes": 17704,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 5679,
+          "visibleToolReplyBytes": 17852,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        }
+      ],
+      "input": 18465,
+      "parent": 11933,
+      "child": 6532,
+      "visibleToolReplyBytes": 53310
+    },
+    {
+      "delivery": "compact",
+      "mode": "tail-seek",
+      "passed": true,
+      "samples": [
+        {
+          "role": "parent",
+          "input": 688,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 265,
+          "visibleToolReplyBytes": 0,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1914,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "child",
+          "input": 1909,
+          "visibleToolReplyBytes": 5918,
+          "tools": [
+            "file_read"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 1493,
+          "visibleToolReplyBytes": 1549,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 1708,
+          "visibleToolReplyBytes": 1807,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        },
+        {
+          "role": "parent",
+          "input": 1821,
+          "visibleToolReplyBytes": 1955,
+          "tools": [
+            "file_list",
+            "file_read",
+            "delegate",
+            "task_result"
+          ]
+        }
+      ],
+      "input": 12242,
+      "parent": 5710,
+      "child": 6532,
+      "visibleToolReplyBytes": 23065
+    }
+  ]
+}

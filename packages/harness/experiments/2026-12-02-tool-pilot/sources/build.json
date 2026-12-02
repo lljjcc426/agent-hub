@@ -1,0 +1,12 @@
+{
+  "src": "4b3f0ae0c1c8897e0f65b151896b01193e953409a724f5cba528a75eaef63ca7",
+  "dist": "ec409dd43e4d03d0e5fcef68349086b47345cf0958559879b6f943b5b873038b",
+  "manifest_algorithm": "SHA256(concat(sorted(relative_path_utf8 + NUL + SHA256(file_bytes)_raw)))",
+  "base_commit": "e467b9d858e3513cfeb82a29085ee285b0853198",
+  "dependency_lock_sha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f",
+  "archiveSha256": "658941485721412cc2188c6cf16438eb50b7f5cbc72d220abeed8368c92158ba",
+  "retainedBuildFiles": {
+    "dist/runtime/tool-errors.d.ts": "09f27289760d940d038d76f5d5c623a248be51fb94a8d39804183e0e2275dd1f",
+    "dist/runtime/tool-errors.js": "7ce2707fe423ba8ebb0fbc8d440d2b8bbd890e53c3b5dc0b70d4a198764897b2"
+  }
+}

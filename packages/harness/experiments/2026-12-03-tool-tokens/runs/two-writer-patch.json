@@ -1,0 +1,182 @@
+{
+  "tokenizer": "qwen3-8b",
+  "method": "Two independent per-file authors. A fixed provider routes actions through the genuine delegate, file tools, proposal and parent apply paths. Raw tool result text and raw mutation argument strings measured individually by the Qwen tokenizer with add_special=false. No model inference; template overhead, all prompts, repeated history, tool schemas, non-mutation call arguments, text generation and total model usage are unmeasured.",
+  "initialFileBytes": {
+    "routing.ts": 3072,
+    "limits.ts": 3072
+  },
+  "baseline": {
+    "commit": "192ba3cd1bc1fd12c90150f52ffd0514b7eee539",
+    "distDigest": "04294e1128d469f791d2445525f4ed520110055685f1fa7e971e895fc2d30fd1",
+    "finalFiles": {
+      "routing.ts": {
+        "sha256": "bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2",
+        "bytes": 3071
+      },
+      "limits.ts": {
+        "sha256": "23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4",
+        "bytes": 3071
+      }
+    },
+    "receipts": [
+      {
+        "actor": "routing.ts",
+        "name": "file_read",
+        "content": "{\"path\":\"routing.ts\",\"revision\":\"fc0aa155ca6052a797117e042cfaa2697c080325c95f76e57096df57ed90bc95\",\"text\":\"export const ROUTE_000 = false;\\nexport const ROUTE_001 = false;\\nexport const ROUTE_002 = false;\\nexport const ROUTE_003 = false;\\nexport const ROUTE_004 = false;\\nexport const ROUTE_005 = false;\\nexport const ROUTE_006 = false;\\nexport const ROUTE_007 = false;\\nexport const ROUTE_008 = false;\\nexport const ROUTE_009 = false;\\nexport const ROUTE_010 = false;\\nexport const ROUTE_011 = false;\\nexport const ROUTE_012 = false;\\nexport const ROUTE_013 = false;\\nexport const ROUTE_014 = false;\\nexport const ROUTE_015 = false;\\nexport const ROUTE_016 = false;\\nexport const ROUTE_017 = false;\\nexport const ROUTE_018 = false;\\nexport const ROUTE_019 = false;\\nexport const ROUTE_020 = false;\\nexport const ROUTE_021 = false;\\nexport const ROUTE_022 = false;\\nexport const ROUTE_023 = false;\\nexport const ROUTE_024 = false;\\nexport const ROUTE_025 = false;\\nexport const ROUTE_026 = false;\\nexport const ROUTE_027 = false;\\nexport const ROUTE_028 = false;\\nexport const ROUTE_029 = false;\\nexport const ROUTE_030 = false;\\nexport const ROUTE_031 = false;\\nexport const ROUTE_032 = false;\\nexport const ROUTE_033 = false;\\nexport const ROUTE_034 = false;\\nexport const ROUTE_035 = false;\\nexport const ROUTE_036 = false;\\nexport const ROUTE_037 = false;\\nexport const ROUTE_038 = false;\\nexport const ROUTE_039 = false;\\nexport const ROUTE_040 = false;\\nexport const ROUTE_041 = false;\\nexport const ROUTE_042 = false;\\nexport const ROUTE_043 = false;\\nexport const ROUTE_044 = false;\\nexport const ROUTE_045 = false;\\nexport const ROUTE_046 = false;\\nexport const ROUTE_047 = false;\\nexport const ROUTE_048 = false;\\nexport const ROUTE_049 = false;\\nexport const ROUTE_050 = false;\\nexport const ROUTE_051 = false;\\nexport const ROUTE_052 = false;\\nexport const ROUTE_053 = false;\\nexport const ROUTE_054 = false;\\nexport const ROUTE_055 = false;\\nexport const ROUTE_056 = false;\\nexport const ROUTE_057 = false;\\nexport const ROUTE_058 = false;\\nexport const ROUTE_059 = false;\\nexport const ROUTE_060 = false;\\nexport const ROUTE_061 = false;\\nexport const ROUTE_062 = false;\\nexport const ROUTE_063 = false;\\nexport const ROUTE_064 = false;\\nexport const ROUTE_065 = false;\\nexport const ROUTE_066 = false;\\nexport const ROUTE_067 = false;\\nexport const ROUTE_068 = false;\\nexport const ROUTE_069 = false;\\nexport const ROUTE_070 = false;\\nexport const ROUTE_071 = false;\\nexport const ROUTE_072 = false;\\nexport const ROUTE_073 = false;\\nexport const ROUTE_074 = false;\\nexport const ROUTE_075 = false;\\nexport const ROUTE_076 = false;\\nexport const ROUTE_077 = false;\\nexport const ROUTE_078 = false;\\nexport const ROUTE_079 = false;\\nexport const ROUTE_080 = false;\\nexport const ROUTE_081 = false;\\nexport const ROUTE_082 = false;\\nexport const ROUTE_083 = false;\\nexport const ROUTE_084 = false;\\nexport const ROUTE_085 = false;\\nexport const ROUTE_086 = false;\\nexport const ROUTE_087 = false;\\nexport const ROUTE_088 = false;\\nexport const ROUTE_089 = false;\\nexport const ROUTE_090 = false;\\nexport const ROUTE_091 = false;\\nexport const ROUTE_092 = false;\\nexport const ROUTE_093 = false;\\nexport const ROUTE_094 = false;\\nexport const ROUTE_095 = false;\\n\",\"nextOffset\":null}",
+        "bytes": 3295,
+        "tokens": 1226
+      },
+      {
+        "actor": "routing.ts",
+        "name": "file_edit",
+        "content": "{\"path\":\"routing.ts\",\"revision\":\"bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2\"}",
+        "bytes": 99,
+        "tokens": 65
+      },
+      {
+        "actor": "limits.ts",
+        "name": "file_read",
+        "content": "{\"path\":\"limits.ts\",\"revision\":\"55058ac3ab78206fe6e5426f6eb59b951d69e6624e786872bbe5a4e5417b34aa\",\"text\":\"export const LIMIT_000 = false;\\nexport const LIMIT_001 = false;\\nexport const LIMIT_002 = false;\\nexport const LIMIT_003 = false;\\nexport const LIMIT_004 = false;\\nexport const LIMIT_005 = false;\\nexport const LIMIT_006 = false;\\nexport const LIMIT_007 = false;\\nexport const LIMIT_008 = false;\\nexport const LIMIT_009 = false;\\nexport const LIMIT_010 = false;\\nexport const LIMIT_011 = false;\\nexport const LIMIT_012 = false;\\nexport const LIMIT_013 = false;\\nexport const LIMIT_014 = false;\\nexport const LIMIT_015 = false;\\nexport const LIMIT_016 = false;\\nexport const LIMIT_017 = false;\\nexport const LIMIT_018 = false;\\nexport const LIMIT_019 = false;\\nexport const LIMIT_020 = false;\\nexport const LIMIT_021 = false;\\nexport const LIMIT_022 = false;\\nexport const LIMIT_023 = false;\\nexport const LIMIT_024 = false;\\nexport const LIMIT_025 = false;\\nexport const LIMIT_026 = false;\\nexport const LIMIT_027 = false;\\nexport const LIMIT_028 = false;\\nexport const LIMIT_029 = false;\\nexport const LIMIT_030 = false;\\nexport const LIMIT_031 = false;\\nexport const LIMIT_032 = false;\\nexport const LIMIT_033 = false;\\nexport const LIMIT_034 = false;\\nexport const LIMIT_035 = false;\\nexport const LIMIT_036 = false;\\nexport const LIMIT_037 = false;\\nexport const LIMIT_038 = false;\\nexport const LIMIT_039 = false;\\nexport const LIMIT_040 = false;\\nexport const LIMIT_041 = false;\\nexport const LIMIT_042 = false;\\nexport const LIMIT_043 = false;\\nexport const LIMIT_044 = false;\\nexport const LIMIT_045 = false;\\nexport const LIMIT_046 = false;\\nexport const LIMIT_047 = false;\\nexport const LIMIT_048 = false;\\nexport const LIMIT_049 = false;\\nexport const LIMIT_050 = false;\\nexport const LIMIT_051 = false;\\nexport const LIMIT_052 = false;\\nexport const LIMIT_053 = false;\\nexport const LIMIT_054 = false;\\nexport const LIMIT_055 = false;\\nexport const LIMIT_056 = false;\\nexport const LIMIT_057 = false;\\nexport const LIMIT_058 = false;\\nexport const LIMIT_059 = false;\\nexport const LIMIT_060 = false;\\nexport const LIMIT_061 = false;\\nexport const LIMIT_062 = false;\\nexport const LIMIT_063 = false;\\nexport const LIMIT_064 = false;\\nexport const LIMIT_065 = false;\\nexport const LIMIT_066 = false;\\nexport const LIMIT_067 = false;\\nexport const LIMIT_068 = false;\\nexport const LIMIT_069 = false;\\nexport const LIMIT_070 = false;\\nexport const LIMIT_071 = false;\\nexport const LIMIT_072 = false;\\nexport const LIMIT_073 = false;\\nexport const LIMIT_074 = false;\\nexport const LIMIT_075 = false;\\nexport const LIMIT_076 = false;\\nexport const LIMIT_077 = false;\\nexport const LIMIT_078 = false;\\nexport const LIMIT_079 = false;\\nexport const LIMIT_080 = false;\\nexport const LIMIT_081 = false;\\nexport const LIMIT_082 = false;\\nexport const LIMIT_083 = false;\\nexport const LIMIT_084 = false;\\nexport const LIMIT_085 = false;\\nexport const LIMIT_086 = false;\\nexport const LIMIT_087 = false;\\nexport const LIMIT_088 = false;\\nexport const LIMIT_089 = false;\\nexport const LIMIT_090 = false;\\nexport const LIMIT_091 = false;\\nexport const LIMIT_092 = false;\\nexport const LIMIT_093 = false;\\nexport const LIMIT_094 = false;\\nexport const LIMIT_095 = false;\\n\",\"nextOffset\":null}",
+        "bytes": 3294,
+        "tokens": 1130
+      },
+      {
+        "actor": "limits.ts",
+        "name": "file_edit",
+        "content": "{\"path\":\"limits.ts\",\"revision\":\"23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4\"}",
+        "bytes": 98,
+        "tokens": 68
+      },
+      {
+        "actor": "parent",
+        "name": "delegate",
+        "content": "[{\"taskId\":\"23e9fc06f7d5f7e891263e8e86b952b268af4c8df192ebc53ed473251427fc46\",\"status\":\"completed\",\"output\":\"Staged routing.ts\",\"artifacts\":[{\"id\":\"b4ecd38ca8702e733db09a2d0b743589a41ec7cd7da738e26c1da3e787bcb906\",\"taskId\":\"23e9fc06f7d5f7e891263e8e86b952b268af4c8df192ebc53ed473251427fc46\",\"path\":\"routing.ts\",\"baseRevision\":\"fc0aa155ca6052a797117e042cfaa2697c080325c95f76e57096df57ed90bc95\",\"revision\":\"bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2\"}]},{\"taskId\":\"28a218d7fbd46d55486af85ea6c52012b8dba3e377fda1d78bac27377d08a646\",\"status\":\"completed\",\"output\":\"Staged limits.ts\",\"artifacts\":[{\"id\":\"79342be4943576daf56a23eb7f1b2a9804529779f3bfd3d238cd7864362e48ef\",\"taskId\":\"28a218d7fbd46d55486af85ea6c52012b8dba3e377fda1d78bac27377d08a646\",\"path\":\"limits.ts\",\"baseRevision\":\"55058ac3ab78206fe6e5426f6eb59b951d69e6624e786872bbe5a4e5417b34aa\",\"revision\":\"23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4\"}]}]",
+        "bytes": 943,
+        "tokens": 644
+      },
+      {
+        "actor": "parent",
+        "name": "apply_artifact",
+        "content": "{\"path\":\"routing.ts\",\"revision\":\"bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2\"}",
+        "bytes": 99,
+        "tokens": 65
+      },
+      {
+        "actor": "parent",
+        "name": "apply_artifact",
+        "content": "{\"path\":\"limits.ts\",\"revision\":\"23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4\"}",
+        "bytes": 98,
+        "tokens": 68
+      }
+    ],
+    "mutationArgs": [
+      {
+        "actor": "routing.ts",
+        "name": "file_edit",
+        "content": "{\"path\":\"routing.ts\",\"revision\":\"fc0aa155ca6052a797117e042cfaa2697c080325c95f76e57096df57ed90bc95\",\"text\":\"export const ROUTE_000 = false;\\nexport const ROUTE_001 = false;\\nexport const ROUTE_002 = false;\\nexport const ROUTE_003 = false;\\nexport const ROUTE_004 = false;\\nexport const ROUTE_005 = false;\\nexport const ROUTE_006 = false;\\nexport const ROUTE_007 = false;\\nexport const ROUTE_008 = false;\\nexport const ROUTE_009 = false;\\nexport const ROUTE_010 = false;\\nexport const ROUTE_011 = false;\\nexport const ROUTE_012 = false;\\nexport const ROUTE_013 = false;\\nexport const ROUTE_014 = false;\\nexport const ROUTE_015 = false;\\nexport const ROUTE_016 = false;\\nexport const ROUTE_017 = false;\\nexport const ROUTE_018 = false;\\nexport const ROUTE_019 = false;\\nexport const ROUTE_020 = false;\\nexport const ROUTE_021 = false;\\nexport const ROUTE_022 = false;\\nexport const ROUTE_023 = false;\\nexport const ROUTE_024 = false;\\nexport const ROUTE_025 = false;\\nexport const ROUTE_026 = false;\\nexport const ROUTE_027 = false;\\nexport const ROUTE_028 = false;\\nexport const ROUTE_029 = false;\\nexport const ROUTE_030 = false;\\nexport const ROUTE_031 = false;\\nexport const ROUTE_032 = false;\\nexport const ROUTE_033 = false;\\nexport const ROUTE_034 = false;\\nexport const ROUTE_035 = false;\\nexport const ROUTE_036 = false;\\nexport const ROUTE_037 = false;\\nexport const ROUTE_038 = false;\\nexport const ROUTE_039 = false;\\nexport const ROUTE_040 = false;\\nexport const ROUTE_041 = false;\\nexport const ROUTE_042 = false;\\nexport const ROUTE_043 = false;\\nexport const ROUTE_044 = false;\\nexport const ROUTE_045 = false;\\nexport const ROUTE_046 = false;\\nexport const ROUTE_047 = true;\\nexport const ROUTE_048 = false;\\nexport const ROUTE_049 = false;\\nexport const ROUTE_050 = false;\\nexport const ROUTE_051 = false;\\nexport const ROUTE_052 = false;\\nexport const ROUTE_053 = false;\\nexport const ROUTE_054 = false;\\nexport const ROUTE_055 = false;\\nexport const ROUTE_056 = false;\\nexport const ROUTE_057 = false;\\nexport const ROUTE_058 = false;\\nexport const ROUTE_059 = false;\\nexport const ROUTE_060 = false;\\nexport const ROUTE_061 = false;\\nexport const ROUTE_062 = false;\\nexport const ROUTE_063 = false;\\nexport const ROUTE_064 = false;\\nexport const ROUTE_065 = false;\\nexport const ROUTE_066 = false;\\nexport const ROUTE_067 = false;\\nexport const ROUTE_068 = false;\\nexport const ROUTE_069 = false;\\nexport const ROUTE_070 = false;\\nexport const ROUTE_071 = false;\\nexport const ROUTE_072 = false;\\nexport const ROUTE_073 = false;\\nexport const ROUTE_074 = false;\\nexport const ROUTE_075 = false;\\nexport const ROUTE_076 = false;\\nexport const ROUTE_077 = false;\\nexport const ROUTE_078 = false;\\nexport const ROUTE_079 = false;\\nexport const ROUTE_080 = false;\\nexport const ROUTE_081 = false;\\nexport const ROUTE_082 = false;\\nexport const ROUTE_083 = false;\\nexport const ROUTE_084 = false;\\nexport const ROUTE_085 = false;\\nexport const ROUTE_086 = false;\\nexport const ROUTE_087 = false;\\nexport const ROUTE_088 = false;\\nexport const ROUTE_089 = false;\\nexport const ROUTE_090 = false;\\nexport const ROUTE_091 = false;\\nexport const ROUTE_092 = false;\\nexport const ROUTE_093 = false;\\nexport const ROUTE_094 = false;\\nexport const ROUTE_095 = false;\\n\"}",
+        "bytes": 3276,
+        "tokens": 1221
+      },
+      {
+        "actor": "limits.ts",
+        "name": "file_edit",
+        "content": "{\"path\":\"limits.ts\",\"revision\":\"55058ac3ab78206fe6e5426f6eb59b951d69e6624e786872bbe5a4e5417b34aa\",\"text\":\"export const LIMIT_000 = false;\\nexport const LIMIT_001 = false;\\nexport const LIMIT_002 = false;\\nexport const LIMIT_003 = false;\\nexport const LIMIT_004 = false;\\nexport const LIMIT_005 = false;\\nexport const LIMIT_006 = false;\\nexport const LIMIT_007 = false;\\nexport const LIMIT_008 = false;\\nexport const LIMIT_009 = false;\\nexport const LIMIT_010 = false;\\nexport const LIMIT_011 = false;\\nexport const LIMIT_012 = false;\\nexport const LIMIT_013 = false;\\nexport const LIMIT_014 = false;\\nexport const LIMIT_015 = false;\\nexport const LIMIT_016 = false;\\nexport const LIMIT_017 = false;\\nexport const LIMIT_018 = false;\\nexport const LIMIT_019 = false;\\nexport const LIMIT_020 = false;\\nexport const LIMIT_021 = false;\\nexport const LIMIT_022 = false;\\nexport const LIMIT_023 = false;\\nexport const LIMIT_024 = false;\\nexport const LIMIT_025 = false;\\nexport const LIMIT_026 = false;\\nexport const LIMIT_027 = false;\\nexport const LIMIT_028 = false;\\nexport const LIMIT_029 = false;\\nexport const LIMIT_030 = false;\\nexport const LIMIT_031 = false;\\nexport const LIMIT_032 = false;\\nexport const LIMIT_033 = false;\\nexport const LIMIT_034 = false;\\nexport const LIMIT_035 = false;\\nexport const LIMIT_036 = false;\\nexport const LIMIT_037 = false;\\nexport const LIMIT_038 = false;\\nexport const LIMIT_039 = false;\\nexport const LIMIT_040 = false;\\nexport const LIMIT_041 = false;\\nexport const LIMIT_042 = false;\\nexport const LIMIT_043 = false;\\nexport const LIMIT_044 = false;\\nexport const LIMIT_045 = false;\\nexport const LIMIT_046 = false;\\nexport const LIMIT_047 = false;\\nexport const LIMIT_048 = false;\\nexport const LIMIT_049 = false;\\nexport const LIMIT_050 = false;\\nexport const LIMIT_051 = false;\\nexport const LIMIT_052 = false;\\nexport const LIMIT_053 = false;\\nexport const LIMIT_054 = false;\\nexport const LIMIT_055 = false;\\nexport const LIMIT_056 = false;\\nexport const LIMIT_057 = false;\\nexport const LIMIT_058 = false;\\nexport const LIMIT_059 = false;\\nexport const LIMIT_060 = false;\\nexport const LIMIT_061 = false;\\nexport const LIMIT_062 = false;\\nexport const LIMIT_063 = true;\\nexport const LIMIT_064 = false;\\nexport const LIMIT_065 = false;\\nexport const LIMIT_066 = false;\\nexport const LIMIT_067 = false;\\nexport const LIMIT_068 = false;\\nexport const LIMIT_069 = false;\\nexport const LIMIT_070 = false;\\nexport const LIMIT_071 = false;\\nexport const LIMIT_072 = false;\\nexport const LIMIT_073 = false;\\nexport const LIMIT_074 = false;\\nexport const LIMIT_075 = false;\\nexport const LIMIT_076 = false;\\nexport const LIMIT_077 = false;\\nexport const LIMIT_078 = false;\\nexport const LIMIT_079 = false;\\nexport const LIMIT_080 = false;\\nexport const LIMIT_081 = false;\\nexport const LIMIT_082 = false;\\nexport const LIMIT_083 = false;\\nexport const LIMIT_084 = false;\\nexport const LIMIT_085 = false;\\nexport const LIMIT_086 = false;\\nexport const LIMIT_087 = false;\\nexport const LIMIT_088 = false;\\nexport const LIMIT_089 = false;\\nexport const LIMIT_090 = false;\\nexport const LIMIT_091 = false;\\nexport const LIMIT_092 = false;\\nexport const LIMIT_093 = false;\\nexport const LIMIT_094 = false;\\nexport const LIMIT_095 = false;\\n\"}",
+        "bytes": 3275,
+        "tokens": 1125
+      }
+    ],
+    "counts": {
+      "writerToolReceipts": 2489,
+      "parentToolReceipts": 777,
+      "allToolReceipts": 3266,
+      "writerMutationArguments": 2346
+    }
+  },
+  "candidate": {
+    "commit": "a2d077ba73cfa2e1430cfbc6d34f0b0b523e24fe",
+    "distDigest": "135f616ec1fb7da6b4cc629bc24860da997db927aa75b7d386a0bc6c243bb18a",
+    "finalFiles": {
+      "routing.ts": {
+        "sha256": "bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2",
+        "bytes": 3071
+      },
+      "limits.ts": {
+        "sha256": "23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4",
+        "bytes": 3071
+      }
+    },
+    "receipts": [
+      {
+        "actor": "routing.ts",
+        "name": "file_search",
+        "content": "{\"matches\":[{\"path\":\"routing.ts\",\"revision\":\"fc0aa155ca6052a797117e042cfaa2697c080325c95f76e57096df57ed90bc95\",\"hits\":[{\"line\":48,\"snippet\":\"ROUTE_047 = false;\"}]}],\"nextOffset\":null}",
+        "bytes": 183,
+        "tokens": 93
+      },
+      {
+        "actor": "routing.ts",
+        "name": "file_patch",
+        "content": "{\"path\":\"routing.ts\",\"revision\":\"bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2\",\"proposal\":\"staged\"}",
+        "bytes": 119,
+        "tokens": 70
+      },
+      {
+        "actor": "limits.ts",
+        "name": "file_search",
+        "content": "{\"matches\":[{\"path\":\"limits.ts\",\"revision\":\"55058ac3ab78206fe6e5426f6eb59b951d69e6624e786872bbe5a4e5417b34aa\",\"hits\":[{\"line\":64,\"snippet\":\"LIMIT_063 = false;\"}]}],\"nextOffset\":null}",
+        "bytes": 182,
+        "tokens": 93
+      },
+      {
+        "actor": "limits.ts",
+        "name": "file_patch",
+        "content": "{\"path\":\"limits.ts\",\"revision\":\"23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4\",\"proposal\":\"staged\"}",
+        "bytes": 118,
+        "tokens": 73
+      },
+      {
+        "actor": "parent",
+        "name": "delegate",
+        "content": "[{\"taskId\":\"3eeb8c4815c5f6610f33b46fa9ddec678ff1b3087de2452fefc102040455ef09\",\"status\":\"completed\",\"output\":\"Staged routing.ts\",\"artifacts\":[{\"id\":\"63b9ac8c9d431cbfaab6699917f8542eadc1015614a468fd42e408d92fc46ec9\",\"taskId\":\"3eeb8c4815c5f6610f33b46fa9ddec678ff1b3087de2452fefc102040455ef09\",\"path\":\"routing.ts\",\"baseRevision\":\"fc0aa155ca6052a797117e042cfaa2697c080325c95f76e57096df57ed90bc95\",\"revision\":\"bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2\"}]},{\"taskId\":\"d2c62ab540eeced8a5f193b0cb69f31f8017640ae2dd392fc09572f29462b32c\",\"status\":\"completed\",\"output\":\"Staged limits.ts\",\"artifacts\":[{\"id\":\"4d98de33fd0b1fc000f97c49287421300ea73f43d5d98c0e81b38cbf6dcb7880\",\"taskId\":\"d2c62ab540eeced8a5f193b0cb69f31f8017640ae2dd392fc09572f29462b32c\",\"path\":\"limits.ts\",\"baseRevision\":\"55058ac3ab78206fe6e5426f6eb59b951d69e6624e786872bbe5a4e5417b34aa\",\"revision\":\"23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4\"}]}]",
+        "bytes": 943,
+        "tokens": 640
+      },
+      {
+        "actor": "parent",
+        "name": "apply_artifact",
+        "content": "{\"path\":\"routing.ts\",\"revision\":\"bb18bd1755a4a8abf18b1a37cfc220e2516829fe0ec9464280d5df26a2b16de2\"}",
+        "bytes": 99,
+        "tokens": 65
+      },
+      {
+        "actor": "parent",
+        "name": "apply_artifact",
+        "content": "{\"path\":\"limits.ts\",\"revision\":\"23c8622c44066ba499714f7447511e7d794bd492ec7f06ee4eb5e6c32e5366d4\"}",
+        "bytes": 98,
+        "tokens": 68
+      }
+    ],
+    "mutationArgs": [
+      {
+        "actor": "routing.ts",
+        "name": "file_patch",
+        "content": "{\"path\":\"routing.ts\",\"revision\":\"fc0aa155ca6052a797117e042cfaa2697c080325c95f76e57096df57ed90bc95\",\"edits\":[{\"oldText\":\"ROUTE_047 = false;\",\"newText\":\"ROUTE_047 = true;\"}]}",
+        "bytes": 172,
+        "tokens": 94
+      },
+      {
+        "actor": "limits.ts",
+        "name": "file_patch",
+        "content": "{\"path\":\"limits.ts\",\"revision\":\"55058ac3ab78206fe6e5426f6eb59b951d69e6624e786872bbe5a4e5417b34aa\",\"edits\":[{\"oldText\":\"LIMIT_063 = false;\",\"newText\":\"LIMIT_063 = true;\"}]}",
+        "bytes": 171,
+        "tokens": 94
+      }
+    ],
+    "counts": {
+      "writerToolReceipts": 329,
+      "parentToolReceipts": 773,
+      "allToolReceipts": 1102,
+      "writerMutationArguments": 188
+    }
+  }
+}

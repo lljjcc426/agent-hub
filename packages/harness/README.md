@@ -111,6 +111,7 @@ roppo-harness artifact RUN_ID --id ARTIFACT_ID
 | `src/executors` | 可选的原生 Codex／Claude CLI 任务。宿主显式指定可执行文件、授权、状态目录和模型。模型步数和费用由原生 CLI 管理 |
 | `src/storage` | SQLite WAL、写入者身份、请求去重、执行检查点、会话与选择性重试 |
 | `src/cli`、`test`、`bench` | CLI、协议与故障测试、真实模型工作流及公开基准驱动 |
+| [`experiments`](experiments/README.md) | 历史实验的背景、逐次观察值、失败样本、结论与推送留档方法 |
 
 读取 Git 中的固定版本可使用 `await createGitWorkspace(repository, ref)`。`ref` 默认是 `HEAD`，挂载时解析为不可变的树对象。挂载支持裸仓库、本地目录分页、文本搜索和按文件选择的子任务快照。符号链接与子模块均不在授权范围内。缺失对象会报错；驱动只读取本地对象。需要读取未提交更改时，使用 `createWorkspace` 挂载工作目录。
 

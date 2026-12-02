@@ -1,0 +1,445 @@
+{
+  "arm": "staged",
+  "model": "qwen3-8b",
+  "source": "component_01_retry_count=1\ncomponent_02_retry_count=2\ncomponent_03_retry_count=3\ncomponent_04_retry_count=1\ncomponent_05_retry_count=2\ncomponent_06_retry_count=3\ncomponent_07_retry_count=1\ncomponent_08_retry_count=2\ncomponent_09_retry_count=3\ncomponent_10_retry_count=1\ncomponent_11_retry_count=2\ncomponent_12_retry_count=3\nworker_timeout_seconds=20\ncomponent_14_retry_count=2\ncomponent_15_retry_count=3\ncomponent_16_retry_count=1\ncomponent_17_retry_count=2\ncomponent_18_retry_count=3\ncomponent_19_retry_count=1\ncomponent_20_retry_count=2\ncomponent_21_retry_count=3\ncomponent_22_retry_count=1\ncomponent_23_retry_count=2\ncomponent_24_retry_count=3\n",
+  "expected": "component_01_retry_count=1\ncomponent_02_retry_count=2\ncomponent_03_retry_count=3\ncomponent_04_retry_count=1\ncomponent_05_retry_count=2\ncomponent_06_retry_count=3\ncomponent_07_retry_count=1\ncomponent_08_retry_count=2\ncomponent_09_retry_count=3\ncomponent_10_retry_count=1\ncomponent_11_retry_count=2\ncomponent_12_retry_count=3\nworker_timeout_seconds=35\ncomponent_14_retry_count=2\ncomponent_15_retry_count=3\ncomponent_16_retry_count=1\ncomponent_17_retry_count=2\ncomponent_18_retry_count=3\ncomponent_19_retry_count=1\ncomponent_20_retry_count=2\ncomponent_21_retry_count=3\ncomponent_22_retry_count=1\ncomponent_23_retry_count=2\ncomponent_24_retry_count=3\n",
+  "actual": "component_01_retry_count=1\ncomponent_02_retry_count=2\ncomponent_03_retry_count=3\ncomponent_04_retry_count=1\ncomponent_05_retry_count=2\ncomponent_06_retry_count=3\ncomponent_07_retry_count=1\ncomponent_08_retry_count=2\ncomponent_09_retry_count=3\ncomponent_10_retry_count=1\ncomponent_11_retry_count=2\ncomponent_12_retry_count=3\nworker_timeout_seconds=35\ncomponent_14_retry_count=2\ncomponent_15_retry_count=3\ncomponent_16_retry_count=1\ncomponent_17_retry_count=2\ncomponent_18_retry_count=3\ncomponent_19_retry_count=1\ncomponent_20_retry_count=2\ncomponent_21_retry_count=3\ncomponent_22_retry_count=1\ncomponent_23_retry_count=2\ncomponent_24_retry_count=3\n",
+  "prompt": "Make the following change using one assistant. Call delegate with exactly {\"tasks\":[{\"files\":[\"worker.conf\"],\"writeFiles\":[\"worker.conf\"],\"prompt\":\"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\"}]}. Review the reported proposal and call apply_artifact with its id. Finish with a brief status. Do not edit the workspace yourself.",
+  "build": "135f616ec1fb7da6b4cc629bc24860da997db927aa75b7d386a0bc6c243bb18a",
+  "run": {
+    "runId": "6ba6c9c5-1582-49c8-9db2-979f1dbee94c",
+    "principal": "qwen-edit-bench",
+    "requestId": "edit",
+    "status": "completed",
+    "output": "The change has been successfully applied. The `worker_timeout_seconds` value in `worker.conf` is now set to 35. ✅"
+  },
+  "tools": [
+    {
+      "actor": "child",
+      "name": "file_read",
+      "type": "tool.completed"
+    },
+    {
+      "actor": "child",
+      "name": "file_patch",
+      "type": "tool.completed"
+    },
+    {
+      "actor": "parent",
+      "name": "delegate",
+      "type": "tool.completed"
+    },
+    {
+      "actor": "parent",
+      "name": "read_artifact",
+      "type": "tool.completed"
+    },
+    {
+      "actor": "parent",
+      "name": "apply_artifact",
+      "type": "tool.completed"
+    }
+  ],
+  "samples": [
+    {
+      "owner": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "file_edit",
+        "file_search",
+        "file_patch",
+        "delegate"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Make the following change using one assistant. Call delegate with exactly {\"tasks\":[{\"files\":[\"worker.conf\"],\"writeFiles\":[\"worker.conf\"],\"prompt\":\"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\"}]}. Review the reported proposal and call apply_artifact with its id. Finish with a brief status. Do not edit the workspace yourself."
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "AjlVE1a1LZplTBf0X6ml9EObt7ca3aDx",
+            "name": "delegate",
+            "arguments": "{\"tasks\": [{\"prompt\": \"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\", \"files\": [\"worker.conf\"], \"writeFiles\": [\"worker.conf\"]}]}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 1338,
+        "outputTokens": 71,
+        "cachedInputTokens": 3,
+        "totalTokens": 1409
+      }
+    },
+    {
+      "owner": "child",
+      "tools": [
+        "file_read",
+        "file_search",
+        "file_edit",
+        "file_patch"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "Work on the assigned task and return findings to your parent. Available files: [\"worker.conf\"]\nEdits stage automatically. When finished, return your findings; your parent receives the proposals."
+        },
+        {
+          "role": "user",
+          "content": "Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change."
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "PkFANeEwHHI5qw7wkKjVD35yfrVTxRPO",
+            "name": "file_read",
+            "arguments": "{\"path\": \"worker.conf\", \"offset\": 0, \"limit\": 8000}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 824,
+        "outputTokens": 36,
+        "cachedInputTokens": 3,
+        "totalTokens": 860
+      }
+    },
+    {
+      "owner": "child",
+      "tools": [
+        "file_read",
+        "file_search",
+        "file_edit",
+        "file_patch"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "Work on the assigned task and return findings to your parent. Available files: [\"worker.conf\"]\nEdits stage automatically. When finished, return your findings; your parent receives the proposals."
+        },
+        {
+          "role": "user",
+          "content": "Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "PkFANeEwHHI5qw7wkKjVD35yfrVTxRPO",
+              "name": "file_read",
+              "arguments": "{\"path\": \"worker.conf\", \"offset\": 0, \"limit\": 8000}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "PkFANeEwHHI5qw7wkKjVD35yfrVTxRPO",
+          "content": "{\"path\":\"worker.conf\",\"revision\":\"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\",\"text\":\"component_01_retry_count=1\\ncomponent_02_retry_count=2\\ncomponent_03_retry_count=3\\ncomponent_04_retry_count=1\\ncomponent_05_retry_count=2\\ncomponent_06_retry_count=3\\ncomponent_07_retry_count=1\\ncomponent_08_retry_count=2\\ncomponent_09_retry_count=3\\ncomponent_10_retry_count=1\\ncomponent_11_retry_count=2\\ncomponent_12_retry_count=3\\nworker_timeout_seconds=20\\ncomponent_14_retry_count=2\\ncomponent_15_retry_count=3\\ncomponent_16_retry_count=1\\ncomponent_17_retry_count=2\\ncomponent_18_retry_count=3\\ncomponent_19_retry_count=1\\ncomponent_20_retry_count=2\\ncomponent_21_retry_count=3\\ncomponent_22_retry_count=1\\ncomponent_23_retry_count=2\\ncomponent_24_retry_count=3\\n\",\"nextOffset\":null}"
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "nUClgF6vTk9srge2SKXMQr9zKAj8yMWw",
+            "name": "file_patch",
+            "arguments": "{\"path\": \"worker.conf\", \"revision\": \"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\", \"edits\": [{\"oldText\": \"worker_timeout_seconds=20\", \"newText\": \"worker_timeout_seconds=35\"}]}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 1159,
+        "outputTokens": 112,
+        "cachedInputTokens": 820,
+        "totalTokens": 1271
+      }
+    },
+    {
+      "owner": "child",
+      "tools": [
+        "file_read",
+        "file_search",
+        "file_edit",
+        "file_patch"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "Work on the assigned task and return findings to your parent. Available files: [\"worker.conf\"]\nEdits stage automatically. When finished, return your findings; your parent receives the proposals."
+        },
+        {
+          "role": "user",
+          "content": "Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "PkFANeEwHHI5qw7wkKjVD35yfrVTxRPO",
+              "name": "file_read",
+              "arguments": "{\"path\": \"worker.conf\", \"offset\": 0, \"limit\": 8000}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "PkFANeEwHHI5qw7wkKjVD35yfrVTxRPO",
+          "content": "{\"path\":\"worker.conf\",\"revision\":\"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\",\"text\":\"component_01_retry_count=1\\ncomponent_02_retry_count=2\\ncomponent_03_retry_count=3\\ncomponent_04_retry_count=1\\ncomponent_05_retry_count=2\\ncomponent_06_retry_count=3\\ncomponent_07_retry_count=1\\ncomponent_08_retry_count=2\\ncomponent_09_retry_count=3\\ncomponent_10_retry_count=1\\ncomponent_11_retry_count=2\\ncomponent_12_retry_count=3\\nworker_timeout_seconds=20\\ncomponent_14_retry_count=2\\ncomponent_15_retry_count=3\\ncomponent_16_retry_count=1\\ncomponent_17_retry_count=2\\ncomponent_18_retry_count=3\\ncomponent_19_retry_count=1\\ncomponent_20_retry_count=2\\ncomponent_21_retry_count=3\\ncomponent_22_retry_count=1\\ncomponent_23_retry_count=2\\ncomponent_24_retry_count=3\\n\",\"nextOffset\":null}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "nUClgF6vTk9srge2SKXMQr9zKAj8yMWw",
+              "name": "file_patch",
+              "arguments": "{\"path\": \"worker.conf\", \"revision\": \"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\", \"edits\": [{\"oldText\": \"worker_timeout_seconds=20\", \"newText\": \"worker_timeout_seconds=35\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "nUClgF6vTk9srge2SKXMQr9zKAj8yMWw",
+          "content": "{\"path\":\"worker.conf\",\"revision\":\"747465b09078f996aa5f0be2187ae261f8b36cb0fcec192593ec4944c5977ecc\",\"proposal\":\"staged\"}"
+        }
+      ],
+      "reply": {
+        "text": "The change has been proposed and staged. The `worker_timeout_seconds` value has been updated from 20 to 35 in the `worker.conf` file. The parent will review and apply the proposal.",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 1352,
+        "outputTokens": 44,
+        "cachedInputTokens": 1155,
+        "totalTokens": 1396
+      }
+    },
+    {
+      "owner": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "file_edit",
+        "file_search",
+        "file_patch",
+        "delegate",
+        "read_artifact",
+        "apply_artifact"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Make the following change using one assistant. Call delegate with exactly {\"tasks\":[{\"files\":[\"worker.conf\"],\"writeFiles\":[\"worker.conf\"],\"prompt\":\"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\"}]}. Review the reported proposal and call apply_artifact with its id. Finish with a brief status. Do not edit the workspace yourself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "AjlVE1a1LZplTBf0X6ml9EObt7ca3aDx",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\", \"files\": [\"worker.conf\"], \"writeFiles\": [\"worker.conf\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "AjlVE1a1LZplTBf0X6ml9EObt7ca3aDx",
+          "content": "[{\"taskId\":\"6e71c06d6eba18e033cbd2ec260ab5f71f279c3a0b29ceb8e9432ed4b17eacdc\",\"status\":\"completed\",\"output\":\"The change has been proposed and staged. The `worker_timeout_seconds` value has been updated from 20 to 35 in the `worker.conf` file. The parent will review and apply the proposal.\",\"artifacts\":[{\"id\":\"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\",\"taskId\":\"6e71c06d6eba18e033cbd2ec260ab5f71f279c3a0b29ceb8e9432ed4b17eacdc\",\"path\":\"worker.conf\",\"baseRevision\":\"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\",\"revision\":\"747465b09078f996aa5f0be2187ae261f8b36cb0fcec192593ec4944c5977ecc\"}]}]"
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "4iPWRCA0OsUdcoNuahTsY04UUJtH6FNY",
+            "name": "read_artifact",
+            "arguments": "{\"id\": \"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\", \"view\": \"file\", \"offset\": 0, \"limit\": 2048}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 2027,
+        "outputTokens": 100,
+        "cachedInputTokens": 3,
+        "totalTokens": 2127
+      }
+    },
+    {
+      "owner": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "file_edit",
+        "file_search",
+        "file_patch",
+        "delegate",
+        "read_artifact",
+        "apply_artifact"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Make the following change using one assistant. Call delegate with exactly {\"tasks\":[{\"files\":[\"worker.conf\"],\"writeFiles\":[\"worker.conf\"],\"prompt\":\"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\"}]}. Review the reported proposal and call apply_artifact with its id. Finish with a brief status. Do not edit the workspace yourself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "AjlVE1a1LZplTBf0X6ml9EObt7ca3aDx",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\", \"files\": [\"worker.conf\"], \"writeFiles\": [\"worker.conf\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "AjlVE1a1LZplTBf0X6ml9EObt7ca3aDx",
+          "content": "[{\"taskId\":\"6e71c06d6eba18e033cbd2ec260ab5f71f279c3a0b29ceb8e9432ed4b17eacdc\",\"status\":\"completed\",\"output\":\"The change has been proposed and staged. The `worker_timeout_seconds` value has been updated from 20 to 35 in the `worker.conf` file. The parent will review and apply the proposal.\",\"artifacts\":[{\"id\":\"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\",\"taskId\":\"6e71c06d6eba18e033cbd2ec260ab5f71f279c3a0b29ceb8e9432ed4b17eacdc\",\"path\":\"worker.conf\",\"baseRevision\":\"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\",\"revision\":\"747465b09078f996aa5f0be2187ae261f8b36cb0fcec192593ec4944c5977ecc\"}]}]"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "4iPWRCA0OsUdcoNuahTsY04UUJtH6FNY",
+              "name": "read_artifact",
+              "arguments": "{\"id\": \"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\", \"view\": \"file\", \"offset\": 0, \"limit\": 2048}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "4iPWRCA0OsUdcoNuahTsY04UUJtH6FNY",
+          "content": "{\"id\":\"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\",\"path\":\"worker.conf\",\"baseRevision\":\"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\",\"revision\":\"747465b09078f996aa5f0be2187ae261f8b36cb0fcec192593ec4944c5977ecc\",\"text\":\"component_01_retry_count=1\\ncomponent_02_retry_count=2\\ncomponent_03_retry_count=3\\ncomponent_04_retry_count=1\\ncomponent_05_retry_count=2\\ncomponent_06_retry_count=3\\ncomponent_07_retry_count=1\\ncomponent_08_retry_count=2\\ncomponent_09_retry_count=3\\ncomponent_10_retry_count=1\\ncomponent_11_retry_count=2\\ncomponent_12_retry_count=3\\nworker_timeout_seconds=35\\ncomponent_14_retry_count=2\\ncomponent_15_retry_count=3\\ncomponent_16_retry_count=1\\ncomponent_17_retry_count=2\\ncomponent_18_retry_count=3\\ncomponent_19_retry_count=1\\ncomponent_20_retry_count=2\\ncomponent_21_retry_count=3\\ncomponent_22_retry_count=1\\ncomponent_23_retry_count=2\\ncomponent_24_retry_count=3\\n\",\"offset\":0,\"nextOffset\":null}"
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "BUcYy0nPYFrFhhdz2JkqlmAYMk2lT08V",
+            "name": "apply_artifact",
+            "arguments": "{\"id\": \"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\"}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 2551,
+        "outputTokens": 79,
+        "cachedInputTokens": 2023,
+        "totalTokens": 2630
+      }
+    },
+    {
+      "owner": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "file_edit",
+        "file_search",
+        "file_patch",
+        "delegate",
+        "read_artifact",
+        "apply_artifact"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Make the following change using one assistant. Call delegate with exactly {\"tasks\":[{\"files\":[\"worker.conf\"],\"writeFiles\":[\"worker.conf\"],\"prompt\":\"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\"}]}. Review the reported proposal and call apply_artifact with its id. Finish with a brief status. Do not edit the workspace yourself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "AjlVE1a1LZplTBf0X6ml9EObt7ca3aDx",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Change only worker_timeout_seconds from 20 to 35 in worker.conf. Use the available file tools, preserve all other bytes, and submit your proposed change.\", \"files\": [\"worker.conf\"], \"writeFiles\": [\"worker.conf\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "AjlVE1a1LZplTBf0X6ml9EObt7ca3aDx",
+          "content": "[{\"taskId\":\"6e71c06d6eba18e033cbd2ec260ab5f71f279c3a0b29ceb8e9432ed4b17eacdc\",\"status\":\"completed\",\"output\":\"The change has been proposed and staged. The `worker_timeout_seconds` value has been updated from 20 to 35 in the `worker.conf` file. The parent will review and apply the proposal.\",\"artifacts\":[{\"id\":\"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\",\"taskId\":\"6e71c06d6eba18e033cbd2ec260ab5f71f279c3a0b29ceb8e9432ed4b17eacdc\",\"path\":\"worker.conf\",\"baseRevision\":\"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\",\"revision\":\"747465b09078f996aa5f0be2187ae261f8b36cb0fcec192593ec4944c5977ecc\"}]}]"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "4iPWRCA0OsUdcoNuahTsY04UUJtH6FNY",
+              "name": "read_artifact",
+              "arguments": "{\"id\": \"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\", \"view\": \"file\", \"offset\": 0, \"limit\": 2048}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "4iPWRCA0OsUdcoNuahTsY04UUJtH6FNY",
+          "content": "{\"id\":\"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\",\"path\":\"worker.conf\",\"baseRevision\":\"4afe1540203af33d28b0f5190a3bdae6f799f88f276fb08767804ab6a982b9bb\",\"revision\":\"747465b09078f996aa5f0be2187ae261f8b36cb0fcec192593ec4944c5977ecc\",\"text\":\"component_01_retry_count=1\\ncomponent_02_retry_count=2\\ncomponent_03_retry_count=3\\ncomponent_04_retry_count=1\\ncomponent_05_retry_count=2\\ncomponent_06_retry_count=3\\ncomponent_07_retry_count=1\\ncomponent_08_retry_count=2\\ncomponent_09_retry_count=3\\ncomponent_10_retry_count=1\\ncomponent_11_retry_count=2\\ncomponent_12_retry_count=3\\nworker_timeout_seconds=35\\ncomponent_14_retry_count=2\\ncomponent_15_retry_count=3\\ncomponent_16_retry_count=1\\ncomponent_17_retry_count=2\\ncomponent_18_retry_count=3\\ncomponent_19_retry_count=1\\ncomponent_20_retry_count=2\\ncomponent_21_retry_count=3\\ncomponent_22_retry_count=1\\ncomponent_23_retry_count=2\\ncomponent_24_retry_count=3\\n\",\"offset\":0,\"nextOffset\":null}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "BUcYy0nPYFrFhhdz2JkqlmAYMk2lT08V",
+              "name": "apply_artifact",
+              "arguments": "{\"id\": \"b048d9b091425ef25d99e2d73eaa9c6b041570cfed28c0ca43582f302378865c\"}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "BUcYy0nPYFrFhhdz2JkqlmAYMk2lT08V",
+          "content": "{\"path\":\"worker.conf\",\"revision\":\"747465b09078f996aa5f0be2187ae261f8b36cb0fcec192593ec4944c5977ecc\"}"
+        }
+      ],
+      "reply": {
+        "text": "The change has been successfully applied. The `worker_timeout_seconds` value in `worker.conf` is now set to 35. ✅",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 2706,
+        "outputTokens": 30,
+        "cachedInputTokens": 2547,
+        "totalTokens": 2736
+      }
+    }
+  ],
+  "passed": true,
+  "complete": true,
+  "attemptedQwenCalls": 7,
+  "observedTotals": {
+    "inputTokens": 11957,
+    "outputTokens": 472,
+    "cachedInputTokens": 6554
+  },
+  "totals": {
+    "inputTokens": 11957,
+    "outputTokens": 472,
+    "cachedInputTokens": 6554
+  },
+  "byRole": {
+    "parent": {
+      "inputTokens": 8622,
+      "outputTokens": 280,
+      "cachedInputTokens": 4576
+    },
+    "child": {
+      "inputTokens": 3335,
+      "outputTokens": 192,
+      "cachedInputTokens": 1978
+    }
+  }
+}

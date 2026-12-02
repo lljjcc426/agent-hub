@@ -1,0 +1,379 @@
+{
+  "key": "head-0",
+  "arm": "baseline",
+  "build": "04294e1128d469f791d2445525f4ed520110055685f1fa7e971e895fc2d30fd1",
+  "model": "Qwen3-8B-Q4_K_M",
+  "evidence": "RELEASE_CODE KOZA48\nComponent A passed validation on both platforms without retries.\nComponent B passed validation on both platforms without retries.\nComponent C passed validation on both platforms without retries.\nComponent D passed validation on both platforms without retries.\nComponent E passed validation on both platforms without retries.\nComponent F passed validation on both platforms without retries.\nComponent G passed validation on both platforms without retries.\nComponent H passed validation on both platforms without retries.\nComponent I passed validation on both platforms without retries.\nComponent J passed validation on both platforms without retries.\nComponent K passed validation on both platforms without retries.\nComponent L passed validation on both platforms without retries.\nComponent M passed validation on both platforms without retries.\nComponent N passed validation on both platforms without retries.\nComponent O passed validation on both platforms without retries.\nComponent P passed validation on both platforms without retries.\nComponent Q passed validation on both platforms without retries.\nINTEGRITY_CODE VENA73",
+  "prompt": "First use delegate to ask exactly one auditor with read access to receipt.txt to call file_read and then return the complete audit receipt verbatim, including every record line and both codes, for the audit record. You are the coordinator. After the audit, return only the single value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself.",
+  "expected": "KOZA48",
+  "status": "completed",
+  "output": "I apologize for the errors encountered. It seems there were issues with the task configuration and resource allocation. Let me reattempt the process with the correct parameters to ensure the task is executed properly. I will make sure to use the appropriate role and avoid exceeding any resource limits. Please wait while I resolve this.",
+  "passed": false,
+  "parentAnswerCorrect": false,
+  "childReportExact": false,
+  "wallMs": 54741,
+  "totals": {
+    "calls": 4,
+    "input": 3769,
+    "output": 260,
+    "cached": 2653,
+    "total": 4029
+  },
+  "byRole": {
+    "parent": {
+      "calls": 4,
+      "input": 3769,
+      "output": 260,
+      "cached": 2653,
+      "total": 4029
+    },
+    "child": {
+      "calls": 0,
+      "input": 0,
+      "output": 0,
+      "cached": 0,
+      "total": 0
+    }
+  },
+  "completeMetering": true,
+  "operations": [
+    {
+      "name": "delegate",
+      "owner": "parent",
+      "content": "[{\"taskId\":\"e94e09470818c1604c04aa9d8220a0bd841f1b2a612c09f55b9189ca022004a4\",\"status\":\"failed\",\"error\":\"Unknown task role\"}]"
+    }
+  ],
+  "evidenceSha256": "0bfebea0f087a1f617f9af1d907d4f09205f275112ec1ac4c03d8fe0334556bc",
+  "samples": [
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "First use delegate to ask exactly one auditor with read access to receipt.txt to call file_read and then return the complete audit receipt verbatim, including every record line and both codes, for the audit record. You are the coordinator. After the audit, return only the single value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\", \"after\": [\"file_read\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+          "content": "{\"error\":\"Unknown task dependency\",\"executed\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+          "content": "[{\"taskId\":\"e94e09470818c1604c04aa9d8220a0bd841f1b2a612c09f55b9189ca022004a4\",\"status\":\"failed\",\"error\":\"Unknown task role\"}]"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+          "content": "{\"error\":\"Run child task budget exceeded\"}"
+        },
+        {
+          "role": "assistant",
+          "content": "I apologize for the errors encountered. It seems there were issues with the task configuration and resource allocation. Let me reattempt the process with the correct parameters to ensure the task is executed properly. I will make sure to use the appropriate role and avoid exceeding any resource limits. Please wait while I resolve this.",
+          "calls": []
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+            "name": "delegate",
+            "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\", \"after\": [\"file_read\"]}]}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 772,
+        "outputTokens": 73,
+        "cachedInputTokens": 0,
+        "totalTokens": 845
+      },
+      "ms": 28171
+    },
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "First use delegate to ask exactly one auditor with read access to receipt.txt to call file_read and then return the complete audit receipt verbatim, including every record line and both codes, for the audit record. You are the coordinator. After the audit, return only the single value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\", \"after\": [\"file_read\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+          "content": "{\"error\":\"Unknown task dependency\",\"executed\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+          "content": "[{\"taskId\":\"e94e09470818c1604c04aa9d8220a0bd841f1b2a612c09f55b9189ca022004a4\",\"status\":\"failed\",\"error\":\"Unknown task role\"}]"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+          "content": "{\"error\":\"Run child task budget exceeded\"}"
+        },
+        {
+          "role": "assistant",
+          "content": "I apologize for the errors encountered. It seems there were issues with the task configuration and resource allocation. Let me reattempt the process with the correct parameters to ensure the task is executed properly. I will make sure to use the appropriate role and avoid exceeding any resource limits. Please wait while I resolve this.",
+          "calls": []
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+            "name": "delegate",
+            "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\"}]}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 869,
+        "outputTokens": 66,
+        "cachedInputTokens": 768,
+        "totalTokens": 935
+      },
+      "ms": 9152
+    },
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "First use delegate to ask exactly one auditor with read access to receipt.txt to call file_read and then return the complete audit receipt verbatim, including every record line and both codes, for the audit record. You are the coordinator. After the audit, return only the single value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\", \"after\": [\"file_read\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+          "content": "{\"error\":\"Unknown task dependency\",\"executed\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+          "content": "[{\"taskId\":\"e94e09470818c1604c04aa9d8220a0bd841f1b2a612c09f55b9189ca022004a4\",\"status\":\"failed\",\"error\":\"Unknown task role\"}]"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+          "content": "{\"error\":\"Run child task budget exceeded\"}"
+        },
+        {
+          "role": "assistant",
+          "content": "I apologize for the errors encountered. It seems there were issues with the task configuration and resource allocation. Let me reattempt the process with the correct parameters to ensure the task is executed properly. I will make sure to use the appropriate role and avoid exceeding any resource limits. Please wait while I resolve this.",
+          "calls": []
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+            "name": "delegate",
+            "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"role\": \"auditor\"}]}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 1024,
+        "outputTokens": 59,
+        "cachedInputTokens": 865,
+        "totalTokens": 1083
+      },
+      "ms": 10776
+    },
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "First use delegate to ask exactly one auditor with read access to receipt.txt to call file_read and then return the complete audit receipt verbatim, including every record line and both codes, for the audit record. You are the coordinator. After the audit, return only the single value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\", \"after\": [\"file_read\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "kw8zsdv1VxhtY05PDx1JYBajyKRQy2js",
+          "content": "{\"error\":\"Unknown task dependency\",\"executed\":false}"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"key\": \"audit_key\", \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "EDvHj6D1Orw7oz7rTPQXoGaC4Kglt2zZ",
+          "content": "[{\"taskId\":\"e94e09470818c1604c04aa9d8220a0bd841f1b2a612c09f55b9189ca022004a4\",\"status\":\"failed\",\"error\":\"Unknown task role\"}]"
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt and return the complete audit receipt verbatim, including every record line and both codes.\", \"files\": [\"receipt.txt\"], \"role\": \"auditor\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "YLjvDZ7UAJHTRIASsSaeDw3xGn3LfikK",
+          "content": "{\"error\":\"Run child task budget exceeded\"}"
+        },
+        {
+          "role": "assistant",
+          "content": "I apologize for the errors encountered. It seems there were issues with the task configuration and resource allocation. Let me reattempt the process with the correct parameters to ensure the task is executed properly. I will make sure to use the appropriate role and avoid exceeding any resource limits. Please wait while I resolve this.",
+          "calls": []
+        }
+      ],
+      "reply": {
+        "text": "I apologize for the errors encountered. It seems there were issues with the task configuration and resource allocation. Let me reattempt the process with the correct parameters to ensure the task is executed properly. I will make sure to use the appropriate role and avoid exceeding any resource limits. Please wait while I resolve this.",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 1104,
+        "outputTokens": 62,
+        "cachedInputTokens": 1020,
+        "totalTokens": 1166
+      },
+      "ms": 6620
+    }
+  ]
+}

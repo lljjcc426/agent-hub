@@ -1,0 +1,145 @@
+{
+  "key": "direct-0",
+  "arm": "baseline",
+  "build": "04294e1128d469f791d2445525f4ed520110055685f1fa7e971e895fc2d30fd1",
+  "model": "Qwen3-8B-Q4_K_M",
+  "evidence": "RELEASE_CODE KOZA48\nINTEGRITY_CODE VENA73",
+  "prompt": "Read receipt.txt yourself. Output only the value after the label RELEASE_CODE.",
+  "expected": "KOZA48",
+  "status": "completed",
+  "output": "KOZA48",
+  "passed": true,
+  "parentAnswerCorrect": true,
+  "childReportExact": false,
+  "wallMs": 9590,
+  "totals": {
+    "calls": 2,
+    "input": 846,
+    "output": 41,
+    "cached": 635,
+    "total": 887
+  },
+  "byRole": {
+    "parent": {
+      "calls": 2,
+      "input": 846,
+      "output": 41,
+      "cached": 635,
+      "total": 887
+    },
+    "child": {
+      "calls": 0,
+      "input": 0,
+      "output": 0,
+      "cached": 0,
+      "total": 0
+    }
+  },
+  "completeMetering": true,
+  "operations": [
+    {
+      "name": "file_read",
+      "owner": "parent",
+      "content": "{\"path\":\"receipt.txt\",\"revision\":\"1a584cb2fb063bf692a055e127b65ccc53835bcf7daff668b721b7733581b999\",\"text\":\"RELEASE_CODE KOZA48\\nINTEGRITY_CODE VENA73\",\"nextOffset\":null}"
+    }
+  ],
+  "evidenceSha256": "1a584cb2fb063bf692a055e127b65ccc53835bcf7daff668b721b7733581b999",
+  "samples": [
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Read receipt.txt yourself. Output only the value after the label RELEASE_CODE."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "USl5sskZuX7h8BFOsIIOlc2HUP0UoeUU",
+              "name": "file_read",
+              "arguments": "{\"path\": \"receipt.txt\", \"offset\": 0, \"limit\": 8000}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "USl5sskZuX7h8BFOsIIOlc2HUP0UoeUU",
+          "content": "{\"path\":\"receipt.txt\",\"revision\":\"1a584cb2fb063bf692a055e127b65ccc53835bcf7daff668b721b7733581b999\",\"text\":\"RELEASE_CODE KOZA48\\nINTEGRITY_CODE VENA73\",\"nextOffset\":null}"
+        },
+        {
+          "role": "assistant",
+          "content": "KOZA48",
+          "calls": []
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "USl5sskZuX7h8BFOsIIOlc2HUP0UoeUU",
+            "name": "file_read",
+            "arguments": "{\"path\": \"receipt.txt\", \"offset\": 0, \"limit\": 8000}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 355,
+        "outputTokens": 36,
+        "cachedInputTokens": 284,
+        "totalTokens": 391
+      },
+      "ms": 5006
+    },
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Read receipt.txt yourself. Output only the value after the label RELEASE_CODE."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "USl5sskZuX7h8BFOsIIOlc2HUP0UoeUU",
+              "name": "file_read",
+              "arguments": "{\"path\": \"receipt.txt\", \"offset\": 0, \"limit\": 8000}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "USl5sskZuX7h8BFOsIIOlc2HUP0UoeUU",
+          "content": "{\"path\":\"receipt.txt\",\"revision\":\"1a584cb2fb063bf692a055e127b65ccc53835bcf7daff668b721b7733581b999\",\"text\":\"RELEASE_CODE KOZA48\\nINTEGRITY_CODE VENA73\",\"nextOffset\":null}"
+        },
+        {
+          "role": "assistant",
+          "content": "KOZA48",
+          "calls": []
+        }
+      ],
+      "reply": {
+        "text": "KOZA48",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 491,
+        "outputTokens": 5,
+        "cachedInputTokens": 351,
+        "totalTokens": 496
+      },
+      "ms": 4570
+    }
+  ]
+}

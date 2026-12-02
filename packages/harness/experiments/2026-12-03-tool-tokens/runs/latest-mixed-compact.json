@@ -1,0 +1,101 @@
+{
+  "version": "latest",
+  "delivery": "compact",
+  "build": "c209fe9cae642408640f5eabe1e94b224086063dfce0aeb51f1b1533ee0f9eaf",
+  "method": "First delegate and all six child steps are deterministic. All coordinator steps after delegation are real unmodified Qwen inference. Worker model usage is exactly zero in this fixture. Input and output totals include every actual model call.",
+  "attemptedQwenCalls": 1,
+  "completeMetering": true,
+  "expected": [
+    "AMD8",
+    "QFX2",
+    "LKJ7"
+  ],
+  "reportBytes": [
+    5696,
+    5696,
+    5696
+  ],
+  "correctReports": true,
+  "passed": true,
+  "run": {
+    "runId": "15176639-0f08-47b1-ba90-741452bf3529",
+    "principal": "mixed",
+    "requestId": "mixed",
+    "status": "completed",
+    "output": "[\"AMD8\", \"QFX2\", \"LKJ7\"]"
+  },
+  "modelSamples": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are the release coordinator. Given the three ordered assistant reports, return the RESULT_CODE values as a JSON array of strings in their original order. Reply with the array alone."
+        },
+        {
+          "role": "user",
+          "content": "Get the three full group reports using delegation, then return their three RESULT_CODE values in order."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "delegate",
+              "name": "delegate",
+              "arguments": "{\"tasks\":[{\"files\":[\"group-0.txt\"],\"prompt\":\"Read group-0.txt and return its full report.\"},{\"files\":[\"group-1.txt\"],\"prompt\":\"Read group-1.txt and return its full report.\"},{\"files\":[\"group-2.txt\"],\"prompt\":\"Read group-2.txt and return its full report.\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "delegate",
+          "content": "[{\"taskId\":\"07598021004b178523e278e24bef82f83e500713bdaeb1541ee09344ef769843\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=AMD8\\ncheck 01 service 1 endpoints passed integration tests at revision 2023\\ncheck 02 service 1 endpoints passed integration tests at revision 2024\\ncheck 03 service 1 endpoints passed integration tests at revision 2025\\ncheck 04 service 1 endpoints passed integration tests at revision 2026\\ncheck 05 service 1 \",\"characters\":5696,\"nextOffset\":320},{\"taskId\":\"a0730258e274efc174320b7fa1a11e1ba9d19064131c0d18be30322152487b5f\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=QFX2\\ncheck 01 service 2 endpoints passed integration tests at revision 2023\\ncheck 02 service 2 endpoints passed integration tests at revision 2024\\ncheck 03 service 2 endpoints passed integration tests at revision 2025\\ncheck 04 service 2 endpoints passed integration tests at revision 2026\\ncheck 05 service 2 \",\"characters\":5696,\"nextOffset\":320},{\"taskId\":\"da419f248c26d34ed615080bf9d7ef0101e6427ab77296ab9f74a0a27db8a403\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=LKJ7\\ncheck 01 service 3 endpoints passed integration tests at revision 2023\\ncheck 02 service 3 endpoints passed integration tests at revision 2024\\ncheck 03 service 3 endpoints passed integration tests at revision 2025\\ncheck 04 service 3 endpoints passed integration tests at revision 2026\\ncheck 05 service 3 \",\"characters\":5696,\"nextOffset\":320}]"
+        }
+      ],
+      "reply": {
+        "text": "[\"AMD8\", \"QFX2\", \"LKJ7\"]",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 1560,
+        "outputTokens": 15,
+        "cachedInputTokens": 3,
+        "totalTokens": 1575
+      },
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate",
+        "task_result"
+      ]
+    }
+  ],
+  "totals": {
+    "input": 1560,
+    "output": 15,
+    "cached": 3
+  },
+  "excerpts": [
+    [
+      true,
+      true,
+      true
+    ]
+  ],
+  "reportCoordinates": [
+    [
+      {
+        "characters": 5696,
+        "nextOffset": 320
+      },
+      {
+        "characters": 5696,
+        "nextOffset": 320
+      },
+      {
+        "characters": 5696,
+        "nextOffset": 320
+      }
+    ]
+  ]
+}

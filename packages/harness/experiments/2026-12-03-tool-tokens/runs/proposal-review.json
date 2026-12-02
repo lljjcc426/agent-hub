@@ -1,0 +1,9 @@
+{
+  "mode": "Qwen tokenizer, tool result only, no inference. Same base and proposal, one verified local change.",
+  "sourceSha256": "20557c42717c389dfb68bbde21d55a1afdd48ff01bd721691e892a2cf3bacc9d",
+  "lines": 240,
+  "sourceBytes": 8530,
+  "fullTokens": 3021,
+  "changeViewTokens": 268,
+  "losslessFilePages": true
+}

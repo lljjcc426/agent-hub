@@ -1,0 +1,40 @@
+{
+  "version": "candidate",
+  "delivery": "inline",
+  "build": "6374635bb397d6a96ec97229b18b30d03acee6579e5cde974bf367525d14a834",
+  "method": "First delegate and all six child steps are deterministic. All coordinator steps after delegation are real unmodified Qwen inference. Worker model usage is exactly zero in this fixture. Input and output totals include every actual model call.",
+  "expected": [
+    "AMD8",
+    "QFX2",
+    "LKJ7"
+  ],
+  "reportBytes": [
+    5696,
+    5696,
+    5696
+  ],
+  "correctReports": true,
+  "passed": false,
+  "run": {
+    "runId": "94f1172a-a5c8-4f99-8508-5260a1df1d33",
+    "principal": "mixed",
+    "requestId": "mixed",
+    "status": "failed",
+    "output": "The operation was aborted due to timeout"
+  },
+  "modelSamples": [],
+  "totals": {
+    "input": null,
+    "output": null,
+    "cached": null
+  },
+  "excerpts": [
+    [
+      false,
+      false,
+      false
+    ]
+  ],
+  "attemptedQwenCalls": 1,
+  "completeMetering": false
+}

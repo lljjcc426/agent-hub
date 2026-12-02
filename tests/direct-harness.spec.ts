@@ -98,12 +98,14 @@ async function use(r: ModelRequest, name: string, args: unknown) {
 it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
   const f = fixture(async (r) => {
     expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(false)
+    expect(JSON.stringify(r.tools?.find(t => t.name === 'superagent_job')?.inputSchema)).not.toContain('"report"')
     const denied = await r.onTool!(
       'direct_delegate',
       { tasks: [{ task: 'secret', files: [] }] },
       randomUUID()
     )
     expect(denied.success).toBe(false)
+    expect((await r.onTool!('superagent_job', { action: 'report', id: 'foreign' }, randomUUID())).success).toBe(false)
     return 'Answer ' + JSON.parse(r.input).message
   })
   expect(f.h.chat.readiness().ready).toBe(false)
@@ -157,6 +159,7 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
     const jobs = await use(r, 'direct_delegate', input)
     expect(jobs.every((j: { state: string }) => j.state === 'completed')).toBe(true)
     expect(jobs[0].result.proposedEdits[0].revision).toBe(fileDigest('uncommitted'))
+    expect(jobs[1].result).toEqual({ report: 'reviewed ' + fileDigest('uncommitted'), proposedEdits: [] })
     expect((await use(r, 'direct_delegate', input)).map((j: { id: string }) => j.id)).toEqual(
       jobs.map((j: { id: string }) => j.id)
     )
@@ -175,6 +178,7 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
 })
 it('searches only the assigned snapshot and pages a long assistant report through its original job', async () => {
   const report = 'Finding: timeout is configured here. ' + '观察🍊'.repeat(800) + ' END'
+  let originalId: string
   const f = fixture(async (r) => {
     if (r.role === 'subagent') {
       const hit = await use(r, 'direct_search', { path: 'config', query: 'timeout', limit: 1 })
@@ -186,10 +190,26 @@ it('searches only the assigned snapshot and pages a long assistant report throug
       expect(refused.success).toBe(false)
       return report
     }
+    if (JSON.parse(r.input).message === 'another turn') {
+      await expect(use(r, 'superagent_job', { action: 'report', id: originalId, offset: -7 })).rejects.toThrow('outside')
+      return 'verified ownership'
+    }
     const [job] = await use(r, 'direct_delegate', { tasks: [{ task: 'review', files: ['config'] }] })
+    originalId = job.id
     expect(job.result.partial).toBe(true)
     expect(job.result.report).toMatch(/^Finding:/)
     expect(JSON.stringify(job)).not.toContain(' END')
+    const chars = Array.from(report)
+    expect(job.result.reportCharacters).toBe(chars.length)
+    expect(job.result.nextReportOffset).toBe(Array.from(job.result.report).length)
+    const page = (offset: number, limit: number) =>
+      use(r, 'superagent_job', { action: 'report', id: job.id, offset, limit }).then(receipt => receipt.result)
+    const cursor = job.result.nextReportOffset
+    expect((await page(cursor, 5)).text).toBe(chars.slice(cursor, cursor + 5).join(''))
+    expect(await page(-7, 7)).toEqual({ text: '观察🍊 END', characters: chars.length, offset: chars.length - 7, nextOffset: null })
+    expect((await page(-chars.length - 1, 10_000)).nextOffset).toBe(2048)
+    expect((await page(chars.length, 1)).text).toBe('')
+    await expect(page(chars.length + 1, 1)).rejects.toThrow('beyond the end')
     let json = '', offset = 0
     for (;;) {
       const next = await use(r, job.result.readResult.tool, { ...job.result.readResult.arguments, offset, limit: 377 })
@@ -207,6 +227,19 @@ it('searches only the assigned snapshot and pages a long assistant report throug
   await f.settle(f.send('review the timeout', true))
   expect(f.calls.filter(request => request.role === 'subagent')).toHaveLength(1)
   expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('review complete')
+  await f.settle(f.send('another turn', true))
+})
+it('consumes a completed background report without an extra parent turn', async () => {
+  const f = fixture(async r => {
+    if (r.role === 'subagent') return 'BG-OK'
+    const [job] = await use(r, 'direct_delegate', { background: true, tasks: [{ task: 'check', files: [] }] })
+    await f.wait(() => f.h.work.list().some(item => item.id === job.id && item.state === 'completed'))
+    const read = await use(r, 'superagent_job', { action: 'report', id: job.id, offset: -2 })
+    return read.result.text
+  })
+  await f.settle(f.send('check in background', true))
+  expect(f.calls).toHaveLength(2)
+  expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('OK')
 })
 it.runIf(process.platform === 'darwin')(
   'holds a real sandbox mutation for approval, delivers immutable bytes and cancels a pending approval',

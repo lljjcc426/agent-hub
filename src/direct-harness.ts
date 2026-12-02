@@ -2,6 +2,7 @@ import { mkdirSync, realpathSync } from 'node:fs'
 import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
+import { readReportText } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
@@ -48,6 +49,10 @@ const shellInput = z
   })
   .strict()
 const directJobInput = jobInput.extend({ outputMode: commandOutputMode.optional() })
+const assistantJobInput = directJobInput.extend({
+  action: z.enum([...jobInput.shape.action.options, 'report']),
+  offset: z.number().int().default(0)
+})
 const oneFile = z.object({ path: pathInput }).strict()
 const attachmentInput = z
   .object({
@@ -157,9 +162,9 @@ const jobTool = spec(
   'Read, wait for or stop a job started in this turn. Use offset and limit to page through command output.',
   directJobInput
 )
-const assistantJobTool = {
-  ...jobTool, description: 'Read, wait for or stop a job in this turn. Use offset and limit to page through command output or a retained assistant result.'
-}
+const assistantJobTool = spec('superagent_job',
+  'Read, wait for or stop a job. Use action=report to read up to 2048 Unicode characters of assistant text. Negative offset reads from the end. Use action=read for command output or the full result with proposed edits.',
+  assistantJobInput)
 const deliverTool = spec(
   'direct_deliver',
   'Publish this workspace file as a downloadable version in this conversation.',
@@ -220,16 +225,21 @@ type ChildInput = {
   template?: { id: string; digest: string; instructions: string }
 }
 
+function isAssistantResult(result: unknown): result is { report: string; proposedEdits: unknown[] } {
+  return !!result && typeof result === 'object' && 'report' in result && typeof result.report === 'string'
+    && 'proposedEdits' in result && Array.isArray(result.proposedEdits)
+}
+
 function assistantResultPage(result: unknown, id: string, full: boolean, offset: number, limit: number) {
-  if (!result || typeof result !== 'object' || !('report' in result) || typeof result.report !== 'string'
-      || !('proposedEdits' in result) || !Array.isArray(result.proposedEdits)) return result
+  if (!isAssistantResult(result)) return result
   const json = JSON.stringify(result)
   // Short results keep their existing contract. Full pages reconstruct the exact stored result.
   if (json.length <= 1200) return result
   if (full) return { format: 'json', ...textPage(json, offset, limit) }
-  const head = textPage(result.report, 0, 400)
+  const head = readReportText(result.report, 0, 400)
   return {
-    report: head.text, partial: true, proposedEditCount: result.proposedEdits.length,
+    report: head.text, partial: true, reportCharacters: head.characters, nextReportOffset: head.nextOffset,
+    proposedEditCount: result.proposedEdits.length,
     readResult: { tool: 'superagent_job', arguments: { action: 'read', id, offset: 0, limit: 1200 } }
   }
 }
@@ -805,6 +815,16 @@ export class DirectHarness {
         case 'superagent_read':
           return this.readReceipt(owner, args)
         case 'superagent_job': {
+          if (args && typeof args === 'object' && 'action' in args && args.action === 'report') {
+            if (!this.context(owner.assignmentId).run.allowSubagents) throw Error('Temporary assistants are disabled on this turn')
+            const { id, offset, limit } = assistantJobInput.parse(args)
+            const job = this.host.work.read(owner, id)
+            if (job.kind !== 'agent' || job.state !== 'completed' || !isAssistantResult(job.result))
+              throw Error('No completed assistant report is available for this job')
+            const page = readReportText(job.result.report, offset, limit)
+            this.active.get(owner.assignmentId)!.outstanding.delete(id)
+            return response({ id, state: job.state, result: page })
+          }
           const input = directJobInput.parse(args)
           const view = await this.host.work.inspectJob(owner, input)
           const active = this.active.get(owner.assignmentId)!

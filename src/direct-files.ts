@@ -40,10 +40,15 @@ export const readInput = z
   })
   .strict()
 const editBlock = z.object({ oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
+const validPatchText = (text: string) => !/[\u0000\uD800-\uDFFF]/u.test(text)
+const patchBlock = z.object({
+  oldText: editBlock.shape.oldText.min(1).refine(validPatchText, 'Expected UTF-8 text without NUL'),
+  newText: editBlock.shape.newText.refine(validPatchText, 'Expected UTF-8 text without NUL')
+}).strict()
 export const patchInput = z.object({
   path: pathSchema,
   revision: z.string().regex(/^[a-f0-9]{64}$/),
-  edits: z.array(editBlock.extend({ oldText: z.string().min(1).max(48000) })).min(1).max(32)
+  edits: z.array(patchBlock).min(1).max(32)
 }).strict()
 export const editInput = z
   .object({

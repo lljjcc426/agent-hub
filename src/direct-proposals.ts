@@ -37,10 +37,11 @@ export class AssistantPatches {
     if (Buffer.byteLength(text) > 512 * 1024) throw Error('Proposed file exceeds 512 KiB')
     const next = fileDigest(text)
     const batches = [...(this.staged.get(path)?.proposal.batches ?? []), ranges]
-    if (next === this.original(path).revision) this.staged.delete(path)
+    const staged = next !== this.original(path).revision
+    if (!staged) this.staged.delete(path)
     else this.staged.set(path, { file: { path, revision: next, text }, proposal: { path, revision: next, batches } })
     this.count++
-    return { staged: true, path, revision: next }
+    return { staged, path, revision: next }
   }
 
   finish(jobId: string) {

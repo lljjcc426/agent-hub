@@ -23,6 +23,7 @@ import type { ModelRequest } from '../src/model.ts'
 import { planChatHistory } from '../src/history-cleanup.ts'
 import { fileDigest, listPage, listInput, searchFiles, searchInput } from '../src/direct-files.ts'
 import { parseArgs } from '../src/terminal/main.ts'
+import { AssistantPatches } from '../src/direct-proposals.ts'
 
 const cleanup: (() => void | Promise<void>)[] = []
 afterEach(async () => {
@@ -975,4 +976,17 @@ it('lists and searches paths from the advertised workspace root and rejects exte
   const hits = await searchFiles(f.cwd, searchInput.parse({directory:join(f.cwd,'src'), query:'workers'}))
   expect(hits.matches).toHaveLength(1)
   await expect(listPage(f.cwd, listInput.parse({directory:tmpdir()}))).rejects.toThrow('inside this workspace')
+})
+
+it('keeps proposal bytes valid and withdraws a patch reverted to its original text', () => {
+  const path = 'emoji.txt', text = 'a🙂', base = fileDigest(text)
+  const patches = new AssistantPatches(() => ({path, text, revision:base}))
+  const patch = (revision: string, oldText: string, newText: string) =>
+    patches.patch({path, revision, edits:[{oldText,newText}]})
+  expect(() => patch(base,'a','\u0000')).toThrow('UTF-8')
+  expect(() => patch(base,'\uD83D','a')).toThrow('UTF-8')
+  const changed = patch(base,'🙂','😀')
+  expect(changed.staged).toBe(true)
+  expect(patch(changed.revision,'😀','🙂')).toEqual({path,revision:base,staged:false})
+  expect(patches.finish(randomUUID())).toEqual({proposals:[],artifacts:[]})
 })

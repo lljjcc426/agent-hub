@@ -1,0 +1,14 @@
+{
+  "measure": "Post-run byte comparison of the first clean build and the historically pinned dist",
+  "stage": "preflight before proposal execution",
+  "node": "v24.15.0",
+  "status": "failed",
+  "observedDistSha256": "7e7e72b44b54089c31aae83bb5982d3342986b906053aba0ebf51d832d0c9fd6",
+  "expectedDistSha256": "ec409dd43e4d03d0e5fcef68349086b47345cf0958559879b6f943b5b873038b",
+  "commonFilesByteIdentical": 80,
+  "retainedFiles": {
+    "runtime/tool-errors.d.ts": "09f27289760d940d038d76f5d5c623a248be51fb94a8d39804183e0e2275dd1f",
+    "runtime/tool-errors.js": "7ce2707fe423ba8ebb0fbc8d440d2b8bbd890e53c3b5dc0b70d4a198764897b2"
+  },
+  "retryDistSha256": "ec409dd43e4d03d0e5fcef68349086b47345cf0958559879b6f943b5b873038b"
+}

@@ -34,3 +34,5 @@ Pi 搜索可独立重跑。指定已安装的 `@earendil-works/pi-coding-agent` 
 ```sh
 PI_PACKAGE=/path/to/pi-coding-agent node drivers/search.mjs > "$scratch/search.json"
 ```
+
+2026-12-03 的[归档重跑记录](../2026-12-03-tool-pilot-recheck/README.md)保留了首次构建校验失败的诊断、修正后的三份驱动输出及两轮计时的差异。

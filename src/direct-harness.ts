@@ -256,7 +256,7 @@ export class DirectHarness {
     const expected =
       source.sandbox === 'read-only' || source.workspace?.mode === 'source'
         ? root
-        : retainedWorkspace(this.host.config.stateDir, conversation.id)
+        : retainedWorkspace(this.host.config.stateDir, conversation.directWorkspaceId ?? conversation.id)
     if (expected !== binding.cwd) throw Error('Direct workspace binding changed')
     return expected
   }
@@ -775,7 +775,7 @@ export class DirectHarness {
       const sourceRoot = setupWorkspace(this.host.config, source.cwd)
       const cwd = conversation.directSession
         ? this.workspace(conversation, source)
-        : await prepareWorkspace(this.host.config, source, id, signal, conversation.id)
+        : await prepareWorkspace(this.host.config, source, id, signal, conversation.directWorkspaceId ?? conversation.id)
       signal.throwIfAborted()
       const current = this.context(id).conversation
       const binding = current.directSession ?? {
@@ -828,6 +828,7 @@ export class DirectHarness {
         : undefined
       const payload = {
         message: message.text,
+        checkpointContext: binding.threadId ? undefined : this.host.chat.forkContext(conversation),
         assistantTemplates: templates?.length ? templates : undefined,
         allowSubagents: run.allowSubagents === true,
         planOnly: run.startPlan === true,

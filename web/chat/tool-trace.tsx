@@ -3,7 +3,7 @@ import { DisclosureRoot, DisclosureSummary } from '../ui/overlays.tsx'
 import type { ExecutionCall } from '../../src/execution-activity.ts'
 
 type Localize = (en: string, zh: string) => string
-export function toolLabel(c: ExecutionCall, L: Localize) {
+export function toolLabel(c: Pick<ExecutionCall, 'trace' | 'action' | 'name'>, L: Localize) {
   const item = c.trace
   if (item?.kind === 'read')
     return item.label ? L('Read ' + item.label, '读取 ' + item.label) : L('Read resource', '读取资源')

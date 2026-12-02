@@ -833,7 +833,7 @@
 }
 
 .ah-bench-start-inner {
-  width: min(100%, 500px);
+  width: min(100%, 600px);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -863,7 +863,7 @@
 
 .ah-bench-launchers {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -899,7 +899,10 @@
   font-weight: 580;
 }
 
-@container bench (max-width: 460px) {
+@container bench (max-width: 515px) {
+  .ah-bench-launchers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container bench (max-width: 370px) {
   .ah-bench-launchers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

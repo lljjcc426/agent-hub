@@ -839,9 +839,20 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           res.end(req.method==='HEAD'?undefined:readFileSync(file.path));return
         }
       }
-      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|file-reviews))?$/)
+      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(checkpoints|checkpoint-origin|assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|file-reviews))?$/)
       if(match){
         const id=match[1]!,action=match[2]
+        if(action==='checkpoints'){
+          const point=z.string().min(3).max(640)
+          if(req.method==='GET'){
+            send(res,200,runtime.chat.checkpoints(id,owner,point.optional().parse(query.get('before')??undefined)));return
+          }
+          if(req.method==='POST'){
+            const input=z.object({point,operationId:z.string().uuid()}).strict().parse(await operatorBody(req))
+            send(res,201,runtime.chat.forkCheckpoint(id,owner,input.point,input.operationId));return
+          }
+        }
+        if(action==='checkpoint-origin'&&req.method==='GET'){send(res,200,runtime.chat.checkpointOrigin(id,owner));return}
         if(action==='assistants'&&req.method==='POST'){
           const input=z.object({runId:z.string().min(1).max(600),jobId:z.string().min(1).max(200)}).strict().parse(await operatorBody(req))
           send(res,200,await runtime.chat.stopAssistant(id,owner,input.runId,input.jobId));return

@@ -1,3 +1,4 @@
+import {internalChatTools} from '../../src/chat-visible-tools.ts'
 import {ArrowLeft, ChevronDown, ChevronRight, CircleHelp, FileText, History, ListChecks, Search, ShieldCheck} from 'lucide-react'
 import {pendingHref} from './pending-links.ts'
 import { DisclosureRoot, DisclosureSummary } from '../ui/overlays.tsx'
@@ -32,15 +33,7 @@ type FlowItem =
   | {kind:'question'; at:number; question:Snapshot['decisions'][number]}
   | {kind:'approval'; at:number; approval:Request}
 type Block=FlowItem[]
-const internalTools = new Set([
-  'chat_opening',
-  'chat_request_decision',
-  'chat_deliver_file',
-  'chat_preview_cards',
-  'superagent_plan',
-  'superagent_status',
-  'chat_react',
-])
+
 
 export function groupWorkflow(
   snapshot: Snapshot | null,
@@ -93,7 +86,7 @@ export function groupWorkflow(
     const activities=new Map<string,ChatCall[]>()
     for(const call of snapshot.calls){
       if(workerId&&workerId!==call.workerId)continue
-      if(call.kind==='tool' ? internalTools.has(call.name) : !call.status)continue
+      if(call.kind==='tool' ? internalChatTools.has(call.name) : !call.status)continue
       if(call.permission==='pending' && snapshot.approvals.some(a=>a.runId===call.runId && a.workerId===call.workerId))continue
       const calls=activities.get(call.runId)??[]
       calls.push(call)

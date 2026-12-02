@@ -1,5 +1,6 @@
 import {chatUploadLimits} from '../../src/execution-limits.ts'
 import {teamName} from './agent-avatar.tsx';
+import {useConversationState,useConversationRef} from './use-conversation-state.ts';
 import {chatLocation} from './pending-links.ts';
 import '../../src/ui/tab-motion.js';
 import '../../src/ui/tab-motion.css';
@@ -50,8 +51,6 @@ import type { ChatSessions } from "../../src/chat.ts";
 import {DeliveryFileViewer,type DeliveryFile} from "../ui/delivery-files.tsx";
 import {useWorkerDiffPreference} from './worker-diff-preference.ts';
 import {reportsForTranscript,type DiffTarget,type WorkerReports} from './worker-report-groups.ts';
-import type {BenchRequest} from './chat-workbench.tsx';
-import {WorkbenchDemo} from './workbench-demo.tsx';
 import {Dialog,Disclosure} from '../ui/overlays.tsx';
 import {deliveryFile} from "./delivery-links.ts";
 import {TeamOverview,SessionSchedules} from './team-view.tsx';
@@ -70,7 +69,7 @@ import './appearance-theme.css';
 import {ComposerControls} from './composer-actions.tsx';
 import type { ComposerMenuAction } from '../ui/chat-composer.tsx';
 import {ChatTray} from '../ui/pending-requests.tsx';
-import type {GetCommitHistory} from './commit-trail-panel.tsx';
+import CommitTrailPanel, {type GetCommitHistory} from './commit-trail-panel.tsx';
 import './run-components.css';
 import {ContextCard, useCurrentContext} from './context-card.tsx';
 import '../ui/theme.css';
@@ -86,9 +85,9 @@ import "./lumina/lumina-kit.css";
 import { ThinkingActivityCard } from "./lumina/ThinkingActivityCard.tsx";
 import { WorkerFileDiffCard } from "./lumina/WorkerFileDiffCard.tsx";
 import { DeliveryFileCardItem } from "./lumina/DeliveryFileCardItem.tsx";
-import { ActivityCommitTrail } from "./lumina/ActivityCommitTrail.tsx";
+import { CheckpointOrigin } from "./lumina/AgentCheckpoints.tsx";
 import { StarterActionsBar } from "./lumina/StarterActionsBar.tsx";
-import { WorkspaceWorkbenchCard } from "./lumina/WorkspaceWorkbenchCard.tsx";
+import { WorkspaceWorkbenchCard, type BenchRequest } from "./lumina/WorkspaceWorkbenchCard.tsx";
 import { SwitchView, switchView } from "../ui";
 import { SidebarSeparator } from "./sidebar-separator.tsx";
 import { usePanelPresence } from './panel-presence.ts';
@@ -502,6 +501,7 @@ function App() {
   const focusAfterSetup=useRef(false);
   const spaceVersion=useRef(0);
   const currentId=useRef(id);currentId.current=id;
+  const threadList=useRef(threads);threadList.current=threads;
   const sendTransport=useMemo<Parameters<typeof useMessageSend>[0]>(()=>({
     open:async signal=>{
       const mode = surfaceRef.current;
@@ -584,8 +584,8 @@ function App() {
       }
       setId(targetId);
     } else {
-      const teamThread = allThreads.find(t => t.executionMode !== 'direct' && !t.archived);
-      const spaceTeamId = space.conversation?.executionMode !== 'direct' ? space.conversation?.id : undefined;
+      const teamThread = allThreads.find(t => t.executionMode !== 'direct' && !t.forkedFrom && !t.archived);
+      const spaceTeamId = space.conversation?.executionMode !== 'direct' && !space.conversation?.forkedFrom ? space.conversation?.id : undefined;
       const targetId = spaceTeamId ?? teamThread?.id ?? null;
       if (targetId) {
         recoverInitial(targetId);
@@ -642,30 +642,40 @@ function App() {
       .then(receivePersonalization).catch(()=>{});
   }
   useEffect(()=>{const change=()=>void refreshList();window.addEventListener('roppo:chat-space',change);return()=>window.removeEventListener('roppo:chat-space',change)},[refreshList]);
+  const lastRoute = useRef({pathname:location.pathname, hash:location.hash});
   const navigate = useCallback((next: string | null) => {
     setId(next);
     const url = new URL("/chat", location.origin);
-    if(location.pathname === "/chat" && location.hash === "#schedules") url.hash = "schedules";
-
-    history.pushState(null, "", url);
-    switchView("page",()=>setRoute(url.pathname + url.search + url.hash));
+    if (next) url.hash = 'conversation/' + next;
+    const fromChat = location.pathname === '/chat';
+    if (location.href !== url.href) history.pushState(null, "", url);
+    lastRoute.current = {pathname:url.pathname, hash:url.hash};
+    if (fromChat) setRoute(url.pathname + url.hash);
+    else switchView("page", () => setRoute(url.pathname + url.hash));
   }, []);
   useEffect(() => {
     const isLibrary = (hash: string) => hash === '#integrations' || /^#integrations\/library(?:\/|$)/.test(hash);
-    let previousHash = location.hash;
-    let previousPath = location.pathname;
     const sync = () => {
+      const {pathname:previousPath, hash:previousHash} = lastRoute.current;
       if (location.hash === "#prompts/memory") history.replaceState(null, "", location.pathname + location.search + "#advanced/memory");
       if (location.pathname === "/configure" && location.hash === "#integrations/library/app") history.replaceState(null, "", "/configure#connectors");
       if (location.pathname === "/chat" && location.search && new URLSearchParams(location.search).get('browser') !== 'open')
         history.replaceState(null, "", "/chat" + location.hash);
-      if (location.pathname === "/chat" && previousHash !== location.hash) void refreshList();
+      if (location.pathname === '/chat' && (previousHash !== location.hash || previousPath !== '/chat')) {
+        const target = chatLocation(location.hash)?.conversation;
+        const known = target && threadList.current.find(thread => thread.id === target);
+        if (known) {
+          setSurface(known.executionMode ?? 'team');
+          setId(known.id);
+        } else if (location.hash !== '#schedules') {
+          void refreshList();
+        }
+      }
       const next = location.pathname + location.search + location.hash;
       // Filtering and opening library items update the same page, including its live search input.
       if ((previousPath === "/chat" && location.pathname === "/chat") || (isLibrary(previousHash) && isLibrary(location.hash))) setRoute(next);
       else switchView("page", () => setRoute(next));
-      previousHash = location.hash;
-      previousPath = location.pathname;
+      lastRoute.current = {pathname:location.pathname, hash:location.hash};
     };
     const click = (event: MouseEvent) => {
       if (
@@ -709,7 +719,7 @@ function App() {
       window.removeEventListener("hashchange", sync);
       window.removeEventListener("roppo:navigation", sync);
     };
-  }, [id]);
+  }, [refreshList,setSurface]);
   const readinessVersion = useRef(0);
   const refreshReady = useCallback(async () => {
     const version = ++readinessVersion.current;
@@ -754,7 +764,6 @@ function App() {
         handoffCursor={handoffCursor}
         arrivals={chatArrivals}
         sends={sends}
-        key={id ?? "new"}
         {...{
           id,
           threads,
@@ -853,7 +862,7 @@ function Chat(p: ChatProps) {
     navExpanded,
     setNavExpanded,
   } = p;
-  const [allowSubagents, setAllowSubagents] = useState(() => savedPending(id)?.allowSubagents === true);
+  const [allowSubagents, setAllowSubagents] = useConversationState(id, () => savedPending(id)?.allowSubagents === true);
   const [switchingMode, setSwitchingMode] = useState(false);
   const loadDirectModels = useCallback(
     (signal: AbortSignal) => api<ReturnType<ChatSessions['directModels']>>(id ? '/conversations/' + id + '/model' : '/direct-models', undefined, 'GET', signal),
@@ -862,16 +871,15 @@ function Chat(p: ChatProps) {
   const openConversation = useCallback(async (target: string, mode: 'direct' | 'team') => {
     setSurface(mode);
     navigate(target);
-    history.replaceState(null, '', '/chat#conversation/' + target);
-    await refreshList();
-  }, [navigate, refreshList, setSurface]);
+    if (!threads.some(thread => thread.id === target)) await refreshList();
+  }, [navigate, refreshList, setSurface, threads]);
   const showTranscriptDetails = p.detailMode !== "simple";
   const configuring = !route.startsWith("/chat");
   const [trayOpen,setTrayOpen]=useState(()=>read('roppo.chat.pendingTray')==='open');
   const trayButton=useRef<HTMLButtonElement>(null);
-  const [activityTrayOpen,setActivityTrayOpen]=useState(false);
-  const activityButton=useRef<HTMLButtonElement>(null);
-  const activityOpener=useRef<HTMLElement|null>(null);
+  const [commitTrailOpen,setCommitTrailOpen]=useState(false);
+  const commitButton=useRef<HTMLButtonElement>(null);
+  const commitOpener=useRef<HTMLElement|null>(null);
   const loadCommitHistory=useCallback<GetCommitHistory>((target,signal)=>{
     const query=new URLSearchParams();
     if(id)query.set('conversation',id);
@@ -879,6 +887,12 @@ function Chat(p: ChatProps) {
     if(target.branch)query.set('branch',target.branch);
     return api('/commit-trail?'+query,undefined,'GET',signal);
   },[id]);
+  const loadCheckpoints=useCallback((before?:string,signal?:AbortSignal)=>{
+    if(!id)return Promise.resolve({records:[],branches:[],before:undefined})
+    return api<ReturnType<ChatSessions['checkpoints']>>('/conversations/'+id+'/checkpoints'+(before?'?'+new URLSearchParams({before}):''),undefined,'GET',signal)
+  },[id]);
+  const loadOrigin=useCallback((signal:AbortSignal)=>api<ReturnType<ChatSessions['checkpointOrigin']>>(
+    '/conversations/'+id+'/checkpoint-origin',undefined,'GET',signal),[id]);
   const requestedItem=chatLocation(route.slice(route.indexOf('#')));
   const linkedItem=requestedItem?.conversation===id ? requestedItem?.item : undefined;
   const linkOrigin=useRef<HTMLAnchorElement|null>(null);
@@ -905,32 +919,36 @@ function Chat(p: ChatProps) {
     if(target && document.activeElement!==target)requestAnimationFrame(()=>target.focus({preventScroll:true}));
     linkOrigin.current=null;
   };
-  function closeActivityTray(restoreFocus=true){
-    setActivityTrayOpen(false);
-    const origin=activityOpener.current;
-    activityOpener.current=null;
-    if(restoreFocus)(origin?.isConnected?origin:activityButton.current)?.focus({preventScroll:true});
+  function closeCommitTrail(restoreFocus=true){
+    setCommitTrailOpen(false);
+    const origin=commitOpener.current;
+    commitOpener.current=null;
+    if(restoreFocus)(origin?.isConnected?origin:commitButton.current)?.focus({preventScroll:true});
   }
   const panelKey = 'roppo.chat.team-panel.' + (id ?? 'new');
-  const [initialPanel] = useState(() => initialTeamPanel(read(panelKey),
-    read('roppo.resources.' + (id ?? 'new')), read('roppo.chat.panel.' + (id ?? 'new'))));
-  const [panel,setTeamPanelOpen]=useState(false);
-  const [contextCard,setContextCard]=useState<'hidden'|'shown'|'revealed'>('hidden');
+  const initialPanel = () => initialTeamPanel(read(panelKey),
+    read('roppo.resources.' + (id ?? 'new')), read('roppo.chat.panel.' + (id ?? 'new')));
+  const [panel,setTeamPanelOpen]=useConversationState(id, () => false);
+  const [contextCard,setContextCard]=useConversationState<'hidden'|'shown'|'revealed'>(id, () => 'hidden');
   const contextRevealed=contextCard==='revealed';
-  const [bench,setBench]=useState<BenchRequest|null>(null),[benchExpanded,setBenchExpanded]=useState(false);
+  const [bench,setBench]=useConversationState<BenchRequest|null>(id, () => null),[benchExpanded,setBenchExpanded]=useConversationState(id, () => false);
   const benchSerial=useRef(0),benchOrigin=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(configuring){setTeamPanelOpen(false);setContextCard('hidden');setBench(null);setBenchExpanded(false)}},[configuring]);
-  const [teamTab,setTeamTab]=useState<TeamTab>(initialPanel.tab),[file,setFile]=useState<DeliveryFile|null>(null);
+  const [teamTab,setTeamTab]=useConversationState<TeamTab>(id, () => initialPanel().tab),[file,setFile]=useConversationState<DeliveryFile|null>(id, () => null);
   function openBench(kind:BenchRequest['kind']='resume',target?:DiffTarget,browser?:BrowserOpenRequest){
     if(!bench)benchOrigin.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     setTeamPanelOpen(false);setContextCard('hidden');setBench({serial:++benchSerial.current,kind,target,browser});
-    if(trayOpen)changeTray(false);if(activityTrayOpen)closeActivityTray(false);
+    if(trayOpen)changeTray(false);if(commitTrailOpen)closeCommitTrail(false);
   }
   function closeBench(){
+    if (chatLocation(location.hash)?.checkpoints && id) {
+      history.replaceState(null,'','/chat#conversation/'+id);
+      window.dispatchEvent(new Event('roppo:navigation'));
+    }
     setBench(null);setBenchExpanded(false);
     restorePanelFocus(()=>benchOrigin.current?.isConnected?benchOrigin.current:teamButton.current);
   }
-  const [selectedTask,setSelectedTask]=useState<string|null>(null);
+  const [selectedTask,setSelectedTask]=useConversationState<string|null>(id, () => null);
   const taskOpener=useRef<HTMLButtonElement>(null);
   const loadTask=useCallback((task:string,signal:AbortSignal) =>
     api<TaskExecutionDetail>('/conversations/'+id+'/task-detail?'+new URLSearchParams({task}),undefined,'GET',signal),[id]);
@@ -970,7 +988,7 @@ function Chat(p: ChatProps) {
   };
   const showPanel = (open: boolean) => {
     if(open&&panelOverlay&&trayOpen)changeTray(false);
-    if(open&&panelOverlay&&activityTrayOpen)closeActivityTray(false);
+    if(open&&panelOverlay&&commitTrailOpen)closeCommitTrail(false);
     setSelectedTask(null);
     if(open&&!panel)panelOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     if(open){setBench(null);setBenchExpanded(false)}
@@ -1042,13 +1060,13 @@ function Chat(p: ChatProps) {
       (configuring ? pageTitle : L("Conversations", "对话")) + " · Roppo";
     setMenu(false);
   }, [route, lang, pageTitle]);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
-    [loading, setLoading] = useState(!!id),
-    [error, setError] = useState(""),
-    [changingRun, setChangingRun] = useState(false),
-    [connected, setConnected] = useState(true),
+  const [snapshot, setSnapshot] = useConversationState<Snapshot | null>(id, () => null),
+    [loading, setLoading] = useConversationState(id, () => !!id),
+    [error, setError] = useConversationState(id, () => ""),
+    [changingRun, setChangingRun] = useConversationState(id, () => false),
+    [connected, setConnected] = useConversationState(id, () => true),
     [menu, setMenu] = useState(false),
-    [selectedAgent, setSelectedAgent] = useState("router"),
+    [selectedAgent, setSelectedAgent] = useConversationState(id, () => "router"),
     [panelOverlay, setPanelOverlay] = useState(false),
     [narrow, setNarrow] = useState(
       () => matchMedia("(max-width:800px)").matches,
@@ -1063,29 +1081,29 @@ function Chat(p: ChatProps) {
       write('roppo.workspace.railOpen', String(next));
     }
   }, [narrow]);
-  const alive = useRef(true),
-    fetchVersion = useRef(0),
-    messagesRef = useRef<Snapshot["messages"]>([]),
-    restoredPending = useRef<ReturnType<typeof savedPending>>(null),
+  const alive = useConversationRef(id, () => true),
+    fetchVersion = useConversationRef(id, () => 0),
+    messagesRef = useConversationRef<Snapshot["messages"]>(id, () => []),
+    restoredPending = useConversationRef<ReturnType<typeof savedPending>>(id, () => null),
     bodyRef = useRef<HTMLDivElement>(null),
     threadRef = useRef<HTMLDivElement>(null),
     panelOpener = useRef<HTMLElement|null>(null),
     teamButton = useRef<HTMLButtonElement>(null),
     menuButton = useRef<HTMLButtonElement>(null);
-  const [quote,setQuote]=useState<DraftQuote|null>(()=>{
+  const [quote,setQuote]=useConversationState<DraftQuote|null>(id, ()=>{
     const saved=savedPending(id),draft=read(draftKey(id));
     return savedQuote(id)??(saved&&!p.sends.has(saved.id)&&(!draft||draft.trim()===saved.text)?saved.draftQuote??null:null);
-  }),[around,setAround]=useState<string>();
-  const [skill,setSkill]=useState<ChatSkillRef|null>(()=>{
+  }),[around,setAround]=useConversationState<string|undefined>(id, () => undefined);
+  const [skill,setSkill]=useConversationState<ChatSkillRef|null>(id, ()=>{
     const saved=savedPending(id),draft=read(draftKey(id));
     return savedDraftSkill(id)??(saved&&!p.sends.has(saved.id)&&(!draft||draft.trim()===saved.text)?saved.skill??null:null);
   });
-  const [planDraft,setPlanDraft]=useState(()=>{
+  const [planDraft,setPlanDraft]=useConversationState(id, ()=>{
     const saved=savedPending(id);
     return read(planDraftKey(id))==='true'||!!(saved?.startPlan&&!p.sends.has(saved.id));
   });
-  const planDraftCurrent=useRef(planDraft);
-  const planningDraftId=useRef(read(planBindingKey(id))||savedPending(id)?.planningId||'');
+  const planDraftCurrent=useConversationRef(id, ()=>planDraft);
+  const planningDraftId=useConversationRef(id, ()=>read(planBindingKey(id))||savedPending(id)?.planningId||'');
   const clearDraftBinding=useCallback(()=>{
     planningDraftId.current='';write(planBindingKey(id),'');
   },[id]);
@@ -1093,10 +1111,10 @@ function Chat(p: ChatProps) {
     if(value)clearDraftBinding();
     planDraftCurrent.current=value;setPlanDraft(value);write(planDraftKey(id),value?'true':'');
   },[id,clearDraftBinding]);
-  const skillCurrent=useRef(skill);
-  const locateAfterLoad=useRef<string|null>(null),locateRequest=useRef(0),quoteCurrent=useRef(quote);quoteCurrent.current=quote;
-  const queuedEnter=useRef<string|null>(null);
-  const reactionWrites=useRef(new Map<string,{reactions:string[];promise:Promise<string[]>}>());
+  const skillCurrent=useConversationRef(id, ()=>skill);
+  const locateAfterLoad=useConversationRef<string|null>(id, ()=>null),locateRequest=useConversationRef(id, ()=>0),quoteCurrent=useConversationRef(id, ()=>quote);quoteCurrent.current=quote;
+  const queuedEnter=useConversationRef<string|null>(id, ()=>null);
+  const reactionWrites=useConversationRef(id, ()=>new Map<string,{reactions:string[];promise:Promise<string[]>}>());
   const saveQuote=useCallback((value:DraftQuote|null)=>{quoteCurrent.current=value;setQuote(value);write(quoteKey(id),JSON.stringify(value))},[id]);
   useEffect(() => {
     const thread=threadRef.current, transcript=thread?.querySelector<HTMLElement>('.transcript');
@@ -1128,7 +1146,8 @@ function Chat(p: ChatProps) {
   }, []);
 
   const participants = (snapshot?.participants ?? [{id:"router",label:boot?.routerLabel??"Router",kind:"router" as const,latestMessage:null},...(boot?.workers??[]).map(w=>({id:w.id,label:w.label,kind:"worker" as const,latestMessage:null}))]).map(p=>p.kind==="router"?{...p,label:teamName(p.label)}:p);
-  const uploadConversation=useRef<Promise<string>|null>(null),uploadConversationId=useRef(id),[loadingAttachments,setLoadingAttachments]=useState(!!id),[attachmentBlocked,setAttachmentBlocked]=useState(false);
+  const uploadConversation=useConversationRef<Promise<string>|null>(id, ()=>null),uploadConversationId=useConversationRef(id, ()=>id);
+  const [loadingAttachments,setLoadingAttachments]=useConversationState(id, ()=>!!id),[attachmentBlocked,setAttachmentBlocked]=useConversationState(id, ()=>false);
   const saveSkill=useCallback((selected:ChatSkillRef|null)=>{
     skillCurrent.current=selected;
     setSkill(selected);
@@ -1194,7 +1213,7 @@ function Chat(p: ChatProps) {
       loadingAttachments ||
       attachmentBlocked ||
       sending;
-  const welcome=!readonly&&!loading&&!snapshot?.messages.length&&!localMessages.length&&!running;
+  const welcome=!snapshot?.conversation.forkedFrom&&!readonly&&!loading&&!snapshot?.messages.length&&!localMessages.length&&!running;
   const planning=snapshot?.conversation.id===id?snapshot?.planning??null:null;
   const livePlan=planning&&planning.state!=='approved'&&planning.state!=='cancelled'?planning:null;
   const unansweredFailure = !readonly && !around && run?.state==='failed' && !snapshot?.messages.some(message =>
@@ -1232,7 +1251,7 @@ function Chat(p: ChatProps) {
     else setFile(link);
   };
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    if (!id) return;
+    if (!id || !alive.current) return;
     const version = ++fetchVersion.current;
     const query=new URLSearchParams({withPending:'1'});if(participantFilter)query.set('participant',participantFilter);if(around)query.set('around',around);
     const oldest = messagesRef.current[0]?.sequence;
@@ -1418,7 +1437,7 @@ function Chat(p: ChatProps) {
     isRunning: !readonly && !!reply,
     isLoading: loading,
     isSendDisabled: disabled,
-    adapters:{attachments:attachmentAdapter},
+    adapters:{attachments:attachmentAdapter,threadList:{threadId:id??'new'}},
     activeRunId: reply?.runId,
     messages: visibleMessages,
     convertMessage: (m): ThreadMessageLike => ({
@@ -1576,8 +1595,8 @@ function Chat(p: ChatProps) {
           requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[aria-controls="workspace-rail"]')?.focus());
         } else if (menu) {
           closeNavigation();
-        } else if (activityTrayOpen && !configuring && !(panel && panelOverlay)) {
-          closeActivityTray();
+        } else if (commitTrailOpen && !configuring && !(panel && panelOverlay)) {
+          closeCommitTrail();
         } else if (panel && selectedTask && !configuring) {
           backToTasks();
         } else if (trayOpen && !configuring && !(panel && panelOverlay)) {
@@ -1593,7 +1612,7 @@ function Chat(p: ChatProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [narrow, railOpen, setRailOpen, menu, panel, bench, panelOverlay, closeNavigation, trayOpen, activityTrayOpen, configuring, selectedTask, contextRevealed]);
+  }, [narrow, railOpen, setRailOpen, menu, panel, bench, panelOverlay, closeNavigation, trayOpen, commitTrailOpen, configuring, selectedTask, contextRevealed]);
   useEffect(() => {
     if (narrow && !configuring && railOpen)
       document.querySelector<HTMLButtonElement>('#workspace-rail .ws-rail-top button')?.focus({preventScroll:true});
@@ -1609,20 +1628,20 @@ function Chat(p: ChatProps) {
   const trayPresence = usePanelPresence<NonNullable<typeof trayView>, HTMLDivElement>(trayView, '#pending-tray');
   const displayedTray = trayPresence.view;
   const displayedPendingItem = displayedTray?.linkedItem;
-  const activityTrayVisible=activityTrayOpen&&!configuring&&!(panelOverlay&&panel);
-  const activityPresence=usePanelPresence<string,HTMLDivElement>(activityTrayVisible ? id??'new' : null,'#activity-tray');
+  const commitTrailVisible=!!commitTrailOpen&&!configuring&&!(panelOverlay&&panel);
+  const commitPresence=usePanelPresence<string,HTMLDivElement>(commitTrailVisible ? id??'new' : null,'#activity-tray');
   useEffect(()=>{
-    if(activityTrayVisible)document.getElementById('activity-tray')?.focus({preventScroll:true});
-  },[activityTrayVisible]);
-  const openActivityTray=(origin:HTMLElement|null)=>{
+    if(commitTrailVisible)document.getElementById('activity-tray')?.focus({preventScroll:true});
+  },[commitTrailVisible]);
+  const openCommitTrail=(origin:HTMLElement|null)=>{
     if(trayOpen)changeTray(false);
     if(panelOverlay&&panel)showPanel(false);
-    activityOpener.current=origin;
-    setActivityTrayOpen(true);
+    commitOpener.current=origin;
+    setCommitTrailOpen(true);
   };
   useEffect(()=>{
     if(linkedItem){
-      closeActivityTray(false);
+      closeCommitTrail(false);
       changeTray(true);
       if(panelOverlay&&panel)showPanel(false);
     }else if(previousLinkedItem.current){
@@ -1631,9 +1650,19 @@ function Chat(p: ChatProps) {
     }
     previousLinkedItem.current=linkedItem;
   },[linkedItem]);
+  const linkedCheckpoints=requestedItem?.conversation===id && requestedItem.checkpoints;
+  useEffect(()=>{
+    if (linkedCheckpoints) openBench('checkpoints');
+  },[id,linkedCheckpoints]);
+  async function forkCheckpoint(point:string,operationId:string) {
+    const branch=await api<Snapshot['conversation']>('/conversations/'+id+'/checkpoints',{point,operationId});
+    if (!alive.current) return;
+    await openConversation(branch.id,branch.executionMode);
+    requestAnimationFrame(()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus({preventScroll:true}));
+  }
   const toggleTray=()=>{
     linkOrigin.current=null;
-    if(!trayVisible)closeActivityTray(false);
+    if(!trayVisible)closeCommitTrail(false);
     if(!trayVisible&&panelOverlay&&panel)showPanel(false);
     changeTray(!trayVisible);
     if(!trayVisible)requestAnimationFrame(()=>document.getElementById('pending-tray')?.focus({preventScroll:true}));
@@ -1641,7 +1670,7 @@ function Chat(p: ChatProps) {
   const selectAgent=(agentId:string)=>{locateRequest.current++;locateAfterLoad.current=null;setAround(undefined);setSelectedAgent(agentId);setContextCard('hidden')};
   function revealContext() {
     if(panelOverlay&&trayOpen)changeTray(false);
-    if(panelOverlay&&activityTrayOpen)closeActivityTray(false);
+    if(panelOverlay&&commitTrailOpen)closeCommitTrail(false);
     setSelectedTask(null);
     setBench(null);
     setBenchExpanded(false);
@@ -1747,7 +1776,7 @@ function Chat(p: ChatProps) {
     setSwitchingMode(true);
     setError('');
     try {
-      const existingTeam = threads.find((t) => t.executionMode !== 'direct' && !t.archived);
+      const existingTeam = threads.find((t) => t.executionMode !== 'direct' && !t.forkedFrom && !t.archived);
       if (existingTeam) {
         await openConversation(existingTeam.id, 'team');
       } else {
@@ -1800,9 +1829,9 @@ function Chat(p: ChatProps) {
       }
     }
   }
-  const selectDirectThread = (targetId: string) => {
-    if (targetId === id && isDirect) return;
-    void openConversation(targetId, 'direct');
+  const selectThread = (targetId: string) => {
+    const thread=threads.find(t=>t.id===targetId);
+    if (thread && targetId!==id) void openConversation(targetId,thread.executionMode??'team');
   };
   return (
     <Context.Provider
@@ -1861,7 +1890,7 @@ function Chat(p: ChatProps) {
               user={boot?.user?.displayName || L('Local account', '本地账户')}
               onNewDirectThread={() => void startNewDirectThread()}
               onOpenRoppoHub={() => void openRoppoHub()}
-              onSelectThread={selectDirectThread}
+              onSelectThread={selectThread}
             />
           )}
           {!configuring && narrow && railOpen ? (
@@ -1957,7 +1986,7 @@ function Chat(p: ChatProps) {
                         </button>
                       )}
                       <strong className="dh-topbar-title">
-                        {snapshot?.conversation.title?.trim() || L('New thread', '新线程')}
+                        {snapshot?.conversation.title?.trim() || threads.find(t=>t.id===id)?.title || L('New thread', '新线程')}
                       </strong>
                       {snapshot?.conversation.project && (
                         <span className="dh-project-pill">
@@ -1970,14 +1999,14 @@ function Chat(p: ChatProps) {
                       inline
                       L={L}
                       trayButtonRef={trayButton}
-                      activityButtonRef={activityButton}
+                      commitButtonRef={commitButton}
                       workbenchButtonRef={teamButton}
                       trayVisible={trayVisible}
-                      activityTrayVisible={activityTrayVisible}
+                      commitTrailVisible={commitTrailVisible}
                       workbenchOpen={!!bench}
                       pendingCount={pendingCards.length}
                       onToggleTray={toggleTray}
-                      onToggleActivity={() => (activityTrayVisible ? closeActivityTray() : openActivityTray(activityButton.current))}
+                      onToggleCommits={() => (commitTrailVisible ? closeCommitTrail() : openCommitTrail(commitButton.current))}
                       onToggleWorkbench={() => (bench ? closeBench() : openBench())}
                     />
                   </header>
@@ -2011,14 +2040,14 @@ function Chat(p: ChatProps) {
                     <ChatFloatEndToolbar
                       L={L}
                       trayButtonRef={trayButton}
-                      activityButtonRef={activityButton}
+                      commitButtonRef={commitButton}
                       workbenchButtonRef={teamButton}
                       trayVisible={trayVisible}
-                      activityTrayVisible={activityTrayVisible}
+                      commitTrailVisible={commitTrailVisible}
                       workbenchOpen={!!bench}
                       pendingCount={pendingCards.length}
                       onToggleTray={toggleTray}
-                      onToggleActivity={() => (activityTrayVisible ? closeActivityTray() : openActivityTray(activityButton.current))}
+                      onToggleCommits={() => (commitTrailVisible ? closeCommitTrail() : openCommitTrail(commitButton.current))}
                       onToggleWorkbench={() => (bench ? closeBench() : openBench())}
                     />
                   </>
@@ -2028,23 +2057,12 @@ function Chat(p: ChatProps) {
                   <button type="button" className="pending-backdrop" tabIndex={-1} aria-label={L('Close pending panel','关闭待处理面板')} onClick={closeTray}/>
                   <PendingTray key={(id??'')+':'+displayedTray.linkVisit} read={readHistory} clearSelection={clearSelection}
                   cards={pendingCards} selectedId={displayedPendingItem} loading={!!id && (loading || snapshot?.conversation.id !== id)} close={closeTray}/></div>}
-                {activityPresence.view!==null&&<div ref={activityPresence.ref} className="tray-presence"
-                  data-closing={activityPresence.closing||undefined} inert={activityPresence.closing} aria-hidden={activityPresence.closing||undefined}>
-                  <button type="button" className="pending-backdrop" tabIndex={-1} aria-label={L('Close work activity','关闭工作动态')} onClick={()=>closeActivityTray()}/>
-                  <ChatTray id="activity-tray" heading={L('Work activity','工作动态')} icon={<GitCommitHorizontal size={17} aria-hidden="true"/>}
-                    closeLabel={L('Hide work activity','隐藏工作动态')} close={()=>closeActivityTray()}>
-                    <ActivityCommitTrail
-                      key={activityPresence.view}
-                      locale={lang}
-                      load={loadCommitHistory}
-                      active={!activityPresence.closing}
-                      pendingCards={pendingCards}
-                      onOpenPending={() => {
-                        closeActivityTray(false);
-                        changeTray(true);
-                      }}
-                      L={L}
-                    />
+                {commitPresence.view!==null&&<div ref={commitPresence.ref} className="tray-presence"
+                  data-closing={commitPresence.closing||undefined} inert={commitPresence.closing} aria-hidden={commitPresence.closing||undefined}>
+                  <button type="button" className="pending-backdrop" tabIndex={-1} aria-label={L('Close panel','关闭面板')} onClick={()=>closeCommitTrail()}/>
+                  <ChatTray id="activity-tray" heading={L('Commit trail','提交轨迹')} icon={<GitCommitHorizontal size={17}/>}
+                    closeLabel={L('Close commit trail','关闭提交轨迹')} close={()=>closeCommitTrail()}>
+                    <CommitTrailPanel key={id} load={loadCommitHistory} active={!commitPresence.closing} L={L} locale={lang}/>
                   </ChatTray>
                 </div>}
                 <ThreadPrimitive.Root
@@ -2070,7 +2088,8 @@ function Chat(p: ChatProps) {
                           {L("Loading conversation", "正在加载会话")}
                         </div>
                       ) : null}
-                      {!localMessages.length&&<ThreadPrimitive.Empty>
+                      {snapshot?.conversation.forkedFrom&&<CheckpointOrigin key={id} load={loadOrigin} open={openConversation} L={L}/>}
+                      {!loading&&!snapshot?.conversation.forkedFrom&&!localMessages.length&&<ThreadPrimitive.Empty>
                         {firstChat && !isDirect ? <Suspense fallback={null}>
                           <FirstChatWelcome L={L} start={()=>p.openPersonalization?.('first')} skip={p.skipPersonalization}/>
                         </Suspense> : readonly ? (
@@ -2140,7 +2159,6 @@ function Chat(p: ChatProps) {
                         )}
                       </div>
                     ) : null}
-                    {import.meta.env.VITE_WORKBENCH_PREVIEW==='1'&&id&&!readonly&&<WorkbenchDemo conversation={id} refresh={()=>refresh()} L={L}/>}
                     <Readiness ready={ready} />
                     {livePlan?.state==='failed'&&!readonly&&<p className="chat-send-status" role="alert">
                       {L('Planning was interrupted. Send a message to try again.','方案生成中断，可发送消息重试。')}
@@ -2183,7 +2201,7 @@ function Chat(p: ChatProps) {
                         uploadDisabled={sending || loadingAttachments || !ready?.ready}
                         onContext={revealContext}
                         onUsageOpen={() => setUsageRefresh(value => value + 1)}
-                        onCommitTrail={openActivityTray} onOpenDiff={() => openBench('diff')} saveMode={p.saveApprovalMode}
+                        onCommitTrail={openCommitTrail} onCheckpoints={()=>openBench('checkpoints')} onOpenDiff={() => openBench('diff')} saveMode={p.saveApprovalMode}
                         onModelSaved={id ? refresh : p.refreshReady}
                         onEnter={text => {
                           if ((sending || loading || loadingAttachments) && text.trim()) { queuedEnter.current = text; return }
@@ -2194,6 +2212,7 @@ function Chat(p: ChatProps) {
                 </ThreadPrimitive.Root>
               </div>
               {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
+                checkpoints={{load:loadCheckpoints, fork:forkCheckpoint, open:openConversation, revision:snapshot, lang}}
                 expanded={benchExpanded} setExpanded={setBenchExpanded} close={closeBench} createConversation={openFirstBrowser} L={L}/>}
               {displayedSession && <aside ref={sessionPresence.ref} id="session-panel" aria-label={L('Session panel', '会话面板')}
                 data-closing={sessionPresence.closing||undefined} inert={sessionPresence.closing} aria-hidden={sessionPresence.closing||undefined}

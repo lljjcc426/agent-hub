@@ -1,6 +1,6 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type RefObject} from 'react'
 import {ComposerPrimitive,useAuiState} from '@assistant-ui/react'
-import {FileText,PanelRight,X} from 'lucide-react'
+import {FileText,X} from 'lucide-react'
 import type {ChatDelivery} from '../../src/chat-deliveries.ts'
 import type {CompanionOffer,CompanionStatus} from './companion-state.ts'
 import {PendingWorkflowCard} from './workflow-cards.tsx'
@@ -68,6 +68,7 @@ export function ChatCompanion({status:current,onOpen,L,actor,event,onFinish,visi
  const phase=status.phase==='completed'&&!celebrate?'idle':status.phase;
  const name=(s:Speaker)=>s.kind==='router'?teamName(s.label):s.label
  const button=useRef<HTMLButtonElement>(null)
+ const offerButton=useRef<HTMLButtonElement>(null)
  const pocketId=useId()
  const [dropped,setDropped]=useState<File[]>([])
  const attachments=useAuiState(s=>s.composer.attachments)
@@ -152,21 +153,20 @@ export function ChatCompanion({status:current,onOpen,L,actor,event,onFinish,visi
      setDropped(Array.from(e.dataTransfer.files))
    }}>
   <button ref={button} type="button" className="chat-companion" data-handoff={event?.id}
-   popoverTarget={opensPocket?pocketId:undefined}
-   onClick={single?()=>openFile(single):offer?undefined:onOpen}
-   data-phase={status.phase} aria-expanded={offer?undefined:panelOpen} aria-controls={opensPocket?pocketId:offer?undefined:'session-panel'}
-   aria-haspopup={offer?'dialog':undefined} title={(actionLabel??activity)+(dropDisabled?'':' · '+L('Drop files here to attach','可把文件拖给我'))} aria-label={actionLabel??activity}>
+   onClick={onOpen} data-phase={status.phase} aria-expanded={panelOpen} aria-controls="session-panel"
+   title={activity+(dropDisabled?'':' · '+L('Drop files here to attach','可把文件拖给我'))} aria-label={activity}>
    <CompanionScene actor={actor} phase={phase} paused={hidden} event={event} onFinish={onFinish}/>
    {receipt==='uploading'||receipt==='received'?<span className="companion-paper companion-incoming" aria-hidden="true"><i/></span>:
      offer&&<span className="companion-paper" aria-hidden="true">{offer.kind==='question'?'?':<i/>}</span>}
-   <span className="companion-copy"><span className="companion-label" role="status" aria-live="polite" aria-atomic="true">{caption}</span>
+   <span className="companion-copy" data-offer-caption={offer&&!event&&!receipt||undefined}><span className="companion-label" role="status" aria-live="polite" aria-atomic="true">{caption}</span>
      <span className="companion-invite" aria-hidden="true">{L('Hand me the file','把文件递给我')}</span>
      <span className="companion-drop-label" aria-hidden="true">{dropLabel}</span></span>
    <span aria-hidden="true" className="companion-ruler"><span ref={measure}>{resting}</span></span>
   </button>
-  {offer&&<button type="button" className="companion-activity" onClick={onOpen} aria-expanded={panelOpen} aria-controls="session-panel"
-    title={activity} aria-label={activity}><PanelRight size={13} aria-hidden="true"/></button>}
+  {offer&&!event&&!receipt&&<button ref={offerButton} type="button" className="companion-offer-action"
+    popoverTarget={opensPocket?pocketId:undefined} onClick={single?()=>openFile(single):undefined}
+    aria-haspopup="dialog" title={actionLabel} aria-label={actionLabel}>{offerLabel}</button>}
  </ComposerPrimitive.AttachmentDropzone>
  {offer&&opensPocket&&<CompanionPocket key={offer.kind==='question'?offer.card.id:current.runId} id={pocketId}
-   offer={offer} button={button} openFile={openFile} L={L}/>}</>;
+   offer={offer} button={offerButton} openFile={openFile} L={L}/>}</>;
 }

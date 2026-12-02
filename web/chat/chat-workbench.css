@@ -27,7 +27,7 @@
 .bench-icon{width:32px;height:32px}.bench-close-tab{width:20px;height:24px}
 .bench-window-tools{display:flex;gap:1px;margin-inline-start:auto}
 .chat-workbench :is(button,label.patch-open-select):hover{background-color:var(--c-soft);color:var(--c-text)}
-.chat-workbench :is(button,input,select,[tabindex]):focus-visible,.bench-demo button:focus-visible{outline:2px solid var(--rp-focus,var(--c-muted));outline-offset:-2px}
+.chat-workbench :is(button,input,select,[tabindex]):focus-visible{outline:2px solid var(--rp-focus,var(--c-muted));outline-offset:-2px}
 .bench-pane{min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;container:bench / inline-size}
 .bench-start{display:grid;place-items:center;flex:1;overflow:auto;padding:20px}
 .bench-start-content{width:min(100%,520px);margin:12px 0 8vh}
@@ -103,9 +103,6 @@
 .bench-browser .browser-control{width:auto;flex:none;flex-wrap:nowrap}
 .bench-browser .browser-control .browser-primary{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;min-height:32px;padding:0 10px;border:1px solid var(--c-line);border-radius:8px;background:var(--c-side);color:var(--c-text);font-size:12px}
 .bench-browser .browser-control .browser-primary:hover:not(:disabled){background:var(--c-hover)}
-.bench-demo{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:0 auto 5px;max-width:var(--chat-measure);font-size:11px;color:var(--c-muted)}
-.bench-demo button{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:4px 8px;border-radius:6px;background:var(--c-soft);color:var(--c-text)}
-.bench-demo button:hover{background:var(--c-hover)}
 @container bench (max-width:480px){
   .bench-browser .browser-toolbar{gap:5px;padding:5px 6px}
   .bench-browser .browser-address .icon-button{width:27px}

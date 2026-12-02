@@ -590,3 +590,50 @@ it('pages retained receipts in the same Chat and refuses another conversation or
   }).runId
   await f.settle(run)
 })
+
+it('forks at a completed tool receipt with a fresh model session and the same live managed workspace', async () => {
+  const f = fixture(async request => {
+    const data = JSON.parse(request.input)
+    if (data.message === 'inspect') {
+      writeFileSync(join(request.cwd, 'note.txt'), 'as it was then')
+      await use(request, 'direct_read', {path:'note.txt'})
+      return 'reply after the selected receipt'
+    }
+    if (data.message === 'continue') return (await use(request, 'direct_read', {path:'note.txt'})).text
+    return 'later reply'
+  }, cwd => ({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'directory'}}]}))
+  await f.settle(f.send('inspect'))
+  const point = f.h.chat.checkpoints(f.c.id,'owner').records.find(p=>p.tool?.name==='direct_read')!
+  expect(point.tool?.receipt).toEqual({kind:'bytes',count:14})
+  await f.settle(f.send('newer context is outside the fork'))
+  const root = f.h.chat.workbenchRoot(f.c.id,'owner')
+  writeFileSync(join(root,'note.txt'),'current uncommitted workspace contents')
+  const operation = randomUUID()
+  const fork = f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation)
+  expect(f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation).id).toBe(fork.id)
+  expect(fork.id).not.toBe(f.c.id)
+  expect(fork.executionMode).toBe('direct')
+  expect(f.h.chat.workbenchRoot(fork.id,'owner')).toBe(root)
+  expect(f.h.chat.view(fork.id,'owner').messages).toEqual([])
+  expect(f.h.chat.checkpoints(f.c.id,'owner').branches).toEqual([
+    expect.objectContaining({id:fork.id,parent:point.id})
+  ])
+  expect(()=>f.h.chat.forkCheckpoint(f.c.id,'other',point.id,randomUUID())).toThrow()
+  expect(()=>f.h.chat.forkCheckpoint(fork.id,'owner',point.id,randomUUID())).toThrow()
+  expect(()=>f.h.chat.checkpointOrigin(fork.id,'other')).toThrow()
+  const first = f.h.chat.checkpoints(f.c.id,'owner').records[0]!
+  expect(()=>f.h.chat.forkCheckpoint(f.c.id,'owner',first.id,operation)).toThrow('another checkpoint')
+  await f.settle(f.h.chat.send(fork.id,'owner',{text:'continue',clientMessageId:randomUUID()}).runId)
+  const request=f.calls.at(-1)!
+  expect(request.threadId).toBeUndefined()
+  expect(request.cwd).toBe(root)
+  const history=JSON.parse(request.input).checkpointContext.records
+  expect(history.map((p:{text:string})=>p.text)).toEqual(['inspect','note.txt'])
+  expect(f.h.chat.view(fork.id,'owner').messages.at(-1)?.text).toBe('current uncommitted workspace contents')
+  const tip=f.h.chat.checkpoints(fork.id,'owner').records.at(-1)!
+  const nested=f.h.chat.forkCheckpoint(fork.id,'owner',tip.id,randomUUID())
+  const nestedOrigin=f.h.chat.checkpointOrigin(nested.id,'owner')!
+  expect(nestedOrigin.records.map(p=>p.text)).toContain('inspect')
+  expect(nestedOrigin.records.map(p=>p.text)).not.toContain('newer context is outside the fork')
+  expect(f.h.chat.workbenchRoot(nested.id,'owner')).toBe(root)
+})

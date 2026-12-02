@@ -52,6 +52,7 @@ export type ComposerActionsProps = {
   onContext?: () => void; saveMode: (next: Mode) => Promise<void>; onModelSaved: () => Promise<void>
   onUsageOpen?: () => void
   onCommitTrail?: (opener: HTMLElement | null) => void
+  onCheckpoints?: () => void
   onOpenDiff?: () => void
   onEnter: (text: string) => void
   sendShortcut?: SendShortcut
@@ -68,7 +69,7 @@ export type ComposerActionsProps = {
 export type TextInputProps = Omit<ComponentPropsWithRef<'textarea'>, 'style'>
 
 export function ChatComposer({ L, visible, sending, mode, usage, router, model, modelBackend, directModelPicker, extraActions, uploadDisabled,
-  onContext, onUsageOpen, saveMode, onModelSaved, onCommitTrail, onOpenDiff, onEnter, loadSkills, skill, onSkillChange,
+  onContext, onUsageOpen, saveMode, onModelSaved, onCommitTrail, onCheckpoints, onOpenDiff, onEnter, loadSkills, skill, onSkillChange,
   loadReferences, onReference, planDraft, onPlanDraft, planning, onDraftCleared,
   sendShortcut = 'enter', Input = 'textarea', value, setText, onSend, canSend, onAttach, modelStore }: ComposerActionsProps & {
   Input?: ComponentType<TextInputProps> | 'textarea'; value?: string; canSend: boolean
@@ -93,7 +94,7 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
   const slash = slashList && !closing
   const nested = page !== 'commands' && (source === 'slash' || source === 'plus')
   const query = menu?.query ?? ''
-  const extraCommands = {ref:!!loadReferences,plan:!!onPlanDraft&&!planning}
+  const extraCommands = {checkpoints:!!onCheckpoints,ref:!!loadReferences,plan:!!onPlanDraft&&!planning}
   const items = matchingCommands(query, L, !!onCommitTrail, showContext, slashList ? extraCommands : undefined)
   const skillItems = slashList && loadSkills ? catalog.items.filter(item =>
     item.name.toLowerCase().includes(query) || item.description?.toLowerCase().includes(query)
@@ -157,6 +158,9 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
     } else if (command === 'commits') {
       close(false)
       onCommitTrail?.(opener.current)
+    } else if (command === 'checkpoints') {
+      close(false)
+      onCheckpoints?.()
     } else if (command === 'diff') {
       setWorkerDiffPreference(true)
       close(false)

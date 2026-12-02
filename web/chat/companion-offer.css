@@ -1,16 +1,13 @@
 .chat-float-center .chat-companion { position: relative; anchor-name: --chat-companion-button; }
 .chat-float-center[data-offer] { min-width: min(92px, var(--capsule-space)); }
-.chat-float-center[data-offer] .companion-copy {
-  padding: 1px 6px; border-radius: 5px;
-  background: var(--c-soft);
+.chat-float-center [data-offer-caption] .companion-label { visibility: hidden; }
+.chat-float-center .companion-offer-action {
+  position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+  max-width: calc(100% - 20px); padding: 1px 6px; border: 0; border-radius: 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: inherit; font-size: 12px; line-height: 1.4; color: var(--c-text); background: var(--c-soft);
 }
-.chat-float-center[data-offer] .companion-label { color: var(--c-text); }
-.chat-float-center .companion-activity {
-  position: absolute; top: 9px; right: calc(50% + 20px);
-  display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
-  color: var(--c-muted); border: 0; border-radius: 7px; background: transparent;
-}
-.companion-activity:is(:hover,:focus-visible) { color: var(--c-text); background: var(--c-soft); }
+.chat-float-center[data-file-nearby] .companion-offer-action { visibility: hidden; }
 .companion-paper {
   position: absolute; top: 23px; left: calc(50% + 6px); width: 17px; height: 20px;
   display: grid; place-items: center; border: 1px solid #a97a3b; border-radius: 2px 5px 2px 2px;
@@ -42,7 +39,7 @@
 }
 [data-dragging] .companion-copy .companion-label { display: none; }
 [data-dragging] .companion-drop-label { display: block; font-size: 12px; line-height: 1.4; color: var(--c-text); }
-[data-dragging] :is(.companion-activity,.companion-paper) { visibility: hidden; }
+[data-dragging] .companion-paper { visibility: hidden; }
 [data-dragging] .companion-lens .roppo-arm-right {
   opacity: 1; transform: translate(4px,-4px) rotate(-35deg); animation: none;
 }

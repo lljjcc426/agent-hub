@@ -21,6 +21,7 @@ export type WorkspaceThreadItem = {
   archived?: boolean;
   project?: string;
   executionMode?: 'direct' | 'team';
+  forkedFrom?: { conversation:string; point:string };
 };
 
 type Localize = (en: string, zh: string) => string;
@@ -79,15 +80,16 @@ export function WorkspaceRail({
   const directThreads = useMemo(() => {
     const q = query.trim().toLowerCase();
     return threads
-      .filter((t) => t.executionMode === 'direct' && !t.archived)
+      .filter((t) => (t.executionMode === 'direct' || t.forkedFrom) && !t.archived)
       .filter((t) => !q || (t.title || '').toLowerCase().includes(q));
   }, [threads, query]);
 
+  const hubActive = activeMode === 'team' && !threads.find(t=>t.id===activeId)?.forkedFrom;
   const todayThreads = directThreads.filter((t) => isToday(t.updatedAt));
   const earlierThreads = directThreads.filter((t) => !isToday(t.updatedAt));
 
   const renderThreadRow = (thread: WorkspaceThreadItem) => {
-    const selected = activeMode === 'direct' && activeId === thread.id;
+    const selected = activeId === thread.id;
     const title = thread.title?.trim() || L('New thread', '新线程');
     return (
       <button
@@ -149,9 +151,9 @@ export function WorkspaceRail({
         <button
           type="button"
           className="ws-hub-portal"
-          data-active={activeMode === 'team' || undefined}
+          data-active={hubActive || undefined}
           disabled={switching}
-          aria-current={activeMode === 'team' ? 'page' : undefined}
+          aria-current={hubActive ? 'page' : undefined}
           onClick={() => {
             onOpenRoppoHub();
             if (mobile) onCollapse();

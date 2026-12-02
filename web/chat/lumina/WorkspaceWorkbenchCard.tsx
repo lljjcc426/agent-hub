@@ -201,7 +201,7 @@ export function WorkspaceWorkbenchCard({
 
   useLayoutEffect(() => {
     if (!open) return;
-    const selected = panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    const selected = panel.current?.querySelector<HTMLElement>('.ah-bench-tabs [aria-selected="true"]');
     selected?.focus({preventScroll: true});
     const strip = selected?.closest('.ah-bench-tabs');
     if (selected && strip) {
@@ -294,7 +294,7 @@ export function WorkspaceWorkbenchCard({
         <header className="ah-bench-header">
           <div className="ah-bench-tabs" role="tablist" aria-label={L('Workbench tabs', '工作台标签页')}
             onKeyDown={e => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+              if ((e.target as HTMLElement).role !== 'tab' || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
               e.preventDefault();
               const enabled = tabs.filter(tab => !pages.has(tab) || pages.get(tab)?.active || browser?.editable);
               const i = enabled.indexOf(selectedKey);
@@ -309,8 +309,16 @@ export function WorkspaceWorkbenchCard({
               const Icon = ICONS[pane];
               const selected = selectedKey === tab;
               const label = page ? page.title || page.url : names[pane];
+              const canClose = tab !== 'home' && (!page || (!!browser && !browser.busy &&
+                (browser.editable || browser.nativeWindow || browser.pages.length === 1)));
+              const closeLabel = L('Close tab ', '关闭标签页 ') + label;
+              function dismissTab() {
+                if (!selected) document.getElementById(tabPrefix + selectedKey)?.focus({preventScroll:true});
+                if (page) browserControls.current?.close(page.id);
+                else closeTab(pane);
+              }
               return (
-                <div key={tab} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <div key={tab} className="ah-bench-tab-item" data-closable={canClose || undefined}>
                   <button
                     type="button"
                     role="tab"
@@ -320,17 +328,26 @@ export function WorkspaceWorkbenchCard({
                     tabIndex={selected ? 0 : -1}
                     disabled={!!page && !page.active && !browser?.editable}
                     className="ah-bench-tab"
+                    title={label}
+                    onKeyDown={event => {
+                      if (event.key === 'Delete' && canClose) {
+                        event.preventDefault();
+                        dismissTab();
+                      }
+                    }}
                     onClick={() => selectEntry(tab)}
                   >
                     <Icon size={13} />
                     <span>{label}</span>
                   </button>
-                  {selected && tab !== 'home' && (
+                  {canClose && (
                     <button
                       type="button"
-                      className="bench-close-tab"
-                      aria-label={L('Close tab', '关闭标签页')}
-                      onClick={() => (page ? browserControls.current?.close(page.id) : closeTab(pane))}
+                      className="ah-bench-tab-close"
+                      tabIndex={selected ? 0 : -1}
+                      title={closeLabel}
+                      aria-label={closeLabel}
+                      onClick={dismissTab}
                     >
                       <X size={12} />
                     </button>

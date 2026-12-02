@@ -62,6 +62,28 @@ with sync_playwright() as playwright:
         page.wait_for_url(first)
         expect(editor).to_have_value('first thread draft')
         assert shell.evaluate("original => original === document.querySelector('.chat-shell')")
+
+        editor.fill('/checkpoints')
+        expect(page.get_by_role('option', name='检查点 /checkpoints')).to_be_visible()
+        editor.press('Enter')
+        workbench = page.locator('#chat-workbench')
+        tab = workbench.get_by_role('tab', name='检查点', exact=True)
+        close = workbench.get_by_role('button', name='关闭标签页 检查点', exact=True)
+        expect(tab).to_be_focused()
+        assert tab.evaluate("el => getComputedStyle(el).outlineStyle !== 'none'")
+        assert 'inset' not in tab.evaluate("el => getComputedStyle(el).boxShadow")
+        # Read both rectangles in one frame while the side panel is sliding in.
+        assert tab.evaluate('''(tab, close) => {
+            const t = tab.getBoundingClientRect(), c = close.getBoundingClientRect()
+            return c.width > 0 && c.left >= t.left && c.right <= t.right
+                && c.top >= t.top && c.bottom <= t.bottom
+        }''', close.element_handle()), f'close target outside its tab at {width}px'
+        tab.press('Tab')
+        expect(close).to_be_focused()
+        close.press('Enter')
+        expect(workbench.get_by_role('tab', name='新标签页', exact=True)).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(workbench).to_be_hidden()
         open_rail()
         activate(rail.get_by_role('link', name='定时任务'))
         schedules = page.get_by_role('dialog', name='定时任务')

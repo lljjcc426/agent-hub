@@ -23,8 +23,8 @@
 .bench-tab [role=tab]{display:flex;min-width:0;align-items:center;gap:6px;padding:6px;white-space:nowrap;font-size:13px;min-height:32px;color:inherit}
 .bench-tab [role=tab] span{overflow:hidden;text-overflow:ellipsis}
 .bench-tab [role=tab] svg{flex:none}
-.bench-icon,.bench-close-tab,.bench-searchline button,.bench-back-files{display:grid;place-items:center;border-radius:7px;color:var(--c-muted);flex:none}
-.bench-icon{width:32px;height:32px}.bench-close-tab{width:20px;height:24px}
+.bench-icon,.bench-searchline button,.bench-back-files{display:grid;place-items:center;border-radius:7px;color:var(--c-muted);flex:none}
+.bench-icon{width:32px;height:32px}
 .bench-window-tools{display:flex;gap:1px;margin-inline-start:auto}
 .chat-workbench :is(button,label.patch-open-select):hover{background-color:var(--c-soft);color:var(--c-text)}
 .chat-workbench :is(button,input,select,[tabindex]):focus-visible{outline:2px solid var(--rp-focus,var(--c-muted));outline-offset:-2px}

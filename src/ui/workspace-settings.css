@@ -28,7 +28,7 @@
 }
 .operator-workspace .workspace-tab:hover { background: var(--surface-soft); }
 .operator-workspace .workspace-tab[aria-current] {
-  border-color: var(--action);
+  background: var(--surface-soft);
   color: var(--action);
   font-weight: 650;
 }
@@ -162,7 +162,7 @@
 .operator-workspace .prompt-rules-page .heading-actions .button { min-height: 36px; padding: 8px 14px; border-radius: 8px; font-size: var(--roppo-font-control); font-weight: 600; }
 .operator-workspace .prompt-rules-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
 .operator-workspace .prompt-rules-tab { padding: 10px 8px; margin: 0 0 -1px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--body); font: inherit; font-size: var(--roppo-font-control); cursor: pointer; white-space: nowrap; }
-.operator-workspace .prompt-rules-tab[aria-selected="true"] { border-bottom-color: var(--ink); color: var(--ink); font-weight: 650; }
+.operator-workspace .prompt-rules-tab[aria-selected="true"] { background: var(--surface-soft); color: var(--ink); font-weight: 650; }
 .operator-workspace .prompt-rules-tab:hover { background: var(--rail); }
 .operator-workspace .prompt-rules-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .operator-workspace .prompt-rules-form,

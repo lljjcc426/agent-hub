@@ -1,7 +1,7 @@
 /* Shared by Studio, account pages and the built-in board. Keyboard focus is
    indicated inside controls so tight form layouts never clip an outer ring. */
 @layer roppo-interaction {
-  :focus,
+  :focus:not(:focus-visible),
   :is(.rp-input,.rp-select,.settings-find,.search-field,.emoji-search):focus-within,
   :is(.rp-choice,.rp-check,.decision-mode-options) input:focus-visible + span {
     outline: none !important;
@@ -9,7 +9,8 @@
   :where(button,a,summary,select,[role="button"],[role="tab"],[tabindex="0"]):focus-visible,
   input:is([type="checkbox"],[type="radio"]):focus-visible,
   :is(.rp-choice,.rp-check,.decision-mode-options) input:focus-visible + span {
-    box-shadow: inset 0 -2px currentColor !important;
+    outline: 2px solid var(--rp-focus, var(--focus-ring, Highlight)) !important;
+    outline-offset: -2px !important;
   }
   :where(select):focus-visible {
     box-shadow: none !important;

@@ -9,7 +9,7 @@ export type DirectFileProposal = {
   batches: ReturnType<typeof planTextReplacements>[]
 }
 
-const proposalId = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.[1-9]\d?$/)
+const proposalId = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}[.][1-9][0-9]?$/)
 export const applyArtifactInput = z.object({ id: proposalId }).strict()
 export const readArtifactInput = applyArtifactInput.extend({
   view: z.enum(['change', 'file']).optional(),

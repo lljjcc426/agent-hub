@@ -1,6 +1,6 @@
 import { applyTextReplacements, planTextReplacements } from '#roppo-harness'
 import { createHash } from 'node:crypto'
-import { posix, join } from 'node:path'
+import { isAbsolute, join, posix, relative, sep } from 'node:path'
 import { linePage, searchText } from './workspace-text.ts'
 import { z } from 'zod'
 import { openWorkbenchFile, visibleWorkbenchPath, workbenchDirectory } from './chat-workbench-files.ts'
@@ -8,11 +8,12 @@ import { validRetainedPath } from './chat-file-handoff.ts'
 import { isHostPrivateFile } from './private-files.ts'
 
 const pathSchema = z.string().refine(validRetainedPath, 'Choose a relative workspace file')
+const directoryInput = z.string().default('').describe('Workspace directory. Omit for the root. Prefer workspace-relative paths.')
 const pageOffset = z.number().int().nonnegative().default(0)
 const limit = z.number().int().min(1).max(200).default(60)
 export const listInput = z
   .object({
-    directory: z.string().default(''),
+    directory: directoryInput,
     pattern: z.string().max(200).optional(),
     glob: z.string().min(1).max(200).optional(),
     offset: pageOffset,
@@ -21,7 +22,7 @@ export const listInput = z
   .strict()
 export const searchInput = z
   .object({
-    directory: z.string().default(''),
+    directory: directoryInput,
     query: z.string().min(1).max(200),
     pattern: z.string().max(200).optional(),
     glob: z.string().min(1).max(200).optional(),
@@ -106,6 +107,12 @@ async function* pathsIn(
   glob?: string,
   signal?: AbortSignal
 ) {
+  if (isAbsolute(directory)) {
+    directory = relative(root, directory).split(sep).join('/')
+    if (directory === '..' || directory.startsWith('../') || isAbsolute(directory))
+      throw Error('Choose a directory inside this workspace. Omit directory to use its root.')
+  }
+  if (directory === '.') directory = ''
   const patternGlob = pattern && /[*?{}\[\]]/.test(pattern) ? pattern : undefined
   async function* visit(dir: string): AsyncGenerator<string> {
     signal?.throwIfAborted()

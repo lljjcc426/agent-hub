@@ -21,7 +21,7 @@ import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
 import { planChatHistory } from '../src/history-cleanup.ts'
-import { fileDigest, searchFiles, searchInput } from '../src/direct-files.ts'
+import { fileDigest, listPage, listInput, searchFiles, searchInput } from '../src/direct-files.ts'
 import { parseArgs } from '../src/terminal/main.ts'
 
 const cleanup: (() => void | Promise<void>)[] = []
@@ -962,4 +962,17 @@ it.runIf(process.platform === 'darwin')('rechecks a proposal base in the sandbox
   f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
   await f.settle(run)
   expect(readFileSync(join(f.cwd,path),'utf8')).toBe('concurrent')
+})
+
+it('lists and searches paths from the advertised workspace root and rejects external directories', async () => {
+  const f = fixture()
+  mkdirSync(join(f.cwd, 'src'))
+  writeFileSync(join(f.cwd, 'src', 'alpha.conf'), 'workers=2')
+  for (const directory of [f.cwd, '.', join(f.cwd, 'src')]) {
+    const page = await listPage(f.cwd, listInput.parse({directory, glob:'alpha.conf'}))
+    expect(page.files).toEqual(['src/alpha.conf'])
+  }
+  const hits = await searchFiles(f.cwd, searchInput.parse({directory:join(f.cwd,'src'), query:'workers'}))
+  expect(hits.matches).toHaveLength(1)
+  await expect(listPage(f.cwd, listInput.parse({directory:tmpdir()}))).rejects.toThrow('inside this workspace')
 })

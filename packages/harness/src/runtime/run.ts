@@ -1,3 +1,4 @@
+import { PublicTestGate, publicTestName } from './public-tests.js'
 import { FileReadCoverage } from './file-read-coverage.js'
 import { createHash } from 'node:crypto'
 import { ToolNotExecutedError } from '../contracts/errors.js'
@@ -73,6 +74,7 @@ interface Task {
   allowDelegation: boolean
   depth: number
   signal: AbortSignal
+  publicTestGate?: PublicTestGate
   maxSteps: number
   canPageReports?: boolean
   dependencies?: ReadonlySet<string>
@@ -104,6 +106,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   options = {
     ...options,
     limits: options.limits && { ...options.limits },
+    publicTests: options.publicTests && { id: options.publicTests.id, run: options.publicTests.run.bind(options.publicTests) },
     approvals: options.approvals && {
       tools: [...options.approvals.tools],
       timeoutMs: options.approvals.timeoutMs,
@@ -385,7 +388,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const previous = log.read(key)
     if (previous && (previous.name !== call.name || previous.inputDigest !== digest))
       throw new Error('Recovered tool identity mismatch')
+    const observeTest = (content: string, recovered: boolean) => {
+      task.publicTestGate?.observe(call.name, effect === 'write', content, recovered)
+    }
     if (previous?.phase === 'done') {
+      observeTest(String(previous.content), true)
       if (task.workspace && Array.isArray(previous.changes))
         task.workspace.restore(previous.changes as JsonObject[])
       if (coordination?.name === 'spawn_tasks') spawn()
@@ -420,6 +427,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (type === 'tool.completed' && tool?.fileOperation === 'page-read') task.fileReads.observe(call.arguments, content)
       if (sessionContent !== undefined) sessionToolText.set(call.id, sessionContent)
       if (observed) team.observed(task.id, observed)
+      observeTest(content, false)
       return content
     }
     const unknown = (message: string): never => {
@@ -570,10 +578,12 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         result = boundedResult(value)
       } catch (error) {
         const message = errorMessage(error)
-        if (error instanceof ToolNotExecutedError)
-          return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', {
-            error: message,
-          })
+        if (error instanceof ToolNotExecutedError) {
+          const rejection = { error: message, executed: false, ...(error.details && { diagnostic: error.details }) }
+          const bounded = boundedResult(rejection)
+          const receipt = bounded.bytes <= maxResultBytes ? rejection : { error: message, executed: false }
+          return done(JSON.stringify(receipt), 'tool.rejected', receipt)
+        }
         if (effect === 'write') return unknown(message)
         task.signal.throwIfAborted()
         return done(JSON.stringify({ error: message }), 'tool.failed', { error: message })
@@ -676,7 +686,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         continue
       }
       const feedback = await acceptance.check(
-        { id: task.id, root: !task.depth, validate: task.validate, signal: task.signal },
+        { id: task.id, root: !task.depth, validate: task.validate, signal: task.signal, testFeedback: task.publicTestGate?.feedback },
         turn,
         reply.text,
       )
@@ -725,6 +735,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
                 }),
               ]
             : []),
+          ...(options.publicTests ? [publicTestName, options.publicTests.id] : []),
           ...(options.approvals ? [canonical([...new Set(options.approvals.tools)].sort())] : []),
         ),
       )
@@ -750,6 +761,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       prompt,
       instructions,
       tools: rootTools,
+      publicTestGate: options.publicTests && new PublicTestGate(),
       validate: validateOutput,
       maxSteps,
     })

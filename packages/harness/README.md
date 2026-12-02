@@ -126,3 +126,18 @@ roppo-harness artifact RUN_ID --id ARTIFACT_ID
 | 单个模型与团队如何共用内核？ | 根任务与子任务使用相同的模型循环。自研的父子调度、角色授权和共享预算负责协调并发。把委派留作可选能力，便于用同一任务实测其开销。 | [Codex 多 Agent 控制器源码](https://github.com/openai/codex/blob/main/codex-rs/core/src/agent/control.rs)、[Anthropic 工作流与 Agent 模式](https://www.anthropic.com/research/building-effective-agents) |
 | 如何判断中断前做了什么、交付是否正确？ | 自研运行账本、写入回执和子任务提案，通过 SQLite 事务持久化。宿主可提供独立验收程序，基准从磁盘读取实际交付物。 | [Anthropic 长任务实践](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)、[OpenAI Harness engineering](https://openai.com/index/harness-engineering/) |
 | 哪些底层能力复用开源项目？ | MCP 连接和传输用官方 TypeScript SDK，JSON Schema 校验用 Ajv，事件流分帧用 eventsource-parser，版本化文件从 Git 对象读取。各模型适配器负责把工具结果和签名按原协议送回模型。 | [MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)、[Gemini 函数调用](https://ai.google.dev/gemini-api/docs/function-calling) |
+
+### 局部编辑失败和公开测试
+
+`file_patch` 在匹配为零、多处、版本过期或同批修改重叠时，拒绝整批写入。已授权文件的工具回执含当前版本、失败编辑的下标、精确匹配次数和有界的真实源码片段。片段从 `offset` 开始，`focusOffset` 指向匹配或参照位置，均按 Unicode 码点计数。没有可靠参照时会明确标注从文件开头展示。可从片段复制一个唯一的原文片段并重新生成新文本。
+
+在可信工作区可以用固定命令开启交卷检查。下例使用项目的 npm 测试脚本。
+
+```sh
+roppo-harness run --workspace ./project --write --extended-files \
+  --public-test-command '["npm","test"]' '修复问题并验证公开测试。'
+```
+
+宿主通过 SDK 的 `publicTests: { id, run(context) }` 也可接入已有的测试环境。根 Agent 用无参数的 `run_public_tests` 运行获准套件，读到失败结果后可以继续修改。最后一次可能的写入（包括应用助手提案）会使旧的通过回执失效；成功交卷需要当前运行上的新通过回执。工具遵循现有的预算、授权、审批与写入中断恢复规则。测试回执证明该次公开测试结果，独立的交付校验仍可用 `acceptOutput` 配置。宿主应为并发运行分配独立工作区，并随测试配置的变更更新绑定 ID。
+
+CLI 的测试命令在指定工作区直接执行固定 argv，默认限时 60 秒，通过 `--public-test-timeout-ms` 调整。模型无法传入命令或参数。测试可能执行项目中的代码；对外部项目可指定宿主控制的容器执行器。命令只接收 PATH、语言、临时目录和 Windows 系统目录，输出保留末尾的失败信息。SDK 可使用 `createPublicTestCommand` 构造相同的本地适配器。

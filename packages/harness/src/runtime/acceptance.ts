@@ -6,6 +6,7 @@ interface AcceptanceTask {
   id: string
   root: boolean
   validate?: ValidateFunction
+  testFeedback?: string
   signal: AbortSignal
 }
 
@@ -42,6 +43,8 @@ export function outputAcceptance(options: RunOptions, log: ExecutionLog, runId: 
     const verdictKey = 'accept/' + task.id + '/' + turn
     const prior = log.read(verdictKey)
     let feedback = prior?.feedback as string | undefined
+    if (prior && !feedback && task.testFeedback && !log.read('model/' + task.id + '/' + (turn + 1)))
+      feedback = task.testFeedback
     if (!prior) {
       if (task.validate) {
         try {
@@ -51,6 +54,7 @@ export function outputAcceptance(options: RunOptions, log: ExecutionLog, runId: 
           feedback = 'Return valid JSON matching the requested output schema.'
         }
       }
+      feedback ??= task.testFeedback
       if (!feedback && task.root && options.acceptOutput) {
         const result = await options.acceptOutput(text, {
           principal,

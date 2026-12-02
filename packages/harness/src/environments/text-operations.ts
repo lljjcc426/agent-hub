@@ -1,4 +1,5 @@
 import { maxResultBytes, type HarnessTool, type JsonObject, type ToolContext } from '../contracts/index.js'
+import { patchMismatch } from './patch-diagnostic.js'
 import { builtinFileTool } from '../contracts/file-operation.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import {
@@ -174,30 +175,32 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
           throw new Error('Choose between 1 and 32 edits')
         context.signal.throwIfAborted()
         const source = await load(path, context)
-        if (args.revision !== source.revision) throw new Error('Revision conflict. Read the current version.')
         const ranges = args.edits
-          .map((item) => {
+          .map((item, index) => {
             if (!item || Array.isArray(item) || typeof item !== 'object')
               throw new Error('Invalid replacement')
             fields(item, ['oldText', 'newText'])
             if (typeof item.oldText !== 'string' || !item.oldText.length || typeof item.newText !== 'string')
               throw new Error('Invalid replacement text')
+            if (args.revision !== source.revision)
+              throw patchMismatch(source.text, item.oldText, index, source.revision, 'revision-conflict')
             const start = source.text.indexOf(item.oldText)
             if (start < 0 || source.text.indexOf(item.oldText, start + 1) >= 0)
-              throw new Error('Each oldText must match exactly once')
-            return { start, end: start + item.oldText.length, text: item.newText }
+              throw patchMismatch(source.text, item.oldText, index, source.revision)
+            return { index, start, end: start + item.oldText.length, anchor: item.oldText, text: item.newText }
           })
           .sort((a, b) => a.start - b.start)
         let cursor = 0
         const parts: string[] = []
         for (const range of ranges) {
-          if (range.start < cursor) throw new Error('Replacements overlap')
+          if (range.start < cursor) throw patchMismatch(source.text, range.anchor, range.index, source.revision, 'overlap')
           parts.push(source.text.slice(cursor, range.start), range.text)
           cursor = range.end
         }
         parts.push(source.text.slice(cursor))
         replacement = { path, revision: source.revision, text: parts.join('') }
       } catch (error) {
+        if (error instanceof ToolNotExecutedError) throw error
         throw new ToolNotExecutedError(error instanceof Error ? error.message : 'Cannot apply patch')
       }
       // The authoritative writer rechecks the version and preserves uncertain-effect semantics.

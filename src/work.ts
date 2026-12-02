@@ -1,3 +1,4 @@
+import type { DirectFileProposal } from './direct-proposals.ts'
 import {StringDecoder} from 'node:string_decoder'
 import {z} from 'zod'
 import {textPage} from './context-budget.ts'
@@ -23,7 +24,7 @@ export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandb
 type ShellTool = 'superagent_shell' | 'direct_edit'
 export interface WorkItem extends WorkOwner {
  id:string;kind:'shell'|'agent';state:'starting'|'running'|'completed'|'failed'|'cancelled'|'interrupted';
- shellTool?:ShellTool;modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
+ fileProposals?:DirectFileProposal[];shellTool?:ShellTool;modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
  createdAt:number;endedAt?:number;pid?:number;command?:string;prompt?:string;threadId?:string;
  notify:'auto'|'held'|'sent'|'collected'|'dropped';deadline?:number;result?:unknown;exitCode?:number|null;error?:string
 }
@@ -35,7 +36,7 @@ export interface WorkHooks {
  recordPatch?(item:WorkItem,root:string,raw:string):void
  wake(item:WorkItem):void
  expired?(owner:WorkOwner,killed:string[],remaining:string[]):void
- agent(item:WorkItem,signal:AbortSignal):Promise<{threadId:string;result:unknown}>
+ agent(item:WorkItem,signal:AbortSignal):Promise<{threadId:string;result:unknown;fileProposals?:DirectFileProposal[]}>
 }
 /** A linked checkout is registered by both the worktree and the common repo. A gitfile alone grants nothing. */
 function linkedGitDirectory(cwd:string){
@@ -226,7 +227,7 @@ export class WorkManager {
    const promise=this.hooks.agent(current,controller.signal).then(result=>{
     const latest=this.store.get<WorkItem>('work',item.id)!
     if(terminal(latest)||this.stopping)return
-    this.put({...latest,state:'completed',endedAt:Date.now(),threadId:result.threadId,result:result.result})
+    this.put({...latest,state:'completed',endedAt:Date.now(),threadId:result.threadId,result:result.result,...(result.fileProposals?.length?{fileProposals:result.fileProposals}:{})})
    }).catch(error=>{
     const latest=this.store.get<WorkItem>('work',item.id)!
     if(!terminal(latest))this.put({...latest,state:controller.signal.aborted?'cancelled':'failed',endedAt:Date.now(),error:String(error).slice(0,1000)})
@@ -269,10 +270,17 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
+ directProposal(owner:WorkOwner,id:string){
+  const [jobId,slot]=id.split('.')
+  const job=this.own(owner,jobId!)
+  const proposal=job.kind==='agent'&&job.state==='completed'?job.fileProposals?.[Number(slot)-1]:undefined
+  if(!proposal)throw Error('Unknown proposal in this Direct turn')
+  return {prompt:job.prompt!,proposal}
+ }
  async inspectJob(owner:WorkOwner,input:z.infer<typeof jobInput>){
   if(input.action==='read')return this.read(owner,input.id,input.offset,input.limit)
   const view=input.action==='wait'?await this.wait(owner,input.id,input.yieldMs):await this.stop(owner,input.id)

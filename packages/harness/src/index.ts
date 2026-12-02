@@ -1,6 +1,8 @@
 export type * from './contracts/index.js'
 export { ToolNotExecutedError } from './contracts/errors.js'
 export { runHarness } from './runtime/run.js'
+export { planTextReplacements, applyTextReplacements } from './environments/text-operations.js'
+export { reviewProposal } from './runtime/proposal-review.js'
 export { readReportText } from './runtime/handoff.js'
 export { SqliteRunStore } from './storage/sqlite.js'
 export { createChatCompletionsProvider, type ChatCompletionsOptions } from './providers/chat-completions.js'

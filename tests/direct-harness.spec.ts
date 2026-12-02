@@ -294,33 +294,34 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
       const body = JSON.parse(raw)
       bodies.push(body)
       const first = bodies.length === 1,
-        id = 'call-read',
-        name = 'direct_read',
-        input = { path: 'sample.txt' },
+        calling = bodies.length <= 2,
+        id = first ? 'call-read' : 'call-artifact',
+        name = first ? 'direct_read' : 'read_artifact',
+        input = first ? { path: 'sample.txt' } : { id: '00000000-0000-4000-8000-000000000000.1' },
         text = 'Observed sample'
       let reply
       if (kind === 'openai-chat') {
-        const message = first
+        const message = calling
           ? {
               role: 'assistant',
               content: null,
               tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(input) } }]
             }
           : { role: 'assistant', content: text }
-        reply = { choices: [{ finish_reason: first ? 'tool_calls' : 'stop', message }] }
+        reply = { choices: [{ finish_reason: calling ? 'tool_calls' : 'stop', message }] }
       } else if (kind === 'openai-responses') {
         reply = {
           status: 'completed',
           output: [
-            first
+            calling
               ? { type: 'function_call', call_id: id, name, arguments: JSON.stringify(input) }
               : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }
           ]
         }
       } else {
         reply = {
-          stop_reason: first ? 'tool_use' : 'end_turn',
-          content: [first ? { type: 'tool_use', id, name, input } : { type: 'text', text }]
+          stop_reason: calling ? 'tool_use' : 'end_turn',
+          content: [calling ? { type: 'tool_use', id, name, input } : { type: 'text', text }]
         }
       }
       res.setHeader('content-type', 'application/json')
@@ -340,8 +341,10 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
       execution: { backend: 'localapi', router: { mode: 'client' }, workers: [] }
     })
     writeFileSync(join(f.cwd, 'sample.txt'), 'actual file body')
-    await f.settle(f.send('inspect sample'))
-    expect(bodies).toHaveLength(2)
+    await f.settle(f.send('inspect sample', true))
+    expect(bodies).toHaveLength(3)
+    expect(JSON.stringify(bodies[0].tools)).toContain('read_artifact')
+    expect(JSON.stringify(bodies[2].messages ?? bodies[2].input)).toContain('outside this worker')
     expect(bodies[0].response_format).toBeUndefined()
     expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
     expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('Observed sample')
@@ -876,3 +879,87 @@ it.each(['Codex final', 'commentary only', 'other turn', 'other thread', 'later 
     } finally { await next.close() }
   }
 )
+
+it.runIf(process.platform === 'darwin')('reviews private patches by ID, applies them once and fences later turns', async () => {
+  let artifact = ''
+  const path = 'levels.txt'
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const { revision } = await use(r, 'direct_read', { path })
+      const patch = (file: string, at: string, from: string, to: string) =>
+        ({ path: file, revision: at, edits: [{ oldText: from, newText: to }] })
+      expect((await r.onTool!('file_patch', patch('other.txt', revision, 'one', 'bad'), randomUUID())).success).toBe(false)
+      const staged = await use(r, 'file_patch', patch(path, revision, 'one', 'two'))
+      expect((await r.onTool!('file_patch', patch(path, revision, 'two', 'three'), randomUUID())).success).toBe(false)
+      expect((await use(r, 'direct_read', { path })).text).toBe('level=two\n')
+      await use(r, 'file_patch', patch(path, staged.revision, 'two', 'three'))
+      expect(r.tools!.map(t => t.name)).not.toContain('apply_artifact')
+      return 'reviewable '.repeat(180)
+    }
+    const message = JSON.parse(r.input).message
+    if (message === 'later') {
+      for (const tool of ['read_artifact', 'apply_artifact'])
+        expect((await r.onTool!(tool, {id: artifact}, randomUUID())).success).toBe(false)
+      return 'scoped'
+    }
+    if (message === 'solo') {
+      expect(r.tools!.map(t => t.name)).not.toContain('apply_artifact')
+      await use(r, 'file_patch', { path, revision: fileDigest('level=three\n'), edits: [{oldText:'three', newText:'four'}] })
+      return 'solo edit'
+    }
+    const [job] = await use(r, 'direct_delegate', {
+      tasks: [{ task: 'increase level', files: [path], proposeEdits: true }], background: true
+    })
+    let receipt
+    do { receipt = await use(r, 'superagent_job', {action:'wait', id: job.id, yieldMs:1000}) }
+    while (['running','starting'].includes(receipt.state))
+    expect(receipt.result.partial).toBe(true)
+    expect(receipt.result.artifacts).toHaveLength(1)
+    artifact = receipt.result.artifacts[0].id
+    expect(receipt.result.artifacts[0]).toEqual({id:artifact, path})
+    expect(readFileSync(join(f.cwd, path), 'utf8')).toBe('level=one\n')
+    expect((await use(r, 'read_artifact', {id:artifact})).change).toMatchObject({before:'on', after:'thre'})
+    expect(await use(r, 'read_artifact', {id:artifact, view:'file', offset:6, limit:5})).toMatchObject({text:'three', nextOffset:11})
+    for (let i = 0; i < 2; i++) expect(await use(r, 'apply_artifact', {id:artifact})).toEqual({id:artifact,path,applied:true})
+    return 'applied'
+  })
+  writeFileSync(join(f.cwd, path), 'level=one\n')
+  const run = f.send('stage', true)
+  const pending = () => f.h.permissions.forChat(f.c.id).find(a => a.phase === 'pending')
+  await f.wait(() => !!pending())
+  expect(pending()!.tool).toBe('apply_artifact')
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('level=one\n')
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  expect(f.h.work.list().filter(job => job.kind === 'shell')).toHaveLength(1)
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('level=three\n')
+  await f.settle(f.send('later',true))
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('solo'))
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('level=four\n')
+})
+
+it.runIf(process.platform === 'darwin')('rechecks a proposal base in the sandbox after approval', async () => {
+  const path='target.txt'
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      await use(r, 'file_patch', {path, revision:fileDigest('old'), edits:[{oldText:'old',newText:'new'}]})
+      return 'staged'
+    }
+    const [job] = await use(r,'direct_delegate',{tasks:[{task:'stage',files:[path],proposeEdits:true}]})
+    const {id}=job.result.artifacts[0]
+    await use(r,'read_artifact',{id})
+    const result=await r.onTool!('apply_artifact',{id},randomUUID())
+    expect(result.success).toBe(false)
+    expect(result.contentItems[0]?.text).toContain('Revision conflict')
+    return 'conflict'
+  })
+  writeFileSync(join(f.cwd,path),'old')
+  const run=f.send('propose',true)
+  const pending=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
+  await f.wait(()=>!!pending())
+  writeFileSync(join(f.cwd,path),'concurrent')
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('concurrent')
+})

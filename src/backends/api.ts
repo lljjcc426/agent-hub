@@ -393,8 +393,18 @@ export class ApiModel implements Model {
         persist()
         if (budgetError) throw budgetError
       }
+      // Direct owns these proposals in its work store. Keep the advertised names on
+      // the wire and in retained history, and route only the inner registry call.
+      const hostNames = new Set(r.tools?.map(spec => spec.name))
+      const artifactBindings = new Map<string, string>()
+      for (const name of ['read_artifact', 'apply_artifact']) {
+        if (!hostNames.has(name)) continue
+        let binding = 'direct_' + name, n = 0
+        while (hostNames.has(binding)) binding = 'direct_' + name + '_' + ++n
+        artifactBindings.set(name, binding)
+      }
       const tools: HarnessTool[] = (r.tools ?? []).map((spec) => ({
-        name: spec.name,
+        name: artifactBindings.get(spec.name) ?? spec.name,
         description: spec.description,
         inputSchema: spec.inputSchema as JsonObject,
         effect: isParallelRead(spec.name) ? 'read' : 'write',
@@ -429,7 +439,7 @@ export class ApiModel implements Model {
             result = failure('Context budget exceeded before execution; tool was not executed')
           else if (canRecall && call.name === recallSpec.name)
             result = recall(t, args as Parameters<typeof recall>[1], r.contextBudget?.toolReserveBytes)
-          else if (!r.onTool) result = failure('Tool is not in this activation capability set')
+          else if (!r.onTool || call.name !== spec.name) result = failure('Tool is not in this activation capability set')
           else {
             r.onProgress?.('backend/tool/' + call.name)
             result = await r.onTool(call.name, args, call.id)
@@ -576,7 +586,7 @@ export class ApiModel implements Model {
               usage: accepted.usage,
               calls: [...accepted.calls].sort(
                 (a, b) => Number(b.name === 'chat_opening') - Number(a.name === 'chat_opening'),
-              ),
+              ).map(call => artifactBindings.has(call.name) ? { ...call, name: artifactBindings.get(call.name)! } : call),
             }
           } catch (error) {
             providerError = error

@@ -144,6 +144,30 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
   }
 }
 
+export function planTextReplacements(text: string, edits: readonly { oldText: string; newText: string }[]) {
+  const ranges = edits.map(({ oldText, newText }) => {
+    const at = text.indexOf(oldText)
+    if (!oldText || at < 0 || text.indexOf(oldText, at + 1) >= 0)
+      throw new Error('Each oldText must match exactly once')
+    return { at, end: at + oldText.length, text: newText }
+  }).sort((a, b) => b.at - a.at)
+  for (let i = 1; i < ranges.length; i++)
+    if (ranges[i]!.end > ranges[i - 1]!.at) throw new Error('Replacements overlap in the original file')
+  return ranges
+}
+
+export function applyTextReplacements(text: string, ranges: ReturnType<typeof planTextReplacements>) {
+  let cursor = 0
+  const parts: string[] = []
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const range = ranges[i]!
+    parts.push(text.slice(cursor, range.at), range.text)
+    cursor = range.end
+  }
+  parts.push(text.slice(cursor))
+  return parts.join('')
+}
+
 export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
   const editSchema = schema(
     {
@@ -175,28 +199,14 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
         context.signal.throwIfAborted()
         const source = await load(path, context)
         if (args.revision !== source.revision) throw new Error('Revision conflict. Read the current version.')
-        const ranges = args.edits
-          .map((item) => {
-            if (!item || Array.isArray(item) || typeof item !== 'object')
-              throw new Error('Invalid replacement')
-            fields(item, ['oldText', 'newText'])
-            if (typeof item.oldText !== 'string' || !item.oldText.length || typeof item.newText !== 'string')
-              throw new Error('Invalid replacement text')
-            const start = source.text.indexOf(item.oldText)
-            if (start < 0 || source.text.indexOf(item.oldText, start + 1) >= 0)
-              throw new Error('Each oldText must match exactly once')
-            return { start, end: start + item.oldText.length, text: item.newText }
-          })
-          .sort((a, b) => a.start - b.start)
-        let cursor = 0
-        const parts: string[] = []
-        for (const range of ranges) {
-          if (range.start < cursor) throw new Error('Replacements overlap')
-          parts.push(source.text.slice(cursor, range.start), range.text)
-          cursor = range.end
-        }
-        parts.push(source.text.slice(cursor))
-        replacement = { path, revision: source.revision, text: parts.join('') }
+        const edits = args.edits.map((item) => {
+          if (!item || Array.isArray(item) || typeof item !== 'object') throw new Error('Invalid replacement')
+          fields(item, ['oldText', 'newText'])
+          if (typeof item.oldText !== 'string' || !item.oldText.length || typeof item.newText !== 'string')
+            throw new Error('Invalid replacement text')
+          return { oldText: item.oldText, newText: item.newText }
+        })
+        replacement = { path, revision: source.revision, text: applyTextReplacements(source.text, planTextReplacements(source.text, edits)) }
       } catch (error) {
         throw new ToolNotExecutedError(error instanceof Error ? error.message : 'Cannot apply patch')
       }

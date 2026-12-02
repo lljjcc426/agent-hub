@@ -1,3 +1,4 @@
+import { applyTextReplacements, planTextReplacements } from '#roppo-harness'
 import { createHash } from 'node:crypto'
 import { posix, join } from 'node:path'
 import { linePage, searchText } from './workspace-text.ts'
@@ -38,6 +39,11 @@ export const readInput = z
   })
   .strict()
 const editBlock = z.object({ oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
+export const patchInput = z.object({
+  path: pathSchema,
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  edits: z.array(editBlock.extend({ oldText: z.string().min(1).max(48000) })).min(1).max(32)
+}).strict()
 export const editInput = z
   .object({
     path: pathSchema,
@@ -309,22 +315,10 @@ function editPlan(input: EditInput, current?: { revision: string; text: string }
   }
   if (input.revision !== current.revision)
     throw Error('File changed. Read its current revision before editing')
-  const operations = blocks
-    .map(({ oldText, newText }) => {
-      const at = current.text.indexOf(oldText)
-      if (!oldText || at < 0 || current.text.indexOf(oldText, at + 1) !== -1)
-        throw Error('Each oldText must match exactly once')
-      return { at, end: at + oldText.length, text: newText }
-    })
-    .sort((a, b) => b.at - a.at)
-  for (let i = 1; i < operations.length; i++)
-    if (operations[i]!.end > operations[i - 1]!.at) throw Error('Edit blocks overlap in the original file')
-  return operations
+  return planTextReplacements(current.text, blocks)
 }
 export function validateEdit(input: EditInput, current?: { revision: string; text: string }) {
-  let text = current?.text ?? ''
-  for (const op of editPlan(input, current)) text = text.slice(0, op.at) + op.text + text.slice(op.end)
-  return text
+  return applyTextReplacements(current?.text ?? '', editPlan(input, current))
 }
 export function editFacts(input: EditInput) {
   return {
@@ -336,13 +330,15 @@ export function editFacts(input: EditInput) {
 // The mutation runs in the same OS sandbox as a project command. Check the revision
 // again inside the sandbox, including after a human has spent time reviewing the edit.
 export async function editCommand(root: string, input: EditInput) {
-  if (!visibleWorkbenchPath(input.path) || isHostPrivateFile(join(root, input.path)))
-    throw Error('File is unavailable')
   if (input.revision === 'new') await workbenchDirectory(root, input.path.split('/').slice(0, -1).join('/'))
   const operations = editPlan(
     input,
     input.revision === 'new' ? undefined : await sourceText(root, input.path)
   )
+  return versionedEditCommand(root, input.path, input.revision, operations)
+}
+export function versionedEditCommand(root: string, path: string, revision: string, operations: ReturnType<typeof planTextReplacements>) {
+  if (!visibleWorkbenchPath(path) || isHostPrivateFile(join(root, path))) throw Error('File is unavailable')
   const program = `
     const fs=require('node:fs'),crypto=require('node:crypto'),p=require('node:path')
     const {expectedRoot,path,revision,operations}=JSON.parse(Buffer.from(process.argv[1],'base64'))
@@ -378,7 +374,7 @@ export async function editCommand(root: string, input: EditInput) {
   `
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
   const encoded = Buffer.from(
-    JSON.stringify({ expectedRoot: root, path: input.path, revision: input.revision, operations })
+    JSON.stringify({ expectedRoot: root, path, revision, operations })
   ).toString('base64')
   // WorkManager uses /bin/sh -c, whose single argument must fit in the host's exec limit.
   if (encoded.length + program.length > (process.platform === 'linux' ? 120_000 : 240_000))

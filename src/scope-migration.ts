@@ -16,7 +16,7 @@ import {backupState,verifyBackup} from './backup.ts'
 
 // Persistent formats owned by this host. Unknown plugin kinds require an explicit migration adapter.
 export const migrationKinds=new Set(`flow-definition flow-binding flow-run flow-step flow-command flow-approval workflow-action webhook-protocol skill-version skill-lifecycle trigger disposition thread ticket decision run clock settings settings-history settings-backends
-browser-profile browser-session browser-receipt chat-call chat-context-input chat-conversation chat-delivery chat-file-inspection chat-message chat-plan chat-permission chat-revision chat-run
+browser-profile browser-session browser-receipt browser-workspace chat-result-review chat-worker-patch execution-trace-meta native-context router-dispatch chat-call chat-context-input chat-conversation chat-delivery chat-file-inspection chat-message chat-plan chat-planning chat-pending-reactions chat-permission chat-revision chat-run
 router-cancelled router-candidate router-candidate-job router-followup router-followup-notice router-followup-stop-attempt router-followup-stopped router-handback
 approval asset backend-binding backend-thread capabilities entry-client-event entry-client-install entry-client-receipt entry-invite entry-label entry-plan entry-verification
 execution-call model-usage health member-preview merge-attempt merge-grant onboarding onboarding-deployment pr-delivery progress prompt-preview prompt-use resource-page retired-worker review-action review-rounds
@@ -24,7 +24,7 @@ router-input-set router-duty router-proactive-settings router-schedule router-sc
 router-journal router-commitment router-checkpoint journal-receipt router-goal goal-wake goal-receipt goal-delivery goal-verification goal-verification-attempt goal-repair goal-release goal-replan goal-plan-dispatch goal-worker-continuation knowledge-document knowledge-version knowledge-chunk knowledge-receipt
 setup source-cursor source-envelope source-event-key source-health source-live source-observed thread-cursor thread-health tool-receipt transcript wecom-inbox dingtalk-inbox office-group-challenge office-group-observed office-group-activation office-app-connection
 async-worker-attempt async-worker-current async-worker-event async-worker-terminal async-worker-message async-worker-delivery async-worker-revoked async-worker-paused
-work work-request worker-assignment worker-command delivery-provider-receipt business-decision business-decision-action business-decision-terms question-answer worker-template worker-template-library worker-template-command worker-template-create worker-template-origin worker-grant worker-migration worker-pool agent-configuration agent-input agent-progress restore-commit setup-commit
+work work-request worker-assignment worker-command delivery-provider-receipt business-decision business-decision-action business-decision-terms question-answer question-answer-boundary worker-template worker-template-library worker-template-command worker-template-create worker-template-origin worker-grant worker-migration worker-pool agent-configuration agent-input agent-progress restore-commit setup-commit
 management-scope entry-binding task-ownership task-routing task-channel tenant-epoch control-receipt router-route task-context context-manifest memory-evidence memory-event-first-seen memory-fact memory-version memory-share memory-generation memory-watermark memory-suppression memory-receipt memory-revocation-head memory-clock memory-query-version history-personal-reset history-plan history-cleanup history-fence backend-deleted backend-delete-pending context-budget model-session model-tool-receipt context-rebuild context-handoff context-session-fence task-continuation source-change-receipt source-invalid-trigger source-entry-state source-member-state source-message-state source-message-observation source-freshness source-identity source-native-proof source-identity-mismatch identity-receipt identity-challenge identity-link maintenance-gap scope-migration reply-hold reply-review-receipt memory-schema memory-policy memory-personal memory-observation memory-sequence memory-last-extract memory-extraction-session memory-vector memory-topic memory-document-use memory-use memory-maintenance memory-consolidation memory-call-count`.split(/\s+/))
 const specSchema=z.object({operationId:z.string().min(1).max(100),commands:z.array(scopeCommandSchema).default([])}).strict()
 export type MigrationSpec=z.infer<typeof specSchema>
@@ -32,6 +32,7 @@ interface MigrationItem {kind:string;id:string;status:'mapped'|'held'|'conflict'
 export interface MigrationPlan {protocol:1;operationId:string;schema:number;fingerprint:string;configFingerprint:string;items:MigrationItem[];counts:Record<string,number>;taskOwners:TaskOwnership[];commands:unknown[];canApply:boolean}
 function rows(db:DatabaseSync){return db.prepare('SELECT kind,id,body FROM records ORDER BY kind,id').all().map(r=>({kind:String(r.kind),id:String(r.id),body:JSON.parse(String(r.body))}))}
 function fingerprint(db:DatabaseSync){return stableDigest({schema:db.prepare('PRAGMA user_version').get(),records:db.prepare('SELECT * FROM records ORDER BY kind,id').all(),jobs:db.prepare('SELECT * FROM jobs ORDER BY id').all(),outbox:db.prepare('SELECT * FROM outbox ORDER BY id').all(),audit:db.prepare('SELECT * FROM audit ORDER BY seq').all()})}
+export function scopeMigrationFingerprint(db:DatabaseSync,config:Config){return stableDigest([fingerprint(db),stableDigest(config)])}
 export function previewScopeMigration(config:Config,value:unknown):MigrationPlan{
  const spec=specSchema.parse(value),path=join(config.stateDir,'state.sqlite'),db=new DatabaseSync(path,{readOnly:true})
  try{
@@ -64,7 +65,7 @@ export function previewScopeMigration(config:Config,value:unknown):MigrationPlan
   for(const item of items.filter(i=>i.kind==='work')){const work=lookup('work',item.id);let alive=false;if(work.kind==='shell'&&Number.isSafeInteger(work.pid)&&work.pid>0){try{process.kill(work.pid,0);alive=true}catch(error:any){if(error.code!=='ESRCH')alive=true}}if(['starting','running'].includes(work.state)||alive){item.status='held';item.reason='background_work_not_drained'}}
   for(const item of items){
    const value=lookup(item.kind,item.id)
-   if(item.kind==='workflow-action'&&['applying','uncertain'].includes(workflowEffectState(value))||item.kind==='browser-session'&&value.active||item.kind==='browser-receipt'&&['running','uncertain'].includes(value.state)||item.kind==='chat-call'&&value.state==='running'||item.kind==='chat-message'&&value.status==='streaming'){
+   if(item.kind==='chat-pending-reactions'||item.kind==='workflow-action'&&['applying','uncertain'].includes(workflowEffectState(value))||item.kind==='browser-session'&&value.active||item.kind==='browser-receipt'&&['running','uncertain'].includes(value.state)||item.kind==='chat-call'&&value.state==='running'||item.kind==='chat-message'&&value.status==='streaming'){
     item.status='held';item.reason='Reconcile in-flight external effects'
    }
   }
@@ -73,7 +74,7 @@ export function previewScopeMigration(config:Config,value:unknown):MigrationPlan
    items.push({kind:table,id:String(r.id),status:uncertain?'held':'unchanged',...(uncertain?{reason:'Reconcile in-flight external effects'}:{})})
   }
   const counts=Object.fromEntries(['mapped','held','conflict','unchanged'].map(s=>[s,items.filter(i=>i.status===s).length]))
-  return {protocol:1,operationId:spec.operationId,schema,fingerprint:stableDigest([fingerprint(db),stableDigest(config)]),configFingerprint:stableDigest(config),items,counts,taskOwners,commands:spec.commands,canApply:counts.conflict===0}
+  return {protocol:1,operationId:spec.operationId,schema,fingerprint:scopeMigrationFingerprint(db,config),configFingerprint:stableDigest(config),items,counts,taskOwners,commands:spec.commands,canApply:counts.conflict===0}
  }finally{db.close()}
 }
 /** Takes the same exclusive lease as Runtime, stages a full copy, then switches while stopped. */

@@ -4,6 +4,8 @@ import { ThinkingState, type ThinkingStep } from '../ui/run-visualizations.tsx'
 import type { Localize } from './composer-commands.tsx'
 import { ToolCallDetail, toolLabel } from './tool-trace.tsx'
 
+import {activeCallDuration} from './companion-state.ts'
+
 export function ThinkingActivity({calls,runState,live,L,locale,actor,arrival}: {
   calls: ExecutionCall[]
   runState?: ChatRunState
@@ -13,11 +15,10 @@ export function ThinkingActivity({calls,runState,live,L,locale,actor,arrival}: {
   actor: (id?:string)=>string
   arrival?: boolean
 }) {
-  const stopped=runState==='failed'||runState==='cancelled'
+  const stopped=runState==='failed'||runState==='cancelled'||runState==='paused'
   const running=!stopped&&runState!=='completed'&&calls.some(call=>call.state==='running')
   const ticking=running&&live
-  const start=calls[0]!.startedAt
-  const end=Math.max(...calls.map(call=>call.endedAt??call.startedAt))
+  const now=Date.now(),elapsed=activeCallDuration(calls,ticking?now:undefined)
   const owners=new Map(calls.map(call=>[call.id,call.workerId]))
   const steps:ThinkingStep[]=[]
   for(const call of calls){
@@ -36,6 +37,6 @@ export function ThinkingActivity({calls,runState,live,L,locale,actor,arrival}: {
   }
   return <div className="chat-thinking-activity transcript-card" data-arrival={arrival}>
     <ThinkingState steps={steps} state={running?'running':stopped?'recorded':'done'}
-      elapsedMs={end-start} liveSince={ticking?start:undefined} defaultExpanded={ticking} scrollable L={L}/>
+      elapsedMs={elapsed} liveSince={ticking?now-elapsed:undefined} defaultExpanded={ticking} scrollable L={L}/>
   </div>
 }

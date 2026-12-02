@@ -1,5 +1,5 @@
 import {useEffect,useId,useMemo,useRef,useState} from 'react'
-import {AlignJustify,ChevronDown,Columns2,ExternalLink,FolderOpen,History,FileCode2,GitCompareArrows,WrapText} from 'lucide-react'
+import {AlignJustify,Check,ChevronDown,Columns2,Copy,ExternalLink,FolderOpen,History,FileCode2,GitCompareArrows,WrapText} from 'lucide-react'
 import type {WorkerFilePatch} from '../../src/chat.ts'
 import type {Localize} from './composer-commands.tsx'
 import type {ChangedFile,DiffTarget,WorkerReports} from './worker-report-groups.ts'
@@ -47,14 +47,20 @@ function Counts({file,L}:{file:WorkerFilePatch;L:Localize}){
     {added>0&&<span className="patch-added">+{added}</span>}{removed>0&&<span className="patch-removed">−{removed}</span>}</span>
 }
 function InlineFile({file,first,inspect,L}:{file:WorkerFilePatch;first:boolean;inspect:()=>void;L:Localize}){
-  const [expanded,setExpanded]=useState(first),id=useId()
+  const [expanded,setExpanded]=useState(first),[copied,setCopied]=useState(false),id=useId()
   const preview=file.hunks[0]
   const openLabel=L('Open full diff for ','查看完整差异 · ')+file.path
+  const copyPatch=async()=>{
+    try{await navigator.clipboard.writeText(fallbackPatch(file));setCopied(true);window.setTimeout(()=>setCopied(false),1600)}catch{}
+  }
   return <div className="worker-patch">
     <div className="patch-inline-head">
       <button type="button" className="patch-file-link" aria-label={openLabel} title={openLabel} onClick={inspect}>
-        <FileCode2 size={15}/><span className="worker-patch-name" dir="ltr">{file.path}</span><ExternalLink size={12} className="patch-open-icon"/></button>
+        <FileCode2 size={15}/><span className="worker-patch-name"><FilePath path={file.path}/></span><ExternalLink size={12} className="patch-open-icon"/></button>
       <Counts file={file} L={L}/>
+      <button type="button" className="patch-copy-btn" onClick={()=>void copyPatch()}
+        aria-label={L('Copy patch','复制补丁')} title={copied?L('Copied','已复制'):L('Copy patch','复制补丁')}>
+        {copied?<Check size={13}/>:<Copy size={13}/>}</button>
       <button type="button" className="patch-disclose" onClick={()=>setExpanded(!expanded)} aria-controls={id} aria-expanded={expanded}
         aria-label={L('Toggle preview of ','展开或收起预览 · ')+file.path}><ChevronDown size={14}/></button>
     </div>
@@ -106,7 +112,7 @@ function FullPatch({raw,split,wrap,L}:{raw:string;split:boolean;wrap:boolean;L:L
   </div>
 }
 export function FilePath({path}:{path:string}){
-  const end=path.lastIndexOf('/')+1
+  const end=Math.max(path.lastIndexOf('/'),path.lastIndexOf('\\'))+1
   return <span className="bench-path" dir="ltr" title={path}>
     {end>0&&<span className="bench-path-dir" dir="rtl"><bdi dir="ltr">{path.slice(0,end)}</bdi></span>}
     <span className="bench-path-name">{path.slice(end)}</span>
@@ -139,7 +145,7 @@ const patchUrl=(conversation:string,id:string)=>'/api/chat/conversations/'+encod
 export function DetailedFile({change,conversationId,initial,focus,openFile,L}:{
   change:ChangedFile;conversationId:string;initial:boolean;focus?:number;openFile:(path:string,patch?:string)=>void;L:Localize
 }){
-  const [expanded,setExpanded]=useState(initial),[wrap,setWrap]=useState(true),[split,setSplit]=useState(false)
+  const [expanded,setExpanded]=useState(initial),[wrap,setWrap]=useState(true),[split,setSplit]=useState(false),[copied,setCopied]=useState(false)
   const [picked,setPicked]=useState<number>(),[error,setError]=useState('')
   const version=Math.min(picked??Infinity,change.versions.length-1),file=change.versions[version]!
   const id=useId(),row=useRef<HTMLElement>(null)
@@ -190,6 +196,9 @@ export function DetailedFile({change,conversationId,initial,focus,openFile,L}:{
             {localMac&&file.id&&<option value="textedit">{L('Open patch in TextEdit','用文本编辑打开补丁')}</option>}
             <option value="download">{L('Download .patch','下载 .patch')}</option>
           </select></label>
+        <button type="button" className="patch-copy-btn" aria-label={L('Copy patch','复制补丁')} title={copied?L('Copied','已复制'):L('Copy patch','复制补丁')}
+          onClick={async()=>{try{await navigator.clipboard.writeText(fallbackPatch(file));setCopied(true);window.setTimeout(()=>setCopied(false),1600)}catch{}}}>
+          {copied?<Check size={14}/>:<Copy size={14}/>}</button>
         <button type="button" className="patch-wrap" aria-label={L('Wrap lines','自动换行')} aria-pressed={wrap} title={L('Wrap lines','自动换行')} onClick={()=>setWrap(!wrap)}><WrapText size={15}/></button>
         <button type="button" className="patch-view-toggle" aria-label={L('Split diff','并排差异')} aria-pressed={split} title={split?L('Switch to unified diff','切换为统一视图'):L('Switch to split diff','切换为并排视图')} onClick={()=>setSplit(!split)}>
           {split?<Columns2 size={15}/>:<AlignJustify size={15}/>}</button>

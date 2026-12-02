@@ -202,7 +202,7 @@ function workspace() {
     hash = sessionStorage.getItem('roppo.return.hash') || ''
     sessionStorage.removeItem('roppo.return.hash')
   } catch {}
-  if (state.firstWorkspace && !hash && !location.search) { location.replace('/chat'); return }
+  if ((state.firstWorkspace || location.pathname === '/' || location.pathname === '/auth') && !hash && !location.search) { location.replace('/chat'); return }
   const configurationPath = /^\/configure\/?$/.test(location.pathname)
   const destination = '/configure' + (configurationPath ? location.search : '') +
     (hash.startsWith('#') && !/^#(pair|invite)=/.test(hash) ? hash : '')

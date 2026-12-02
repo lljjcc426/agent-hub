@@ -110,12 +110,19 @@ export function ChatWorkbench({request,conversation,reports,overlay,expanded,set
   }
   useLayoutEffect(()=>{
     if(!request)return
-    if(request.kind==='diff'&&request.target)inspect(request.target)
+    if(request.kind==='diff'){
+      if(request.target)inspect(request.target)
+      else activate('diff',active==='home')
+    }
     else if(request.kind==='browser')browse(undefined,request.browser)
     else requestAnimationFrame(()=>panel.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus({preventScroll:true}))
   },[request?.serial])
   useEffect(()=>{
     if(!open||!conversation)return
+    if(conversation.startsWith('demo-')){
+      setFiles([]);setLimited(false);setLoading(false);setError(false)
+      return
+    }
     const ctrl=new AbortController()
     setLoading(true);setError(false)
     fetch('/api/chat/conversations/'+encodeURIComponent(conversation)+'/workbench/files',{signal:ctrl.signal}).then(async res=>{

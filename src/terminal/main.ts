@@ -30,6 +30,8 @@ const help = () =>
   --trust-project                Register the project on first use
   --timeout SECONDS              Wait limit for print mode (default 600)
   --cwd DIRECTORY                Select a project directory
+  --mode direct|team             Select the conversation execution mode
+  --subagents                    Enable temporary assistants for this prompt
   --host URL                     Select a local Roppo instance
   roppo lang zh | en              Save the interface language
   --lang zh | en                  Interface language for this invocation
@@ -47,6 +49,8 @@ const help = () =>
   roppo lang zh | en           保存界面语言
 
   --lang zh | en               仅切换此次运行的界面语言
+  --mode direct|team           选择普通或团队会话
+  --subagents                  允许本条消息使用临时助手
   --file 路径                  添加附件，可重复使用
   --json                       输出 JSON 结果
   --trust-project              首次使用时注册项目
@@ -64,6 +68,8 @@ interface Options {
   trust: boolean
   timeout: number
   cwd: string
+  mode?:'direct'|'team'
+  subagents?:true
   explicitProject?: boolean
   language?: Language
   host?: string
@@ -103,6 +109,12 @@ export function parseArgs(args: string[]): Options {
       o.resume = args[i + 1] && !args[i + 1]!.startsWith('-') ? args[++i] : ''
     else if (a === '--trust-project') o.trust = true
     else if (a === '--lang') o.language = parseLanguage(value())
+    else if (a === '--subagents') o.subagents = true
+    else if (a === '--mode') {
+      const mode=value()
+      if(mode!=='direct'&&mode!=='team')throw new CliError(ui('Choose direct or team.','请选择 direct 或 team。'),'usage',2)
+      o.mode=mode
+    }
     else if (a === '--cwd') {
       o.cwd = resolve(value())
       o.explicitProject = true
@@ -144,8 +156,8 @@ async function selectConversation(
   project: string,
   tty: boolean
 ) {
-  if (!o.latest && o.resume === undefined) return client.create(project)
-  const list = await client.list(project)
+  if (!o.latest && o.resume === undefined) return client.create(project,o.mode)
+  const list = (await client.list(project)).filter(c=>!o.mode||(c.executionMode??'team')===o.mode)
   if (!list.length)
     throw new CliError(
       ui(
@@ -220,13 +232,13 @@ async function selectConversation(
   return list[n - 1]!
 }
 const locale = () => Intl.DateTimeFormat().resolvedOptions().locale
-const terminalStates = ['completed', 'failed', 'cancelled', 'waiting']
+const terminalStates = ['completed', 'failed', 'blocked', 'cancelled', 'waiting']
 async function printRun(client: TerminalClient, c: Conversation, o: Options) {
   const sent = await client.send(
     c.id,
     o.prompt,
     o.files.map((f) => resolve(o.cwd, f)),
-    locale()
+    locale(),o.subagents
   )
   const wait = AbortSignal.timeout(Math.max(1, Math.ceil(o.timeout * 1000)))
   let view: Snapshot | undefined
@@ -352,8 +364,12 @@ async function interactive(client: TerminalClient, c: Conversation, o: Options) 
   const say = (value: string, error = false) => {
     if (!stopped) display.notice((l) => l.result(value, error))
   }
-  const send = async (text: string, files: string[] = []) =>
-    client.send(c.id, text, [...files, ...mentionedFiles(text, o.cwd)], locale())
+  let allowSubagents=o.subagents
+  const send = async (text:string,files:string[]=[])=>{
+    const sent=await client.send(c.id,text,[...files,...mentionedFiles(text,o.cwd)],locale(),allowSubagents)
+    allowSubagents=undefined
+    return sent
+  }
   editor?.on('change', requestDraw)
   editor?.on('notice', (message) => say(message, true))
   editor?.on('interrupt', async () => {
@@ -414,7 +430,12 @@ async function interactive(client: TerminalClient, c: Conversation, o: Options) 
         break
       }
       try {
-        if (text.startsWith('/') && !text.includes('\n')) {
+        if(text==='/subagent'||text.startsWith('/subagent ')){
+          if(c.executionMode!=='direct')throw new CliError(ui('Select a direct conversation first.','请先选择普通会话。'))
+          allowSubagents=true
+          if(text.trim()==='/subagent')say(ui('Assistants enabled for your next message.','下一条消息允许使用临时助手。'))
+          else await send(text.slice('/subagent '.length))
+        }else if (text.startsWith('/') && !text.includes('\n')) {
           if (!text.startsWith('/choose ') && !text.startsWith('/tools --inspect '))
             display.notice((l) => l.message('You', text, true))
           const result = await command(client, c.id, text)
@@ -517,13 +538,13 @@ export async function main(args: string[]): Promise<number> {
       )
     const needsLogin = !client.signedIn && !print
     if (needsLogin) await client.login()
-    if (!print && !o.explicitProject && !o.trust && !o.latest && o.resume === undefined) {
+    if ((!print||o.mode==='direct') && !o.explicitProject && !o.trust && !o.latest && o.resume === undefined) {
       if (screen && needsLogin) process.stdout.write(clearScreen)
       const { conversation } = await client.request<{ conversation: Conversation }>(
-        '/api/chat/space',
+        '/api/chat/space'+(o.mode?'?mode='+o.mode:''),
         {}
       )
-      return await interactive(client, conversation, o)
+      return print?await printRun(client,conversation,o):await interactive(client, conversation, o)
     }
     const project = await client.project(o.cwd, o.trust)
     if (!project.registered) {

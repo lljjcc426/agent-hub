@@ -1,0 +1,6 @@
+case,modelSteps,outerToolCalls,hostActions,accepted,inputTokens,cachedInputTokens,outputTokens,reasoningOutputTokens,totalTokens,uncachedInputTokens
+coding-replay,10,8,11,True,230001,206336,2159,249,232160,23665
+managed-1-fresh,3,2,2,True,18665,12032,105,0,18770,6633
+managed-1-resume,2,1,2,True,16336,6144,84,0,16420,10192
+managed-native-1-fresh,2,1,2,True,12149,0,80,0,12229,12149
+managed-native-1-resume,2,1,2,True,12875,6144,81,0,12956,6731

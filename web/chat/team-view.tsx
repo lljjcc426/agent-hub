@@ -11,11 +11,11 @@ import type { ChatSessions } from '../../src/chat.ts'
 import type { ChatDelivery } from '../../src/chat-deliveries.ts'
 import type { ScheduleEdit } from '../../src/chat-schedules.ts'
 import { ScheduleCard } from '../ui/schedule-card.tsx'
-import { deliveryFile } from './delivery-links.ts'
-import { DeliveryFileCard } from '../ui/delivery-files.tsx'
+import { DeliveryFileCardItem } from './lumina/DeliveryFileCardItem.tsx'
 import { TaskActivityList } from './task-activity-list.tsx'
 import { AgentAvatar, teamName } from './agent-avatar.tsx'
 import { RoppoCharacter } from './roppo-character.tsx'
+import { RoppoTaskTreePanel } from './roppo-task-tree.tsx'
 import { taskActivities, type TaskActivity } from '../../src/chat-task-activity.ts'
 import type { TeamTab } from './chat-panel-state.ts'
 
@@ -58,7 +58,7 @@ export function SessionSchedules({heartbeat,snapshot,lang,L,changeSchedule,locat
         onMessage={locateMessage} onFile={openFile}/>)}
     </div>
     {snapshot && !snapshot.schedulingAvailable &&
-      <p>{L('Conversation schedules are unavailable on this deployment', '当前部署的会话定时任务不可用')}</p>}
+      <p>{L('Scheduling requires a private chat workspace. On an older personal installation, run the personal-preview command in the Operations guide.', '会话定时任务需要启用个人空间。旧版个人安装可按运维指南运行 personal-preview，核对聊天归属后启用。')}</p>}
   </>
 }
 
@@ -161,6 +161,15 @@ export function TeamOverview({
         {tab === 'activity' ? (
           <>
             {cards && <div className="roppo-ui team-card-stack">{cards}</div>}
+            <RoppoTaskTreePanel
+              routerLabel={routerLabel}
+              participants={participants}
+              activities={activities}
+              L={L}
+              onSelectAgent={select}
+              onOpenTask={openTask}
+              compact
+            />
             <h3>{L('Tasks', '任务动态')}</h3>
             {activities.length ? (
               <TaskActivityList activities={activities} lang={lang} L={L} onAgent={select}
@@ -170,7 +179,7 @@ export function TeamOverview({
             )}
             <h3>{L('Delivered files', '交付文件')}</h3>
             {files.length ? (
-              files.map((f) => <DeliveryFileCard file={deliveryFile(f)} key={f.id} onOpen={() => openFile(f)} L={L} />)
+              <DeliveryFileCardItem files={files} onOpen={openFile} L={L} />
             ) : (
               <p>{L('No delivered files yet', '暂无交付文件')}</p>
             )}
@@ -184,7 +193,7 @@ export function TeamOverview({
                 <AgentAvatar id={a.id} kind={a.kind} size={34} />
                 <span>
                   <strong>{a.kind === 'router' ? teamName(a.label) : a.label}</strong>
-                  <small>{a.latestMessage?.text || L('No messages yet', '暂无消息')}</small>
+                  <small>{a.latestMessage?.text || (a.latestMessage?.assignment ? L('Task assigned','已分派任务') : L('No messages yet', '暂无消息'))}</small>
                 </span>
                 <ChevronRight size={15} />
               </button>

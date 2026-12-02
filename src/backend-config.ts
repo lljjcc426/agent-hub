@@ -69,6 +69,7 @@ function dropLegacyHarness(profile:unknown){
  return rest
 }
 export const executionSchema=z.object({suppliedEvidence:z.enum(['gather','fold']).optional(),chatInterjections:z.boolean().optional(),backend:name.default('codex'),roles:z.object({router:name.optional(),worker:name.optional(),subagent:name.optional()}).strict().prefault({}),
+ direct:agentOptionsSchema.extend({backend:name.optional(),model:z.string().trim().min(1).optional()}).strict().optional(),
  router:z.preprocess(dropLegacyHarness,agentOptionsSchema.extend({nativeTool,label:z.string().trim().min(1).max(100).optional(),backend:name.optional(),model:z.string().min(1).optional(),mode:z.enum(['assessment','host','client']).optional()})).optional(),
  management:z.object({enabled:z.boolean().default(false),maxWorkers:z.number().int().min(1).default(workerPoolDefault),backends:z.array(name).optional()}).strict().optional(),
  workers:z.array(z.preprocess(dropLegacyHarness,workerProfileSchema)).optional(),teamTargets:z.array(teamTargetSchema).max(16).optional()}).strict().prefault({})
@@ -76,7 +77,7 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
  const provider=c.decision?.provider
  if(provider?.kind==='backend'){const d=c.backends[provider.id];if(!d||!isApiBackend(d)||d.subscription)throw Error('Decision provider must reference an API backend without an agent subscription')}
  if(c.backends.codex&&c.backends.codex.kind!=='codex')throw Error('The backend ID codex is reserved for native Codex conversations')
- for(const id of [c.execution.backend,c.execution.router?.backend,...Object.values(c.execution.roles),...(c.execution.workers??[]).map(w=>w.backend),...(c.execution.management?.backends??[])])if(id&&id!=='codex'&&!c.backends[id])throw Error('Unknown execution backend: '+id)
+ for(const id of [c.execution.backend,c.execution.direct?.backend,c.execution.router?.backend,...Object.values(c.execution.roles),...(c.execution.workers??[]).map(w=>w.backend),...(c.execution.management?.backends??[])])if(id&&id!=='codex'&&!c.backends[id])throw Error('Unknown execution backend: '+id)
  for(const d of Object.values(c.backends))if(d.kind!=='codex'&&d.kind!=='plugin'&&d.subscription&&(d.kind!=='openai-responses'||d.baseUrl.replace(/\/+$/,'')!=='https://api.openai.com/v1'||d.apiKeyEnv))throw Error('ChatGPT subscription requires the public Responses API and its own OAuth account')
  for(const d of Object.values(c.backends))if(d.kind==='plugin'&&d.plugin==='opencode-cli'&&'apiProtocol' in d.config)throw Error('The API protocol is supplied internally by Roppo')
  if(c.execution.workers&&new Set(c.execution.workers.map(w=>w.id)).size!==c.execution.workers.length)throw Error('Duplicate worker id')
@@ -87,7 +88,7 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
   if(nativeToolFor(c.backends[backend])!==profile.nativeTool||profile===c.execution.router&&c.execution.router.mode!=='host')throw Error('Selected CLI native tool is unavailable for this role or connection')
  }
  if(c.execution.router?.toolConnections?.length)throw Error('MCP tools are executed by Workers; configure their toolConnections instead of the Router')
- for(const options of [c.execution.router,...(c.execution.workers??[]),...Object.values(c.backends).map(b=>b.defaults)])for(const id of options?.toolConnections??[])if(!c.toolConnections?.[id])throw Error('Unknown tool connection: '+id)
+ for(const options of [c.execution.direct,c.execution.router,...(c.execution.workers??[]),...Object.values(c.backends).map(b=>b.defaults)])for(const id of options?.toolConnections??[])if(!c.toolConnections?.[id])throw Error('Unknown tool connection: '+id)
 }
 
 export type PluginBackendDefinition=Extract<BackendDefinition,{kind:'plugin'}>

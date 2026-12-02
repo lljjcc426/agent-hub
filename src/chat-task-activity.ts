@@ -9,6 +9,7 @@ export interface ChatTask {
   title: string
   state: string
   reviewing: boolean
+  expiredReview?: string
   updatedAt: number
   parentPlanId?: string
   question?: string
@@ -36,6 +37,7 @@ interface ActivityInput {
 }
 
 function activityState(ticket: ChatTask) {
+  if (ticket.expiredReview) return 'review_expired'
   if (ticket.reviewing) return 'reviewing'
   return ticket.failed && ticket.state === 'waiting' ? 'failed' : ticket.state
 }
@@ -94,7 +96,7 @@ export function taskActivities({ plans, publicPlans, sessionRouterPlans, tasks }
     if (plan.state !== 'completed') continue
     // Finishing a checklist's delegation step does not finish the work it assigned.
     const states = new Set(plan.tickets.map(activityState))
-    plan.state = ['running', 'reviewing', 'waiting', 'blocked', 'queued', 'failed', 'cancelled'].find(state => states.has(state)) ?? plan.state
+    plan.state = ['running', 'reviewing', 'review_expired', 'waiting', 'blocked', 'queued', 'failed', 'cancelled'].find(state => states.has(state)) ?? plan.state
   }
   for (const activity of activities) {
     for (const ticket of activity.tickets) activity.updatedAt = Math.max(activity.updatedAt, ticket.updatedAt)

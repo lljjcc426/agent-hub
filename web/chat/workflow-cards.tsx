@@ -251,9 +251,10 @@ export function PlanReviewCard({id, confirmed, children}: {id:string;confirmed:b
   const current = planning?.messageId === id
   const review = current && planning.state === 'review'
   return <div className="workflow-card">
-    <ApprovalFrame L={L} id={id} kind="choice" title={L('Proposed plan', '执行方案')}
+    <ApprovalFrame L={L} id={id} kind="plan" title={L('Proposed plan', '执行方案')}
       status={review ? L('Awaiting confirmation', '待确认') : confirmed ? L('Confirmed', '已确认')
-        : current && planning.state === 'cancelled' ? L('Cancelled', '已取消') : L('Previous proposal', '先前方案')}>
+        : current && planning.state === 'cancelled' ? L('Cancelled', '已取消') : L('Previous proposal', '先前方案')}
+      result={confirmed ? 'approved' : current && planning.state === 'cancelled' ? 'closed' : undefined}>
       <div data-message-body>{children}</div>
       {review && !readonly && <div className="chat-approval-actions">
         <Button type="button" onClick={revisePlan}>{L('Revise plan', '修改方案')}</Button>

@@ -119,6 +119,16 @@ export class ChatHistoryResources {
     if(saved)this.host.memory.validate(saved.manifest)
     return {item,runId:assignment.parentTrigger,manifest:saved?.manifest}
   }
+  reviewCommand(triggerId:string,jobId:string,manifest?:ContextManifest){
+    const principal={routerTriggerId:triggerId},c=this.access(principal)
+    if(!c)return
+    const {item,runId,manifest:source}=this.job(c,jobId)
+    const tail=this.host.work.savedOutputTail(item,768).replace(/^[\uDC00-\uDFFF]/u,'')
+    const command=textPage(item.command??'',0,240)
+    this.bind(c,{principal,manifest},runId,source)
+    return {resource:'chat-job/'+item.id,command:command.text,...(command.nextOffset!==null?{commandTruncated:true}:{}),
+      exitCode:item.exitCode,outputTail:tail}
+  }
   private page(input:Input,value:unknown,scope:string){
     const text=typeof value==='string'?value:JSON.stringify(value),cursor=stableDigest([scope,input.resource,text])
     if(input.cursor&&input.cursor!==cursor)throw Error('This record changed while reading. Open its first page again.')

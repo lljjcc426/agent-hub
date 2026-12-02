@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
-import { ChevronRight, Ellipsis, Plus } from 'lucide-react';
-import { AgentAvatar, Button, CheckField, Dialog, InputControl, Popover, SelectField } from '../ui';
+import { ChevronRight, Cpu, Ellipsis, Plus } from 'lucide-react';
+import { AgentAvatar, Button, CheckField, ComboboxField, Dialog, InputControl, Popover, SelectField } from '../ui';
 import { useModelCapabilities } from './model-capabilities.ts';
 import type { MemberEdit, SettingsLabels, SettingsMember, StructuredSettings, WorkerState } from './structured-settings.ts';
 import './team-configuration.css';
@@ -9,15 +9,28 @@ function MemberRow({ member, edit, arriving, L }: {
   member: SettingsMember; edit: () => void; arriving: boolean; L: SettingsLabels;
 }) {
   const isRouter = member.kind === 'router';
+  const statusKind = member.state === 'paused' ? 'paused' : member.state === 'retiring' ? 'retiring' : 'active';
+  const statusLabel =
+    member.state === 'paused'
+      ? L('Paused', '已暂停')
+      : member.state === 'retiring'
+        ? L('Retiring', '退出中')
+        : L('Active', '就绪');
   return (
     <button type="button" className="team-config-member" data-kind={member.kind} data-arriving={arriving || undefined}
       aria-haspopup="dialog" aria-label={L('Edit ', '编辑') + member.name} onClick={edit}>
-      <span className="team-config-avatar"><AgentAvatar id={member.id} kind={member.kind} size={isRouter ? 54 : 34} /></span>
-      <span className="team-config-identity"><strong>{member.name}</strong>{isRouter && <span>Router</span>}</span>
-      <span className="team-config-details">
-        {member.state === 'paused' && <span className="team-config-paused">{L('Paused', '已暂停')}</span>}
-        {member.state === 'retiring' && <span className="team-config-paused">{L('Retiring', '退出中')}</span>}
-        <span className="team-config-model">{member.displayModel || L('Connection default', '连接默认模型')}</span>
+      <span className="team-config-avatar"><AgentAvatar id={member.id} kind={member.kind} size={isRouter ? 48 : 36} /></span>
+      <span className="team-config-identity">
+        <span className="team-config-name-row">
+          <strong>{member.name}</strong>
+          <span className="team-config-badge" data-role={isRouter ? 'router' : statusKind}>
+            {isRouter ? 'Router' : statusLabel}
+          </span>
+        </span>
+        <span className="team-config-model-line">
+          <Cpu size={13} aria-hidden="true" />
+          <span className="team-config-model">{member.displayModel || L('Connection default', '连接默认模型')}</span>
+        </span>
       </span>
       <ChevronRight className="team-config-chevron" size={17} aria-hidden="true" />
     </button>
@@ -151,9 +164,17 @@ export function TeamConfiguration({ settings, memberId, blocked, hasDraft, L }: 
                 </SelectField>
               </label>
               <label>{L('Model', '模型')}
-                <InputControl value={draft.model} disabled={!canEdit} onChange={event => change({ model: event.target.value })}
-                  maxLength={300} list={form + '-models'} placeholder={connection?.model || L('Connection default', '使用连接默认模型')} />
-                <datalist id={form + '-models'}>{[...models].filter(Boolean).map(model => <option key={model} value={model} />)}</datalist>
+                <ComboboxField
+                  value={draft.model}
+                  disabled={!canEdit}
+                  maxLength={300}
+                  options={[...models].filter((m): m is string => Boolean(m))}
+                  placeholder={connection?.model || L('Connection default', '使用连接默认模型')}
+                  clearLabel={L('Clear model', '清空模型')}
+                  toggleLabel={L('Choose model', '选择模型')}
+                  emptyLabel={L('Press Enter to use custom model', '未找到预设，可直接输入模型名')}
+                  onChange={model => change({ model })}
+                />
               </label>
             </>}
           {member?.kind === 'worker' && <div className="team-config-switch">

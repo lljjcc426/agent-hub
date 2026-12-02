@@ -21,6 +21,27 @@ For command options, run `./start.sh help`. Host diagnostics and reopening an ac
 ./start.sh open http://127.0.0.1:PORT /path/to/state/access-token --no-open
 ```
 
+## Enable memory and reminders on an older personal installation
+
+Fresh personal installations create a private workspace when the registered user sends the first Chat message. Older installations can preview how their chats and Worker tasks will be assigned. Stop the host and any supervisor after current work finishes, close active browser sessions and take the private installation backup described below. Run these commands from the new checkout with the original configuration path.
+
+```sh
+./start.sh scope-migration personal-preview /path/to/personal/config.json
+./start.sh scope-migration personal-apply /path/to/personal/config.json <reviewed-fingerprint>
+```
+
+Preview checks the registered account, each local conversation and the chain connecting every task to its chat. Review the counts, blockers and `reviewsToRecheck`. If a Chat reaction is waiting for processing, let the old service settle that conversation before stopping it again. Each listed Worker report was submitted under the previous permissions and still awaits acceptance. Finish its review before migrating, or request a fresh review in the linked chat after activation. If a record has ambiguous ownership or a non-Chat source, use an explicitly reviewed [Router scope migration](ROUTER_SCOPE_MEMORY_IMPLEMENTATION_2026-11-06.md). Applying requires a fresh fingerprint and zero blockers. The command verifies a backup before switching the database and prints its location.
+
+The upgraded service starts paused. Open `/router-management`, review the task owners, click **确认迁移状态**, then resume the host in the operations dashboard if it was running before migration. New messages can use personal memory and reminders. A chat with no routed message yet needs one new message before its entry appears in the memory settings. Historical messages are retained without replaying them into long-term memory.
+
+To roll back before restarting or writing to the migrated database, run the following command with the operation ID printed by the preview.
+
+```sh
+./start.sh scope-migration personal-rollback /path/to/personal/config.json <operation-id>
+```
+
+After the database has advanced, preserve new inputs and use forward repair. The rollback command checks the unchanged database and configuration before switching.
+
 ## Independent monitoring
 
 For independent host and task monitoring, use `./start.sh supervise /path/to/config.json` after stopping the existing host. It runs separate host and Watchdog children. A separately managed `serve` process can use `./start.sh watchdog /path/to/config.json`, but that observer cannot restart a host it does not own. See [Watchdog operation, authority and recovery](WATCHDOG.md). Plain `setup`/`serve` does not start the independent observer.

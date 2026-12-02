@@ -18,15 +18,17 @@ export const jobInput=z.object({
 }).strict()
 export class WorkItemUnavailable extends Error {constructor(){super('Work item is outside this worker')}}
 
-export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean}
+export const isDirectWork=(ticketId:string)=>ticketId.startsWith('direct:')
+export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean;reviewBasis?:{attemptId:string;inputDigest:string}}
 export interface WorkItem extends WorkOwner {
  id:string;kind:'shell'|'agent';state:'starting'|'running'|'completed'|'failed'|'cancelled'|'interrupted';
- patchRoots?:string[];contendedRoots?:string[];
+ modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
  createdAt:number;endedAt?:number;pid?:number;command?:string;prompt?:string;threadId?:string;
  notify:'auto'|'held'|'sent'|'collected'|'dropped';deadline?:number;result?:unknown;exitCode?:number|null;error?:string
 }
 export interface WorkHooks {
  valid(owner:WorkOwner):boolean
+ attachmentPaths?(owner:WorkOwner):string[]
  canReadInput?(input:import('./chat-retained-artifacts.ts').OpenedChatArtifact,owner:WorkOwner):boolean
  capturePatches?(owner:WorkOwner):boolean
  recordPatch?(item:WorkItem,root:string,raw:string):void
@@ -132,6 +134,8 @@ export class WorkManager {
  private matching(owner:WorkOwner,item:WorkItem){return item.ticketId===owner.ticketId&&item.assignmentId===owner.assignmentId&&item.agentId===owner.agentId}
  private own(owner:WorkOwner,id:string){this.assert(owner);const item=this.store.get<WorkItem>('work',id);if(!item||!this.matching(owner,item))throw new WorkItemUnavailable();return item}
  private key(owner:WorkOwner,requestId:string){return owner.ticketId+':'+owner.assignmentId+':'+(owner.agentId??'root')+':'+requestId}
+ /** Approved shell work uses the host permission receipt ID as its execution request key. */
+ matchesRequest(item:WorkItem,requestId:string){return this.store.get<string>('work-request',this.key(item,requestId))===item.id}
  private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
@@ -168,7 +172,7 @@ export class WorkManager {
    const patchRoots=this.hooks.capturePatches?.(owner)?roots.filter(root=>!item.contendedRoots?.includes(root)):[]
    const spec=join(this.directory,item.id+'.spec.json')
    const gitDirectory=owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
-   const attachments=this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path)
+   const attachments=this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
    writeFileSync(spec,JSON.stringify({id:item.id,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{
     const child=startSandboxRunner(spec)
@@ -237,15 +241,17 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
  // Terminal shell receipts already know their character length. Read a bounded UTF-8 suffix
  // instead of scanning a large completed log from the start a second time.
  outputTail(owner:WorkOwner,id:string,characters:number){
-  this.own(owner,id)
-  const fd=openSync(join(this.directory,id+'.output'),'r')
+  return this.savedOutputTail(this.own(owner,id),characters)
+ }
+ savedOutputTail(item:WorkItem,characters:number){
+  const fd=openSync(join(this.directory,item.id+'.output'),'r')
   try{
    const size=fstatSync(fd).size,buffer=Buffer.alloc(Math.min(size,characters*4+4)),start=size-buffer.length
    let read=0

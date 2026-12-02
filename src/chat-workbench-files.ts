@@ -12,12 +12,12 @@ export const withinWorkspace=(root:string,path:string)=>{
   return rel!==''&&!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep)
 }
 const projectDotfiles=new Set(['.github','.gitignore','.gitattributes','.editorconfig','.dockerignore'])
-function visible(path:string){
+export function visibleWorkbenchPath(path:string){
   return validRetainedPath(path)&&path.split('/').every(part=>part!=='node_modules'&&(!part.startsWith('.')||projectDotfiles.has(part)))
 }
 
 export async function workbenchDirectory(root:string,directory:string){
-  if(directory&&!visible(directory))throw unavailableFile()
+  if(directory&&!visibleWorkbenchPath(directory))throw unavailableFile()
   const path=join(root,directory)
   if(await realpath(path).catch(()=>undefined)!==path)throw unavailableFile()
   const entries=await readdir(path,{withFileTypes:true}).catch(()=>{throw unavailableFile()})
@@ -25,7 +25,7 @@ export async function workbenchDirectory(root:string,directory:string){
   const privateFiles=new Set(hostPrivateFiles())
   return entries.flatMap(entry=>{
     const relativePath=directory?directory+'/'+entry.name:entry.name
-    if(!visible(relativePath)||privateFiles.has(join(root,relativePath))||!(entry.isFile()||entry.isDirectory()))return []
+    if(!visibleWorkbenchPath(relativePath)||privateFiles.has(join(root,relativePath))||!(entry.isFile()||entry.isDirectory()))return []
     return [{name:entry.name,resource:(entry.isDirectory()?'chat-directory/':'chat-file/')+relativePath}]
   }).sort((a,b)=>a.name.localeCompare(b.name))
 }
@@ -41,7 +41,7 @@ export async function listWorkbenchFiles(root:string){
     if(!entries)continue
     for await(const entry of entries){
       const path=dir?dir+'/'+entry.name:entry.name
-      if(!visible(path)||privateFiles.has(join(root,path)))continue
+      if(!visibleWorkbenchPath(path)||privateFiles.has(join(root,path)))continue
       if(++visited>maxEntries)return {files,truncated:true}
       if(entry.isDirectory())directories.push(path)
       else if(entry.isFile())files.push({path})
@@ -51,7 +51,7 @@ export async function listWorkbenchFiles(root:string){
 }
 
 export async function openWorkbenchFile(root:string,relativePath:string){
-  if(!visible(relativePath))throw unavailableFile()
+  if(!visibleWorkbenchPath(relativePath))throw unavailableFile()
   const path=join(root,relativePath)
   if(isHostPrivateFile(path)||await realpath(path).catch(()=>undefined)!==path)throw unavailableFile()
   const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK).catch(()=>{throw unavailableFile()})

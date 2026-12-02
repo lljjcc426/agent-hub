@@ -260,4 +260,82 @@ select.rp-select-field:disabled {cursor:default; opacity:.55}
   document.addEventListener('focusin', e => { if (current && e.target !== current.select && !current.menu.contains(e.target)) close() })
   document.addEventListener('scroll', e => { if (current && !current.menu.contains(e.target)) close() }, true)
   window.addEventListener('resize', close)
+
+  /* Global custom replacement for native HTML <datalist> inputs so embedded
+     operator settings never show ugly OS black datalist dropdowns. */
+  let dlCurrent = null
+  function closeDatalist() {
+    if (!dlCurrent) return
+    dlCurrent.menu.remove()
+    dlCurrent = null
+  }
+  function getDatalistOptions(input) {
+    const id = input.getAttribute('data-rp-list') || input.getAttribute('list')
+    if (!id) return []
+    if (input.hasAttribute('list')) {
+      input.setAttribute('data-rp-list', id)
+      input.removeAttribute('list')
+    }
+    const list = document.getElementById(id)
+    if (!list) return []
+    return Array.from(list.querySelectorAll('option')).map(o => o.value).filter(Boolean)
+  }
+  function openDatalist(input, filterText) {
+    const all = getDatalistOptions(input)
+    if (!all.length) { closeDatalist(); return }
+    const q = (filterText ?? '').trim().toLowerCase()
+    const items = q ? all.filter(v => v.toLowerCase().includes(q)) : all
+    closeDatalist()
+    if (!items.length) return
+    const menu = document.createElement('div')
+    menu.className = 'rp-field-menu rp-datalist-menu'
+    menu.setAttribute('role', 'listbox')
+    menu.setAttribute('popover', 'manual')
+    for (const val of items) {
+      const row = document.createElement('div')
+      row.setAttribute('role', 'option')
+      row.setAttribute('aria-selected', String(val === input.value))
+      row.textContent = val
+      row.addEventListener('pointerdown', ev => ev.preventDefault())
+      row.addEventListener('click', () => {
+        input.value = val
+        input.dispatchEvent(new Event('input', {bubbles:true}))
+        input.dispatchEvent(new Event('change', {bubbles:true}))
+        closeDatalist()
+      })
+      menu.append(row)
+    }
+    document.body.append(menu)
+    try { menu.showPopover() } catch {}
+    const rect = input.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom - 10
+    const spaceAbove = rect.top - 10
+    const flip = spaceBelow < 180 && spaceAbove > spaceBelow
+    menu.style.width = Math.max(rect.width, 200) + 'px'
+    menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - Math.max(rect.width, 200) - 8)) + 'px'
+    menu.style.maxHeight = Math.max(120, Math.min(260, flip ? spaceAbove : spaceBelow)) + 'px'
+    if (flip) { menu.style.top = 'auto'; menu.style.bottom = (window.innerHeight - rect.top + 6) + 'px' }
+    else { menu.style.bottom = 'auto'; menu.style.top = (rect.bottom + 6) + 'px' }
+    dlCurrent = { input, menu }
+  }
+  document.addEventListener('focusin', e => {
+    const target = e.target
+    if (target instanceof HTMLInputElement && (target.hasAttribute('list') || target.hasAttribute('data-rp-list'))) {
+      openDatalist(target, '')
+    } else if (dlCurrent && !dlCurrent.menu.contains(target)) {
+      closeDatalist()
+    }
+  }, true)
+  document.addEventListener('input', e => {
+    const target = e.target
+    if (target instanceof HTMLInputElement && (target.hasAttribute('list') || target.hasAttribute('data-rp-list'))) {
+      openDatalist(target, target.value)
+    }
+  }, true)
+  document.addEventListener('pointerdown', e => {
+    if (dlCurrent && !dlCurrent.menu.contains(e.target) && e.target !== dlCurrent.input) closeDatalist()
+  }, true)
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && dlCurrent) { e.preventDefault(); closeDatalist() }
+  }, true)
 })()

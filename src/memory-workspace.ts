@@ -1,3 +1,4 @@
+import {canBootstrapPersonalChat} from './personal-chat-scope.ts'
 import {defaultMemoryWriteMode,memoryPolicySchema,type MemoryPolicy} from './memory-policy.ts'
 import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
@@ -56,7 +57,7 @@ function initialChatLearning(host: Runtime, owner: string) {
  return {
   enabled: privateScope && policy.enabled && scope?.memoryEnabled !== false && policy.writeMode !== 'explicit_only',
   editable: !scope && policy.enabled,
-  available: host.scopes.enabled() && privateScope && scope?.memoryEnabled !== false,
+  available: (host.scopes.enabled() || canBootstrapPersonalChat(host)) && privateScope && scope?.memoryEnabled !== false,
   revision: privateScope ? stored?.revision ?? 0 : 0,
  }
 }

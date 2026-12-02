@@ -225,7 +225,8 @@ export class BackendRegistry implements Model {
     runOptions={...options,parameters:{},effort:undefined,maxOutputTokens:undefined,maxSteps:d.maxSteps,maxToolCalls:d.maxToolCalls}
     executor=engine.model
    }else executor=this.model(id,options)
-   const prepared:ModelRequest={...r,options:runOptions,compactBeforeTurn:!!compact,onContextReady:()=>{if(definition.kind==='codex'&&r.managed&&nativeThread&&(!legacyContext||compact))this.store.put('native-context',nativeThread,{version:nativeContextProfile,at:Date.now(),compacted:!!compact});r.onContextReady?.()},instructions:appendAgentPrompt(r.instructions,options.prompt,options.persona),model:r.model??(!r.threadId&&role==='router'&&!r.useConnectionDefault?this.config.execution.router?.model:undefined),onThread:threadId=>{nativeThread=threadId;if(!locked){locked=threadId;this.writers.add(threadId)}this.store.put('backend-binding',threadId,binding);r.onThread?.(threadId)}}
+   const prepared:ModelRequest={...r,options:runOptions,compactBeforeTurn:!!compact,
+    onActive:r.onActive?control=>r.onActive!({...control,supportsSteering:executor.describe?.()?.steering}):undefined,onContextReady:()=>{if(definition.kind==='codex'&&r.managed&&nativeThread&&(!legacyContext||compact))this.store.put('native-context',nativeThread,{version:nativeContextProfile,at:Date.now(),compacted:!!compact});r.onContextReady?.()},instructions:appendAgentPrompt(r.instructions,options.prompt,options.persona),model:r.model??(!r.threadId&&role==='router'&&!r.useConnectionDefault?this.config.execution.router?.model:undefined),onThread:threadId=>{nativeThread=threadId;if(!locked){locked=threadId;this.writers.add(threadId)}this.store.put('backend-binding',threadId,binding);r.onThread?.(threadId)}}
    onPrepared?.(prepared)
    return await executor.run(prepared)}
   catch(error){throw harnessProvider?.failure()??error}

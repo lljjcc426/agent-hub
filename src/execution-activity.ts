@@ -7,7 +7,7 @@ import type {NativeToolBatch} from './backends/native-tool-batch.ts'
 
 export interface ExecutionContext {ticketId?:string;workerId?:string;agentId?:string;sourceId?:string;triggerId?:string}
 export interface ExecutionCall extends ExecutionContext {
- id:string;kind:'router'|'worker'|'subagent'|'tool';name:string;parentId?:string
+ id:string;kind:'router'|'worker'|'direct'|'subagent'|'tool';name:string;parentId?:string
  backend?:string;model?:string;startedAt:number;endedAt?:number
  state:'running'|'completed'|'failed'|'interrupted'
  action?:string;target?:string;trace?:ToolTrace;permission?:'pending'|'denied'|'uncertain'|'cancelled';status?:ChatStatus

@@ -5,7 +5,7 @@ import { mkdirSync, rmSync, chmodSync, realpathSync, writeFileSync, lstatSync } 
 import { join } from "node:path";
 import { evidenceBytes } from "./goal-artifacts.ts";
 import type { Runtime } from "./runtime.ts";
-import type { WorkOwner } from "./work.ts";
+import { isDirectWork, type WorkOwner } from "./work.ts";
 import { workerProfiles } from "./worker-pool.ts";
 import type {BrowserInput} from "./browser-input.ts";
 import { allowNewTaskInputs } from "./task-context.ts";
@@ -234,6 +234,11 @@ export class BrowserManager {
         "browser_assignment_ended",
         "This assignment no longer owns a browser.",
       );
+    if(isDirectWork(owner.ticketId)){
+      const {conversation,run}=this.host.direct.browserPrincipal(owner)
+      const maxTabs=Math.min(run.router?.options?.browser?.maxTabs??browserCapacity.defaultTabs,this.host.config.execution.direct?.browser?.maxTabs??browserCapacity.defaultTabs)
+      return {user:conversation.owner,workerId:'@direct',conversationId:conversation.id,maxTabs}
+    }
     const run = this.host.store.get<any>("run", owner.ticketId),
       options = run?.agentOptions?.browser;
     if (options?.enabled === false)

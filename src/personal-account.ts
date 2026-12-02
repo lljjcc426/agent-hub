@@ -78,6 +78,15 @@ export class AccountError extends Error {
   }
 }
 
+/** Read the registered account for an offline migration without changing the account file. */
+export function registeredPersonalOwner(stateDir: string): string {
+  const file = join(stateDir, 'personal-account.json')
+  if (!existsSync(file) || !lstatSync(file).isFile()) throw Error('A registered local account is required for personal migration')
+  const parsed = dataSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')))
+  if (!parsed.success || !parsed.data.owner) throw Error('Personal account ownership could not be verified')
+  return parsed.data.owner.id
+}
+
 /** One local owner. Stored separately from task records and configuration backups. */
 export class PersonalAccount {
   readonly file: string

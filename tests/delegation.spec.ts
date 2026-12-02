@@ -83,7 +83,11 @@ async function pair(a:Runtime,b:Runtime){
 }
 async function until(predicate:()=>boolean,timeout=3000){
  const end=Date.now()+timeout
- while(Date.now()<end){if(predicate())return;await new Promise(r=>setTimeout(r,15))}
+ for(;;){
+  if(predicate())return
+  if(Date.now()>=end)break
+  await new Promise(r=>setTimeout(r,15))
+ }
  throw Error('Delegation did not settle: '+JSON.stringify(hosts.map(h=>({snapshot:h.delegation.snapshot(),errors:h.store.list('router-error'),jobs:h.store.db.prepare("SELECT id,kind,state FROM jobs WHERE state='failed'").all()}))))
 }
 function outbound(h:Runtime){return h.store.list<OutboundTask>('delegation-outbound')[0]!}

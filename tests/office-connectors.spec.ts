@@ -228,6 +228,8 @@ it('resumes a scanned WeCom setup after a failed rebuild and manages groups with
   expect((await request(ingress, { actor: 'user-a', human: true, event }, 'incorrect')).status).toBe(401)
   expect((await request(ingress, { actor: 'user-a', human: true, event: { ...event, addressed: true } }, feed)).status).toBe(400)
   expect((await request(ingress, { actor: 'user-a', human: true, event: { ...event, scope: 'group-a', thread: 'group:group-a' } }, feed)).status).toBe(400)
+  // This test decides the inferred mandate itself. Keep the dispatcher from claiming it first.
+  runtime.pause(true)
   const received = await request(ingress, { actor: 'user-a', human: true, event }, feed)
   expect(received.status).toBe(202)
   const trigger = runtime.store.triggers.get(received.body.triggerId)
@@ -243,6 +245,7 @@ it('resumes a scanned WeCom setup after a failed rebuild and manages groups with
   expect(accepted).toMatchObject({ state: 'accepted', mandate: { strength: 'inferred', basis: { rules: ['release'] } } })
   expect((await request(ingress, { actor: 'user-a', human: true, event }, feed)).body.disposition).toBe('duplicate')
   expect(wire.replies).toEqual([])
+  runtime.pause(false)
 }, 15_000)
 
 const schemas = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }

@@ -315,8 +315,13 @@ export function MemorySettings({ L }: { L: Labels }) {
             </span>
             <span className="learn-name">
               {L('Learn from conversations', '从对话中学习')}
+              {hasContext && (
+                <small>{actualScope === 'personal'
+                  ? L('Private memories apply in the chat where they were saved. Each separate chat has its own memories.', '私人记忆仅在保存它的聊天中生效。单独新开的聊天有自己的记忆。')
+                  : L('Group memories apply in this group. Other entries can use versions explicitly shared with them.', '群聊记忆在本群生效。其他入口可使用明确分享给它的版本。')}</small>
+              )}
               {entries && !hasContext && initialLearning && !initialLearning.available && (
-                <small>{L('Conversation memory is not enabled in this workspace', '此工作区尚未启用对话记忆')}</small>
+                <small>{L('Your learning preference is saved. To enable memory on an older personal installation, run personal-preview in the Operations guide.', '学习偏好会保存。旧版个人安装请按运维指南运行 personal-preview，核对聊天归属后启用记忆。')}</small>
               )}
               {entries && !hasContext && initialLearning?.available && !canChangeLearning && (
                 <small>{L('Start a conversation to change this setting', '开始对话后可更改')}</small>

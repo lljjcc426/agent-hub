@@ -20,6 +20,12 @@ function setup(steps:FlowBlock[]){
   return {store,engine,document,file}
 }
 const code=(id:string,source:string):FlowBlock=>({id,type:'code',source,inputBindings:{},usesTools:[],outputSchema:{type:'number'}})
+it('preserves the Direct Chat database version when saving a flow',async()=>{
+  const {store,engine,document}=setup([code('total','return 3')])
+  store.requireDirectChatSchema()
+  await engine.saveFlow(document)
+  expect(store.db.prepare('pragma user_version').get()?.user_version).toBe(26)
+})
 it('persists approval and resumes an immutable run once',async()=>{
   const {engine,file,document}=setup([{type:'approval',id:'consent',summaryTemplate:'Proceed?',riskLevel:'normal'},code('total','return 3')])
   await engine.saveFlow(document)

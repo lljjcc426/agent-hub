@@ -1,0 +1,76 @@
+# Roppo 普通模式
+
+在网页 Chat 的输入框上方选择 **普通模式**。主 Agent 可以在同一会话里读代码、修改文件、运行命令、检查结果和交付可下载的文件。它可以自己做完整项工作。使用 **本条消息允许调用子 Agent** 可以让它安排临时助手。下一条消息恢复为单 Agent。已有团队会话继续使用原有模式。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/direct-harness-dark.png">
+  <img src="images/direct-harness-light.png" alt="普通会话中，主 Agent 先独立读取测试，下一轮与临时助手分别核对实现和断言。输入框上方可为每条消息选择是否允许助手。">
+</picture>
+
+[查看手机端示例](images/direct-harness-mobile.png)
+
+## 在终端使用
+
+先运行 `roppo login` 连接实例。在已配置的本地项目下可以运行以下命令。
+
+```sh
+roppo --mode direct --cwd .
+roppo --mode direct --cwd . -p '修复当前测试，运行它，给我修改的文件'
+roppo --mode direct --cwd . --subagents -p '让一个助手审阅当前未提交的修改，你自己跑测试'
+```
+
+`roppo --mode direct` 打开个人普通会话。省略 `--cwd` 并使用 `--mode direct -p`，可以从终端追问网页个人普通会话里的工作。`-c` 按当前项目续接，`-r` 可指定已有会话。交互终端中可用 `/subagent 任务` 给这一条消息授权。
+
+- `/tasks` 查看本轮助手的任务、状态和报告。`/stop 助手ID` 停止单个助手，`/stop` 停止本轮主任务和仍在运行的助手。
+- `/approvals` 查看待批准操作和范围。`/approve 操作ID` 或 `/decline 操作ID` 处理普通模式的批准请求。
+- `/diff` 查看本轮已保存的改动和完整差异链接。`--json` 的输出包括运行状态、文件下载地址，以及本轮助手和待批准操作。
+
+## 工作区、模型和工具
+
+普通模式需要启用一个允许当前身份访问的本地来源，并配置可用的原生 Codex 或支持工具调用的模型 API。支持的 API 格式包括 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages。普通模式可在团队 Router 关闭、Worker 列表为空时运行。
+
+每段会话固定使用一个工作区。原地工作、独立 Git worktree、准备目录和只读来源沿用所选来源的配置。Git worktree 从配置的项目建立，后续消息继续使用同一份 checkout。网页输入框的模型按钮可为普通会话选择连接和模型。已开始的会话选择新模型会创建一段新会话，原对话可从历史打开。
+
+`execution.direct` 是可选的实例配置。省略时使用 `execution.backend`，并遵循该连接的模型和调用限额。下例使用已配置的 `coding-api` 连接和 `docs` MCP 连接。
+
+```json
+{
+  "execution": {
+    "direct": {
+      "backend": "coding-api",
+      "toolConnections": ["docs"]
+    }
+  }
+}
+```
+
+主 Agent 可并行读取文件，按目录分页列出文件、搜索文本，按字节读取文本。精确编辑使用读取时的文件版本，审批后再次检查内容。命令和写入沿用宿主的沙箱和 Chat 审批设置。附件按会话授权读取，可下载的交付物保留交付当时的文件版本。已开启的 stdio 和 HTTP MCP 连接可通过显式配置提供给主 Agent。启用浏览器和网络后，主 Agent 可操作本次任务拥有的浏览器标签页。网页的规划模式提供只读项目工具。
+
+## 临时助手
+
+勾选授权后，可以直接说明助手的任务、需要审阅的文件和已安装的角色模板名称。主 Agent 可以一次派出最多四个助手，实际并发还受 `work.maxAgents` 限制。助手使用独立模型上下文，只接收任务及选定文件在派发时的快照，包括当前工作区尚未提交的修改。角色模板提供专业指令，工具仍限定为读取快照和按需提出修改。
+
+主 Agent 可以等待助手，也可以将其放在后台，继续手头的工作。助手返回报告或带原文件版本的修改建议。主 Agent 应核对建议再应用，期间发生修改会产生版本冲突。网页可展开助手任务，查看报告或停止正在执行的助手。
+
+## 中断与恢复
+
+同一会话的用户消息依次执行。重复提交同一个请求时，宿主返回原来的运行记录。若宿主在正在执行的任务中退出，该次运行进入待核对状态。可以查看已保存的操作、命令和交付物，再发起下一条请求。创建第一段普通会话会将状态库格式升至 25。用宿主已有备份命令保留升级前状态，备份检查会拒绝覆盖已经推进的普通会话、授权和执行回执。
+
+## 设计参考
+
+普通模式借鉴了 OpenCode 的主 Agent、可选子任务和按会话控制工具的方式。Roppo 自己执行模型与工具循环，使用已有的授权、作业、审批和交付机制。[OpenCode Agents](https://opencode.ai/docs/agents/) · [OpenCode Tools](https://opencode.ai/docs/tools/) · [OpenCode 子任务实现](https://github.com/anomalyco/opencode/blob/d69ee1e8c3570ec7a86cb30197dc1c3e1eb53fc6/packages/core/src/tool/plugin/subagent.ts)
+
+文件写入使用局部文本替换。主 Agent 返回目标文本、替换内容和读取时的 SHA-256，宿主在批准后重新核对版本。局部替换也可见于 Aider 的编辑协议。[Aider 编辑格式](https://aider.chat/docs/more/edit-formats.html)
+
+## 2026-12-01 本机验证
+
+使用同一原生 Codex 模型 `gpt-6.2-astra`，在同一个只读项目里分别新建团队会话和普通会话。两者收到相同的请求，读取 `benchmark.txt` 后只回复发布标记。两次都回传了文件里的实际值。耗时从发送到该轮结束，token 数取自 Roppo 用量记录，包含模型报告的缓存输入。
+
+| 项目会话 | 完成时间 | 总 token | 观察到的工具调用 |
+| --- | ---: | ---: | --- |
+| 普通模式 | 15.3 秒 | 13,555 | `direct_read` |
+| 团队模式 | 20.9 秒 | 46,485 | `worker_manage`、`router_read` |
+
+另一次个人会话测试中，普通模式读回相同标记，团队回复要求用户粘贴该行。各组合仅运行一次。这些数字适用于本机和这两次具体请求，跨模型、复杂任务和 OpenCode 的性能比较还需要独立重复实验。
+
+另用原生 Codex 修复了一个错误的倍增函数，实际执行 `node check.mjs` 得到 `twice verified`，再交付修正后的源码。网页和 CLI 续接同一段个人对话，临时助手的读取及回传出现在对应运行记录里。专项测试见 [direct-harness.spec.ts](../tests/direct-harness.spec.ts)。

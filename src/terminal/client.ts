@@ -257,8 +257,8 @@ export class TerminalClient {
       { cwd, trust }
     )
   }
-  create(cwd: string) {
-    return this.request<Conversation>('/api/terminal/conversations', { cwd })
+  create(cwd: string, executionMode?:'direct'|'team') {
+    return this.request<Conversation>('/api/terminal/conversations', { cwd, executionMode })
   }
   async list(cwd: string) {
     return (
@@ -282,7 +282,7 @@ export class TerminalClient {
   link(id: string) {
     return this.base + '/chat#conversation/' + id
   }
-  async send(id: string, text: string, files: string[], locale: string) {
+  async send(id: string, text: string, files: string[], locale: string, allowSubagents?:true) {
     const unique = [...new Set(files)]
     if (unique.length > chatUploadLimits.maxFiles)
       throw new CliError(ui('Attach up to 32 files.', '最多可添加 32 个附件。'))
@@ -313,7 +313,7 @@ export class TerminalClient {
       )
       throw error
     }
-    const input = { text, attachments, locale, clientMessageId: randomUUID() }
+    const input = { text, attachments, locale, allowSubagents, clientMessageId: randomUUID() }
     try {
       return await this.request<{ runId: string }>(base + '/messages', input)
     } catch (e) {

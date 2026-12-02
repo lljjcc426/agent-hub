@@ -134,6 +134,19 @@ test('a scoped assistant finds a line and patches it without exchanging the full
     }
     if (last.callId === 'read-tail') {
       assert.equal(JSON.parse(last.content).text, 'timeout = 60\n')
+      return call('read_artifact', { ids: ['short', proposal, '0'.repeat(64), proposal] }, 'batch-review')
+    }
+    if (last.callId === 'batch-review') {
+      const batch = JSON.parse(last.content)
+      assert.equal(batch.items.length, 3)
+      assert.deepEqual(batch.items[0], {index:0,error:'invalid_id'})
+      assert.equal(batch.items[1].id, proposal)
+      assert.equal(batch.items[1].path, 'config')
+      assert.equal(batch.items[1].change.after, '6')
+      assert.equal(batch.items[1].baseRevision, undefined)
+      assert.deepEqual(batch.items[2], {id:'0'.repeat(64),error:'unavailable'})
+      assert.ok(batch.hints.invalid_id && batch.hints.unavailable)
+      assert.equal(await readFile(join(dir,'config'),'utf8'), original)
       return call('apply_artifact', { id: proposal })
     }
     return response('accepted')

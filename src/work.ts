@@ -274,12 +274,13 @@ export class WorkManager {
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
- directProposal(owner:WorkOwner,id:string){
-  const [jobId,slot]=id.split('.')
-  const job=this.own(owner,jobId!)
-  const proposal=job.kind==='agent'&&job.state==='completed'?job.fileProposals?.[Number(slot)-1]:undefined
-  if(!proposal)throw Error('Unknown proposal in this Direct turn')
-  return {prompt:job.prompt!,proposal}
+ directProposalJob(owner:WorkOwner,id:string){
+  try {
+   const job=this.own(owner,id)
+   if(job.kind==='agent'&&job.state==='completed'&&job.fileProposals?.length)
+    return {prompt:job.prompt!,proposals:job.fileProposals}
+  } catch(error) { if(!(error instanceof WorkItemUnavailable))throw error }
+  return undefined
  }
  async inspectJob(owner:WorkOwner,input:z.infer<typeof jobInput>){
   if(input.action==='read')return this.read(owner,input.id,input.offset,input.limit)

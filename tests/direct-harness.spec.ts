@@ -16,7 +16,7 @@ import { Store } from '../src/store.ts'
 import { backupState, restoreState } from '../src/backup.ts'
 import { webhookProtocol } from '../src/webhook-schema.ts'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
@@ -295,10 +295,11 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
       const body = JSON.parse(raw)
       bodies.push(body)
       const first = bodies.length === 1,
-        calling = bodies.length <= 2,
-        id = first ? 'call-read' : 'call-artifact',
+        calling = bodies.length <= 3,
+        id = first ? 'call-read' : 'call-artifact-' + bodies.length,
         name = first ? 'direct_read' : 'read_artifact',
-        input = first ? { path: 'sample.txt' } : { id: '00000000-0000-4000-8000-000000000000.1' },
+        input = first ? { path: 'sample.txt' } : bodies.length === 2
+          ? { id: '00000000-0000-4000-8000-000000000000.1' } : { ids: [42] },
         text = 'Observed sample'
       let reply
       if (kind === 'openai-chat') {
@@ -343,9 +344,10 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
     })
     writeFileSync(join(f.cwd, 'sample.txt'), 'actual file body')
     await f.settle(f.send('inspect sample', true))
-    expect(bodies).toHaveLength(3)
+    expect(bodies).toHaveLength(4)
+    expect(JSON.stringify(bodies[3].messages ?? bodies[3].input)).toContain('invalid_arguments: /ids/0 must be string')
     expect(JSON.stringify(bodies[0].tools)).toContain('read_artifact')
-    expect(JSON.stringify(bodies[2].messages ?? bodies[2].input)).toContain('outside this worker')
+    expect(JSON.stringify(bodies[2].messages ?? bodies[2].input)).toContain('Use a proposal ID returned in this run')
     expect(bodies[0].response_format).toBeUndefined()
     expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
     expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('Observed sample')
@@ -989,4 +991,57 @@ it('keeps proposal bytes valid and withdraws a patch reverted to its original te
   expect(changed.staged).toBe(true)
   expect(patch(changed.revision,'😀','🙂')).toEqual({path,revision:base,staged:false})
   expect(patches.finish(randomUUID())).toEqual({proposals:[],artifacts:[]})
+})
+
+it('reviews Direct proposal batches in order, isolates invalid IDs and reads each work item once', async () => {
+  const paths = ['alpha.conf', 'beta.conf']
+  let previous = ''
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      for (const path of paths)
+        await use(r, 'file_patch', { path, revision:fileDigest('v=0'), edits:[{oldText:'0',newText:'1'}] })
+      return 'ready'
+    }
+    const [job] = await use(r, 'direct_delegate', {tasks:[{task:'stage two files',files:paths,proposeEdits:true}]})
+    const [a, b] = job.result.artifacts.map((ref: {id:string}) => ref.id) as [string, string]
+    const unknown = previous || randomUUID() + '.1'
+    const load = vi.spyOn(f.h.work, 'directProposalJob')
+    try {
+      const batch = await use(r, 'read_artifact', {ids:[b, 'typo', a, b, unknown, job.id + '.9']})
+      expect(load).toHaveBeenCalledTimes(2)
+      expect(batch.items).toEqual([
+        expect.objectContaining({id:b,path:paths[1],change:expect.objectContaining({before:'0',after:'1'})}),
+        {index:1,error:'invalid_id'},
+        expect.objectContaining({id:a,path:paths[0],change:expect.objectContaining({before:'0',after:'1'})}),
+        {id:unknown,error:'unavailable'}, {id:job.id + '.9',error:'unavailable'}
+      ])
+      expect(Object.keys(batch.hints).sort()).toEqual(['invalid_id','unavailable'])
+      expect(await use(r,'read_artifact',{id:b})).toEqual(batch.items[0])
+      expect(await use(r,'read_artifact',{ids:[b],view:'change'})).toEqual({items:[batch.items[0]]})
+      expect((await use(r,'read_artifact',{id:a,view:'file',offset:2,limit:1})).text).toBe('1')
+      for (const [input, reason] of [
+        [{}, 'exactly one'], [{id:a,ids:[a]}, 'exactly one'], [{ids:[]}, '1 item'],
+        [{ids:Array(9).fill(a)}, '8 item'], [{ids:[a],view:'file'}, 'one id'],
+        [{ids:[a],offset:0}, 'one id'], [{ids:[42]}, '/ids/0'],
+        [{id:b,view:'file',offset:4}, '0 to 3'], [{id:a,view:'diff'}, 'change, file'],
+      ] as const) {
+        const result = await r.onTool!('read_artifact',input,randomUUID())
+        expect(result.success).toBe(false)
+        expect(result.contentItems[0]?.text).toContain(reason)
+        expect(result.contentItems[0]!.text!.length).toBeLessThan(180)
+      }
+      if (r.tools?.some(tool => tool.name === 'apply_artifact')) {
+        const invalid = await r.onTool!('apply_artifact',{ids:[a,b]},randomUUID())
+        expect(invalid.success).toBe(false)
+        expect(invalid.contentItems[0]?.text).toContain('one proposal id')
+      }
+      previous = a
+    } finally { load.mockRestore() }
+    return 'reviewed'
+  })
+  for (const path of paths) writeFileSync(join(f.cwd,path),'v=0')
+  await f.settle(f.send('review',true))
+  await f.settle(f.send('review again',true))
+  expect(f.h.permissions.forChat(f.c.id)).toHaveLength(0)
+  for (const path of paths) expect(readFileSync(join(f.cwd,path),'utf8')).toBe('v=0')
 })

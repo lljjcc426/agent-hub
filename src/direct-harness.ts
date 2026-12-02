@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync } from 'node:fs'
 import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
-import { AssistantPatches, applyArtifactInput, readArtifactInput, reviewDirectProposal } from './direct-proposals.ts'
+import { AssistantPatches, applyArtifactInput, directArtifactReader, reviewDirectProposal, type DirectFileProposal } from './direct-proposals.ts'
 import { readReportText } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
@@ -138,7 +138,7 @@ const proposeTool = spec(
 const patchTool = spec('file_patch',
   'Replace unique literal text in an existing file at its direct_read revision. Submit all replacements for that revision in one edits array.', patchInput)
 const stagePatchTool = { ...patchTool, description: patchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
-const readArtifactTool = spec('read_artifact', 'Review an assistant proposal by ID. By default returns the changed text with context. For longer changes page the proposed file with view=file, offset and limit.', readArtifactInput)
+const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.definition }
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
 const snapshotSearchInput = z.object({
   path: pathInput, query: z.string().min(1).max(200),
@@ -736,6 +736,23 @@ export class DirectHarness {
     const receipt = await this.collect(owner, job, signal)
     return response(receipt, receipt.state === 'completed' && receipt.exitCode === 0)
   }
+  private proposalLookup(owner: WorkOwner) {
+    // Several slots may share the same completed job and its captured source texts.
+    const jobs = new Map<string, { materials: Materials; proposals: DirectFileProposal[] } | undefined>()
+    return (id: string) => {
+      const [jobId, slot] = id.split('.') as [string, string]
+      if (!jobs.has(jobId)) {
+        const item = this.host.work.directProposalJob(owner, jobId)
+        jobs.set(jobId, item && { materials: (JSON.parse(item.prompt) as ChildInput).materials, proposals: item.proposals })
+      }
+      const job = jobs.get(jobId)
+      const proposal = job?.proposals[Number(slot) - 1]
+      if (!job || !proposal) return undefined
+      const source = job.materials.find(file => file.path === proposal.path)
+      if (!source) throw Error('Proposal source is unavailable')
+      return { source, proposal }
+    }
+  }
   private async call(owner: WorkOwner, name: string, args: unknown, signal: AbortSignal, callId: string) {
     this.assert(owner, signal)
     try {
@@ -746,15 +763,22 @@ export class DirectHarness {
           return response(await readPage(owner.cwd, readInput.parse(args), signal))
         case 'direct_search':
           return response(await searchFiles(owner.cwd, searchInput.parse(args), signal))
-        case 'read_artifact':
+        case 'read_artifact': {
+          const input = directArtifactReader.parse(args)
+          const lookup = this.proposalLookup(owner)
+          return response(directArtifactReader.read(input, (id, page) => {
+            const file = lookup(id)
+            return file && reviewDirectProposal(id, file.source, file.proposal, page)
+          }))
+        }
         case 'apply_artifact': {
-          const review = name === 'read_artifact'
-          const input = review ? readArtifactInput.parse(args) : applyArtifactInput.parse(args)
-          const { prompt, proposal } = this.host.work.directProposal(owner, input.id)
-          const source = (JSON.parse(prompt) as ChildInput).materials.find(file => file.path === proposal.path)
-          if (!source) throw Error('Proposal source is unavailable')
-          const preview = reviewDirectProposal(input.id, source, proposal, input)
-          if (review) return response(preview)
+          const parsed = applyArtifactInput.safeParse(args)
+          if (!parsed.success) throw Error('invalid_arguments: apply_artifact takes one proposal id.')
+          const input = parsed.data
+          const file = this.proposalLookup(owner)(input.id)
+          if (!file) throw Error('Unknown proposal in this Direct turn. Use a returned proposal ID.')
+          const { source, proposal } = file
+          const preview = reviewDirectProposal(input.id, source, proposal, {})
           if (owner.sandbox !== 'workspace-write' || this.host.config.work.sandboxDriver === 'disabled')
             throw Error('This workspace does not allow edits')
           const facts = { path: source.path, revision: source.revision, proposedRevision: proposal.revision,
@@ -1111,7 +1135,7 @@ export class DirectHarness {
           'You are Roppo, the main agent in a direct conversation. Answer questions directly. When asked to do work, use the available tools yourself, verify the results, and reply in the user’s language. Use actual tool receipts when reporting commands, tests, files and failures.',
           'Use direct_list, direct_search and direct_read to inspect the workspace, direct_edit for exact edits, and superagent_shell for commands. Use direct_deliver when the user needs a downloadable artifact.',
           run.allowSubagents
-            ? 'When the user names files for assistants, start with direct_delegate. It captures the supplied workspace-relative paths in tasks[].files. For edits, set proposeEdits to true. Review each returned artifacts[].id with read_artifact, then apply accepted proposals by ID with apply_artifact when available.'
+            ? 'When the user names files for assistants, start with direct_delegate. It captures the supplied workspace-relative paths in tasks[].files. For edits, set proposeEdits to true. Review returned proposals together in one read_artifact call using ids. Apply accepted proposals individually by ID with apply_artifact when available.'
             : 'Work on this turn yourself.',
           run.startPlan
             ? 'The user requested a plan. Inspect the project and return the proposed steps for review.'

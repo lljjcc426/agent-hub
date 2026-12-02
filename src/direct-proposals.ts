@@ -1,4 +1,4 @@
-import { applyTextReplacements, planTextReplacements, reviewProposal } from '#roppo-harness'
+import { applyTextReplacements, createArtifactReader, planTextReplacements, reviewProposal, type ArtifactPage } from '#roppo-harness'
 import { z } from 'zod'
 import { fileDigest, patchInput, type sourceText } from './direct-files.ts'
 
@@ -9,14 +9,10 @@ export type DirectFileProposal = {
   batches: ReturnType<typeof planTextReplacements>[]
 }
 
-const proposalId = z.string().regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}[.][1-9][0-9]?$/)
-export const applyArtifactInput = z.object({ id: proposalId }).strict()
-export const readArtifactInput = applyArtifactInput.extend({
-  view: z.enum(['change', 'file']).optional(),
-  offset: z.number().int().nonnegative().optional(),
-  limit: z.number().int().min(1).max(2048).optional()
-}).refine(args => args.view !== 'change' || (args.offset === undefined && args.limit === undefined),
-  'Use view=file to page proposal text')
+const proposalId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}[.][1-9][0-9]?$/
+export const applyArtifactInput = z.object({ id: z.string().regex(proposalId) }).strict()
+export const directArtifactReader = createArtifactReader(proposalId,
+  'Single id defaults to changes. Use view=file, offset and limit to page one file.')
 
 /** File versions belong to one assistant. Publish references only after its work item completes. */
 export class AssistantPatches {
@@ -50,7 +46,7 @@ export class AssistantPatches {
   }
 }
 
-export function reviewDirectProposal(id: string, source: Snapshot, proposal: DirectFileProposal, args: z.infer<typeof readArtifactInput>) {
+export function reviewDirectProposal(id: string, source: Snapshot, proposal: DirectFileProposal, args: ArtifactPage) {
   const text = proposal.batches.reduce(applyTextReplacements, source.text)
   const result = reviewProposal({ id, path: source.path, baseRevision: source.revision, revision: proposal.revision, text },
     { ...args, view: args.view ?? (args.offset !== undefined || args.limit !== undefined ? 'file' : 'change') }, () => source)

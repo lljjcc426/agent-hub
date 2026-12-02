@@ -15,6 +15,7 @@ import type {
   WorkspaceFiles,
 } from '../contracts/index.js'
 import { createProposalWorkspace } from '../environments/proposals.js'
+import { createArtifactReader, unavailableProposal, type ArtifactRead } from './artifact-reader.js'
 import { reviewProposal } from './proposal-review.js'
 import { ToolDispatch } from '../tools/dispatch.js'
 import { configure } from './configuration.js'
@@ -29,6 +30,7 @@ import { executionLog, stableId } from './journal.js'
 import {
   canonical,
   errorMessage,
+  schemaError,
   excerpt,
   maxResultBytes,
   parseArgs,
@@ -48,15 +50,8 @@ const artifactInput: JsonObject = {
   required: ['id'],
   properties: { id: { type: 'string', pattern: '^[0-9a-f]{64}$' } },
 }
-const readArtifact = {
-  name: 'read_artifact',
-  description: 'Inspect a file proposal. Use view=change for its changed span, or view=file to page its text by Unicode character.',
-  inputSchema: {
-    ...artifactInput, properties: { id: { type: 'string', pattern: '^[0-9a-f]{64}$' },
-      view: { enum: ['change', 'file'] }, offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-      limit: { type: 'integer', minimum: 1, maximum: 2048 } }
-  } as JsonObject,
-}
+const artifactReader = createArtifactReader(/^[0-9a-f]{64}$/, 'Use view=change for one diff or view=file to page its text.')
+const readArtifact = artifactReader.definition
 const applyArtifact = {
   name: 'apply_artifact',
   description: 'Apply one proposed file to the root workspace at its original version.',
@@ -434,14 +429,15 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     if (previous && effect === 'write' && !task.workspace)
       return unknown('Recovered a write intent without a result')
     let args: JsonObject
+    let readRequest: ArtifactRead | undefined
     let proposedFile: JsonObject | undefined
     let reviewedEdit: JsonObject | undefined
     try {
       if (!tool && !delegating && !coordination && !artifact)
         throw new Error('Tool is not available to this task')
       args = parseArgs(call)
+      if (tool && !tool.validate(args)) throw schemaError(tool.validate)
       if (
-        (tool && !tool.validate(args)) ||
         (delegating && !validateDelegate(args)) ||
         (coordination && !compile(coordination.inputSchema)(args))
       )
@@ -449,12 +445,16 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (tool?.fileOperation === 'whole-file-edit') task.fileReads.requireWholeFile(args)
       if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args)
       if (artifact) {
-        if (!compile(call.name === 'read_artifact' ? readArtifact.inputSchema : artifactInput)(args)) throw new Error('Invalid artifact arguments')
-        if (args.view === 'change' && (args.offset !== undefined || args.limit !== undefined))
-          throw new Error('Use view=file for proposal text pages')
-        proposedFile = log.read('artifact/' + args.id)
-        if (!proposedFile) throw new Error('Unknown artifact in this run')
-        if (call.name === 'apply_artifact') {
+        if (call.name === 'read_artifact') {
+          readRequest = artifactReader.parse(args)
+          if ('id' in readRequest) {
+            proposedFile = log.read('artifact/' + readRequest.id)
+            if (!proposedFile) throw new Error(unavailableProposal)
+          }
+        } else {
+          if (!compile(artifactInput)(args)) throw new Error('invalid_arguments: apply_artifact takes one proposal id.')
+          proposedFile = log.read('artifact/' + args.id)
+          if (!proposedFile) throw new Error('Unknown artifact in this run')
           reviewedEdit = {
             path: proposedFile.path!,
             revision: proposedFile.baseRevision!,
@@ -559,13 +559,18 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             }
           }
         } else if (artifact) {
-          value =
-            call.name === 'read_artifact'
-              ? reviewProposal(proposedFile!, args, () => {
-                  const inputs = log.read('inputs/' + proposedFile!.taskId)?.files as WorkspaceFiles | undefined
-                  return inputs?.[String(proposedFile!.path)]
-                })
-              : await rootTools.get('file_edit')!.execute(reviewedEdit!, context)
+          if (readRequest) {
+            const originals = new Map<string, WorkspaceFiles | undefined>()
+            value = artifactReader.read(readRequest, (id, page) => {
+              const file = proposedFile ?? log.read('artifact/' + id)
+              if (!file) return undefined
+              return reviewProposal(file, page, () => {
+                const taskId = String(file.taskId)
+                if (!originals.has(taskId)) originals.set(taskId, log.read('inputs/' + taskId)?.files as WorkspaceFiles | undefined)
+                return originals.get(taskId)?.[String(file.path)]
+              })
+            })
+          } else value = await rootTools.get('file_edit')!.execute(reviewedEdit!, context)
         } else value = await tool!.execute(args, context)
         result = boundedResult(value)
       } catch (error) {

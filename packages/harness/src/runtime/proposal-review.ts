@@ -27,7 +27,7 @@ export function reviewProposal(file: JsonObject, args: JsonObject, original: () 
     }
   }
   const offset = Number(args.offset ?? 0), limit = Number(args.limit ?? 1600)
-  if (offset > chars.length) throw new Error('Proposal offset exceeds its length')
+  if (offset > chars.length) throw new Error('invalid_offset: Use an offset from 0 to ' + chars.length + ' for this file.')
   const end = Math.min(chars.length, offset + limit)
   return { ...identity, text: chars.slice(offset, end).join(''), offset, nextOffset: end < chars.length ? end : null }
 }

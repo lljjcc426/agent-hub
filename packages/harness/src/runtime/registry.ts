@@ -44,6 +44,17 @@ export interface Registered {
   validate: ValidateFunction
 }
 
+/** A single field and reason are enough for the next call to correct its arguments. */
+export function schemaError(validate: ValidateFunction) {
+  const issue = validate.errors?.[0]
+  const field = issue?.instancePath || issue?.params.additionalProperty || 'arguments'
+  const choices = issue?.keyword === 'enum' && issue.params.allowedValues
+  const reason = Array.isArray(choices) && choices.length <= 6 && choices.every(value => typeof value === 'string')
+    ? 'must be one of ' + choices.join(', ') : issue?.message
+  const detail = issue ? excerpt(String(field) + ' ' + reason, 160) : 'Check the tool schema.'
+  return new Error('invalid_arguments: ' + detail)
+}
+
 // Schema formats are annotations. A tool enforces domain-specific constraints at use time.
 export function schemaCompiler() {
   const config = { ownProperties: true, addUsedSchema: false, strictTypes: false, validateFormats: false }

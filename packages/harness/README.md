@@ -75,6 +75,7 @@ try {
 - `--async-team` 或 SDK 的 `asyncTeam: true, allowDelegation: true` 开放 `spawn_tasks`、`wait_tasks`（任一或全部）、`task_result`、`message_task` 和 `stop_task`。父任务仅能控制自己的直接子任务。取消会沿子树传播。父任务准备结束时会等待尚未领取的结果并进行汇总。
 - 默认最多委派一层。`--depth N` 可开启嵌套。各助手拥有独立消息、任务 ID 和工具授权，可读取指定版本的快照。`writeFiles` 必须是其输入文件的子集。私有文件提案保留原始版本、修改内容和摘要。父任务用 `apply_artifact` 在原始版本仍匹配时提交到工作区，冲突会生成可读回执。多文件提案逐文件应用。
 - 开启扩展文件工具后，有写权限的助手可从搜索命中取得版本，直接用 `file_patch` 提出局部更改。父任务收到候选后，可用 `read_artifact({id, view: "change"})` 检查首尾实际差异之间的范围和邻近文本。同一文件有多处分散改动时，该范围可能包含中间的未改文本。`view: "file"` 支持 `offset`、`limit`，返回完整候选的指定页。省略选项时，小候选沿用完整结果，大到超过单次回执上限的候选自动展示变更范围。
+- 多份提案一起审阅可调用 `read_artifact({ids: [id1, id2]})`。一次接受 1 至 8 个 ID，`items` 按首次出现的顺序返回各自的改动摘要。格式错误用从 0 开始的输入索引标记，找不到的 ID 返回 `unavailable`。同类错误共用一条修正提示，其他项仍可读取。单份全文或分页继续用 `id`，应用时每次传一个已审阅的 ID。
 - `--steps`、`--max-children`、`--concurrency`、`--timeout-ms` 管理整次运行的资源。SDK 可限制工具调用数和角色模型轮数。模型步骤、工具调用和失败尝试均有记录。跨层等待会释放推理槽。角色还可指定 `outputSchema`，上游报告通过校验后才会交给依赖任务。
 - 需要严格 token 或金额上限时，模型适配器须提供每次推理的保证上界。已知部署上限可用 `meteredProvider` 或 CLI 的 `HARNESS_CONTEXT_TOKENS`、`HARNESS_MAX_OUTPUT_TOKENS` 绑定。金额还须配置输入和输出每百万 token 的价格，单位为货币最小计量的百万分之一（例如美元的 microdollar），用 `HARNESS_INPUT_MICROS_PER_MILLION`、`HARNESS_OUTPUT_MICROS_PER_MILLION` 指定。`--max-tokens` 与 `--max-cost-micros` 在并发推理前预留额度。缺失用量的请求消耗预留额。模型端的上下文和输出上限须与宿主声明相符。
 
@@ -112,6 +113,8 @@ roppo-harness artifact RUN_ID --id ARTIFACT_ID
 | `src/storage` | SQLite WAL、写入者身份、请求去重、执行检查点、会话与选择性重试 |
 | `src/cli`、`test`、`bench` | CLI、协议与故障测试、真实模型工作流及公开基准驱动 |
 | [`experiments`](experiments/README.md) | 历史实验的背景、逐次观察值、失败样本、结论与推送留档方法 |
+
+新增工具时，参数错误优先返回出错字段和一种可执行的修正方式。批量读取将预期的单项错误留在对应项里，同一错误的提示只返回一次。成功回执保持精简。
 
 读取 Git 中的固定版本可使用 `await createGitWorkspace(repository, ref)`。`ref` 默认是 `HEAD`，挂载时解析为不可变的树对象。挂载支持裸仓库、本地目录分页、文本搜索和按文件选择的子任务快照。符号链接与子模块均不在授权范围内。缺失对象会报错；驱动只读取本地对象。需要读取未提交更改时，使用 `createWorkspace` 挂载工作目录。
 

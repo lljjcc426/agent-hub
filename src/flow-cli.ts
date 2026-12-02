@@ -1,4 +1,4 @@
-import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {appendFileSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {dirname,resolve} from 'node:path'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
@@ -21,8 +21,11 @@ export async function workflowCommand(argv:string[]){
     if(new Set(config.models.map(m=>m.id)).size!==config.models.length)throw Error('Model IDs must be unique')
     for(const m of config.models)if(!base.backends[m.backend]&&m.backend!=='codex')throw Error('Unknown benchmark backend '+m.backend)
     const suite=JSON.parse(readFileSync(new URL('../tests/benchmarks/suite-v1.json',import.meta.url),'utf8'))
-    const report=await runBenchmark(suite,config.models,Number(flag('repeats')??3),runtimeBenchmarkDriver(base))
     mkdirSync(dirname(out),{recursive:true})
+    const progress=out.slice(0,-5)+'.jsonl'
+    writeFileSync(progress,'')
+    const report=await runBenchmark(suite,config.models,Number(flag('repeats')??3),runtimeBenchmarkDriver(base),
+      event=>appendFileSync(progress,JSON.stringify(event)+'\n'))
     writeFileSync(out,JSON.stringify(report,null,2))
     const markdown=out.slice(0,-5)+'.md'
     writeFileSync(markdown,benchmarkMarkdown(report))

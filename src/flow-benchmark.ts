@@ -27,29 +27,28 @@ function groupBy<T>(items:T[],key:(item:T)=>string){
   }
   return groups
 }
-export async function runBenchmark(families:BenchFamily[],models:BenchModel[],repeats:number,driver:BenchmarkDriver){
+export async function runBenchmark(families:BenchFamily[],models:BenchModel[],repeats:number,driver:BenchmarkDriver,record?:(event:object)=>void){
   if(!Number.isInteger(repeats)||repeats<3)throw Error('Benchmark requires at least three repeats')
   const strong=models.find(m=>m.tier==='strong')
   if(!strong)throw Error('Select a strong model for transfer')
   const trials:{family:string;model:string;arm:Arm;caseId:string;repeat:number;passed:boolean;invalid:boolean;outcome:Outcome}[]=[]
   const builds:{family:string;model:string;result:Omit<Build,'document'>}[]=[]
-  for(const family of families){
-    const workflows=new Map<string,Build>()
-    for(const model of models){
+  const teacher=new Map<string,Build>()
+  for(const model of [strong,...models.filter(m=>m!==strong)]){
+    for(const family of families){
       let result:Build
       try{result=await driver.build(model,family.task,{id:family.seed.id,input:structuredClone(family.seed.input)})}
       catch(e){result={verified:false,repairs:null,error:String(e),metrics:empty}}
-      workflows.set(model.id,result)
+      if(model===strong)teacher.set(family.id,result)
       const {document:_,...details}=result
       builds.push({family:family.id,model:model.id,result:details})
-    }
-    for(const model of models){
+      record?.({kind:'build',...builds.at(-1)!})
       const arms:Arm[]=model.tier==='light'?['A','B','C']:['A','B']
       for(const [index,sample] of family.cases.entries())for(let repeat=0;repeat<repeats;repeat++){
         // Rotate first position across paired inputs and repetitions.
         for(let j=0;j<arms.length;j++){
           const arm=arms[(index+repeat+j)%arms.length]!
-          const built=workflows.get(arm==='C'?strong.id:model.id)!
+          const built=arm==='C'?teacher.get(family.id)!:result
           let outcome:Outcome
           try{
             if(arm!=='A'&&(!built.verified||!built.document))throw Error(built.error??'No verified workflow')
@@ -60,6 +59,7 @@ export async function runBenchmark(families:BenchFamily[],models:BenchModel[],re
             (!readRequired||outcome.operations?.includes('read_snapshot')===true)&&
             (sample.invalid?outcome.rejected:!outcome.rejected&&matches(outcome.output,sample.expected))
           trials.push({family:family.id,model:model.id,arm,caseId:sample.id,repeat,invalid:!!sample.invalid,passed,outcome})
+          record?.({kind:'trial',...trials.at(-1)!})
         }
       }
     }

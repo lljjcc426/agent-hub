@@ -50,7 +50,7 @@ const artifactInput: JsonObject = {
   required: ['id'],
   properties: { id: { type: 'string', pattern: '^[0-9a-f]{64}$' } },
 }
-const artifactReader = createArtifactReader(/^[0-9a-f]{64}$/, 'Use view=change for one diff or view=file to page its text.')
+const artifactReader = createArtifactReader(/^[0-9a-f]{64}$/, 'Single id returns the full small proposal by default. Use view=change for one diff.')
 const readArtifact = artifactReader.definition
 const applyArtifact = {
   name: 'apply_artifact',

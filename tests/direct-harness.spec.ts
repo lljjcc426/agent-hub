@@ -999,7 +999,7 @@ it('reviews Direct proposal batches in order, isolates invalid IDs and reads eac
   const f = fixture(async r => {
     if (r.role === 'subagent') {
       for (const path of paths)
-        await use(r, 'file_patch', { path, revision:fileDigest('v=0'), edits:[{oldText:'0',newText:'1'}] })
+        await use(r, 'file_patch', { path, revision:fileDigest(path === paths[0] ? 'v=0' : 'value=0'), edits:[{oldText:'0',newText:'1'}] })
       return 'ready'
     }
     const [job] = await use(r, 'direct_delegate', {tasks:[{task:'stage two files',files:paths,proposeEdits:true}]})
@@ -1019,11 +1019,18 @@ it('reviews Direct proposal batches in order, isolates invalid IDs and reads eac
       expect(await use(r,'read_artifact',{id:b})).toEqual(batch.items[0])
       expect(await use(r,'read_artifact',{ids:[b],view:'change'})).toEqual({items:[batch.items[0]]})
       expect((await use(r,'read_artifact',{id:a,view:'file',offset:2,limit:1})).text).toBe('1')
+      expect(await use(r,'read_artifact',{ids:[a,b],view:'file',offset:0,limit:2048})).toEqual({items:[
+        {id:a,path:paths[0],text:'v=1',offset:0,nextOffset:null},
+        {id:b,path:paths[1],text:'value=1',offset:0,nextOffset:null},
+      ]})
+      const mixedPage = await use(r,'read_artifact',{ids:[a,b],offset:4,limit:1})
+      expect(mixedPage.items).toEqual([{id:a,error:'invalid_offset',maxOffset:3},
+        {id:b,path:paths[1],text:'e',offset:4,nextOffset:5}])
+      expect(mixedPage.hints.invalid_offset).toContain('maxOffset')
       for (const [input, reason] of [
         [{}, 'exactly one'], [{id:a,ids:[a]}, 'exactly one'], [{ids:[]}, '1 item'],
-        [{ids:Array(9).fill(a)}, '8 item'], [{ids:[a],view:'file'}, 'one id'],
-        [{ids:[a],offset:0}, 'one id'], [{ids:[42]}, '/ids/0'],
-        [{id:b,view:'file',offset:4}, '0 to 3'], [{id:a,view:'diff'}, 'change, file'],
+        [{ids:Array(9).fill(a)}, '8 item'], [{ids:[a],view:'change',limit:2}, 'Omit offset'],
+        [{ids:[42]}, '/ids/0'], [{id:a,view:'file',offset:4}, '0 to 3'], [{id:a,view:'diff'}, 'change, file'],
       ] as const) {
         const result = await r.onTool!('read_artifact',input,randomUUID())
         expect(result.success).toBe(false)
@@ -1039,9 +1046,9 @@ it('reviews Direct proposal batches in order, isolates invalid IDs and reads eac
     } finally { load.mockRestore() }
     return 'reviewed'
   })
-  for (const path of paths) writeFileSync(join(f.cwd,path),'v=0')
+  for (const path of paths) writeFileSync(join(f.cwd,path),path === paths[0] ? 'v=0' : 'value=0')
   await f.settle(f.send('review',true))
   await f.settle(f.send('review again',true))
   expect(f.h.permissions.forChat(f.c.id)).toHaveLength(0)
-  for (const path of paths) expect(readFileSync(join(f.cwd,path),'utf8')).toBe('v=0')
+  for (const path of paths) expect(readFileSync(join(f.cwd,path),'utf8')).toBe(path === paths[0] ? 'v=0' : 'value=0')
 })

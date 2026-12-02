@@ -12,7 +12,7 @@ export type DirectFileProposal = {
 const proposalId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}[.][1-9][0-9]?$/
 export const applyArtifactInput = z.object({ id: z.string().regex(proposalId) }).strict()
 export const directArtifactReader = createArtifactReader(proposalId,
-  'Single id defaults to changes. Use view=file, offset and limit to page one file.')
+  'Single id defaults to changes. File offsets count Unicode characters.')
 
 /** File versions belong to one assistant. Publish references only after its work item completes. */
 export class AssistantPatches {

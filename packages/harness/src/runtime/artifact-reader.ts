@@ -1,9 +1,10 @@
 import { maxResultBytes, type JsonObject, type ToolDefinition } from '../contracts/index.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
+import { ProposalOffsetError } from './proposal-review.js'
 import { schemaCompiler, schemaError } from './registry.js'
 
 export type ArtifactPage = { view?: 'change' | 'file'; offset?: number; limit?: number }
-export type ArtifactRead = ({ id: string } & ArtifactPage) | { ids: string[] }
+export type ArtifactRead = ({ id: string } | { ids: string[] }) & ArtifactPage
 type Review = (id: string, page: ArtifactPage) => JsonObject | undefined
 
 const maxIds = 8
@@ -11,7 +12,8 @@ const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
 const hints = {
   invalid_id: 'Copy the full proposal ID from the assistant result.',
   unavailable: 'Use a proposal ID returned in this run.',
-  read_separately: 'Read this id individually. Use view=file for pages.',
+  invalid_offset: 'Retry this id with an offset from 0 to maxOffset.',
+  read_separately: 'Read this id individually or reduce limit for file pages.',
 }
 
 export const unavailableProposal = 'unavailable: ' + hints.unavailable
@@ -32,7 +34,7 @@ const validate = schemaCompiler()(inputSchema)
 export function createArtifactReader(idPattern: RegExp, singleDescription: string) {
   const definition: ToolDefinition = {
     name: 'read_artifact',
-    description: 'Pass id for one proposal or ids for up to ' + maxIds + ' change previews in one call. ' + singleDescription,
+    description: 'Review id or up to ' + maxIds + ' ids. With ids, omit other fields for change previews. view=file pages each file. ' + singleDescription,
     inputSchema: structuredClone(inputSchema),
   }
   function parse(args: unknown): ArtifactRead {
@@ -40,14 +42,10 @@ export function createArtifactReader(idPattern: RegExp, singleDescription: strin
     const input = args as ArtifactPage & { id?: string; ids?: string[] }
     if ((input.id === undefined) === (input.ids === undefined))
       throw new Error('invalid_arguments: Supply exactly one of id or ids.')
-    if (input.ids) {
-      if (input.view === 'file' || input.offset !== undefined || input.limit !== undefined)
-        throw new Error('invalid_arguments: Use one id for file pages. Use ids for change previews.')
-      return { ids: input.ids }
-    }
-    if (!idPattern.test(input.id!)) throw new Error('invalid_id: ' + hints.invalid_id)
     if (input.view === 'change' && (input.offset !== undefined || input.limit !== undefined))
-      throw new Error('invalid_arguments: Use view=file to page proposal text.')
+      throw new Error('invalid_arguments: Omit offset and limit for changes. Use view=file for pages.')
+    if (input.ids) return input as { ids: string[] } & ArtifactPage
+    if (!idPattern.test(input.id!)) throw new Error('invalid_id: ' + hints.invalid_id)
     return input as { id: string } & ArtifactPage
   }
 
@@ -57,10 +55,12 @@ export function createArtifactReader(idPattern: RegExp, singleDescription: strin
       if (!item) throw new ToolNotExecutedError(unavailableProposal)
       return item
     }
+    const { ids, ...options } = input
+    const page = { ...options, view: options.view ?? (options.offset !== undefined || options.limit !== undefined ? 'file' : 'change') } as const
     const advice: JsonObject = {}
     const items: JsonObject[] = []
     const seen = new Set<string>()
-    for (const [index, id] of input.ids.entries()) {
+    for (const [index, id] of ids.entries()) {
       if (seen.has(id)) continue
       seen.add(id)
       if (!idPattern.test(id)) {
@@ -68,8 +68,16 @@ export function createArtifactReader(idPattern: RegExp, singleDescription: strin
         advice.invalid_id = hints.invalid_id
         continue
       }
-      const item = review(id, { view: 'change' })
-      if (item?.change) {
+      let item: JsonObject | undefined
+      try {
+        item = review(id, page)
+      } catch (error) {
+        if (!(error instanceof ProposalOffsetError)) throw error
+        items.push({ id, error: 'invalid_offset', maxOffset: error.maxOffset })
+        advice.invalid_offset = hints.invalid_offset
+        continue
+      }
+      if (item && (page.view === 'file' || item.change)) {
         const { baseRevision, revision, ...preview } = item
         items.push(preview)
       } else if (item) {

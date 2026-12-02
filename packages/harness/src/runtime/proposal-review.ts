@@ -1,6 +1,12 @@
 import type { JsonObject, WorkspaceFile } from '../contracts/index.js'
 import { maxResultBytes } from './registry.js'
 
+export class ProposalOffsetError extends RangeError {
+  constructor(readonly maxOffset: number) {
+    super('invalid_offset: Use an offset from 0 to ' + maxOffset + ' for this file.')
+  }
+}
+
 /** The full stored proposal remains the only value used for apply_artifact. */
 export function reviewProposal(file: JsonObject, args: JsonObject, original: () => WorkspaceFile | null | undefined): JsonObject {
   if (!args.view && args.offset === undefined && args.limit === undefined
@@ -27,7 +33,7 @@ export function reviewProposal(file: JsonObject, args: JsonObject, original: () 
     }
   }
   const offset = Number(args.offset ?? 0), limit = Number(args.limit ?? 1600)
-  if (offset > chars.length) throw new Error('invalid_offset: Use an offset from 0 to ' + chars.length + ' for this file.')
+  if (offset > chars.length) throw new ProposalOffsetError(chars.length)
   const end = Math.min(chars.length, offset + limit)
   return { ...identity, text: chars.slice(offset, end).join(''), offset, nextOffset: end < chars.length ? end : null }
 }

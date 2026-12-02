@@ -25,7 +25,7 @@ test('private edits flow through dependency reports and an explicit parent CAS b
   t.after(() => rm(dir, { recursive: true, force: true }))
   await writeFile(join(dir, 'note'), 'first')
   const ws = await createWorkspace(dir, { writable: true })
-  let old
+  let old, published
   const opts = options(
     t,
     async ({ messages, tools }) => {
@@ -56,7 +56,12 @@ test('private edits flow through dependency reports and an explicit parent CAS b
         assert.equal(review.output, 'reviewed')
         assert.equal(edit.status, 'completed')
         assert.ok(tools.some((t) => t.name === 'apply_artifact'))
-        return call('apply_artifact', { id: edit.artifacts[0].id })
+        published = edit.artifacts[0]
+        return call('read_artifact', { id: published.id }, 'single-small')
+      }
+      if (last.callId === 'single-small') {
+        assert.deepEqual(JSON.parse(last.content), { ...published, text:'second' })
+        return call('apply_artifact', { id: published.id })
       }
       return response('accepted')
     },

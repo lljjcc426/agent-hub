@@ -20,6 +20,7 @@ export default function FlowsWorkspace({L,selected}:{L:(en:string,zh:string)=>st
   const [goal,setGoal]=useState(''),[requirement,describe]=useState('')
   const request=<T,>(path:string,body?:unknown)=>api.request<T>('/api/flows'+path,body)
   const inputForm=useRef<HTMLFormElement>(null)
+  const importPanel=useRef<HTMLDetailsElement>(null)
   const validateSource=useCallback((source:string)=>api.request<{error?:{message:string;line:number}}>('/api/flows/validate/source',{source}),[api])
   const refresh=async()=>setList(await request(''))
   function load(d:FlowDocument){
@@ -44,11 +45,11 @@ export default function FlowsWorkspace({L,selected}:{L:(en:string,zh:string)=>st
   return <section className="flows-workspace"><header><h1>{L('Workflows','工作流')}</h1><select aria-label={L('Workflow','工作流')} value={doc?.id??''} onChange={e=>location.hash='workflows/'+e.target.value}>
     {!doc&&<option value="">—</option>}{list.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></header>
     {error&&<p role="alert">{error}</p>}
-    <details><summary>{L('Build from a trial','从试跑构建')}</summary><input aria-label={L('Accepted goal ID','已验收目标 ID')} placeholder={L('Accepted goal ID','已验收目标 ID')} value={goal} onChange={e=>setGoal(e.target.value)}/>
-      <textarea aria-label={L('Requirements','需求')} value={requirement} onChange={e=>describe(e.target.value)}/><button disabled={!goal||!requirement} onClick={()=>action(async()=>{
-        const built=await request<{draft:FlowDocument}>('/distill',{nlDescription:requirement,source:{kind:'router-goal',id:goal}});load(built.draft)
+    <details><summary>{L('Build a workflow','创建工作流')}</summary><input aria-label={L('Accepted goal ID (optional)','已验收目标 ID（可选）')} placeholder={L('Accepted goal ID (optional)','已验收目标 ID（可选）')} value={goal} onChange={e=>setGoal(e.target.value)}/>
+      <textarea aria-label={L('Requirements','需求')} value={requirement} onChange={e=>describe(e.target.value)}/><button disabled={!requirement.trim()} onClick={()=>action(async()=>{
+        const built=await request<{draft:FlowDocument}>('/distill',{nlDescription:requirement,source:goal?{kind:'router-goal',id:goal}:undefined});load(built.draft)
       })}>{L('Build draft','生成草稿')}</button></details>
-    <details><summary>{L('Import and bind','导入与绑定')}</summary>
+    <details ref={importPanel}><summary>{L('Import and bind','导入与绑定')}</summary>
       <input type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)action(async()=>{setRaw(await f.text());setPreview(undefined)})}}/>
       <textarea aria-label="JSON" value={raw} onChange={e=>{setRaw(e.target.value);setPreview(undefined)}}/>
       <button disabled={!raw} onClick={()=>action(async()=>{const p=await request<NonNullable<typeof preview>>('/import/preview',{raw});setPreview(p)
@@ -62,6 +63,12 @@ export default function FlowsWorkspace({L,selected}:{L:(en:string,zh:string)=>st
     {doc&&<><div className="flow-toolbar"><strong>{doc.name}</strong><span>{graph?.document?.status??L('Invalid','无效')}</span>
       <button title={L('Save','保存')} disabled={!graph?.document} onClick={()=>action(save)}><Save/></button>
       <button title={L('Export saved version','导出已保存版本')} onClick={()=>action(download)}><Download/></button>
+      <button onClick={()=>action(async()=>{
+        const saved=await request<string>(path+'/export')
+        const next=await request<NonNullable<typeof preview>>('/import/preview',{raw:saved})
+        setRaw(saved);setPreview(next);map(emptyBindings)
+        if(importPanel.current){importPanel.current.open=true;importPanel.current.scrollIntoView()}
+      })}>{L('Bind saved version','绑定已保存版本')}</button>
       <button onClick={()=>action(async()=>{const r=await request<{verified:boolean;sealedDocument?:FlowDocument;diffs:unknown}>(path+'/replay',{source:{kind:'router-goal',id:goal}})
         if(r.sealedDocument)load(r.sealedDocument);else setError(JSON.stringify(r.diffs))})} disabled={!goal}>{L('Verify saved version','复验已保存版本')}</button>
     </div><div className="flow-toolbar">{(['tool','code','llm','approval','branch','forEach','parallel','tryCatch'] as const).map(type=><button key={type} draggable onDragStart={e=>e.dataTransfer.setData('application/x-roppo-node',type)}

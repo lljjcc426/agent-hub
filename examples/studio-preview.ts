@@ -234,8 +234,9 @@ if(!sample&&!workbench){
  sample={chatId:chat.id};runtime.store.put('preview-sample','review',sample)
 }
 runtime.start()
-const [normal] = host.server.listeners('request') as RequestListener[];
-if (!normal || host.server.listenerCount('request') !== 1) throw Error('Unexpected server layout');
+// HttpDrain prepends its observer before the application's request handler.
+const normal = (host.server.listeners('request') as RequestListener[]).at(-1);
+if (!normal) throw Error('Preview server has no request handler');
 host.server.removeListener('request', normal);
 host.server.on('request', (req, res) => {
   if (req.headers.host === new URL(base).host) {

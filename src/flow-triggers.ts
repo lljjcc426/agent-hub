@@ -3,7 +3,7 @@ import type {Runtime} from './runtime.ts'
 import {readFlowDocument,sealFlowDocument,computeFlowExecutionDigest,parseNodeEdit} from './flow-contract.ts'
 import {compileFlowDocument,checkFlowSource} from './flow-compiler.ts'
 import {runtimeFlowPortability} from './flow-portability.ts'
-import {distillWorkflowFromTrial} from './flow-distiller.ts'
+import {distillWorkflowFromTrial,draftWorkflowFromDescription} from './flow-distiller.ts'
 import {runShadowReplay} from './flow-replay.ts'
 import type {FlowBuildRequest} from './flow-tools.ts'
 import type {FlowBindings} from './flow-engine.ts'
@@ -14,7 +14,7 @@ const bindings=z.strictObject({modelBindings:z.record(id,z.strictObject({backend
   toolBindings:z.record(id,z.strictObject({connection:id})),connectorBindings:z.record(id,id)})
 export async function buildScopedFlow(runtime:Runtime,scopeId:string,request:FlowBuildRequest){
   const source=request.traceSource??(request.goalId?{kind:'router-goal',id:request.goalId}:request.conversationId?{kind:'session',id:request.conversationId}:undefined)
-  if(!source)throw Error('An accepted trial is required')
+  if(!source)return draftWorkflowFromDescription({runtime,nlDescription:request.nlDescription})
   if(source.kind!=='router-goal'||runtime.goals.get(source.id)?.scopeId!==scopeId)throw Error('Trial unavailable for this scope')
   const built=await distillWorkflowFromTrial({runtime,source,nlDescription:request.nlDescription})
   if(request.runReplay===false)return {draft:built.draft,report:built.report}
@@ -48,8 +48,8 @@ export async function flowHttp(runtime:Runtime,method:string,path:string,body:un
     return flows.saveFlow(sealFlowDocument(doc,prior?.status==='verified'&&prior.executionDigest===computeFlowExecutionDigest(doc)))
   }
   if(parts.join('/')==='distill'){
-    const p=z.strictObject({nlDescription:id,source:z.strictObject({id,kind:id}),backendId:id.optional(),model:id.optional()}).parse(body)
-    const {draft,report}=await distillWorkflowFromTrial({...p,runtime})
+    const p=z.strictObject({nlDescription:id,source:z.strictObject({id,kind:id}).optional(),backendId:id.optional(),model:id.optional()}).parse(body)
+    const {draft,report}=p.source?await distillWorkflowFromTrial({...p,source:p.source,runtime}):await draftWorkflowFromDescription({...p,runtime})
     return {draft,report}
   }
   if(parts[0]==='runs'&&parts[2]==='resume')return flows.resumeRun(parts[1]!)

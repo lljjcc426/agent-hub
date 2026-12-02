@@ -53,8 +53,8 @@ export async function workflowCommand(argv:string[]){
     case 'approve':case 'decline':path='/approvals/'+flow+'/decide';body={approve:action==='approve'};break
     case 'resume':path='/runs/'+flow+'/resume';body={};break
     case 'build':case 'distill':{
-      if(!target||!flag('goal'))throw Error('Provide a natural language description and --goal <accepted goal id>')
-      path='/distill';body={source:{kind:'router-goal',id:flag('goal')},nlDescription:target,backendId:flag('backend'),model:flag('model')};break
+      if(!target)throw Error('Provide a natural language description')
+      path='/distill';body={source:flag('goal')?{kind:'router-goal',id:flag('goal')}:undefined,nlDescription:target,backendId:flag('backend'),model:flag('model')};break
     }
     default:throw Error('Unknown workflow command')
   }

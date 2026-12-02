@@ -47,7 +47,14 @@ function addGates(block:FlowBlock,doc:Candidate,trace:NormalizedTrialTrace,recei
 export async function distillWorkflowFromTrial(options:DistillOptions){
   const {runtime,source,signal}=options
   const trace=await extractTrialTrace(runtime,source)
-  const translated=trace.steps.flatMap((step,index)=>{
+  return {...await compileDraft(options,trace),trace}
+}
+export function draftWorkflowFromDescription(options:Omit<DistillOptions,'source'>){
+  return compileDraft(options)
+}
+async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:ExecutionTraceSource},trace?:NormalizedTrialTrace){
+  const {runtime,source,signal}=options
+  const translated=trace?.steps.flatMap((step,index)=>{
     const source=step.transpilableToQuickJS?translateDataCommand(String(step.args.command)):undefined
     return source?[{index,source,inputKey:'data'}]:[]
   })
@@ -74,14 +81,16 @@ export async function distillWorkflowFromTrial(options:DistillOptions){
     try{
       const body=candidateSchema.parse(candidate)
       const receipts:FlowDocument['fixtures']['samples'][number]['mockWriteReceipts']={}
-      const remaining=new Set(trace.steps.map((_,i)=>i))
-      body.execution.root=addGates(body.execution.root,body,trace,receipts,remaining)
-      if([...remaining].some(i=>trace.steps[i]!.mode==='write'))throw Error('A trial write is missing from the candidate')
+      if(trace){
+        const remaining=new Set(trace.steps.map((_,i)=>i))
+        body.execution.root=addGates(body.execution.root,body,trace,receipts,remaining)
+        if([...remaining].some(i=>trace.steps[i]!.mode==='write'))throw Error('A trial write is missing from the candidate')
+      }
       const draft=sealFlowDocument({...body,format:'roppo-workflow',apiVersion:1,
-        fixtures:{samples:[{id:'trial',name:'Accepted trial',inputs:trace.inputs,mockWriteReceipts:receipts,expectedOutputs:trace.outputs,expectedAssertionsPass:true}]},
-        provenance:{distilledFrom:source.kind==='router-goal'?'router-goal':'direct-harness',compiledAt:new Date().toISOString()}},false)
+        fixtures:{samples:trace?[{id:'trial',name:'Accepted trial',inputs:trace.inputs,mockWriteReceipts:receipts,expectedOutputs:trace.outputs,expectedAssertionsPass:true}]:[]},
+        provenance:{distilledFrom:source?(source.kind==='router-goal'?'router-goal':'direct-harness'):undefined,compiledAt:new Date().toISOString()}},false)
       const compiled=await compileFlowDocument(draft)
-      if(compiled.ok)return {draft,trace,report:{repairRounds:round,diagnostics:reports,durationMs:Date.now()-start}}
+      if(compiled.ok)return {draft,report:{repairRounds:round,diagnostics:reports,durationMs:Date.now()-start}}
       feedback={candidate,diagnostics:compiled.diagnostics}
     }catch(e){feedback={candidate,diagnostics:[{message:String(e)}]}}
     reports.push(feedback)

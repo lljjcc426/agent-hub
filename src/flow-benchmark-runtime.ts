@@ -33,7 +33,7 @@ function instance(base:Config,{input,model,task}:TrialArgs){
   mkdirSync(cwd)
   const backend=model.backend??model.id,started=Date.now()
   const config=configSchema.parse({stateDir:join(root,'state'),backends:base.backends,backendPlugins:base.backendPlugins,codex:base.codex,
-    model:model.model,execution:{backend,router:{mode:'host',backend},management:{enabled:true},workers:[{id:'runner',backend}]},
+    turnTimeoutMs:base.turnTimeoutMs,work:{network:false},model:model.model,execution:{backend,router:{mode:'host',backend},management:{enabled:true},workers:[{id:'runner',backend}]},
     sources:[{id:'local',kind:'local',allowedActors:['operator'],cwd,workspace:{mode:'source'},sandbox:'read-only'}]})
   let approved:unknown,submitted=false,output:unknown,rejected=false,unauthorizedWrites=0
   const events:TrialEvent[]=[],writes:unknown[]=[]
@@ -59,9 +59,11 @@ function instance(base:Config,{input,model,task}:TrialArgs){
   }
   let registry:BackendRegistry
   const proxy:Model={run:request=>{
-    const selected={...request,backendId:backend,model:model.model}
+    // All arms use the same scenario operations through the standard API transport.
+    const selected={...request,backendId:backend,model:model.model,allowNativeTools:false,coordinationTurn:false}
     if(request.role!=='worker')return registry.run(selected)
-    return registry.run({...selected,tools:[...(request.tools??[]),...tools],instructions:request.instructions+
+    const evidenceTools=(request.tools??[]).filter(t=>t.name==='superagent_artifact')
+    return registry.run({...selected,tools:[...evidenceTools,...tools],instructions:request.instructions+
       '\nUse submit_result for your definitive JSON result and capture result.json as evidence. An invalid input must be rejected explicitly.',
       onTool:(name,args,id)=>tools.some(t=>t.name===name)?invoke(name,args as Record<string,unknown>,request.cwd):request.onTool!(name,args,id)})
   }}

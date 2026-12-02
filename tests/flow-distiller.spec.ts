@@ -1,4 +1,14 @@
 import {expect,it} from 'vitest'
+import {draftWorkflowFromDescription} from '../src/flow-distiller.ts'
+it('compiles a description-only draft without inventing trial evidence',async()=>{
+  const model={run:async()=>({threadId:'t',turnId:'r',text:JSON.stringify({id:'double',version:'1.0.0',name:'Double',description:'',
+    requirements:{modelSlots:{},connectorSlots:{},toolSlots:{}},inputs:{type:'object',properties:{n:{type:'number'}},required:['n']},outputs:{type:'number'},
+    execution:{limits:{maxWallMs:1000,maxTotalIterations:1,maxToolCalls:0},root:{id:'double',type:'code',source:'return inputs.n*2',usesTools:[],inputBindings:{n:{$ref:'$.inputs.n'}},outputSchema:{type:'number'}}}})})}
+  const {draft}=await draftWorkflowFromDescription({runtime:{model},nlDescription:'Double the input number'})
+  expect(draft.status).toBe('draft')
+  expect(draft.fixtures.samples).toEqual([])
+  expect(draft.provenance?.distilledFrom).toBeUndefined()
+})
 import {distillWorkflowFromTrial,translateDataCommand} from '../src/flow-distiller.ts'
 import {runFlowCodeNode} from '../src/code-mode.ts'
 import {registerTraceProvider} from '../src/flow-trace-extractor.ts'

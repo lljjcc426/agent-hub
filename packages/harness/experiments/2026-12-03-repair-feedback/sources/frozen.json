@@ -1,0 +1,16 @@
+{
+  "runtime_before": "9759559",
+  "runtime_after": "850ecc5a367bb9bff5443895007d3e2a498708ee",
+  "bench_commit": "023ab64d0bce50e9c63fae4c562ca117897c196b",
+  "build_sha256": {
+    "before": "de119aa9d3a43bc0505c7f531a6ac12e2b0e988489b3411c94fe838f56e08821",
+    "after": "48d49fca7500e95fdc75081d87d066a37d2b0c84213e4e99471c4b47685e1014"
+  },
+  "archive_sha256": {
+    "pytest-dev__pytest-10081.tar.gz": "e65773d2b2377dc6c53a265de1795cb630af778b06121354f0036204add83bb3",
+    "pallets__flask-5014.tar.gz": "b1a4c83b7d12981b81e5f8d2028a73eacfbd153f4e425504c254a6f177b99997",
+    "pytest-dev__pytest-10356.tar.gz": "120e1af522d5ebd2bf720d65cd953767c32139e59517b8f1bbdc3bd9d0aa45c4",
+    "pytest-dev__pytest-10051.tar.gz": "42587bca80f689036a2125a4ded03bebac754c13cedcbaa796e8cf3bbf51b6a0"
+  },
+  "weights_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+}

@@ -1,0 +1,22 @@
+{
+  "pallets__flask-5014": {
+    "tag": "swebench/sweb.eval.x86_64.pallets_1776_flask-5014:local-verified-eaf597005c15",
+    "id": "sha256:eaf597005c159361cb8ee26018fb3741b320f331065f0c95726d83ccf2f1fba4",
+    "digest": "swebench/sweb.eval.x86_64.pallets_1776_flask-5014@sha256:eaf597005c159361cb8ee26018fb3741b320f331065f0c95726d83ccf2f1fba4"
+  },
+  "pytest-dev__pytest-10051": {
+    "tag": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10051:latest",
+    "id": "sha256:e38365e835d4ba57f3e7331778894f51ac20bf6c5893827065da8657525e123f",
+    "digest": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10051@sha256:e38365e835d4ba57f3e7331778894f51ac20bf6c5893827065da8657525e123f"
+  },
+  "pytest-dev__pytest-10081": {
+    "tag": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10081:latest",
+    "id": "sha256:58951c0d236ade36cd508d48e87819c488ed28c60abda963f8d4df99d89c030c",
+    "digest": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10081@sha256:58951c0d236ade36cd508d48e87819c488ed28c60abda963f8d4df99d89c030c"
+  },
+  "pytest-dev__pytest-10356": {
+    "tag": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10356:latest",
+    "id": "sha256:363458d4698f5d985f6476d189d3f1cf902253cd9518705fd395516cd30138da",
+    "digest": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10356@sha256:363458d4698f5d985f6476d189d3f1cf902253cd9518705fd395516cd30138da"
+  }
+}

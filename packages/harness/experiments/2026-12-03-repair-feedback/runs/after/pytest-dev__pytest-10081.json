@@ -1,0 +1,1116 @@
+{
+  "case": "pytest-dev__pytest-10081",
+  "arm": "after",
+  "metrics": {
+    "case": "pytest-dev__pytest-10081",
+    "arm": "after",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 32.655,
+    "input_tokens": 95626,
+    "output_tokens": 1102,
+    "usage_calls": 32,
+    "model_calls": 32,
+    "timed_out": false,
+    "exit_code": 1,
+    "changed": false,
+    "tests_passed": null,
+    "tests_total": null,
+    "fail_to_pass_passed": 0,
+    "fail_to_pass_total": 1,
+    "pass_to_pass_passed": 63,
+    "pass_to_pass_total": 63,
+    "test_status_source": "official-tests-on-identical-base",
+    "public_pass": 0,
+    "public_fail": 0,
+    "patch_diagnostics": 0,
+    "child_tasks": 0,
+    "children_with_model_requests": 0,
+    "child_model_calls": 0
+  },
+  "prompt_sha256": "5d556c6c4f38e9e001ff4e9e2d7fbb69b8247ad2ebf9ff82d771e38dcee80b37",
+  "raw_receipt_sha256": "a5e233cfb338dcc385efafcd4205fe31eece0f96569306e94126876394ca2bff",
+  "artifact": {
+    "file": "candidate.patch",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "aider_tests": null,
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 2.383,
+      "tokens": [
+        1890,
+        32
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1890,
+        "prompt_ms": 1653.237,
+        "predicted_n": 32,
+        "predicted_ms": 724.756,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.165,
+      "tokens": [
+        2191,
+        35
+      ],
+      "cached_input_tokens": 1886,
+      "llama_timings": {
+        "prompt_n": 305,
+        "prompt_ms": 339.339,
+        "predicted_n": 35,
+        "predicted_ms": 818.527,
+        "cache_n": 1886
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.87,
+      "tokens": [
+        2247,
+        34
+      ],
+      "cached_input_tokens": 2187,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 107.602,
+        "predicted_n": 34,
+        "predicted_ms": 753.524,
+        "cache_n": 2187
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.857,
+      "tokens": [
+        2302,
+        35
+      ],
+      "cached_input_tokens": 2243,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 108.674,
+        "predicted_n": 35,
+        "predicted_ms": 739.175,
+        "cache_n": 2243
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.882,
+      "tokens": [
+        2358,
+        34
+      ],
+      "cached_input_tokens": 2298,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 112.146,
+        "predicted_n": 34,
+        "predicted_ms": 761.811,
+        "cache_n": 2298
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.869,
+      "tokens": [
+        2413,
+        35
+      ],
+      "cached_input_tokens": 2354,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 109.538,
+        "predicted_n": 35,
+        "predicted_ms": 749.029,
+        "cache_n": 2354
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.877,
+      "tokens": [
+        2469,
+        34
+      ],
+      "cached_input_tokens": 2409,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 112.678,
+        "predicted_n": 34,
+        "predicted_ms": 750.128,
+        "cache_n": 2409
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.897,
+      "tokens": [
+        2524,
+        35
+      ],
+      "cached_input_tokens": 2465,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 111.485,
+        "predicted_n": 35,
+        "predicted_ms": 775.754,
+        "cache_n": 2465
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.877,
+      "tokens": [
+        2580,
+        34
+      ],
+      "cached_input_tokens": 2520,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 114.752,
+        "predicted_n": 34,
+        "predicted_ms": 751.549,
+        "cache_n": 2520
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.904,
+      "tokens": [
+        2635,
+        35
+      ],
+      "cached_input_tokens": 2576,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 111.629,
+        "predicted_n": 35,
+        "predicted_ms": 779.69,
+        "cache_n": 2576
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.868,
+      "tokens": [
+        2691,
+        34
+      ],
+      "cached_input_tokens": 2631,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 111.576,
+        "predicted_n": 34,
+        "predicted_ms": 745.167,
+        "cache_n": 2631
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.066,
+      "tokens": [
+        2746,
+        35
+      ],
+      "cached_input_tokens": 2687,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 111.751,
+        "predicted_n": 35,
+        "predicted_ms": 942.246,
+        "cache_n": 2687
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.103,
+      "tokens": [
+        2802,
+        34
+      ],
+      "cached_input_tokens": 2742,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 112.402,
+        "predicted_n": 34,
+        "predicted_ms": 976.196,
+        "cache_n": 2742
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.012,
+      "tokens": [
+        2857,
+        35
+      ],
+      "cached_input_tokens": 2798,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 113.037,
+        "predicted_n": 35,
+        "predicted_ms": 882.797,
+        "cache_n": 2798
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.967,
+      "tokens": [
+        2913,
+        34
+      ],
+      "cached_input_tokens": 2853,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 112.165,
+        "predicted_n": 34,
+        "predicted_ms": 840.144,
+        "cache_n": 2853
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.999,
+      "tokens": [
+        2968,
+        35
+      ],
+      "cached_input_tokens": 2909,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 112.441,
+        "predicted_n": 35,
+        "predicted_ms": 868.06,
+        "cache_n": 2909
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.994,
+      "tokens": [
+        3024,
+        34
+      ],
+      "cached_input_tokens": 2964,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 111.647,
+        "predicted_n": 34,
+        "predicted_ms": 866.574,
+        "cache_n": 2964
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.006,
+      "tokens": [
+        3079,
+        35
+      ],
+      "cached_input_tokens": 3020,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 114.581,
+        "predicted_n": 35,
+        "predicted_ms": 874.451,
+        "cache_n": 3020
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.958,
+      "tokens": [
+        3135,
+        34
+      ],
+      "cached_input_tokens": 3075,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 114.323,
+        "predicted_n": 34,
+        "predicted_ms": 826.879,
+        "cache_n": 3075
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.885,
+      "tokens": [
+        3190,
+        35
+      ],
+      "cached_input_tokens": 3131,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 113.573,
+        "predicted_n": 35,
+        "predicted_ms": 753.408,
+        "cache_n": 3131
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.886,
+      "tokens": [
+        3246,
+        34
+      ],
+      "cached_input_tokens": 3186,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 115.689,
+        "predicted_n": 34,
+        "predicted_ms": 752.056,
+        "cache_n": 3186
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.956,
+      "tokens": [
+        3301,
+        35
+      ],
+      "cached_input_tokens": 3242,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 116.594,
+        "predicted_n": 35,
+        "predicted_ms": 820.962,
+        "cache_n": 3242
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.936,
+      "tokens": [
+        3357,
+        34
+      ],
+      "cached_input_tokens": 3297,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 116.387,
+        "predicted_n": 34,
+        "predicted_ms": 797.149,
+        "cache_n": 3297
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.978,
+      "tokens": [
+        3412,
+        35
+      ],
+      "cached_input_tokens": 3353,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 117.523,
+        "predicted_n": 35,
+        "predicted_ms": 834.374,
+        "cache_n": 3353
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.982,
+      "tokens": [
+        3468,
+        34
+      ],
+      "cached_input_tokens": 3408,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 113.706,
+        "predicted_n": 34,
+        "predicted_ms": 844.061,
+        "cache_n": 3408
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.036,
+      "tokens": [
+        3523,
+        35
+      ],
+      "cached_input_tokens": 3464,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 114.687,
+        "predicted_n": 35,
+        "predicted_ms": 899.455,
+        "cache_n": 3464
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.989,
+      "tokens": [
+        3579,
+        34
+      ],
+      "cached_input_tokens": 3519,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 113.994,
+        "predicted_n": 34,
+        "predicted_ms": 853.02,
+        "cache_n": 3519
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.01,
+      "tokens": [
+        3634,
+        35
+      ],
+      "cached_input_tokens": 3575,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 116.817,
+        "predicted_n": 35,
+        "predicted_ms": 871.852,
+        "cache_n": 3575
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.022,
+      "tokens": [
+        3690,
+        34
+      ],
+      "cached_input_tokens": 3630,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 116.614,
+        "predicted_n": 34,
+        "predicted_ms": 882.949,
+        "cache_n": 3630
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.034,
+      "tokens": [
+        3745,
+        35
+      ],
+      "cached_input_tokens": 3686,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 116.902,
+        "predicted_n": 35,
+        "predicted_ms": 893.65,
+        "cache_n": 3686
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.995,
+      "tokens": [
+        3801,
+        34
+      ],
+      "cached_input_tokens": 3741,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 118.173,
+        "predicted_n": 34,
+        "predicted_ms": 853.037,
+        "cache_n": 3741
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.075,
+      "tokens": [
+        3856,
+        35
+      ],
+      "cached_input_tokens": 3797,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 118.206,
+        "predicted_n": 35,
+        "predicted_ms": 931.749,
+        "cache_n": 3797
+      }
+    }
+  ],
+  "observed_tokens": [
+    95626,
+    1102
+  ],
+  "complete_tokens": [
+    95626,
+    1102
+  ],
+  "role_activity": {
+    "root": {
+      "model_started": 32,
+      "model_completed": 32,
+      "started": true,
+      "status": "failed"
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1890,
+        "outputTokens": 32,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 2191,
+        "outputTokens": 35,
+        "cachedInputTokens": 1886
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 2247,
+        "outputTokens": 34,
+        "cachedInputTokens": 2187
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 2302,
+        "outputTokens": 35,
+        "cachedInputTokens": 2243
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 2358,
+        "outputTokens": 34,
+        "cachedInputTokens": 2298
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 2413,
+        "outputTokens": 35,
+        "cachedInputTokens": 2354
+      }
+    },
+    {
+      "sequence": 28,
+      "role": "root",
+      "step": 7,
+      "usage": {
+        "inputTokens": 2469,
+        "outputTokens": 34,
+        "cachedInputTokens": 2409
+      }
+    },
+    {
+      "sequence": 32,
+      "role": "root",
+      "step": 8,
+      "usage": {
+        "inputTokens": 2524,
+        "outputTokens": 35,
+        "cachedInputTokens": 2465
+      }
+    },
+    {
+      "sequence": 36,
+      "role": "root",
+      "step": 9,
+      "usage": {
+        "inputTokens": 2580,
+        "outputTokens": 34,
+        "cachedInputTokens": 2520
+      }
+    },
+    {
+      "sequence": 40,
+      "role": "root",
+      "step": 10,
+      "usage": {
+        "inputTokens": 2635,
+        "outputTokens": 35,
+        "cachedInputTokens": 2576
+      }
+    },
+    {
+      "sequence": 44,
+      "role": "root",
+      "step": 11,
+      "usage": {
+        "inputTokens": 2691,
+        "outputTokens": 34,
+        "cachedInputTokens": 2631
+      }
+    },
+    {
+      "sequence": 48,
+      "role": "root",
+      "step": 12,
+      "usage": {
+        "inputTokens": 2746,
+        "outputTokens": 35,
+        "cachedInputTokens": 2687
+      }
+    },
+    {
+      "sequence": 52,
+      "role": "root",
+      "step": 13,
+      "usage": {
+        "inputTokens": 2802,
+        "outputTokens": 34,
+        "cachedInputTokens": 2742
+      }
+    },
+    {
+      "sequence": 56,
+      "role": "root",
+      "step": 14,
+      "usage": {
+        "inputTokens": 2857,
+        "outputTokens": 35,
+        "cachedInputTokens": 2798
+      }
+    },
+    {
+      "sequence": 60,
+      "role": "root",
+      "step": 15,
+      "usage": {
+        "inputTokens": 2913,
+        "outputTokens": 34,
+        "cachedInputTokens": 2853
+      }
+    },
+    {
+      "sequence": 64,
+      "role": "root",
+      "step": 16,
+      "usage": {
+        "inputTokens": 2968,
+        "outputTokens": 35,
+        "cachedInputTokens": 2909
+      }
+    },
+    {
+      "sequence": 68,
+      "role": "root",
+      "step": 17,
+      "usage": {
+        "inputTokens": 3024,
+        "outputTokens": 34,
+        "cachedInputTokens": 2964
+      }
+    },
+    {
+      "sequence": 72,
+      "role": "root",
+      "step": 18,
+      "usage": {
+        "inputTokens": 3079,
+        "outputTokens": 35,
+        "cachedInputTokens": 3020
+      }
+    },
+    {
+      "sequence": 76,
+      "role": "root",
+      "step": 19,
+      "usage": {
+        "inputTokens": 3135,
+        "outputTokens": 34,
+        "cachedInputTokens": 3075
+      }
+    },
+    {
+      "sequence": 80,
+      "role": "root",
+      "step": 20,
+      "usage": {
+        "inputTokens": 3190,
+        "outputTokens": 35,
+        "cachedInputTokens": 3131
+      }
+    },
+    {
+      "sequence": 84,
+      "role": "root",
+      "step": 21,
+      "usage": {
+        "inputTokens": 3246,
+        "outputTokens": 34,
+        "cachedInputTokens": 3186
+      }
+    },
+    {
+      "sequence": 88,
+      "role": "root",
+      "step": 22,
+      "usage": {
+        "inputTokens": 3301,
+        "outputTokens": 35,
+        "cachedInputTokens": 3242
+      }
+    },
+    {
+      "sequence": 92,
+      "role": "root",
+      "step": 23,
+      "usage": {
+        "inputTokens": 3357,
+        "outputTokens": 34,
+        "cachedInputTokens": 3297
+      }
+    },
+    {
+      "sequence": 96,
+      "role": "root",
+      "step": 24,
+      "usage": {
+        "inputTokens": 3412,
+        "outputTokens": 35,
+        "cachedInputTokens": 3353
+      }
+    },
+    {
+      "sequence": 100,
+      "role": "root",
+      "step": 25,
+      "usage": {
+        "inputTokens": 3468,
+        "outputTokens": 34,
+        "cachedInputTokens": 3408
+      }
+    },
+    {
+      "sequence": 104,
+      "role": "root",
+      "step": 26,
+      "usage": {
+        "inputTokens": 3523,
+        "outputTokens": 35,
+        "cachedInputTokens": 3464
+      }
+    },
+    {
+      "sequence": 108,
+      "role": "root",
+      "step": 27,
+      "usage": {
+        "inputTokens": 3579,
+        "outputTokens": 34,
+        "cachedInputTokens": 3519
+      }
+    },
+    {
+      "sequence": 112,
+      "role": "root",
+      "step": 28,
+      "usage": {
+        "inputTokens": 3634,
+        "outputTokens": 35,
+        "cachedInputTokens": 3575
+      }
+    },
+    {
+      "sequence": 116,
+      "role": "root",
+      "step": 29,
+      "usage": {
+        "inputTokens": 3690,
+        "outputTokens": 34,
+        "cachedInputTokens": 3630
+      }
+    },
+    {
+      "sequence": 120,
+      "role": "root",
+      "step": 30,
+      "usage": {
+        "inputTokens": 3745,
+        "outputTokens": 35,
+        "cachedInputTokens": 3686
+      }
+    },
+    {
+      "sequence": 124,
+      "role": "root",
+      "step": 31,
+      "usage": {
+        "inputTokens": 3801,
+        "outputTokens": 34,
+        "cachedInputTokens": 3741
+      }
+    },
+    {
+      "sequence": 128,
+      "role": "root",
+      "step": 32,
+      "usage": {
+        "inputTokens": 3856,
+        "outputTokens": 35,
+        "cachedInputTokens": 3797
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 26,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 30,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 34,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 38,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 42,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 46,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 50,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 54,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 58,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 62,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 66,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 70,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 74,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 78,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 82,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 86,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 90,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 94,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 98,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 102,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 106,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 110,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 114,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 118,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 122,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 126,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    },
+    {
+      "sequence": 130,
+      "role": "root",
+      "name": "file_search",
+      "status": "failed",
+      "error": "Choose either paths or directory"
+    }
+  ]
+}

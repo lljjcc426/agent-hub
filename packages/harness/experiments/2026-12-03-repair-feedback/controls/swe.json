@@ -1,0 +1,170 @@
+{
+  "pallets__flask-5014": {
+    "base": "7ee9ceb71e868944a46e1ff00b506772a53a4f1d",
+    "image": "swebench/sweb.eval.x86_64.pallets_1776_flask-5014@sha256:eaf597005c159361cb8ee26018fb3741b320f331065f0c95726d83ccf2f1fba4",
+    "unchanged_arms": [
+      "before",
+      "after"
+    ],
+    "git_diff_bytes": 0,
+    "unchanged": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 59,
+        "failure": 0
+      }
+    },
+    "reference": {
+      "resolved": true,
+      "FAIL_TO_PASS": {
+        "success": 1,
+        "failure": 0
+      },
+      "PASS_TO_PASS": {
+        "success": 59,
+        "failure": 0
+      }
+    },
+    "starter": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 59,
+        "failure": 0
+      }
+    }
+  },
+  "pytest-dev__pytest-10051": {
+    "base": "aa55975c7d3f6c9f6d7f68accc41bb7cadf0eb9a",
+    "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10051@sha256:e38365e835d4ba57f3e7331778894f51ac20bf6c5893827065da8657525e123f",
+    "unchanged_arms": [
+      "before",
+      "after"
+    ],
+    "git_diff_bytes": 0,
+    "unchanged": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 15,
+        "failure": 0
+      }
+    },
+    "reference": {
+      "resolved": true,
+      "FAIL_TO_PASS": {
+        "success": 1,
+        "failure": 0
+      },
+      "PASS_TO_PASS": {
+        "success": 15,
+        "failure": 0
+      }
+    },
+    "starter": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 15,
+        "failure": 0
+      }
+    }
+  },
+  "pytest-dev__pytest-10081": {
+    "base": "da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea",
+    "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10081@sha256:58951c0d236ade36cd508d48e87819c488ed28c60abda963f8d4df99d89c030c",
+    "unchanged_arms": [
+      "before",
+      "after"
+    ],
+    "git_diff_bytes": 0,
+    "unchanged": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 63,
+        "failure": 0
+      }
+    },
+    "reference": {
+      "resolved": true,
+      "FAIL_TO_PASS": {
+        "success": 1,
+        "failure": 0
+      },
+      "PASS_TO_PASS": {
+        "success": 63,
+        "failure": 0
+      }
+    },
+    "starter": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 63,
+        "failure": 0
+      }
+    }
+  },
+  "pytest-dev__pytest-10356": {
+    "base": "3c1534944cbd34e8a41bc9e76818018fadefc9a1",
+    "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10356@sha256:363458d4698f5d985f6476d189d3f1cf902253cd9518705fd395516cd30138da",
+    "unchanged_arms": [
+      "before",
+      "after"
+    ],
+    "git_diff_bytes": 0,
+    "unchanged": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 79,
+        "failure": 0
+      }
+    },
+    "reference": {
+      "resolved": true,
+      "FAIL_TO_PASS": {
+        "success": 1,
+        "failure": 0
+      },
+      "PASS_TO_PASS": {
+        "success": 79,
+        "failure": 0
+      }
+    },
+    "starter": {
+      "resolved": false,
+      "FAIL_TO_PASS": {
+        "success": 0,
+        "failure": 1
+      },
+      "PASS_TO_PASS": {
+        "success": 79,
+        "failure": 0
+      }
+    }
+  }
+}

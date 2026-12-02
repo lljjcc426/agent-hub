@@ -1,4 +1,5 @@
 import { maxResultBytes, type HarnessTool, type JsonObject, type ToolContext } from '../contracts/index.js'
+import { patchMismatch } from './patch-diagnostic.js'
 import { builtinFileTool } from '../contracts/file-operation.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import {
@@ -144,16 +145,29 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
   }
 }
 
-export function planTextReplacements(text: string, edits: readonly { oldText: string; newText: string }[]) {
-  const ranges = edits.map(({ oldText, newText }) => {
+export function planTextReplacements(
+  text: string,
+  edits: readonly { oldText: string; newText: string }[],
+  revision?: string,
+) {
+  const ranges = edits.map(({ oldText, newText }, index) => {
     const at = text.indexOf(oldText)
-    if (!oldText || at < 0 || text.indexOf(oldText, at + 1) >= 0)
+    if (!oldText || at < 0 || text.indexOf(oldText, at + 1) >= 0) {
+      if (oldText && revision !== undefined) throw patchMismatch(text, oldText, index, revision)
       throw new Error('Each oldText must match exactly once')
-    return { at, end: at + oldText.length, text: newText }
-  }).sort((a, b) => b.at - a.at)
-  for (let i = 1; i < ranges.length; i++)
-    if (ranges[i]!.end > ranges[i - 1]!.at) throw new Error('Replacements overlap in the original file')
-  return ranges
+    }
+    return { at, end: at + oldText.length, text: newText, index }
+  }).sort((left, right) => left.at - right.at)
+
+  for (let i = 1; i < ranges.length; i++) {
+    const range = ranges[i]!
+    if (range.at >= ranges[i - 1]!.end) continue
+    if (revision !== undefined)
+      throw patchMismatch(text, edits[range.index]!.oldText, range.index, revision, 'overlap')
+    throw new Error('Replacements overlap in the original file')
+  }
+  // Direct persists these three fields in descending order and replays them across turns.
+  return ranges.reverse().map(({ at, end, text }) => ({ at, end, text }))
 }
 
 export function applyTextReplacements(text: string, ranges: ReturnType<typeof planTextReplacements>) {
@@ -198,7 +212,6 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
           throw new Error('Choose between 1 and 32 edits')
         context.signal.throwIfAborted()
         const source = await load(path, context)
-        if (args.revision !== source.revision) throw new Error('Revision conflict. Read the current version.')
         const edits = args.edits.map((item) => {
           if (!item || Array.isArray(item) || typeof item !== 'object') throw new Error('Invalid replacement')
           fields(item, ['oldText', 'newText'])
@@ -206,8 +219,12 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
             throw new Error('Invalid replacement text')
           return { oldText: item.oldText, newText: item.newText }
         })
-        replacement = { path, revision: source.revision, text: applyTextReplacements(source.text, planTextReplacements(source.text, edits)) }
+        if (args.revision !== source.revision)
+          throw patchMismatch(source.text, edits[0]!.oldText, 0, source.revision, 'revision-conflict')
+        const ranges = planTextReplacements(source.text, edits, source.revision)
+        replacement = { path, revision: source.revision, text: applyTextReplacements(source.text, ranges) }
       } catch (error) {
+        if (error instanceof ToolNotExecutedError) throw error
         throw new ToolNotExecutedError(error instanceof Error ? error.message : 'Cannot apply patch')
       }
       // The authoritative writer rechecks the version and preserves uncertain-effect semantics.

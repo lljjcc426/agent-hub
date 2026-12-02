@@ -6,6 +6,8 @@ after the agent exits in a separate local judge process with a private profile.
 from __future__ import annotations
 
 import argparse
+import errno
+from contextlib import contextmanager
 import gzip
 import hashlib
 import http.client
@@ -177,7 +179,11 @@ def setup(agent, project, state, url, options, prompt):
     if agent in {"harness", "harness-team"}:
         env.update(HARNESS_BASE_URL=url, HARNESS_MODEL=model)
         delegation = ["--delegate"] if agent == "harness-team" else []
-        return [shutil.which("node"), str(options.cli), "run", *delegation, "--workspace", str(project),
+        extra = ["--extended-files"] if getattr(options, "harness_extended_files", False) else []
+        public = getattr(options, "public_test_command", None)
+        if public:
+            extra += ["--public-test-command", json.dumps(public)]
+        return [shutil.which("node"), str(options.cli), "run", *delegation, *extra, "--workspace", str(project),
                 "--db", str(state / "ledger.sqlite"), "--write", prompt], env
     if agent == "codex":
         env["CODEX_HOME"] = str(state)
@@ -252,6 +258,14 @@ def run_client(agent, project, state, folder, options, prompt):
             exitcode = proc.wait()
             timed_out = True
         elapsed = time.monotonic() - start
+        # Capture elapsed time at native exit, then reclaim the dedicated
+        # session group before grading the submitted file or deleting its profile.
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            time.sleep(0.15)
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     meter.shutdown()
     meter.server_close()
     thread.join()
@@ -271,13 +285,35 @@ def run_client(agent, project, state, folder, options, prompt):
             "reported_tokens": list(map(sum, zip(*usage))) if usage else None, "requests": meter.receipts}
 
 
+@contextmanager
+def trial_directory():
+    root = Path(tempfile.mkdtemp(prefix="harness-humaneval-")).resolve()
+    try:
+        yield root
+    finally:
+        # A native client may leave registry helpers updating its temporary
+        # profile after reporting its result. Retry deletion of this trial only.
+        for attempt in range(5):
+            try:
+                shutil.rmtree(root)
+                break
+            except FileNotFoundError:
+                if not root.exists():
+                    break
+            except OSError as exc:
+                if exc.errno not in (errno.ENOTEMPTY, errno.EBUSY):
+                    raise
+            time.sleep(0.1 * 2 ** attempt)
+        else:
+            print(f"Retained busy trial directory: {root}", file=sys.stderr, flush=True)
+
+
 def trial(agent, row, options, judge=grade):
     folder = options.output / row["task_id"].replace("/", "-") / agent
     if (folder / "result.json").exists():
         raise ValueError("Output already contains this trial: " + str(folder))
     folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="harness-humaneval-") as temp:
-        root = Path(temp).resolve()
+    with trial_directory() as root:
         project, state = root / "project", root / "client"
         project.mkdir()
         state.mkdir()

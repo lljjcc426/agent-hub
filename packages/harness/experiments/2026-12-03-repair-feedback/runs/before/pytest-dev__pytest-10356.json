@@ -1,0 +1,920 @@
+{
+  "case": "pytest-dev__pytest-10356",
+  "arm": "before",
+  "metrics": {
+    "case": "pytest-dev__pytest-10356",
+    "arm": "before",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 180.033,
+    "input_tokens": 126647,
+    "output_tokens": 1017,
+    "usage_calls": 25,
+    "model_calls": 26,
+    "timed_out": true,
+    "exit_code": -9,
+    "changed": false,
+    "tests_passed": null,
+    "tests_total": null,
+    "fail_to_pass_passed": 0,
+    "fail_to_pass_total": 1,
+    "pass_to_pass_passed": 79,
+    "pass_to_pass_total": 79,
+    "test_status_source": "official-tests-on-identical-base",
+    "public_pass": 0,
+    "public_fail": 0,
+    "patch_diagnostics": 0,
+    "child_tasks": 0,
+    "children_with_model_requests": 0,
+    "child_model_calls": 0
+  },
+  "prompt_sha256": "139b6d71017da8b2b5bc475ce0a85379c464ccda456991baf6d6d271fb95213f",
+  "raw_receipt_sha256": "49c42d2c149f0a702b0ee255e4d39216db7afc87e5ce9a2aa99cf7b9cb4caf84",
+  "artifact": {
+    "file": "candidate.patch",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "aider_tests": null,
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 6.24,
+      "tokens": [
+        2257,
+        32
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 2257,
+        "prompt_ms": 4263.83,
+        "predicted_n": 32,
+        "predicted_ms": 1935.878,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.037,
+      "tokens": [
+        2558,
+        34
+      ],
+      "cached_input_tokens": 2253,
+      "llama_timings": {
+        "prompt_n": 305,
+        "prompt_ms": 826.319,
+        "predicted_n": 34,
+        "predicted_ms": 2192.998,
+        "cache_n": 2253
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.968,
+      "tokens": [
+        2630,
+        36
+      ],
+      "cached_input_tokens": 2554,
+      "llama_timings": {
+        "prompt_n": 76,
+        "prompt_ms": 224.449,
+        "predicted_n": 36,
+        "predicted_ms": 2716.494,
+        "cache_n": 2554
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.142,
+      "tokens": [
+        2719,
+        40
+      ],
+      "cached_input_tokens": 2626,
+      "llama_timings": {
+        "prompt_n": 93,
+        "prompt_ms": 179.861,
+        "predicted_n": 40,
+        "predicted_ms": 2936.514,
+        "cache_n": 2626
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.149,
+      "tokens": [
+        2791,
+        36
+      ],
+      "cached_input_tokens": 2715,
+      "llama_timings": {
+        "prompt_n": 76,
+        "prompt_ms": 247.698,
+        "predicted_n": 36,
+        "predicted_ms": 2851.695,
+        "cache_n": 2715
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.139,
+      "tokens": [
+        2880,
+        41
+      ],
+      "cached_input_tokens": 2787,
+      "llama_timings": {
+        "prompt_n": 93,
+        "prompt_ms": 225.088,
+        "predicted_n": 41,
+        "predicted_ms": 2861.249,
+        "cache_n": 2787
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.7,
+      "tokens": [
+        3241,
+        38
+      ],
+      "cached_input_tokens": 2876,
+      "llama_timings": {
+        "prompt_n": 365,
+        "prompt_ms": 797.541,
+        "predicted_n": 38,
+        "predicted_ms": 2887.043,
+        "cache_n": 2876
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.877,
+      "tokens": [
+        3311,
+        36
+      ],
+      "cached_input_tokens": 3237,
+      "llama_timings": {
+        "prompt_n": 74,
+        "prompt_ms": 190.961,
+        "predicted_n": 36,
+        "predicted_ms": 2641.381,
+        "cache_n": 3237
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.714,
+      "tokens": [
+        3400,
+        34
+      ],
+      "cached_input_tokens": 3307,
+      "llama_timings": {
+        "prompt_n": 93,
+        "prompt_ms": 201.344,
+        "predicted_n": 34,
+        "predicted_ms": 2481.282,
+        "cache_n": 3307
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.957,
+      "tokens": [
+        3472,
+        36
+      ],
+      "cached_input_tokens": 3396,
+      "llama_timings": {
+        "prompt_n": 76,
+        "prompt_ms": 182.882,
+        "predicted_n": 36,
+        "predicted_ms": 2741.566,
+        "cache_n": 3396
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.104,
+      "tokens": [
+        4030,
+        37
+      ],
+      "cached_input_tokens": 3468,
+      "llama_timings": {
+        "prompt_n": 562,
+        "prompt_ms": 1214.729,
+        "predicted_n": 37,
+        "predicted_ms": 2837.045,
+        "cache_n": 3468
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.552,
+      "tokens": [
+        4117,
+        41
+      ],
+      "cached_input_tokens": 4026,
+      "llama_timings": {
+        "prompt_n": 91,
+        "prompt_ms": 154.914,
+        "predicted_n": 41,
+        "predicted_ms": 3376.219,
+        "cache_n": 4026
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.92,
+      "tokens": [
+        4473,
+        44
+      ],
+      "cached_input_tokens": 4113,
+      "llama_timings": {
+        "prompt_n": 360,
+        "prompt_ms": 742.868,
+        "predicted_n": 44,
+        "predicted_ms": 3139.591,
+        "cache_n": 4113
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.276,
+      "tokens": [
+        4908,
+        44
+      ],
+      "cached_input_tokens": 4469,
+      "llama_timings": {
+        "prompt_n": 439,
+        "prompt_ms": 1013.852,
+        "predicted_n": 44,
+        "predicted_ms": 3200.505,
+        "cache_n": 4469
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.592,
+      "tokens": [
+        5323,
+        44
+      ],
+      "cached_input_tokens": 4904,
+      "llama_timings": {
+        "prompt_n": 419,
+        "prompt_ms": 1123.849,
+        "predicted_n": 44,
+        "predicted_ms": 3425.621,
+        "cache_n": 4904
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.753,
+      "tokens": [
+        5707,
+        44
+      ],
+      "cached_input_tokens": 5319,
+      "llama_timings": {
+        "prompt_n": 388,
+        "prompt_ms": 959.68,
+        "predicted_n": 44,
+        "predicted_ms": 3748.467,
+        "cache_n": 5319
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.272,
+      "tokens": [
+        6108,
+        44
+      ],
+      "cached_input_tokens": 5703,
+      "llama_timings": {
+        "prompt_n": 405,
+        "prompt_ms": 1043.595,
+        "predicted_n": 44,
+        "predicted_ms": 3182.381,
+        "cache_n": 5703
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.127,
+      "tokens": [
+        6441,
+        44
+      ],
+      "cached_input_tokens": 6104,
+      "llama_timings": {
+        "prompt_n": 337,
+        "prompt_ms": 833.132,
+        "predicted_n": 44,
+        "predicted_ms": 3235.867,
+        "cache_n": 6104
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.541,
+      "tokens": [
+        6838,
+        44
+      ],
+      "cached_input_tokens": 6437,
+      "llama_timings": {
+        "prompt_n": 401,
+        "prompt_ms": 1099.175,
+        "predicted_n": 44,
+        "predicted_ms": 3376.042,
+        "cache_n": 6437
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.596,
+      "tokens": [
+        7250,
+        44
+      ],
+      "cached_input_tokens": 6834,
+      "llama_timings": {
+        "prompt_n": 416,
+        "prompt_ms": 1133.386,
+        "predicted_n": 44,
+        "predicted_ms": 3406.687,
+        "cache_n": 6834
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.66,
+      "tokens": [
+        7642,
+        44
+      ],
+      "cached_input_tokens": 7246,
+      "llama_timings": {
+        "prompt_n": 396,
+        "prompt_ms": 1137.237,
+        "predicted_n": 44,
+        "predicted_ms": 3468.246,
+        "cache_n": 7246
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.716,
+      "tokens": [
+        8010,
+        45
+      ],
+      "cached_input_tokens": 7638,
+      "llama_timings": {
+        "prompt_n": 372,
+        "prompt_ms": 962.405,
+        "predicted_n": 45,
+        "predicted_ms": 3689.17,
+        "cache_n": 7638
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.64,
+      "tokens": [
+        8438,
+        45
+      ],
+      "cached_input_tokens": 8006,
+      "llama_timings": {
+        "prompt_n": 432,
+        "prompt_ms": 1218.946,
+        "predicted_n": 45,
+        "predicted_ms": 3360.566,
+        "cache_n": 8006
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.733,
+      "tokens": [
+        8847,
+        45
+      ],
+      "cached_input_tokens": 8434,
+      "llama_timings": {
+        "prompt_n": 413,
+        "prompt_ms": 1198.829,
+        "predicted_n": 45,
+        "predicted_ms": 3474.332,
+        "cache_n": 8434
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.899,
+      "tokens": [
+        9256,
+        45
+      ],
+      "cached_input_tokens": 8843,
+      "llama_timings": {
+        "prompt_n": 413,
+        "prompt_ms": 1210.088,
+        "predicted_n": 45,
+        "predicted_ms": 3629.309,
+        "cache_n": 8843
+      }
+    },
+    {}
+  ],
+  "observed_tokens": [
+    126647,
+    1017
+  ],
+  "complete_tokens": null,
+  "role_activity": {
+    "root": {
+      "model_started": 26,
+      "model_completed": 25,
+      "started": true
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 2257,
+        "outputTokens": 32,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 2558,
+        "outputTokens": 34,
+        "cachedInputTokens": 2253
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 2630,
+        "outputTokens": 36,
+        "cachedInputTokens": 2554
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 2719,
+        "outputTokens": 40,
+        "cachedInputTokens": 2626
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 2791,
+        "outputTokens": 36,
+        "cachedInputTokens": 2715
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 2880,
+        "outputTokens": 41,
+        "cachedInputTokens": 2787
+      }
+    },
+    {
+      "sequence": 28,
+      "role": "root",
+      "step": 7,
+      "usage": {
+        "inputTokens": 3241,
+        "outputTokens": 38,
+        "cachedInputTokens": 2876
+      }
+    },
+    {
+      "sequence": 32,
+      "role": "root",
+      "step": 8,
+      "usage": {
+        "inputTokens": 3311,
+        "outputTokens": 36,
+        "cachedInputTokens": 3237
+      }
+    },
+    {
+      "sequence": 36,
+      "role": "root",
+      "step": 9,
+      "usage": {
+        "inputTokens": 3400,
+        "outputTokens": 34,
+        "cachedInputTokens": 3307
+      }
+    },
+    {
+      "sequence": 40,
+      "role": "root",
+      "step": 10,
+      "usage": {
+        "inputTokens": 3472,
+        "outputTokens": 36,
+        "cachedInputTokens": 3396
+      }
+    },
+    {
+      "sequence": 44,
+      "role": "root",
+      "step": 11,
+      "usage": {
+        "inputTokens": 4030,
+        "outputTokens": 37,
+        "cachedInputTokens": 3468
+      }
+    },
+    {
+      "sequence": 48,
+      "role": "root",
+      "step": 12,
+      "usage": {
+        "inputTokens": 4117,
+        "outputTokens": 41,
+        "cachedInputTokens": 4026
+      }
+    },
+    {
+      "sequence": 52,
+      "role": "root",
+      "step": 13,
+      "usage": {
+        "inputTokens": 4473,
+        "outputTokens": 44,
+        "cachedInputTokens": 4113
+      }
+    },
+    {
+      "sequence": 56,
+      "role": "root",
+      "step": 14,
+      "usage": {
+        "inputTokens": 4908,
+        "outputTokens": 44,
+        "cachedInputTokens": 4469
+      }
+    },
+    {
+      "sequence": 60,
+      "role": "root",
+      "step": 15,
+      "usage": {
+        "inputTokens": 5323,
+        "outputTokens": 44,
+        "cachedInputTokens": 4904
+      }
+    },
+    {
+      "sequence": 64,
+      "role": "root",
+      "step": 16,
+      "usage": {
+        "inputTokens": 5707,
+        "outputTokens": 44,
+        "cachedInputTokens": 5319
+      }
+    },
+    {
+      "sequence": 68,
+      "role": "root",
+      "step": 17,
+      "usage": {
+        "inputTokens": 6108,
+        "outputTokens": 44,
+        "cachedInputTokens": 5703
+      }
+    },
+    {
+      "sequence": 72,
+      "role": "root",
+      "step": 18,
+      "usage": {
+        "inputTokens": 6441,
+        "outputTokens": 44,
+        "cachedInputTokens": 6104
+      }
+    },
+    {
+      "sequence": 76,
+      "role": "root",
+      "step": 19,
+      "usage": {
+        "inputTokens": 6838,
+        "outputTokens": 44,
+        "cachedInputTokens": 6437
+      }
+    },
+    {
+      "sequence": 80,
+      "role": "root",
+      "step": 20,
+      "usage": {
+        "inputTokens": 7250,
+        "outputTokens": 44,
+        "cachedInputTokens": 6834
+      }
+    },
+    {
+      "sequence": 84,
+      "role": "root",
+      "step": 21,
+      "usage": {
+        "inputTokens": 7642,
+        "outputTokens": 44,
+        "cachedInputTokens": 7246
+      }
+    },
+    {
+      "sequence": 88,
+      "role": "root",
+      "step": 22,
+      "usage": {
+        "inputTokens": 8010,
+        "outputTokens": 45,
+        "cachedInputTokens": 7638
+      }
+    },
+    {
+      "sequence": 92,
+      "role": "root",
+      "step": 23,
+      "usage": {
+        "inputTokens": 8438,
+        "outputTokens": 45,
+        "cachedInputTokens": 8006
+      }
+    },
+    {
+      "sequence": 96,
+      "role": "root",
+      "step": 24,
+      "usage": {
+        "inputTokens": 8847,
+        "outputTokens": 45,
+        "cachedInputTokens": 8434
+      }
+    },
+    {
+      "sequence": 100,
+      "role": "root",
+      "step": 25,
+      "usage": {
+        "inputTokens": 9256,
+        "outputTokens": 45,
+        "cachedInputTokens": 8843
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 26,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/pytest/__init__.py",
+      "nextOffset": 1000,
+      "revision": "45a29481588a917ab9dc3562b71879c3b09b51b7ba37d39d3a04ed69bf8a6ac8",
+      "characters": 1000
+    },
+    {
+      "sequence": 30,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 34,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 38,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 42,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 46,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 50,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 1000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 54,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 2000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 58,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 3000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 62,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 4000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 66,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 5000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 70,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 6000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 74,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 7000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 78,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 8000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 82,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 9000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 86,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 10000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 90,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 11000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 94,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 12000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 98,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 13000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    },
+    {
+      "sequence": 102,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/mark/structures.py",
+      "nextOffset": 14000,
+      "revision": "a62590ae817bb336c158d5a2121774eb58d3be8d3b36343e09b3ebc05cc7e340",
+      "characters": 1000
+    }
+  ]
+}

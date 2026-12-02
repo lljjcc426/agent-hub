@@ -28,7 +28,7 @@ python3 -B polyglot.py --repo polyglot-benchmark --output results/polyglot \
 python3 summarize.py results/humaneval
 ```
 
-Client order rotates by HumanEval task number. Run the clients sequentially, and reserve the model for the benchmark during a trial. The runner erases both llama.cpp slot caches before each trial and preserves caching within the individual session. A loopback forwarding server records the upstream protocol, declared tool names, model calls, reported token usage and elapsed time of model HTTP requests. It forwards message bodies without editing model or client prompts. No external model credentials are required.
+The driver rotates the client list by task number modulo the number of selected clients. In the December run, the spread sample (20, 40, 60, 80, 100, 120, 140, 160) consequently used the fixed order Harness, Codex, OpenCode, Pi. Hardware temperature and time-of-run effects may affect these timings. The final Harness and the comparison clients on tasks 0–7 were timed in different cohorts. Run the clients sequentially, and reserve the model for the benchmark during a trial. The runner erases both llama.cpp slot caches before each trial and preserves caching within the individual session. A loopback forwarding server records the upstream protocol, declared tool names, model calls, reported token usage and elapsed time of model HTTP requests. It forwards message bodies without editing model or client prompts. No external model credentials are required.
 
 The primary acceptance criterion requires a successful process exit inside the time limit, at least one genuine model request and passing official file tests. The result separately records whether the saved file passed after timeout or a nonzero exit. The judge first verifies the official reference succeeds and the incomplete starter fails. Missing provider usage is omitted, and the number of metered calls accompanies the totals. Wall time includes loading each client but excludes model loading, setup of its empty workspace, cold-cache reset and judging.
 
@@ -89,3 +89,26 @@ The timing comparison retains each client's tool protocol. Codex uses its native
 Run `node bench/live-team-pairs.mjs /path/to/results` from `packages/harness` with the local two-slot Qwen service reserved exclusively. The script makes three new file pairs containing random acceptance and rejection codes. Each mode receives the same two files. The single agent reads them directly. The team is asked to delegate one file to each of two assistants in one batch. A passing team run requires the exact codes on disk, a verified file-read receipt from each distinct assistant, and correct child and parent outputs. The script records each run's SQLite ledger and a single metrics.json file with timings and metering coverage.
 
 Mode order alternates by pair. Both inference slots are cleared before each run. Observed overlap measures how long both assistants have model requests outstanding, including model-server queuing. This is a small synthetic coordination workload, independent of the public coding benchmarks.
+
+## Paired repair-feedback evaluation
+
+The paired runner compares two immutable Harness CLI builds under the same local model, visible issue, operator-selected public suite, base checkout and deadline. Both arms receive extended file tools. The newer CLI also receives the public suite as a fixed command. The runner alternates version order across cases and archives each workspace's submitted artifacts, SQLite ledger, process exit, elapsed time and HTTP usage. The timed interval includes public tests the agent invokes. Official grading takes place separately.
+
+Prepare a fresh state directory with a plan containing an ordered `swe_instances` list and a `public_modules` mapping from instance ID to visible baseline test path. The first instance provides the Python image used for Aider. Provide the selected official dataset rows in `instances.json`, the base-commit codeload archive as `<instance_id>.tar.gz`, and an `images.json` mapping each instance ID to an object with its complete official image name and digest in `digest`. The agent receives only the issue text and base tree. Keep all grading assets outside its workspace. The Aider checkout must contain the commit pinned in `polyglot.py`. The public runner needs Docker with the pinned Linux images already pulled. The grading environment uses Python 3.12, macOS sandbox-exec for Aider and swebench 3.0.10 for Verified.
+
+```sh
+python3 -B repair_eval.py --state "$TRIAL_DIR" --before "$BEFORE_CLI" --after "$AFTER_CLI" \
+  --polyglot "$AIDER_REPO" --docker-host "$DOCKER_HOST" --preflight
+python3 -B score_swe.py --instance "$TRIAL_DIR/instances.json" --instance-id "$INSTANCE_ID" \
+  --image-digest "$IMAGE_DIGEST" --submissions "$TRIAL_DIR/submissions" --output "$TRIAL_DIR/controls/$INSTANCE_ID" --controls
+python3 -B repair_eval.py --state "$TRIAL_DIR" --before "$BEFORE_CLI" --after "$AFTER_CLI" \
+  --polyglot "$AIDER_REPO" --docker-host "$DOCKER_HOST" --timeout 180
+python3 -B score_swe.py --instance "$TRIAL_DIR/instances.json" --instance-id "$INSTANCE_ID" \
+  --image-digest "$IMAGE_DIGEST" --submissions "$TRIAL_DIR/submissions" --output "$TRIAL_DIR/scored/$INSTANCE_ID"
+```
+
+Run the controls and scoring commands for each instance. `IMAGE_DIGEST` is the `sha256:…` component. In the public run the host restores original visible tests from the base image. In the final run the official grader applies its regression tests in an independent container. An empty submission is recorded as unresolved. Compare final file correctness and clean CLI completion separately. Each wall time covers a single attempt, and usage coverage indicates how many model requests returned token counts.
+
+The paired Qwen measurements, frozen revisions, public suites, image digests and failure traces are recorded in the [repair-feedback comparison](../experiments/2026-12-03-repair-feedback/README.md).
+
+The [four-client Qwen comparison](../experiments/2026-12-03-qwen-clients/README.md) includes the full HumanEval run and normalized HTTP receipts. Both datasets are listed in the [experiment index](../experiments/README.md).

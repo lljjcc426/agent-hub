@@ -2,6 +2,7 @@ import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
+import {stableDigest} from './sources.ts'
 import {Runtime} from './runtime.ts'
 import {configSchema,type Config} from './config.ts'
 import {BackendRegistry} from './backends/registry.ts'
@@ -65,7 +66,20 @@ function instance(base:Config,{input,model,task}:TrialArgs){
     const evidenceTools=(request.tools??[]).filter(t=>t.name==='superagent_artifact')
     return registry.run({...selected,tools:[...evidenceTools,...tools],instructions:request.instructions+
       '\nUse submit_result for your definitive JSON result and capture result.json as evidence. An invalid input must be rejected explicitly.',
-      onTool:(name,args,id)=>tools.some(t=>t.name===name)?invoke(name,args as Record<string,unknown>,request.cwd):request.onTool!(name,args,id)})
+      onTool:async(name,args,id)=>{
+        if(!tools.some(t=>t.name===name))return request.onTool!(name,args,id)
+        const ticketId=request.activity?.ticketId
+        if(!ticketId)throw Error('Benchmark tool call lacks a Worker ticket')
+        const key=stableDigest([ticketId,id]),fingerprint=stableDigest([name,args])
+        const prior=host.store.get<{fingerprint:string;result:Awaited<ReturnType<typeof invoke>>}>('tool-receipt',key)
+        if(prior){
+          if(prior.fingerprint!==fingerprint)throw Error('Benchmark tool call identity conflict')
+          return prior.result
+        }
+        const result=await invoke(name,args as Record<string,unknown>,request.cwd)
+        host.store.put('tool-receipt',key,{id:key,ticketId,connection:'scenario',tool:name,fingerprint,state:'complete',result})
+        return result
+      }})
   }}
   const host=new Runtime(config,{model:proxy})
   registry=new BackendRegistry(config,host.store)
@@ -105,7 +119,7 @@ function instance(base:Config,{input,model,task}:TrialArgs){
       await host.tick()
       const g=host.goals.get(goal.id)!
       if(g.state==='completed'&&submitted)return {output,rejected}
-      if(!['active','waiting'].includes(g.state)||Date.now()-started>base.turnTimeoutMs)throw Error('RouterGoal '+g.state+': '+(g.reason??'no submitted result'))
+      if(!['active','waiting'].includes(g.state)||Date.now()-started>base.turnTimeoutMs)throw Error('RouterGoal '+g.state+': '+(g.reason??(submitted?'result submitted; acceptance incomplete':'no submitted result')))
       await new Promise(r=>setTimeout(r,50))
     }
   }

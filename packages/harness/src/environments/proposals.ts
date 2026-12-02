@@ -79,7 +79,7 @@ export function createProposalWorkspace(
         const draft = new Map(current).set(path, next)
         checkSize(draft)
         current = draft
-        return { path, revision: next.revision }
+        return { path, revision: next.revision, proposal: next.revision === origin.get(path)?.revision ? 'unchanged' : 'staged' }
       } catch (error) {
         throw new ToolNotExecutedError(error instanceof Error ? error.message : 'Proposal edit rejected')
       }

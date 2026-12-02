@@ -310,7 +310,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           instructions: [
             'Work on the assigned task and return findings to your parent. Available files: ' +
               JSON.stringify(plan.files),
-            plan.writeFiles.length ? 'Edits are proposals for parent review.' : 'Your inputs are read-only.',
+            plan.writeFiles.length ? 'Edits stage automatically. When finished, return your findings; your parent receives the proposals.' : 'Your inputs are read-only.',
             role?.instructions,
             deps.length ? 'Upstream task reports: ' + excerpt(JSON.stringify(upstream), 8192) : '',
           ]

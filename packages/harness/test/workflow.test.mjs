@@ -100,6 +100,7 @@ test('a scoped assistant finds a line and patches it without exchanging the full
         })
       }
       assert.equal(JSON.parse(last.content).path, 'config')
+      assert.equal(JSON.parse(last.content).proposal, 'staged')
       return response('Updated timeout to 60')
     }
     if (prompt === 'review') {

@@ -83,7 +83,7 @@ test('proposal writes enforce CAS under concurrency, validate text and discard a
   assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected'])
   const version = p.readFiles(['a.txt'])['a.txt'].revision
   await assert.rejects(put(version, '\uD800'), ToolNotExecutedError)
-  await put(version, 'first')
+  assert.equal((await put(version, 'first')).proposal, 'unchanged')
   assert.deepEqual(p.changes(), [])
   assert.deepEqual(
     createProposalWorkspace({}, []).tools.map((t) => t.name),

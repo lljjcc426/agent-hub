@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -20,12 +20,14 @@ type Author = 'user' | 'agent'
 type Session = {
   id: string; scope: TerminalScope; author: Author; agentKey?: string; label?: string; request: string; number: number; shell: string
   pty: IPty; screen: Terminal; serialize: SerializeAddon; scratch: string
-  tail: string; cursor: number; pending: number; released: boolean; ended?: number
+  tail: string; cursor: number; pending: number; ready: boolean; startupInput: string; released: boolean; ended?: number
   writes: Set<string>; waiters: Set<() => void>
 }
 const unavailable = () => new ChatError('terminal_missing', 'Terminal is no longer available in this conversation.', 404)
 const equalScope = (a: TerminalScope, b: TerminalScope) => a.conversation === b.conversation && a.owner === b.owner && a.source === b.source && a.cwd === b.cwd && a.sandbox === b.sandbox
 const tailSize = 128 * 1024
+// OSC 133 B identifies the end of a shell prompt and occupies no screen columns.
+const promptReady = '\x1b]133;B\x07'
 const info = (s: Session) => ({ id: s.id, number: s.number, label: s.label, shell: s.shell, author: s.author, exited: s.ended !== undefined, exitCode: s.ended })
 function endShell(pty: IPty) {
   // A foreground job has its own process group. Killing only the shell can leave it running.
@@ -88,12 +90,16 @@ export class WorkspaceTerminals {
     const scratch = mkdtempSync(join(tmpdir(), 'roppo-terminal-'))
     let screen: Terminal | undefined
     try {
+      const isZsh=shell.endsWith('/zsh'), isBash=shell.endsWith('/bash')
+      if(isZsh)writeFileSync(join(scratch,'.zshrc'),"PROMPT='%1~ %# %{"+promptReady+"%}'\n",{mode:0o600})
+      if(isBash)writeFileSync(join(scratch,'.bashrc'),"PS1='\\W \\$ \\["+promptReady+"\\]'\n",{mode:0o600})
+      if(!isZsh && !isBash)writeFileSync(join(scratch,'.shrc'),"PS1='$ "+promptReady+"'\n",{mode:0o600})
       // The native macOS profile can bind ioctls to the exact PTY allocated for this shell.
       const driver = this.config.work.sandboxDriver === 'codex' && process.platform === 'darwin' ? 'seatbelt' : this.config.work.sandboxDriver
       const launch = sandboxCommand({ sandboxDriver: driver, codex: this.config.codex,
         cwd: scope.cwd, scratch, sandbox: scope.sandbox, network, interactive: true,
         privateState: this.config.stateDir, privatePaths: hostPrivateFiles(), gitDirectory: linkedGitDirectory(scope.cwd),
-        command: 'exec ' + shell + (shell.endsWith('zsh') ? ' -f' : shell.endsWith('bash') ? ' --noprofile --norc' : '') + ' -i' })
+        command: 'exec ' + shell + (isZsh ? ' -d' : isBash ? ' --noprofile --rcfile "$HOME/.bashrc"' : '') + ' -i' })
       const cols = 80, rows = 24
       const Headless = require('@xterm/headless') as typeof import('@xterm/headless')
       const Serializer = require('@xterm/addon-serialize') as typeof import('@xterm/addon-serialize')
@@ -103,9 +109,9 @@ export class WorkspaceTerminals {
       screen.loadAddon(serialize)
       const pty = ptyModule.spawn(launch.command, launch.args, { name: 'xterm-256color', cols, rows, cwd: scope.cwd,
         env: { ...sandboxEnvironment(scratch, launch.developerBin, network), SHELL: shell, TERM: 'xterm-256color',
-          PS1: shell.endsWith('zsh') ? '%1~ %# ' : '$ ', HISTFILE: '/dev/null' } })
+          ZDOTDIR:scratch, ENV:join(scratch,'.shrc'), BASH_SILENCE_DEPRECATION_WARNING:'1', HISTFILE: '/dev/null' } })
       const s: Session = { id: randomUUID(), scope, author, agentKey, label, request, number: Math.max(0, ...sessions.map(s => s.number)) + 1,
-        pty, screen, serialize, scratch, shell: basename(shell), tail: '', cursor: 0, pending: 0, released: false, writes: new Set(), waiters: new Set() }
+        pty, screen, serialize, scratch, shell: basename(shell), tail: '', cursor: 0, pending: 0, ready: false, startupInput: '', released: false, writes: new Set(), waiters: new Set() }
       this.sessions.set(s.id, s)
       if (author === 'user' || !this.selected.has(scope.conversation)) this.selected.set(scope.conversation, s.id)
       pty.onData(data => {
@@ -114,9 +120,16 @@ export class WorkspaceTerminals {
         if (s.pending > tailSize) pty.pause()
         s.screen.write(data, () => {
           if (s.released) return
+          if (!s.ready) s.ready = (s.tail.slice(-promptReady.length) + data).includes(promptReady)
           s.tail = (s.tail + data).slice(-tailSize)
           s.cursor += data.length
           s.pending -= data.length
+          // An interactive shell first configures the tty and paints its prompt. Sending
+          // input before then can make the kernel and the shell both echo the first line.
+          if (s.ready && s.startupInput && s.ended === undefined) {
+            pty.write(s.startupInput)
+            s.startupInput = ''
+          }
           if (s.pending < tailSize / 2 && s.ended === undefined) pty.resume()
           this.wake(s)
         })
@@ -145,7 +158,11 @@ export class WorkspaceTerminals {
     const s = this.get(scope, id)
     if (s.writes.has(request)) return
     if (s.ended !== undefined) throw new ChatError('terminal_exited', 'This shell has exited.')
-    s.pty.write(data)
+    if (s.ready) s.pty.write(data)
+    else {
+      if (s.startupInput.length + data.length > 65536) throw new ChatError('terminal_starting', 'Wait for the shell prompt before pasting more input.', 429)
+      s.startupInput += data
+    }
     s.writes.add(request)
     if (s.writes.size > 512) s.writes.delete(s.writes.values().next().value!)
   }

@@ -35,6 +35,7 @@ realPty('reconnects to a real PTY and scopes input, rendered output and process 
     host.write(scope,user.id,command,op); host.write(scope,user.id,command,op)
     const rendered = await screen(user.id,'COUNT=84')
     expect(rendered).toMatch(/\/dev\/(?:ttys|pts\/)/); expect(rendered).toContain('31 93')
+    expect(rendered.match(/stty size/g)).toHaveLength(1)
     expect(rendered).not.toContain('\x1b'); expect(readFileSync(join(cwd,'counted'),'utf8')).toBe('ok\n')
     const replay = await host.output(scope,user.id,undefined,new AbortController().signal)
     expect(replay.reset).toBe(true); expect(replay.data).toContain('COUNT=84')

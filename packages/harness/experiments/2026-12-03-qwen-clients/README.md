@@ -81,7 +81,7 @@ Aider Polyglot 使用 Python tree-building，一个练习含 13 条官方单测�
 
 各试验记录保存真正运行的客户端输出、逐请求用量、文件或 Git 补丁、独立评分。Harness 日志另有 SQLite 事件。预运行曾发生 SQLite 备份异常，故障记录已单独存档，该次运行未纳入正式计数。正式记录在客户端退出后保存其主库及任何未合并的 WAL。Codex/120 的原生临时插件目录在完成后仍有变动，清理阶段曾暂停调度。该试次的评分已落盘，后续从下一个缺失试次恢复。
 
-[逐题公开数据与证据索引](qwen3-8b-20261203.csv) · [复现实验](../README.md)
+[逐题公开数据与证据索引](runs/trials.csv) · [复现实验](../../bench/README.md)
 
 正式评分提交为 `633a8de366cd8bef35ee079ef6b5aeeb12bb33a3`，主工作树同树提交为 `4d0d87c`。预定的 1、63、150 已包括在统一 164 题之中。
 
@@ -91,3 +91,11 @@ Aider Polyglot 使用 Python tree-building，一个练习含 13 条官方单测�
 | extended | False | 0 | 78.99 | 32 |
 
 默认模式遇到部分读取后整文件替换，五次写入被拒绝，180 秒超时。额外工具模式尝试 file_patch，至少两次因 oldText 不唯一或缺失而被拒，32 次推理耗尽步数。两者均未改动文件。
+
+## 原始回执的复核
+
+逐题表有 278 行，其中 16 条全量 HumanEval 运行同时用于四客户端配对。按 `receipt` 去重后是 262 次独立运行。每个标识在 JSONL 中恰好出现一次，可以查到实际退出状态、提交文件摘要、各次 HTTP 请求的状态、用量和耗时。每次请求的 token 数组依次为输入、输出。缺少回执的完整用量 `complete_tokens` 记为 `null`，已计量部分在 `observed_tokens`。缓存命中是输入的一部分。团队记录另存各角色实际发起和完成的模型请求数。[逐次观测](runs/trials.csv) · [262 份计量回执](runs/receipts.jsonl) · [权重、构建、数据摘要及独立评分设置](setup.json)
+
+Flask 另有一次事后诊断。手工去掉替换锚点中源文件并不存在的末尾几行，保留模型生成的新文本后，官方回归通过。原自主试次的补丁仍是零字节，正式分数仍为未解决。将这项干预单独保存，便于复核同一段新代码在不同匹配条件下的结果。[辅助重放记录](runs/assisted-anchor-replay.json)
+
+在仓库根目录执行 `python3 -B packages/harness/experiments/verify-qwen.py` 可以核对文件摘要、重算逐题 token 与耗时、验证 164 道 HumanEval 的成绩。新推理所需的客户端版本和命令见基准说明，GGUF 可用下列固定版本取回并核对 SHA-256。[基准运行说明](../../bench/README.md) · [固定 Qwen 权重](https://huggingface.co/Qwen/Qwen3-8B-GGUF/blob/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf) · [归档校验清单](SHA256SUMS)

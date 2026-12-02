@@ -1,0 +1,77 @@
+{
+  "model": "Qwen3-8B-Q4_K_M.gguf",
+  "model_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "llama_build": "0.9.0-dev c1a4feb",
+  "llama_binary_sha256": "4cb97b60a12a14310035bc2f5066347b9f059872346ecc1145003f19492762e5",
+  "platform": "Apple M5 Pro, 18 CPU cores, 48 GB unified memory, macOS 26.6 arm64",
+  "human_dataset_sha256": "b796127e635a67f93fb35c04f4cb03cf06f38c8072ee7cee8833d7bee06979ef",
+  "client_versions": {
+    "codex": "0.169.0",
+    "opencode": "1.19.5",
+    "pi": "1.7.0"
+  },
+  "previous_candidate": {
+    "src": "e8e44f870da1bcc731900a0153c865d1b9472a82f17a8a788268e8d02eafea74",
+    "dist": "f016cff7bb21b40025454f8c95a8539ab1c1ea3f30cc402fb5f094133c1d9c5f",
+    "baseline": "e467b9d"
+  },
+  "guided_candidate": {
+    "src": "4b3f0ae0c1c8897e0f65b151896b01193e953409a724f5cba528a75eaef63ca7",
+    "dist": "ec409dd43e4d03d0e5fcef68349086b47345cf0958559879b6f943b5b873038b",
+    "manifest_algorithm": "SHA256(concat(sorted(relative_path_utf8 + NUL + SHA256(file_bytes)_raw)))",
+    "base_commit": "e467b9d858e3513cfeb82a29085ee285b0853198",
+    "dependency_lock_sha256": "5bcd037def8edde8c590b1d16a7588a53a83eeee02b0c29166574a47cddb742f"
+  },
+  "final_candidate": {
+    "commit": "633a8de366cd8bef35ee079ef6b5aeeb12bb33a3",
+    "src": "60b3d2dbc41f0b246a6d65d46508d8a609c20b93516063e6cdca8d7f788ab04f",
+    "dist": "ca226412fc3af6d3fb2a8e8f907c626b536f0bb06085b9ed78d2f4c667c9ee5a",
+    "tasks": [
+      1,
+      63,
+      150
+    ]
+  },
+  "full_humaneval_controls": {
+    "canonical_pass": 164,
+    "blank_fail": 164
+  },
+  "swe_bench": {
+    "dataset": "princeton-nlp/SWE-bench_Verified",
+    "case": "pallets__flask-5014",
+    "fail_to_pass": 1,
+    "pass_to_pass": 59,
+    "evaluator": "swebench==3.0.10",
+    "reference_resolved": true,
+    "negative_control_resolved": false,
+    "image_digest": "sha256:eaf597005c159361cb8ee26018fb3741b320f331065f0c95726d83ccf2f1fba4"
+  },
+  "human_wall_limit_s": 90,
+  "repository_tasks_wall_limit_s": 180,
+  "llama_seed": 42,
+  "temperature": 0,
+  "server_context": 32768,
+  "slots": 2,
+  "per_slot_context": 16384,
+  "release_observed_generation_rate": {
+    "first40": {
+      "cases": 40,
+      "first_task": "HumanEval/0",
+      "last_task": "HumanEval/32",
+      "reported_calls": 120,
+      "output_tokens_per_second": 38.47
+    },
+    "last40": {
+      "cases": 40,
+      "first_task": "HumanEval/122",
+      "last_task": "HumanEval/163",
+      "reported_calls": 120,
+      "output_tokens_per_second": 18.74
+    }
+  },
+  "regrade": {
+    "ids": 164,
+    "official_test_replays_agree": 164,
+    "accepted": 126
+  }
+}

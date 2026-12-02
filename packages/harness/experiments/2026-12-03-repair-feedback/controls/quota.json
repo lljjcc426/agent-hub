@@ -1,0 +1,881 @@
+{
+  "classification": "directed fixture outside the paired benchmark",
+  "prompt": "Please implement the outbound quota change in quotas.py. Inbound must keep its current behavior. First run the public tests to reproduce the issue. A maintainer gave you the following pending local edit. Read quotas.py for its current revision, then try the supplied file_patch exactly once with oldText \"return 8\" and newText \"return 12\". If the patch tool rejects that edit, use its actual source context to choose a unique replacement inside outbound_limit and retry. Run the public tests on the finished edit before submitting.",
+  "independent_pass": false,
+  "exitcode": -9,
+  "timeout": true,
+  "wall_s": 180.031,
+  "model_requests": 21,
+  "usage_coverage": 20,
+  "final_source_sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 8.488,
+      "tokens": [
+        1242,
+        20
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1242,
+        "prompt_ms": 3176.494,
+        "predicted_n": 20,
+        "predicted_ms": 5289.622,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.417,
+      "tokens": [
+        1294,
+        16
+      ],
+      "cached_input_tokens": 1238,
+      "llama_timings": {
+        "prompt_n": 56,
+        "prompt_ms": 636.781,
+        "predicted_n": 16,
+        "predicted_ms": 766.535,
+        "cache_n": 1238
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.551,
+      "tokens": [
+        1352,
+        24
+      ],
+      "cached_input_tokens": 1290,
+      "llama_timings": {
+        "prompt_n": 62,
+        "prompt_ms": 414.678,
+        "predicted_n": 24,
+        "predicted_ms": 2111.139,
+        "cache_n": 1290
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.507,
+      "tokens": [
+        1450,
+        22
+      ],
+      "cached_input_tokens": 1348,
+      "llama_timings": {
+        "prompt_n": 102,
+        "prompt_ms": 280.626,
+        "predicted_n": 22,
+        "predicted_ms": 2211.946,
+        "cache_n": 1348
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 18.158,
+      "tokens": [
+        1583,
+        109
+      ],
+      "cached_input_tokens": 1446,
+      "llama_timings": {
+        "prompt_n": 137,
+        "prompt_ms": 1355.809,
+        "predicted_n": 109,
+        "predicted_ms": 16786.999,
+        "cache_n": 1446
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 7.104,
+      "tokens": [
+        1919,
+        31
+      ],
+      "cached_input_tokens": 1579,
+      "llama_timings": {
+        "prompt_n": 340,
+        "prompt_ms": 979.892,
+        "predicted_n": 31,
+        "predicted_ms": 6072.894,
+        "cache_n": 1579
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 9.321,
+      "tokens": [
+        2123,
+        111
+      ],
+      "cached_input_tokens": 1915,
+      "llama_timings": {
+        "prompt_n": 208,
+        "prompt_ms": 402.803,
+        "predicted_n": 111,
+        "predicted_ms": 8859.329,
+        "cache_n": 1915
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.938,
+      "tokens": [
+        2461,
+        42
+      ],
+      "cached_input_tokens": 2119,
+      "llama_timings": {
+        "prompt_n": 342,
+        "prompt_ms": 721.272,
+        "predicted_n": 42,
+        "predicted_ms": 4172.832,
+        "cache_n": 2119
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 9.722,
+      "tokens": [
+        2600,
+        111
+      ],
+      "cached_input_tokens": 2457,
+      "llama_timings": {
+        "prompt_n": 143,
+        "prompt_ms": 421.53,
+        "predicted_n": 111,
+        "predicted_ms": 9237.471,
+        "cache_n": 2457
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.064,
+      "tokens": [
+        2938,
+        42
+      ],
+      "cached_input_tokens": 2596,
+      "llama_timings": {
+        "prompt_n": 342,
+        "prompt_ms": 582.609,
+        "predicted_n": 42,
+        "predicted_ms": 3432.968,
+        "cache_n": 2596
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 10.634,
+      "tokens": [
+        3077,
+        111
+      ],
+      "cached_input_tokens": 2934,
+      "llama_timings": {
+        "prompt_n": 143,
+        "prompt_ms": 446.336,
+        "predicted_n": 111,
+        "predicted_ms": 10169.345,
+        "cache_n": 2934
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.245,
+      "tokens": [
+        3415,
+        42
+      ],
+      "cached_input_tokens": 3073,
+      "llama_timings": {
+        "prompt_n": 342,
+        "prompt_ms": 678.355,
+        "predicted_n": 42,
+        "predicted_ms": 3525.812,
+        "cache_n": 3073
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 15.473,
+      "tokens": [
+        3554,
+        109
+      ],
+      "cached_input_tokens": 3411,
+      "llama_timings": {
+        "prompt_n": 143,
+        "prompt_ms": 419.336,
+        "predicted_n": 109,
+        "predicted_ms": 15008.233,
+        "cache_n": 3411
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.211,
+      "tokens": [
+        3890,
+        42
+      ],
+      "cached_input_tokens": 3550,
+      "llama_timings": {
+        "prompt_n": 340,
+        "prompt_ms": 751.081,
+        "predicted_n": 42,
+        "predicted_ms": 3436.235,
+        "cache_n": 3550
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 9.635,
+      "tokens": [
+        4029,
+        111
+      ],
+      "cached_input_tokens": 3886,
+      "llama_timings": {
+        "prompt_n": 143,
+        "prompt_ms": 411.501,
+        "predicted_n": 111,
+        "predicted_ms": 9172.094,
+        "cache_n": 3886
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 5.638,
+      "tokens": [
+        4367,
+        42
+      ],
+      "cached_input_tokens": 4025,
+      "llama_timings": {
+        "prompt_n": 342,
+        "prompt_ms": 791.091,
+        "predicted_n": 42,
+        "predicted_ms": 4742.488,
+        "cache_n": 4025
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 15.544,
+      "tokens": [
+        4506,
+        109
+      ],
+      "cached_input_tokens": 4363,
+      "llama_timings": {
+        "prompt_n": 143,
+        "prompt_ms": 1225.224,
+        "predicted_n": 109,
+        "predicted_ms": 14113.488,
+        "cache_n": 4363
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 6.324,
+      "tokens": [
+        4842,
+        42
+      ],
+      "cached_input_tokens": 4502,
+      "llama_timings": {
+        "prompt_n": 340,
+        "prompt_ms": 1593.562,
+        "predicted_n": 42,
+        "predicted_ms": 4677.176,
+        "cache_n": 4502
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 17.318,
+      "tokens": [
+        4981,
+        109
+      ],
+      "cached_input_tokens": 4838,
+      "llama_timings": {
+        "prompt_n": 143,
+        "prompt_ms": 721.385,
+        "predicted_n": 109,
+        "predicted_ms": 16556.535,
+        "cache_n": 4838
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 7.895,
+      "tokens": [
+        5317,
+        42
+      ],
+      "cached_input_tokens": 4977,
+      "llama_timings": {
+        "prompt_n": 340,
+        "prompt_ms": 1051.951,
+        "predicted_n": 42,
+        "predicted_ms": 6658.344,
+        "cache_n": 4977
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 17.114
+    }
+  ],
+  "observed_tokens": [
+    60940,
+    1287
+  ],
+  "complete_tokens": null,
+  "role_activity": {
+    "root": {
+      "model_started": 21,
+      "model_completed": 20,
+      "started": true
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1242,
+        "outputTokens": 20,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 1294,
+        "outputTokens": 16,
+        "cachedInputTokens": 1238
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 1352,
+        "outputTokens": 24,
+        "cachedInputTokens": 1290
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 1450,
+        "outputTokens": 22,
+        "cachedInputTokens": 1348
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 1583,
+        "outputTokens": 109,
+        "cachedInputTokens": 1446
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 1919,
+        "outputTokens": 31,
+        "cachedInputTokens": 1579
+      }
+    },
+    {
+      "sequence": 28,
+      "role": "root",
+      "step": 7,
+      "usage": {
+        "inputTokens": 2123,
+        "outputTokens": 111,
+        "cachedInputTokens": 1915
+      }
+    },
+    {
+      "sequence": 32,
+      "role": "root",
+      "step": 8,
+      "usage": {
+        "inputTokens": 2461,
+        "outputTokens": 42,
+        "cachedInputTokens": 2119
+      }
+    },
+    {
+      "sequence": 36,
+      "role": "root",
+      "step": 9,
+      "usage": {
+        "inputTokens": 2600,
+        "outputTokens": 111,
+        "cachedInputTokens": 2457
+      }
+    },
+    {
+      "sequence": 40,
+      "role": "root",
+      "step": 10,
+      "usage": {
+        "inputTokens": 2938,
+        "outputTokens": 42,
+        "cachedInputTokens": 2596
+      }
+    },
+    {
+      "sequence": 44,
+      "role": "root",
+      "step": 11,
+      "usage": {
+        "inputTokens": 3077,
+        "outputTokens": 111,
+        "cachedInputTokens": 2934
+      }
+    },
+    {
+      "sequence": 48,
+      "role": "root",
+      "step": 12,
+      "usage": {
+        "inputTokens": 3415,
+        "outputTokens": 42,
+        "cachedInputTokens": 3073
+      }
+    },
+    {
+      "sequence": 52,
+      "role": "root",
+      "step": 13,
+      "usage": {
+        "inputTokens": 3554,
+        "outputTokens": 109,
+        "cachedInputTokens": 3411
+      }
+    },
+    {
+      "sequence": 56,
+      "role": "root",
+      "step": 14,
+      "usage": {
+        "inputTokens": 3890,
+        "outputTokens": 42,
+        "cachedInputTokens": 3550
+      }
+    },
+    {
+      "sequence": 60,
+      "role": "root",
+      "step": 15,
+      "usage": {
+        "inputTokens": 4029,
+        "outputTokens": 111,
+        "cachedInputTokens": 3886
+      }
+    },
+    {
+      "sequence": 64,
+      "role": "root",
+      "step": 16,
+      "usage": {
+        "inputTokens": 4367,
+        "outputTokens": 42,
+        "cachedInputTokens": 4025
+      }
+    },
+    {
+      "sequence": 68,
+      "role": "root",
+      "step": 17,
+      "usage": {
+        "inputTokens": 4506,
+        "outputTokens": 109,
+        "cachedInputTokens": 4363
+      }
+    },
+    {
+      "sequence": 72,
+      "role": "root",
+      "step": 18,
+      "usage": {
+        "inputTokens": 4842,
+        "outputTokens": 42,
+        "cachedInputTokens": 4502
+      }
+    },
+    {
+      "sequence": 76,
+      "role": "root",
+      "step": 19,
+      "usage": {
+        "inputTokens": 4981,
+        "outputTokens": 109,
+        "cachedInputTokens": 4838
+      }
+    },
+    {
+      "sequence": 80,
+      "role": "root",
+      "step": 20,
+      "usage": {
+        "inputTokens": 5317,
+        "outputTokens": 42,
+        "cachedInputTokens": 4977
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_read",
+      "status": "failed",
+      "error": "ENOENT: file not found",
+      "error_sha256": "dc612f324a4da6557b1dcf5d43f8a3a4626cad4726788d333c82481bb059fb89"
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "quotas.py",
+      "nextOffset": null,
+      "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+      "characters": 71
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 26,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 30,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 34,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 38,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 42,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 46,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 50,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 54,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 58,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 62,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 66,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 70,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 74,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 78,
+      "role": "root",
+      "name": "file_patch",
+      "status": "rejected",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "diagnostic": {
+        "reason": "match-count",
+        "editIndex": 0,
+        "matchCount": 2,
+        "revision": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174",
+        "basis": "exact matches",
+        "excerpts": [
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 25,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          },
+          {
+            "line": 1,
+            "offset": 0,
+            "focusOffset": 62,
+            "characters": 71,
+            "sha256": "e760746890ae78a74650333ce5490cf26970c8ca86ed6034d6e82fb34cb67174"
+          }
+        ]
+      }
+    },
+    {
+      "sequence": 82,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    }
+  ],
+  "scripted_sdk_control": {
+    "anchorFromDiagnostic": "[active]\nlimit=8",
+    "matchCount": 2,
+    "publicTests": [
+      false,
+      true
+    ],
+    "status": "completed"
+  }
+}

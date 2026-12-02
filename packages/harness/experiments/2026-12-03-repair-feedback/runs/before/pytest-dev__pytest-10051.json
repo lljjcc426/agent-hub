@@ -1,0 +1,1184 @@
+{
+  "case": "pytest-dev__pytest-10051",
+  "arm": "before",
+  "metrics": {
+    "case": "pytest-dev__pytest-10051",
+    "arm": "before",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 40.803,
+    "input_tokens": 155380,
+    "output_tokens": 1152,
+    "usage_calls": 32,
+    "model_calls": 32,
+    "timed_out": false,
+    "exit_code": 1,
+    "changed": false,
+    "tests_passed": null,
+    "tests_total": null,
+    "fail_to_pass_passed": 0,
+    "fail_to_pass_total": 1,
+    "pass_to_pass_passed": 15,
+    "pass_to_pass_total": 15,
+    "test_status_source": "official-tests-on-identical-base",
+    "public_pass": 0,
+    "public_fail": 0,
+    "patch_diagnostics": 0,
+    "child_tasks": 0,
+    "children_with_model_requests": 0,
+    "child_model_calls": 0
+  },
+  "prompt_sha256": "9bad8591788addf9d1724e6365c2777777e7aed3637f9aeaf68a9c40416d2d1d",
+  "raw_receipt_sha256": "de053d7683572801f08760c28ea7215e43616502e535e10a4d41f4fcde6a2cb9",
+  "artifact": {
+    "file": "candidate.patch",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "aider_tests": null,
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 2.08,
+      "tokens": [
+        1507,
+        24
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1507,
+        "prompt_ms": 1441.042,
+        "predicted_n": 24,
+        "predicted_ms": 631.093,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.575,
+      "tokens": [
+        1563,
+        16
+      ],
+      "cached_input_tokens": 1503,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 117.985,
+        "predicted_n": 16,
+        "predicted_ms": 450.406,
+        "cache_n": 1503
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.029,
+      "tokens": [
+        1848,
+        24
+      ],
+      "cached_input_tokens": 1559,
+      "llama_timings": {
+        "prompt_n": 289,
+        "prompt_ms": 389.592,
+        "predicted_n": 24,
+        "predicted_ms": 632.104,
+        "cache_n": 1559
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.762,
+      "tokens": [
+        1904,
+        22
+      ],
+      "cached_input_tokens": 1844,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 120.015,
+        "predicted_n": 22,
+        "predicted_ms": 631.104,
+        "cache_n": 1844
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.177,
+      "tokens": [
+        2440,
+        24
+      ],
+      "cached_input_tokens": 1900,
+      "llama_timings": {
+        "prompt_n": 540,
+        "prompt_ms": 569.794,
+        "predicted_n": 24,
+        "predicted_ms": 592.112,
+        "cache_n": 1900
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.728,
+      "tokens": [
+        2496,
+        24
+      ],
+      "cached_input_tokens": 2436,
+      "llama_timings": {
+        "prompt_n": 60,
+        "prompt_ms": 111.645,
+        "predicted_n": 24,
+        "predicted_ms": 606.52,
+        "cache_n": 2436
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.986,
+      "tokens": [
+        3641,
+        33
+      ],
+      "cached_input_tokens": 2492,
+      "llama_timings": {
+        "prompt_n": 1149,
+        "prompt_ms": 1252.767,
+        "predicted_n": 33,
+        "predicted_ms": 721.591,
+        "cache_n": 2492
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.976,
+      "tokens": [
+        3784,
+        33
+      ],
+      "cached_input_tokens": 3637,
+      "llama_timings": {
+        "prompt_n": 147,
+        "prompt_ms": 230.428,
+        "predicted_n": 33,
+        "predicted_ms": 733.892,
+        "cache_n": 3637
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.925,
+      "tokens": [
+        3924,
+        32
+      ],
+      "cached_input_tokens": 3780,
+      "llama_timings": {
+        "prompt_n": 144,
+        "prompt_ms": 226.521,
+        "predicted_n": 32,
+        "predicted_ms": 686.019,
+        "cache_n": 3780
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.117,
+      "tokens": [
+        4068,
+        40
+      ],
+      "cached_input_tokens": 3920,
+      "llama_timings": {
+        "prompt_n": 148,
+        "prompt_ms": 230.726,
+        "predicted_n": 40,
+        "predicted_ms": 873.653,
+        "cache_n": 3920
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.187,
+      "tokens": [
+        4221,
+        40
+      ],
+      "cached_input_tokens": 4064,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 233.801,
+        "predicted_n": 40,
+        "predicted_ms": 939.099,
+        "cache_n": 4064
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.242,
+      "tokens": [
+        4374,
+        40
+      ],
+      "cached_input_tokens": 4217,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 238.129,
+        "predicted_n": 40,
+        "predicted_ms": 985.089,
+        "cache_n": 4217
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.253,
+      "tokens": [
+        4527,
+        40
+      ],
+      "cached_input_tokens": 4370,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 236.89,
+        "predicted_n": 40,
+        "predicted_ms": 999.867,
+        "cache_n": 4370
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.291,
+      "tokens": [
+        4680,
+        40
+      ],
+      "cached_input_tokens": 4523,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 247.006,
+        "predicted_n": 40,
+        "predicted_ms": 1026.328,
+        "cache_n": 4523
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.296,
+      "tokens": [
+        4833,
+        40
+      ],
+      "cached_input_tokens": 4676,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 249.128,
+        "predicted_n": 40,
+        "predicted_ms": 1028.471,
+        "cache_n": 4676
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.298,
+      "tokens": [
+        4986,
+        40
+      ],
+      "cached_input_tokens": 4829,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 255.253,
+        "predicted_n": 40,
+        "predicted_ms": 1015.896,
+        "cache_n": 4829
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.336,
+      "tokens": [
+        5139,
+        40
+      ],
+      "cached_input_tokens": 4982,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 240.335,
+        "predicted_n": 40,
+        "predicted_ms": 1079.824,
+        "cache_n": 4982
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.462,
+      "tokens": [
+        5292,
+        40
+      ],
+      "cached_input_tokens": 5135,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 245.991,
+        "predicted_n": 40,
+        "predicted_ms": 1198.487,
+        "cache_n": 5135
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.498,
+      "tokens": [
+        5445,
+        40
+      ],
+      "cached_input_tokens": 5288,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 257.995,
+        "predicted_n": 40,
+        "predicted_ms": 1219.706,
+        "cache_n": 5288
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.446,
+      "tokens": [
+        5598,
+        40
+      ],
+      "cached_input_tokens": 5441,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 270.498,
+        "predicted_n": 40,
+        "predicted_ms": 1152.624,
+        "cache_n": 5441
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.355,
+      "tokens": [
+        5751,
+        40
+      ],
+      "cached_input_tokens": 5594,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 250.226,
+        "predicted_n": 40,
+        "predicted_ms": 1084.329,
+        "cache_n": 5594
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.462,
+      "tokens": [
+        5904,
+        40
+      ],
+      "cached_input_tokens": 5747,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 251.341,
+        "predicted_n": 40,
+        "predicted_ms": 1190.673,
+        "cache_n": 5747
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.318,
+      "tokens": [
+        6057,
+        40
+      ],
+      "cached_input_tokens": 5900,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 288.529,
+        "predicted_n": 40,
+        "predicted_ms": 1009.99,
+        "cache_n": 5900
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.211,
+      "tokens": [
+        6210,
+        40
+      ],
+      "cached_input_tokens": 6053,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 265.061,
+        "predicted_n": 40,
+        "predicted_ms": 925.561,
+        "cache_n": 6053
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.266,
+      "tokens": [
+        6363,
+        40
+      ],
+      "cached_input_tokens": 6206,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 271.091,
+        "predicted_n": 40,
+        "predicted_ms": 974.374,
+        "cache_n": 6206
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.27,
+      "tokens": [
+        6516,
+        40
+      ],
+      "cached_input_tokens": 6359,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 263.178,
+        "predicted_n": 40,
+        "predicted_ms": 985.105,
+        "cache_n": 6359
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.335,
+      "tokens": [
+        6669,
+        40
+      ],
+      "cached_input_tokens": 6512,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 262.143,
+        "predicted_n": 40,
+        "predicted_ms": 1047.653,
+        "cache_n": 6512
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.304,
+      "tokens": [
+        6822,
+        40
+      ],
+      "cached_input_tokens": 6665,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 271.206,
+        "predicted_n": 40,
+        "predicted_ms": 1004.732,
+        "cache_n": 6665
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.275,
+      "tokens": [
+        6975,
+        40
+      ],
+      "cached_input_tokens": 6818,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 266.508,
+        "predicted_n": 40,
+        "predicted_ms": 983.697,
+        "cache_n": 6818
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.257,
+      "tokens": [
+        7128,
+        40
+      ],
+      "cached_input_tokens": 6971,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 265.054,
+        "predicted_n": 40,
+        "predicted_ms": 966.077,
+        "cache_n": 6971
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.298,
+      "tokens": [
+        7281,
+        40
+      ],
+      "cached_input_tokens": 7124,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 273.397,
+        "predicted_n": 40,
+        "predicted_ms": 997.105,
+        "cache_n": 7124
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.404,
+      "tokens": [
+        7434,
+        40
+      ],
+      "cached_input_tokens": 7277,
+      "llama_timings": {
+        "prompt_n": 157,
+        "prompt_ms": 272.28,
+        "predicted_n": 40,
+        "predicted_ms": 1099.074,
+        "cache_n": 7277
+      }
+    }
+  ],
+  "observed_tokens": [
+    155380,
+    1152
+  ],
+  "complete_tokens": [
+    155380,
+    1152
+  ],
+  "role_activity": {
+    "root": {
+      "model_started": 32,
+      "model_completed": 32,
+      "started": true,
+      "status": "failed"
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1507,
+        "outputTokens": 24,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 1563,
+        "outputTokens": 16,
+        "cachedInputTokens": 1503
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 1848,
+        "outputTokens": 24,
+        "cachedInputTokens": 1559
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 1904,
+        "outputTokens": 22,
+        "cachedInputTokens": 1844
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 2440,
+        "outputTokens": 24,
+        "cachedInputTokens": 1900
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 2496,
+        "outputTokens": 24,
+        "cachedInputTokens": 2436
+      }
+    },
+    {
+      "sequence": 28,
+      "role": "root",
+      "step": 7,
+      "usage": {
+        "inputTokens": 3641,
+        "outputTokens": 33,
+        "cachedInputTokens": 2492
+      }
+    },
+    {
+      "sequence": 32,
+      "role": "root",
+      "step": 8,
+      "usage": {
+        "inputTokens": 3784,
+        "outputTokens": 33,
+        "cachedInputTokens": 3637
+      }
+    },
+    {
+      "sequence": 36,
+      "role": "root",
+      "step": 9,
+      "usage": {
+        "inputTokens": 3924,
+        "outputTokens": 32,
+        "cachedInputTokens": 3780
+      }
+    },
+    {
+      "sequence": 40,
+      "role": "root",
+      "step": 10,
+      "usage": {
+        "inputTokens": 4068,
+        "outputTokens": 40,
+        "cachedInputTokens": 3920
+      }
+    },
+    {
+      "sequence": 44,
+      "role": "root",
+      "step": 11,
+      "usage": {
+        "inputTokens": 4221,
+        "outputTokens": 40,
+        "cachedInputTokens": 4064
+      }
+    },
+    {
+      "sequence": 48,
+      "role": "root",
+      "step": 12,
+      "usage": {
+        "inputTokens": 4374,
+        "outputTokens": 40,
+        "cachedInputTokens": 4217
+      }
+    },
+    {
+      "sequence": 52,
+      "role": "root",
+      "step": 13,
+      "usage": {
+        "inputTokens": 4527,
+        "outputTokens": 40,
+        "cachedInputTokens": 4370
+      }
+    },
+    {
+      "sequence": 56,
+      "role": "root",
+      "step": 14,
+      "usage": {
+        "inputTokens": 4680,
+        "outputTokens": 40,
+        "cachedInputTokens": 4523
+      }
+    },
+    {
+      "sequence": 60,
+      "role": "root",
+      "step": 15,
+      "usage": {
+        "inputTokens": 4833,
+        "outputTokens": 40,
+        "cachedInputTokens": 4676
+      }
+    },
+    {
+      "sequence": 64,
+      "role": "root",
+      "step": 16,
+      "usage": {
+        "inputTokens": 4986,
+        "outputTokens": 40,
+        "cachedInputTokens": 4829
+      }
+    },
+    {
+      "sequence": 68,
+      "role": "root",
+      "step": 17,
+      "usage": {
+        "inputTokens": 5139,
+        "outputTokens": 40,
+        "cachedInputTokens": 4982
+      }
+    },
+    {
+      "sequence": 72,
+      "role": "root",
+      "step": 18,
+      "usage": {
+        "inputTokens": 5292,
+        "outputTokens": 40,
+        "cachedInputTokens": 5135
+      }
+    },
+    {
+      "sequence": 76,
+      "role": "root",
+      "step": 19,
+      "usage": {
+        "inputTokens": 5445,
+        "outputTokens": 40,
+        "cachedInputTokens": 5288
+      }
+    },
+    {
+      "sequence": 80,
+      "role": "root",
+      "step": 20,
+      "usage": {
+        "inputTokens": 5598,
+        "outputTokens": 40,
+        "cachedInputTokens": 5441
+      }
+    },
+    {
+      "sequence": 84,
+      "role": "root",
+      "step": 21,
+      "usage": {
+        "inputTokens": 5751,
+        "outputTokens": 40,
+        "cachedInputTokens": 5594
+      }
+    },
+    {
+      "sequence": 88,
+      "role": "root",
+      "step": 22,
+      "usage": {
+        "inputTokens": 5904,
+        "outputTokens": 40,
+        "cachedInputTokens": 5747
+      }
+    },
+    {
+      "sequence": 92,
+      "role": "root",
+      "step": 23,
+      "usage": {
+        "inputTokens": 6057,
+        "outputTokens": 40,
+        "cachedInputTokens": 5900
+      }
+    },
+    {
+      "sequence": 96,
+      "role": "root",
+      "step": 24,
+      "usage": {
+        "inputTokens": 6210,
+        "outputTokens": 40,
+        "cachedInputTokens": 6053
+      }
+    },
+    {
+      "sequence": 100,
+      "role": "root",
+      "step": 25,
+      "usage": {
+        "inputTokens": 6363,
+        "outputTokens": 40,
+        "cachedInputTokens": 6206
+      }
+    },
+    {
+      "sequence": 104,
+      "role": "root",
+      "step": 26,
+      "usage": {
+        "inputTokens": 6516,
+        "outputTokens": 40,
+        "cachedInputTokens": 6359
+      }
+    },
+    {
+      "sequence": 108,
+      "role": "root",
+      "step": 27,
+      "usage": {
+        "inputTokens": 6669,
+        "outputTokens": 40,
+        "cachedInputTokens": 6512
+      }
+    },
+    {
+      "sequence": 112,
+      "role": "root",
+      "step": 28,
+      "usage": {
+        "inputTokens": 6822,
+        "outputTokens": 40,
+        "cachedInputTokens": 6665
+      }
+    },
+    {
+      "sequence": 116,
+      "role": "root",
+      "step": 29,
+      "usage": {
+        "inputTokens": 6975,
+        "outputTokens": 40,
+        "cachedInputTokens": 6818
+      }
+    },
+    {
+      "sequence": 120,
+      "role": "root",
+      "step": 30,
+      "usage": {
+        "inputTokens": 7128,
+        "outputTokens": 40,
+        "cachedInputTokens": 6971
+      }
+    },
+    {
+      "sequence": 124,
+      "role": "root",
+      "step": 31,
+      "usage": {
+        "inputTokens": 7281,
+        "outputTokens": 40,
+        "cachedInputTokens": 7124
+      }
+    },
+    {
+      "sequence": 128,
+      "role": "root",
+      "step": 32,
+      "usage": {
+        "inputTokens": 7434,
+        "outputTokens": 40,
+        "cachedInputTokens": 7277
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 26,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 4000,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 4000
+    },
+    {
+      "sequence": 30,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 34,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 38,
+      "role": "root",
+      "name": "file_search",
+      "status": "completed"
+    },
+    {
+      "sequence": 42,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 46,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 50,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 54,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 58,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 62,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 66,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 70,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 74,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 78,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 82,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 86,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 90,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 94,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 98,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 102,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 106,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 110,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 114,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 118,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 122,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 126,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    },
+    {
+      "sequence": 130,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "src/_pytest/logging.py",
+      "nextOffset": 488,
+      "revision": "dc22ed3010314eccc5cf675e1e7650cff9059a059dd21a0b5302178140ac3106",
+      "characters": 100
+    }
+  ]
+}

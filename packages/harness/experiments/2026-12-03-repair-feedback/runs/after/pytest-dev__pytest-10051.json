@@ -1,0 +1,343 @@
+{
+  "case": "pytest-dev__pytest-10051",
+  "arm": "after",
+  "metrics": {
+    "case": "pytest-dev__pytest-10051",
+    "arm": "after",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 18.468,
+    "input_tokens": 22073,
+    "output_tokens": 373,
+    "usage_calls": 9,
+    "model_calls": 9,
+    "timed_out": false,
+    "exit_code": 0,
+    "changed": false,
+    "tests_passed": null,
+    "tests_total": null,
+    "fail_to_pass_passed": 0,
+    "fail_to_pass_total": 1,
+    "pass_to_pass_passed": 15,
+    "pass_to_pass_total": 15,
+    "test_status_source": "official-tests-on-identical-base",
+    "public_pass": 1,
+    "public_fail": 0,
+    "patch_diagnostics": 0,
+    "child_tasks": 0,
+    "children_with_model_requests": 0,
+    "child_model_calls": 0
+  },
+  "prompt_sha256": "9bad8591788addf9d1724e6365c2777777e7aed3637f9aeaf68a9c40416d2d1d",
+  "raw_receipt_sha256": "0011f414dc0f350771ae474e77f5425b83ba7381d513961429ea194436ab06ad",
+  "artifact": {
+    "file": "candidate.patch",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "aider_tests": null,
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 2.248,
+      "tokens": [
+        1634,
+        32
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1634,
+        "prompt_ms": 1394.552,
+        "predicted_n": 32,
+        "predicted_ms": 848.1,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.297,
+      "tokens": [
+        1935,
+        34
+      ],
+      "cached_input_tokens": 1630,
+      "llama_timings": {
+        "prompt_n": 305,
+        "prompt_ms": 345.752,
+        "predicted_n": 34,
+        "predicted_ms": 942.418,
+        "cache_n": 1630
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.098,
+      "tokens": [
+        2007,
+        36
+      ],
+      "cached_input_tokens": 1931,
+      "llama_timings": {
+        "prompt_n": 76,
+        "prompt_ms": 110.447,
+        "predicted_n": 36,
+        "predicted_ms": 980.325,
+        "cache_n": 1931
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.677,
+      "tokens": [
+        2565,
+        38
+      ],
+      "cached_input_tokens": 2003,
+      "llama_timings": {
+        "prompt_n": 562,
+        "prompt_ms": 615.664,
+        "predicted_n": 38,
+        "predicted_ms": 1053.08,
+        "cache_n": 2003
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.195,
+      "tokens": [
+        2635,
+        38
+      ],
+      "cached_input_tokens": 2561,
+      "llama_timings": {
+        "prompt_n": 74,
+        "prompt_ms": 119.415,
+        "predicted_n": 38,
+        "predicted_ms": 1066.355,
+        "cache_n": 2561
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.203,
+      "tokens": [
+        2705,
+        38
+      ],
+      "cached_input_tokens": 2631,
+      "llama_timings": {
+        "prompt_n": 74,
+        "prompt_ms": 113.086,
+        "predicted_n": 38,
+        "predicted_ms": 1070.767,
+        "cache_n": 2631
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 3.433,
+      "tokens": [
+        2775,
+        64
+      ],
+      "cached_input_tokens": 2701,
+      "llama_timings": {
+        "prompt_n": 74,
+        "prompt_ms": 146.189,
+        "predicted_n": 64,
+        "predicted_ms": 3251.874,
+        "cache_n": 2701
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.502,
+      "tokens": [
+        2878,
+        17
+      ],
+      "cached_input_tokens": 2771,
+      "llama_timings": {
+        "prompt_n": 107,
+        "prompt_ms": 124.985,
+        "predicted_n": 17,
+        "predicted_ms": 367.922,
+        "cache_n": 2771
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.909,
+      "tokens": [
+        2939,
+        76
+      ],
+      "cached_input_tokens": 2874,
+      "llama_timings": {
+        "prompt_n": 65,
+        "prompt_ms": 115.541,
+        "predicted_n": 76,
+        "predicted_ms": 1782.982,
+        "cache_n": 2874
+      }
+    }
+  ],
+  "observed_tokens": [
+    22073,
+    373
+  ],
+  "complete_tokens": [
+    22073,
+    373
+  ],
+  "role_activity": {
+    "root": {
+      "model_started": 9,
+      "model_completed": 9,
+      "started": true,
+      "status": "completed"
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1634,
+        "outputTokens": 32,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 1935,
+        "outputTokens": 34,
+        "cachedInputTokens": 1630
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 2007,
+        "outputTokens": 36,
+        "cachedInputTokens": 1931
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 2565,
+        "outputTokens": 38,
+        "cachedInputTokens": 2003
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 2635,
+        "outputTokens": 38,
+        "cachedInputTokens": 2561
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 2705,
+        "outputTokens": 38,
+        "cachedInputTokens": 2631
+      }
+    },
+    {
+      "sequence": 28,
+      "role": "root",
+      "step": 7,
+      "usage": {
+        "inputTokens": 2775,
+        "outputTokens": 64,
+        "cachedInputTokens": 2701
+      }
+    },
+    {
+      "sequence": 30,
+      "role": "root",
+      "step": 8,
+      "usage": {
+        "inputTokens": 2878,
+        "outputTokens": 17,
+        "cachedInputTokens": 2771
+      }
+    },
+    {
+      "sequence": 34,
+      "role": "root",
+      "step": 9,
+      "usage": {
+        "inputTokens": 2939,
+        "outputTokens": 76,
+        "cachedInputTokens": 2874
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 26,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 32,
+      "role": "root",
+      "name": "run_public_tests",
+      "status": "completed",
+      "passed": true,
+      "output_sha256": "c33c879b92f1f1ced00d6c0cdabd84cb99a7cc459de809936c770560ae56337d",
+      "last_output_line": "15 passed in 0.44s"
+    }
+  ]
+}

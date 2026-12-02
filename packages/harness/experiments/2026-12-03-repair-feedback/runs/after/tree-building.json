@@ -1,0 +1,727 @@
+{
+  "case": "tree-building",
+  "arm": "after",
+  "metrics": {
+    "case": "tree-building",
+    "arm": "after",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 53.686,
+    "input_tokens": 95070,
+    "output_tokens": 1888,
+    "usage_calls": 19,
+    "model_calls": 19,
+    "timed_out": false,
+    "exit_code": 1,
+    "changed": true,
+    "tests_passed": 0,
+    "tests_total": 13,
+    "fail_to_pass_passed": null,
+    "fail_to_pass_total": null,
+    "pass_to_pass_passed": null,
+    "pass_to_pass_total": null,
+    "test_status_source": null,
+    "public_pass": 0,
+    "public_fail": 4,
+    "patch_diagnostics": 0,
+    "child_tasks": 0,
+    "children_with_model_requests": 0,
+    "child_model_calls": 0
+  },
+  "prompt_sha256": "d9400ad88f806520aa04775038e4d6c4572242b99a45ef6003ad6f1746865b70",
+  "raw_receipt_sha256": "63fe720722cbb1d1b2c27c5e848fcc452683e8482f405235b211e5880fbb381d",
+  "artifact": {
+    "file": "tree_building.py",
+    "bytes": 1761,
+    "sha256": "26c70d1623bcb7d80dbf6fc603a77b75442a24099cb0fd802ef64325e242021c"
+  },
+  "aider_tests": {
+    "test_empty_list_input": false,
+    "test_one_node": false,
+    "test_three_nodes_in_order": false,
+    "test_three_nodes_in_reverse_order": false,
+    "test_more_than_two_children": false,
+    "test_binary_tree": false,
+    "test_unbalanced_tree": false,
+    "test_root_node_has_parent": false,
+    "test_no_root_node": false,
+    "test_non_continuous": false,
+    "test_cycle_directly": false,
+    "test_cycle_indirectly": false,
+    "test_higher_id_parent_of_lower_id": false
+  },
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 2.893,
+      "tokens": [
+        1194,
+        94
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1194,
+        "prompt_ms": 937.59,
+        "predicted_n": 94,
+        "predicted_ms": 1951.999,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.026,
+      "tokens": [
+        2038,
+        16
+      ],
+      "cached_input_tokens": 1190,
+      "llama_timings": {
+        "prompt_n": 848,
+        "prompt_ms": 715.555,
+        "predicted_n": 16,
+        "predicted_ms": 306.206,
+        "cache_n": 1190
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.863,
+      "tokens": [
+        2106,
+        38
+      ],
+      "cached_input_tokens": 2034,
+      "llama_timings": {
+        "prompt_n": 72,
+        "prompt_ms": 102.817,
+        "predicted_n": 38,
+        "predicted_ms": 755.175,
+        "cache_n": 2034
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 10.814,
+      "tokens": [
+        2498,
+        500
+      ],
+      "cached_input_tokens": 2102,
+      "llama_timings": {
+        "prompt_n": 396,
+        "prompt_ms": 406.777,
+        "predicted_n": 500,
+        "predicted_ms": 10401.861,
+        "cache_n": 2102
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.369,
+      "tokens": [
+        3049,
+        40
+      ],
+      "cached_input_tokens": 2494,
+      "llama_timings": {
+        "prompt_n": 555,
+        "prompt_ms": 545.217,
+        "predicted_n": 40,
+        "predicted_ms": 817.678,
+        "cache_n": 2494
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 5.532,
+      "tokens": [
+        3315,
+        243
+      ],
+      "cached_input_tokens": 3045,
+      "llama_timings": {
+        "prompt_n": 270,
+        "prompt_ms": 315.913,
+        "predicted_n": 243,
+        "predicted_ms": 5208.862,
+        "cache_n": 3045
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.692,
+      "tokens": [
+        3638,
+        17
+      ],
+      "cached_input_tokens": 3311,
+      "llama_timings": {
+        "prompt_n": 327,
+        "prompt_ms": 340.856,
+        "predicted_n": 17,
+        "predicted_ms": 344.569,
+        "cache_n": 3311
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.051,
+      "tokens": [
+        4152,
+        67
+      ],
+      "cached_input_tokens": 3634,
+      "llama_timings": {
+        "prompt_n": 518,
+        "prompt_ms": 512.078,
+        "predicted_n": 67,
+        "predicted_ms": 1529.84,
+        "cache_n": 3634
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.436,
+      "tokens": [
+        4580,
+        180
+      ],
+      "cached_input_tokens": 4148,
+      "llama_timings": {
+        "prompt_n": 432,
+        "prompt_ms": 477.313,
+        "predicted_n": 180,
+        "predicted_ms": 3949.995,
+        "cache_n": 4148
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.699,
+      "tokens": [
+        4834,
+        17
+      ],
+      "cached_input_tokens": 4576,
+      "llama_timings": {
+        "prompt_n": 258,
+        "prompt_ms": 341.361,
+        "predicted_n": 17,
+        "predicted_ms": 348.535,
+        "cache_n": 4576
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.19,
+      "tokens": [
+        5357,
+        68
+      ],
+      "cached_input_tokens": 4830,
+      "llama_timings": {
+        "prompt_n": 527,
+        "prompt_ms": 576.646,
+        "predicted_n": 68,
+        "predicted_ms": 1601.023,
+        "cache_n": 4830
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.473,
+      "tokens": [
+        5780,
+        174
+      ],
+      "cached_input_tokens": 5353,
+      "llama_timings": {
+        "prompt_n": 427,
+        "prompt_ms": 508.946,
+        "predicted_n": 174,
+        "predicted_ms": 3953.272,
+        "cache_n": 5353
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.736,
+      "tokens": [
+        6037,
+        17
+      ],
+      "cached_input_tokens": 5776,
+      "llama_timings": {
+        "prompt_n": 261,
+        "prompt_ms": 362.71,
+        "predicted_n": 17,
+        "predicted_ms": 361.24,
+        "cache_n": 5776
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.495,
+      "tokens": [
+        6560,
+        76
+      ],
+      "cached_input_tokens": 6033,
+      "llama_timings": {
+        "prompt_n": 527,
+        "prompt_ms": 624.74,
+        "predicted_n": 76,
+        "predicted_ms": 1859.354,
+        "cache_n": 6033
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.554,
+      "tokens": [
+        7134,
+        37
+      ],
+      "cached_input_tokens": 6556,
+      "llama_timings": {
+        "prompt_n": 578,
+        "prompt_ms": 701.539,
+        "predicted_n": 37,
+        "predicted_ms": 841.42,
+        "cache_n": 6556
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.917,
+      "tokens": [
+        7535,
+        59
+      ],
+      "cached_input_tokens": 7130,
+      "llama_timings": {
+        "prompt_n": 405,
+        "prompt_ms": 536.272,
+        "predicted_n": 59,
+        "predicted_ms": 1369.348,
+        "cache_n": 7130
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 4.415,
+      "tokens": [
+        8092,
+        152
+      ],
+      "cached_input_tokens": 7531,
+      "llama_timings": {
+        "prompt_n": 561,
+        "prompt_ms": 720.18,
+        "predicted_n": 152,
+        "predicted_ms": 3683.689,
+        "cache_n": 7531
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.739,
+      "tokens": [
+        8324,
+        17
+      ],
+      "cached_input_tokens": 8088,
+      "llama_timings": {
+        "prompt_n": 236,
+        "prompt_ms": 317.48,
+        "predicted_n": 17,
+        "predicted_ms": 407.604,
+        "cache_n": 8088
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.642,
+      "tokens": [
+        8847,
+        76
+      ],
+      "cached_input_tokens": 8320,
+      "llama_timings": {
+        "prompt_n": 527,
+        "prompt_ms": 686.37,
+        "predicted_n": 76,
+        "predicted_ms": 1939.83,
+        "cache_n": 8320
+      }
+    }
+  ],
+  "observed_tokens": [
+    95070,
+    1888
+  ],
+  "complete_tokens": [
+    95070,
+    1888
+  ],
+  "role_activity": {
+    "root": {
+      "model_started": 19,
+      "model_completed": 19,
+      "started": true,
+      "status": "failed"
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1194,
+        "outputTokens": 94,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 2038,
+        "outputTokens": 16,
+        "cachedInputTokens": 1190
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 2106,
+        "outputTokens": 38,
+        "cachedInputTokens": 2034
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 2498,
+        "outputTokens": 500,
+        "cachedInputTokens": 2102
+      }
+    },
+    {
+      "sequence": 23,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 3049,
+        "outputTokens": 40,
+        "cachedInputTokens": 2494
+      }
+    },
+    {
+      "sequence": 27,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 3315,
+        "outputTokens": 243,
+        "cachedInputTokens": 3045
+      }
+    },
+    {
+      "sequence": 31,
+      "role": "root",
+      "step": 7,
+      "usage": {
+        "inputTokens": 3638,
+        "outputTokens": 17,
+        "cachedInputTokens": 3311
+      }
+    },
+    {
+      "sequence": 35,
+      "role": "root",
+      "step": 8,
+      "usage": {
+        "inputTokens": 4152,
+        "outputTokens": 67,
+        "cachedInputTokens": 3634
+      }
+    },
+    {
+      "sequence": 39,
+      "role": "root",
+      "step": 9,
+      "usage": {
+        "inputTokens": 4580,
+        "outputTokens": 180,
+        "cachedInputTokens": 4148
+      }
+    },
+    {
+      "sequence": 43,
+      "role": "root",
+      "step": 10,
+      "usage": {
+        "inputTokens": 4834,
+        "outputTokens": 17,
+        "cachedInputTokens": 4576
+      }
+    },
+    {
+      "sequence": 47,
+      "role": "root",
+      "step": 11,
+      "usage": {
+        "inputTokens": 5357,
+        "outputTokens": 68,
+        "cachedInputTokens": 4830
+      }
+    },
+    {
+      "sequence": 51,
+      "role": "root",
+      "step": 12,
+      "usage": {
+        "inputTokens": 5780,
+        "outputTokens": 174,
+        "cachedInputTokens": 5353
+      }
+    },
+    {
+      "sequence": 55,
+      "role": "root",
+      "step": 13,
+      "usage": {
+        "inputTokens": 6037,
+        "outputTokens": 17,
+        "cachedInputTokens": 5776
+      }
+    },
+    {
+      "sequence": 59,
+      "role": "root",
+      "step": 14,
+      "usage": {
+        "inputTokens": 6560,
+        "outputTokens": 76,
+        "cachedInputTokens": 6033
+      }
+    },
+    {
+      "sequence": 61,
+      "role": "root",
+      "step": 15,
+      "usage": {
+        "inputTokens": 7134,
+        "outputTokens": 37,
+        "cachedInputTokens": 6556
+      }
+    },
+    {
+      "sequence": 65,
+      "role": "root",
+      "step": 16,
+      "usage": {
+        "inputTokens": 7535,
+        "outputTokens": 59,
+        "cachedInputTokens": 7130
+      }
+    },
+    {
+      "sequence": 67,
+      "role": "root",
+      "step": 17,
+      "usage": {
+        "inputTokens": 8092,
+        "outputTokens": 152,
+        "cachedInputTokens": 7531
+      }
+    },
+    {
+      "sequence": 71,
+      "role": "root",
+      "step": 18,
+      "usage": {
+        "inputTokens": 8324,
+        "outputTokens": 17,
+        "cachedInputTokens": 8088
+      }
+    },
+    {
+      "sequence": 75,
+      "role": "root",
+      "step": 19,
+      "usage": {
+        "inputTokens": 8847,
+        "outputTokens": 76,
+        "cachedInputTokens": 8320
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 8,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 9,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "INSTRUCTIONS.md",
+      "nextOffset": 1000,
+      "revision": "68b3b242c7c23702f27a4bd6f636a86963feb31e7bb909219c543035b68f1fa3",
+      "characters": 1000
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": 1000,
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "characters": 1000
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building_test.py",
+      "nextOffset": 1000,
+      "revision": "074179d36fb946588411674c0441328c123c2107737ff419ff3aca8c230744b7",
+      "characters": 1000
+    },
+    {
+      "sequence": 21,
+      "role": "root",
+      "name": "file_edit",
+      "status": "rejected",
+      "error": "Whole-file replacement requires reading this entire revision. Continue file_read at offset 1000, or use file_patch for a local change if available."
+    },
+    {
+      "sequence": 25,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": null,
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "characters": 597
+    },
+    {
+      "sequence": 29,
+      "role": "root",
+      "name": "file_patch",
+      "status": "completed",
+      "path": "tree_building.py",
+      "revision": "3a744571897f7b29280dfef6c8cccfc203c8563942d79a784dd07a9a5688d310"
+    },
+    {
+      "sequence": 33,
+      "role": "root",
+      "name": "run_public_tests",
+      "status": "completed",
+      "passed": false,
+      "output_sha256": "3307362b19519698a27b06e5c55cbc2d09eeeb70cb92a23b96534582bc2d3c60",
+      "last_output_line": "SyntaxError: invalid syntax"
+    },
+    {
+      "sequence": 37,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": 1000,
+      "revision": "3a744571897f7b29280dfef6c8cccfc203c8563942d79a784dd07a9a5688d310",
+      "characters": 1000
+    },
+    {
+      "sequence": 41,
+      "role": "root",
+      "name": "file_patch",
+      "status": "completed",
+      "path": "tree_building.py",
+      "revision": "cdc05815ef2c03fea1f4556ed83209bd1544ed6b86682932d934b4fabb3dbc5f"
+    },
+    {
+      "sequence": 45,
+      "role": "root",
+      "name": "run_public_tests",
+      "status": "completed",
+      "passed": false,
+      "output_sha256": "74d15ba2989c849667afd5eebaefa4f93f6a591e30fa6d7d3de4dcd2b220fa87",
+      "last_output_line": "IndentationError: unindent does not match any outer indentation level"
+    },
+    {
+      "sequence": 49,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": 1000,
+      "revision": "cdc05815ef2c03fea1f4556ed83209bd1544ed6b86682932d934b4fabb3dbc5f",
+      "characters": 1000
+    },
+    {
+      "sequence": 53,
+      "role": "root",
+      "name": "file_patch",
+      "status": "completed",
+      "path": "tree_building.py",
+      "revision": "99f92e072998e68d36b4f7d01dfcd8a2607b58bda30e6097b8a7b4b7f99e0d86"
+    },
+    {
+      "sequence": 57,
+      "role": "root",
+      "name": "run_public_tests",
+      "status": "completed",
+      "passed": false,
+      "output_sha256": "74d15ba2989c849667afd5eebaefa4f93f6a591e30fa6d7d3de4dcd2b220fa87",
+      "last_output_line": "IndentationError: unindent does not match any outer indentation level"
+    },
+    {
+      "sequence": 63,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": 1000,
+      "revision": "99f92e072998e68d36b4f7d01dfcd8a2607b58bda30e6097b8a7b4b7f99e0d86",
+      "characters": 1000
+    },
+    {
+      "sequence": 69,
+      "role": "root",
+      "name": "file_patch",
+      "status": "completed",
+      "path": "tree_building.py",
+      "revision": "26c70d1623bcb7d80dbf6fc603a77b75442a24099cb0fd802ef64325e242021c"
+    },
+    {
+      "sequence": 73,
+      "role": "root",
+      "name": "run_public_tests",
+      "status": "completed",
+      "passed": false,
+      "output_sha256": "74d15ba2989c849667afd5eebaefa4f93f6a591e30fa6d7d3de4dcd2b220fa87",
+      "last_output_line": "IndentationError: unindent does not match any outer indentation level"
+    }
+  ]
+}

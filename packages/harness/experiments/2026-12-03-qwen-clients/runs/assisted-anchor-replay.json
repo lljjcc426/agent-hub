@@ -1,0 +1,35 @@
+{
+  "classification": "Retrospective assisted replay; no new model call. Original benchmark verdict stays unresolved.",
+  "instance": "pallets__flask-5014",
+  "base_commit": "7ee9ceb71e868944a46e1ff00b506772a53a4f1d",
+  "newText_sha256": "e5a201b32d5f7e86679e71b2c5c7fd8f4495eb5f54d7e38f81ef4b0b125c92f0",
+  "oldText_unique_source_matches": 0,
+  "replayOldText_unique_source_matches": 1,
+  "replay_only_edit": "Trim nonexistent trailing lines of the lookup anchor oldText; keep newText byte-for-byte",
+  "diagnostic_resolved": true,
+  "diagnostic_test_counts": {
+    "FAIL_TO_PASS": {
+      "success": 1,
+      "failure": 0
+    },
+    "PASS_TO_PASS": {
+      "success": 59,
+      "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+      "success": 0,
+      "failure": 0
+    },
+    "PASS_TO_FAIL": {
+      "success": 0,
+      "failure": 0
+    }
+  },
+  "original_trial": {
+    "verdict": "unresolved",
+    "candidate_patch_bytes": 0,
+    "model_steps": 32,
+    "successful_file_reads": 23,
+    "rejected_local_patches": 2
+  }
+}

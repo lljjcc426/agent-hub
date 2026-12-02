@@ -109,4 +109,6 @@ python3 -B score_swe.py --instance "$TRIAL_DIR/instances.json" --instance-id "$I
 
 Run the controls and scoring commands for each instance. `IMAGE_DIGEST` is the `sha256:…` component. In the public run the host restores original visible tests from the base image. In the final run the official grader applies its regression tests in an independent container. An empty submission is recorded as unresolved. Compare final file correctness and clean CLI completion separately. Each wall time covers a single attempt, and usage coverage indicates how many model requests returned token counts.
 
-The paired Qwen measurements, frozen revisions, public suites, image digests and failure traces are recorded in the [repair-feedback comparison](results/repair-feedback-qwen-20261203.md).
+The paired Qwen measurements, frozen revisions, public suites, image digests and failure traces are recorded in the [repair-feedback comparison](../experiments/2026-12-03-repair-feedback/README.md).
+
+The [four-client Qwen comparison](../experiments/2026-12-03-qwen-clients/README.md) includes the full HumanEval run and normalized HTTP receipts. Both datasets are listed in the [experiment index](../experiments/README.md).

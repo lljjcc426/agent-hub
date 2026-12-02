@@ -1,0 +1,283 @@
+{
+  "case": "pytest-dev__pytest-10081",
+  "arm": "before",
+  "metrics": {
+    "case": "pytest-dev__pytest-10081",
+    "arm": "before",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 7.356,
+    "input_tokens": 16714,
+    "output_tokens": 171,
+    "usage_calls": 7,
+    "model_calls": 7,
+    "timed_out": false,
+    "exit_code": 0,
+    "changed": false,
+    "tests_passed": null,
+    "tests_total": null,
+    "fail_to_pass_passed": 0,
+    "fail_to_pass_total": 1,
+    "pass_to_pass_passed": 63,
+    "pass_to_pass_total": 63,
+    "test_status_source": "official-tests-on-identical-base",
+    "public_pass": 0,
+    "public_fail": 0,
+    "patch_diagnostics": 0,
+    "child_tasks": 0,
+    "children_with_model_requests": 0,
+    "child_model_calls": 0
+  },
+  "prompt_sha256": "5d556c6c4f38e9e001ff4e9e2d7fbb69b8247ad2ebf9ff82d771e38dcee80b37",
+  "raw_receipt_sha256": "601ade046296cd4e5512d8d223bfca01e38906f1b01d6b266fa46d7d1665531a",
+  "artifact": {
+    "file": "candidate.patch",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "aider_tests": null,
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 2.295,
+      "tokens": [
+        1763,
+        25
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1763,
+        "prompt_ms": 1619.867,
+        "predicted_n": 25,
+        "predicted_ms": 669.704,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.495,
+      "tokens": [
+        1820,
+        16
+      ],
+      "cached_input_tokens": 1759,
+      "llama_timings": {
+        "prompt_n": 61,
+        "prompt_ms": 107.778,
+        "predicted_n": 16,
+        "predicted_ms": 380.58,
+        "cache_n": 1759
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.812,
+      "tokens": [
+        2105,
+        20
+      ],
+      "cached_input_tokens": 1816,
+      "llama_timings": {
+        "prompt_n": 289,
+        "prompt_ms": 325.981,
+        "predicted_n": 20,
+        "predicted_ms": 478.327,
+        "cache_n": 1816
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.219,
+      "tokens": [
+        2674,
+        23
+      ],
+      "cached_input_tokens": 2101,
+      "llama_timings": {
+        "prompt_n": 573,
+        "prompt_ms": 622.436,
+        "predicted_n": 23,
+        "predicted_ms": 585.429,
+        "cache_n": 2101
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.64,
+      "tokens": [
+        2729,
+        23
+      ],
+      "cached_input_tokens": 2670,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 116.072,
+        "predicted_n": 23,
+        "predicted_ms": 515.521,
+        "cache_n": 2670
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.638,
+      "tokens": [
+        2784,
+        23
+      ],
+      "cached_input_tokens": 2725,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 120.161,
+        "predicted_n": 23,
+        "predicted_ms": 508.732,
+        "cache_n": 2725
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.043,
+      "tokens": [
+        2839,
+        41
+      ],
+      "cached_input_tokens": 2780,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 116.294,
+        "predicted_n": 41,
+        "predicted_ms": 917.051,
+        "cache_n": 2780
+      }
+    }
+  ],
+  "observed_tokens": [
+    16714,
+    171
+  ],
+  "complete_tokens": [
+    16714,
+    171
+  ],
+  "role_activity": {
+    "root": {
+      "model_started": 7,
+      "model_completed": 7,
+      "started": true,
+      "status": "completed"
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1763,
+        "outputTokens": 25,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 1820,
+        "outputTokens": 16,
+        "cachedInputTokens": 1759
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 2105,
+        "outputTokens": 20,
+        "cachedInputTokens": 1816
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 2674,
+        "outputTokens": 23,
+        "cachedInputTokens": 2101
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 2729,
+        "outputTokens": 23,
+        "cachedInputTokens": 2670
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 2784,
+        "outputTokens": 23,
+        "cachedInputTokens": 2725
+      }
+    },
+    {
+      "sequence": 28,
+      "role": "root",
+      "step": 7,
+      "usage": {
+        "inputTokens": 2839,
+        "outputTokens": 41,
+        "cachedInputTokens": 2780
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 26,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    }
+  ]
+}

@@ -1,0 +1,274 @@
+{
+  "case": "tree-building",
+  "arm": "before",
+  "metrics": {
+    "case": "tree-building",
+    "arm": "before",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 11.074,
+    "input_tokens": 11829,
+    "output_tokens": 316,
+    "usage_calls": 6,
+    "model_calls": 6,
+    "timed_out": false,
+    "exit_code": 0,
+    "changed": false,
+    "tests_passed": 7,
+    "tests_total": 13,
+    "fail_to_pass_passed": null,
+    "fail_to_pass_total": null,
+    "pass_to_pass_passed": null,
+    "pass_to_pass_total": null,
+    "test_status_source": null,
+    "public_pass": 0,
+    "public_fail": 0,
+    "patch_diagnostics": 0,
+    "child_tasks": 0,
+    "children_with_model_requests": 0,
+    "child_model_calls": 0
+  },
+  "prompt_sha256": "d9400ad88f806520aa04775038e4d6c4572242b99a45ef6003ad6f1746865b70",
+  "raw_receipt_sha256": "cb69dcf7d62f31b080d40b38b06a019235ba8254533da94a8e17da68a853640d",
+  "artifact": {
+    "file": "tree_building.py",
+    "bytes": 1597,
+    "sha256": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285"
+  },
+  "aider_tests": {
+    "test_empty_list_input": true,
+    "test_one_node": true,
+    "test_three_nodes_in_order": true,
+    "test_three_nodes_in_reverse_order": true,
+    "test_more_than_two_children": true,
+    "test_binary_tree": true,
+    "test_unbalanced_tree": true,
+    "test_root_node_has_parent": false,
+    "test_no_root_node": false,
+    "test_non_continuous": false,
+    "test_cycle_directly": false,
+    "test_cycle_indirectly": false,
+    "test_higher_id_parent_of_lower_id": false
+  },
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 1.369,
+      "tokens": [
+        1067,
+        22
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1067,
+        "prompt_ms": 901.532,
+        "predicted_n": 22,
+        "predicted_ms": 463.901,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.445,
+      "tokens": [
+        1121,
+        16
+      ],
+      "cached_input_tokens": 1063,
+      "llama_timings": {
+        "prompt_n": 58,
+        "prompt_ms": 99.215,
+        "predicted_n": 16,
+        "predicted_ms": 342.119,
+        "cache_n": 1063
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.902,
+      "tokens": [
+        1189,
+        37
+      ],
+      "cached_input_tokens": 1117,
+      "llama_timings": {
+        "prompt_n": 72,
+        "prompt_ms": 101.61,
+        "predicted_n": 37,
+        "predicted_ms": 797.019,
+        "cache_n": 1117
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.265,
+      "tokens": [
+        1817,
+        37
+      ],
+      "cached_input_tokens": 1185,
+      "llama_timings": {
+        "prompt_n": 632,
+        "prompt_ms": 524.214,
+        "predicted_n": 37,
+        "predicted_ms": 736.449,
+        "cache_n": 1185
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.29,
+      "tokens": [
+        2345,
+        38
+      ],
+      "cached_input_tokens": 1813,
+      "llama_timings": {
+        "prompt_n": 532,
+        "prompt_ms": 517.403,
+        "predicted_n": 38,
+        "predicted_ms": 767.44,
+        "cache_n": 1813
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 5.616,
+      "tokens": [
+        4290,
+        166
+      ],
+      "cached_input_tokens": 2341,
+      "llama_timings": {
+        "prompt_n": 1949,
+        "prompt_ms": 1838.566,
+        "predicted_n": 166,
+        "predicted_ms": 3770.016,
+        "cache_n": 2341
+      }
+    }
+  ],
+  "observed_tokens": [
+    11829,
+    316
+  ],
+  "complete_tokens": [
+    11829,
+    316
+  ],
+  "role_activity": {
+    "root": {
+      "model_started": 6,
+      "model_completed": 6,
+      "started": true,
+      "status": "completed"
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1067,
+        "outputTokens": 22,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 1121,
+        "outputTokens": 16,
+        "cachedInputTokens": 1063
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 1189,
+        "outputTokens": 37,
+        "cachedInputTokens": 1117
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 1817,
+        "outputTokens": 37,
+        "cachedInputTokens": 1185
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 2345,
+        "outputTokens": 38,
+        "cachedInputTokens": 1813
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 4290,
+        "outputTokens": 166,
+        "cachedInputTokens": 2341
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "INSTRUCTIONS.md",
+      "nextOffset": null,
+      "revision": "68b3b242c7c23702f27a4bd6f636a86963feb31e7bb909219c543035b68f1fa3",
+      "characters": 1958
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": null,
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "characters": 1597
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building_test.py",
+      "nextOffset": null,
+      "revision": "074179d36fb946588411674c0441328c123c2107737ff419ff3aca8c230744b7",
+      "characters": 6545
+    }
+  ]
+}

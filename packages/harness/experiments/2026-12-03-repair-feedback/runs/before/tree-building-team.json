@@ -1,0 +1,469 @@
+{
+  "case": "tree-building-team",
+  "arm": "before",
+  "metrics": {
+    "case": "tree-building-team",
+    "arm": "before",
+    "resolved": false,
+    "strict_pass": false,
+    "wall_seconds": 30.74,
+    "input_tokens": 20057,
+    "output_tokens": 1323,
+    "usage_calls": 11,
+    "model_calls": 11,
+    "timed_out": false,
+    "exit_code": 0,
+    "changed": false,
+    "tests_passed": 7,
+    "tests_total": 13,
+    "fail_to_pass_passed": null,
+    "fail_to_pass_total": null,
+    "pass_to_pass_passed": null,
+    "pass_to_pass_total": null,
+    "test_status_source": null,
+    "public_pass": 0,
+    "public_fail": 0,
+    "patch_diagnostics": 0,
+    "child_tasks": 2,
+    "children_with_model_requests": 2,
+    "child_model_calls": 4
+  },
+  "prompt_sha256": "1b22f7f78766c6e73cc3760352d9779f01171f8fa350b1e14f45dd84a4b3fc24",
+  "raw_receipt_sha256": "d50c2cbadde5fe08b6e1bb01af1bc7a9bf3772c5aef2bbaa5a6109573d9204d4",
+  "artifact": {
+    "file": "tree_building.py",
+    "bytes": 1597,
+    "sha256": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285"
+  },
+  "aider_tests": {
+    "test_empty_list_input": true,
+    "test_one_node": true,
+    "test_three_nodes_in_order": true,
+    "test_three_nodes_in_reverse_order": true,
+    "test_more_than_two_children": true,
+    "test_binary_tree": true,
+    "test_unbalanced_tree": true,
+    "test_root_node_has_parent": false,
+    "test_no_root_node": false,
+    "test_non_continuous": false,
+    "test_cycle_directly": false,
+    "test_cycle_indirectly": false,
+    "test_higher_id_parent_of_lower_id": false
+  },
+  "requests": [
+    {
+      "http_status": 200,
+      "elapsed_s": 1.654,
+      "tokens": [
+        1457,
+        23
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 1457,
+        "prompt_ms": 1153.212,
+        "predicted_n": 23,
+        "predicted_ms": 494.302,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.429,
+      "tokens": [
+        1512,
+        16
+      ],
+      "cached_input_tokens": 1453,
+      "llama_timings": {
+        "prompt_n": 59,
+        "prompt_ms": 95.979,
+        "predicted_n": 16,
+        "predicted_ms": 327.727,
+        "cache_n": 1453
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 0.894,
+      "tokens": [
+        1580,
+        37
+      ],
+      "cached_input_tokens": 1508,
+      "llama_timings": {
+        "prompt_n": 72,
+        "prompt_ms": 100.512,
+        "predicted_n": 37,
+        "predicted_ms": 788.262,
+        "cache_n": 1508
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.212,
+      "tokens": [
+        1998,
+        37
+      ],
+      "cached_input_tokens": 1576,
+      "llama_timings": {
+        "prompt_n": 422,
+        "prompt_ms": 407.972,
+        "predicted_n": 37,
+        "predicted_ms": 798.036,
+        "cache_n": 1576
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.283,
+      "tokens": [
+        2388,
+        38
+      ],
+      "cached_input_tokens": 1994,
+      "llama_timings": {
+        "prompt_n": 394,
+        "prompt_ms": 413.809,
+        "predicted_n": 38,
+        "predicted_ms": 861.199,
+        "cache_n": 1994
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.291,
+      "tokens": [
+        2780,
+        85
+      ],
+      "cached_input_tokens": 2384,
+      "llama_timings": {
+        "prompt_n": 396,
+        "prompt_ms": 422.839,
+        "predicted_n": 85,
+        "predicted_ms": 1860.67,
+        "cache_n": 2384
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 1.551,
+      "tokens": [
+        464,
+        37
+      ],
+      "cached_input_tokens": 0,
+      "llama_timings": {
+        "prompt_n": 464,
+        "prompt_ms": 370.704,
+        "predicted_n": 37,
+        "predicted_ms": 1177.76,
+        "cache_n": 0
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 2.944,
+      "tokens": [
+        467,
+        75
+      ],
+      "cached_input_tokens": 6,
+      "llama_timings": {
+        "prompt_n": 461,
+        "prompt_ms": 389.019,
+        "predicted_n": 75,
+        "predicted_ms": 2182.259,
+        "cache_n": 6
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 11.975,
+      "tokens": [
+        992,
+        385
+      ],
+      "cached_input_tokens": 460,
+      "llama_timings": {
+        "prompt_n": 532,
+        "prompt_ms": 502.98,
+        "predicted_n": 385,
+        "predicted_ms": 11456.404,
+        "cache_n": 460
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 9.479,
+      "tokens": [
+        3032,
+        292
+      ],
+      "cached_input_tokens": 463,
+      "llama_timings": {
+        "prompt_n": 2569,
+        "prompt_ms": 2193.714,
+        "predicted_n": 292,
+        "predicted_ms": 7277.059,
+        "cache_n": 463
+      }
+    },
+    {
+      "http_status": 200,
+      "elapsed_s": 9.25,
+      "tokens": [
+        3387,
+        298
+      ],
+      "cached_input_tokens": 6,
+      "llama_timings": {
+        "prompt_n": 3381,
+        "prompt_ms": 2780.147,
+        "predicted_n": 298,
+        "predicted_ms": 6461.315,
+        "cache_n": 6
+      }
+    }
+  ],
+  "observed_tokens": [
+    20057,
+    1323
+  ],
+  "complete_tokens": [
+    20057,
+    1323
+  ],
+  "role_activity": {
+    "root": {
+      "model_started": 7,
+      "model_completed": 7,
+      "started": true,
+      "status": "completed"
+    },
+    "assistant-1": {
+      "model_started": 2,
+      "model_completed": 2,
+      "started": true,
+      "status": "completed"
+    },
+    "assistant-2": {
+      "model_started": 2,
+      "model_completed": 2,
+      "started": true,
+      "status": "completed"
+    }
+  },
+  "model_steps": [
+    {
+      "sequence": 4,
+      "role": "root",
+      "step": 1,
+      "usage": {
+        "inputTokens": 1457,
+        "outputTokens": 23,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 8,
+      "role": "root",
+      "step": 2,
+      "usage": {
+        "inputTokens": 1512,
+        "outputTokens": 16,
+        "cachedInputTokens": 1453
+      }
+    },
+    {
+      "sequence": 12,
+      "role": "root",
+      "step": 3,
+      "usage": {
+        "inputTokens": 1580,
+        "outputTokens": 37,
+        "cachedInputTokens": 1508
+      }
+    },
+    {
+      "sequence": 16,
+      "role": "root",
+      "step": 4,
+      "usage": {
+        "inputTokens": 1998,
+        "outputTokens": 37,
+        "cachedInputTokens": 1576
+      }
+    },
+    {
+      "sequence": 20,
+      "role": "root",
+      "step": 5,
+      "usage": {
+        "inputTokens": 2388,
+        "outputTokens": 38,
+        "cachedInputTokens": 1994
+      }
+    },
+    {
+      "sequence": 24,
+      "role": "root",
+      "step": 6,
+      "usage": {
+        "inputTokens": 2780,
+        "outputTokens": 85,
+        "cachedInputTokens": 2384
+      }
+    },
+    {
+      "sequence": 30,
+      "role": "assistant-1",
+      "step": 7,
+      "usage": {
+        "inputTokens": 464,
+        "outputTokens": 37,
+        "cachedInputTokens": 0
+      }
+    },
+    {
+      "sequence": 34,
+      "role": "assistant-2",
+      "step": 8,
+      "usage": {
+        "inputTokens": 467,
+        "outputTokens": 75,
+        "cachedInputTokens": 6
+      }
+    },
+    {
+      "sequence": 40,
+      "role": "assistant-2",
+      "step": 10,
+      "usage": {
+        "inputTokens": 3032,
+        "outputTokens": 292,
+        "cachedInputTokens": 463
+      }
+    },
+    {
+      "sequence": 42,
+      "role": "assistant-1",
+      "step": 9,
+      "usage": {
+        "inputTokens": 992,
+        "outputTokens": 385,
+        "cachedInputTokens": 460
+      }
+    },
+    {
+      "sequence": 46,
+      "role": "root",
+      "step": 11,
+      "usage": {
+        "inputTokens": 3387,
+        "outputTokens": 298,
+        "cachedInputTokens": 6
+      }
+    }
+  ],
+  "tools": [
+    {
+      "sequence": 6,
+      "role": "root",
+      "name": "file_list",
+      "status": "failed",
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "sequence": 10,
+      "role": "root",
+      "name": "file_list",
+      "status": "completed"
+    },
+    {
+      "sequence": 14,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "INSTRUCTIONS.md",
+      "nextOffset": 1000,
+      "revision": "68b3b242c7c23702f27a4bd6f636a86963feb31e7bb909219c543035b68f1fa3",
+      "characters": 1000
+    },
+    {
+      "sequence": 18,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": 1000,
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "characters": 1000
+    },
+    {
+      "sequence": 22,
+      "role": "root",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building_test.py",
+      "nextOffset": 1000,
+      "revision": "074179d36fb946588411674c0441328c123c2107737ff419ff3aca8c230744b7",
+      "characters": 1000
+    },
+    {
+      "sequence": 32,
+      "role": "assistant-1",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building.py",
+      "nextOffset": null,
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "characters": 1597
+    },
+    {
+      "sequence": 37,
+      "role": "assistant-2",
+      "name": "file_read",
+      "status": "completed",
+      "path": "INSTRUCTIONS.md",
+      "nextOffset": null,
+      "revision": "68b3b242c7c23702f27a4bd6f636a86963feb31e7bb909219c543035b68f1fa3",
+      "characters": 1958
+    },
+    {
+      "sequence": 38,
+      "role": "assistant-2",
+      "name": "file_read",
+      "status": "completed",
+      "path": "tree_building_test.py",
+      "nextOffset": null,
+      "revision": "074179d36fb946588411674c0441328c123c2107737ff419ff3aca8c230744b7",
+      "characters": 6545
+    },
+    {
+      "sequence": 44,
+      "role": "root",
+      "name": "delegate",
+      "status": "completed"
+    }
+  ],
+  "delegation_requests": [
+    [
+      {
+        "role": null,
+        "files": [
+          "tree_building.py"
+        ]
+      },
+      {
+        "role": null,
+        "files": [
+          "INSTRUCTIONS.md",
+          "tree_building_test.py"
+        ]
+      }
+    ]
+  ]
+}

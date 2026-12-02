@@ -7,6 +7,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/roppo/browser-runtime
 RUN node node_modules/playwright-core/cli.js install --no-progress ffmpeg
 COPY tsconfig.json ./
 COPY src ./src
+COPY packages/harness/src ./packages/harness/src
 COPY web ./web
 COPY plugins ./plugins
 RUN npm run build:chat \
@@ -25,6 +26,7 @@ WORKDIR /opt/roppo
 COPY --from=build /opt/roppo/package*.json ./
 COPY --from=build /opt/roppo/node_modules ./node_modules
 COPY --from=build /opt/roppo/src ./src
+COPY --from=build /opt/roppo/packages/harness/src ./packages/harness/src
 COPY --from=build /opt/roppo/plugins ./plugins
 COPY --from=build /opt/roppo/dist ./dist
 COPY --from=build /opt/roppo/browser-runtime ./browser-runtime

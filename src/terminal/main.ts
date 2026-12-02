@@ -24,6 +24,7 @@ const help = () =>
   roppo -p "prompt"               Print the result of one request
   git diff | roppo -p "Review"    Send piped text with an instruction
   roppo login | logout | init     Connect an account or start local setup
+  roppo harness --help            Run the standalone local Harness
 
   --json                         Return a single JSON result in print mode
   --file PATH                    Attach a file (repeatable)
@@ -46,6 +47,7 @@ const help = () =>
   roppo -r [会话 ID]           选择一个已有项目会话
   roppo -p "消息"              运行一次并输出回复，可接收管道输入
   roppo login | logout | init  登录、退出账号或初始化本机实例
+  roppo harness --help         使用独立的本地 Harness
   roppo lang zh | en           保存界面语言
 
   --lang zh | en               仅切换此次运行的界面语言
@@ -466,6 +468,10 @@ async function interactive(client: TerminalClient, c: Conversation, o: Options) 
   return 0
 }
 export async function main(args: string[]): Promise<number> {
+  if (args[0] === 'harness') {
+    const cli = await import('../../packages/harness/src/cli/main.ts')
+    return cli.main(args.slice(1))
+  }
   let json = args.includes('--json')
   try {
     configureLanguage()

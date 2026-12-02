@@ -1,4 +1,5 @@
 import {toolParallelism} from './execution-limits.ts'
+import {ToolDispatch as HarnessDispatch} from '../packages/harness/src/tools/dispatch.ts'
 import type {ToolResult} from './chat-permissions.ts'
 
 export class ToolResourceUnavailable extends Error {}
@@ -30,41 +31,6 @@ export function isReadOnlyOperation(name:string,args?:unknown){
     'action' in args&&args.action==='snapshot')
 }
 
-/** FIFO admission with a barrier for exclusive calls. */
-export class ToolDispatch {
-  private active = 0
-  private exclusive = false
-  private readonly waiting: { shared: boolean; start: () => void; reject:(reason:unknown)=>void }[] = []
-  private readonly abortQueued=()=>{
-    for(const entry of this.waiting.splice(0))entry.reject(this.signal?.reason)
-  }
-  constructor(private readonly signal?:AbortSignal,private readonly concurrency=toolParallelism){}
-
-  run<T>(shared: boolean, work: () => T | Promise<T>): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      this.signal?.throwIfAborted()
-      this.waiting.push({shared,reject,start: async () => {
-        await Promise.resolve()
-        try{this.signal?.throwIfAborted();resolve(await work())}catch(error){reject(error)}finally{
-          this.active--
-          this.exclusive = false
-          this.admit()
-        }
-      }})
-      this.signal?.addEventListener('abort',this.abortQueued,{once:true})
-      this.admit()
-    })
-  }
-
-  private admit() {
-    while (!this.exclusive && this.active < this.concurrency) {
-      const next = this.waiting[0]
-      if (!next || !next.shared && this.active > 0) break
-      this.waiting.shift()
-      this.active++
-      this.exclusive = !next.shared
-      next.start()
-    }
-    if(!this.waiting.length)this.signal?.removeEventListener('abort',this.abortQueued)
-  }
+export class ToolDispatch extends HarnessDispatch {
+  constructor(signal?: AbortSignal, concurrency = toolParallelism) { super(signal, concurrency) }
 }

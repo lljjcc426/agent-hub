@@ -14,8 +14,10 @@ import { terminalCredentialFiles } from '../src/terminal/profile.ts'
 import { projectRoot } from '../src/terminal/project.ts'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { TerminalPairing } from '../src/terminal/pairing.ts'
@@ -51,6 +53,33 @@ it('validates local origins, escapes terminal controls and parses project option
   })
   expect(() => parseArgs(['-r', 'id', '-c'])).toThrow()
 })
+it('runs the standalone harness through the public source-loaded roppo executable', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'roppo-terminal-harness-'))
+  const bin = fileURLToPath(new URL('../bin/roppo.mjs', import.meta.url))
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ choices: [
+      { finish_reason: 'stop', message: { role: 'assistant', content: 'source loader ready' } }
+    ] }))
+  })
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('Expected a loopback port')
+    const env = { ...process.env, HARNESS_MODEL: 'fixture', HARNESS_API_KEY: 'fixture',
+      HARNESS_BASE_URL: 'http://127.0.0.1:' + address.port + '/v1' }
+    const cli = (command: string, value: string) => promisify(execFile)(process.execPath,
+      [bin, 'harness', command, '--db', join(root, 'runs.sqlite'), value], { cwd: root, env, timeout: 10_000 })
+    const run = JSON.parse((await cli('run', 'Verify standalone command')).stdout)
+    expect(run).toMatchObject({ status: 'completed', output: 'source loader ready' })
+    expect(JSON.parse((await cli('status', run.runId)).stdout)).toEqual(run)
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 20_000)
+
 it('includes each saved terminal credential in the host private files', () => {
   const saved = process.env.ROPPO_CLI_HOME,
     home = mkdtempSync(join(tmpdir(), 'roppo-cli-profile-'))

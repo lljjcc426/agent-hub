@@ -6,6 +6,16 @@
 !start.sh
 !src/
 !src/**
+!packages/
+!packages/harness/
+!packages/harness/src/
+!packages/harness/src/**
+!packages/harness/package.json
+!packages/harness/tsconfig.json
+!packages/harness/test/
+!packages/harness/test/**
+!bin/
+!bin/roppo.mjs
 !web/
 !web/**
 !tests/

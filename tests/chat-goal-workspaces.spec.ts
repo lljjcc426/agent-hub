@@ -440,9 +440,9 @@ it('serializes writers sharing the goal workspace and forks independent Git edit
    writeFileSync(join(r.cwd,'source.txt'),'first writer')
    await blocked
   }else if(node.id==='second'){
-   expect(readFileSync(join(r.cwd,'source.txt'),'utf8')).toBe('first writer')
+   expect((await tool<{text:string}>(r,'direct_read',{path:'source.txt'})).text).toBe('first writer')
   }else{
-   expect(readFileSync(join(r.cwd,'source.txt'),'utf8')).toBe('original')
+   expect((await tool<{text:string}>(r,'direct_read',{path:'source.txt'})).text).toBe('original')
    writeFileSync(join(r.cwd,'source.txt'),'different worktree')
   }
   return ready()

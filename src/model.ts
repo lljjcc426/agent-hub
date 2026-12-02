@@ -47,6 +47,8 @@ export interface ModelRequest {
   archiveOnComplete?:boolean
   tools?:ToolSpec[]
   onTool?:(name:string,args:unknown,callId:string)=>Promise<{contentItems:ToolContent[];success:boolean}>
+  /** Persist a replay barrier before dispatching an operation with possible side effects. */
+  beforeToolEffect?:(name:string)=>void
   /** Host classification for calls whose failure cannot leave an unknown write. */
   isReadOnlyTool?:(name:string,args?:unknown)=>boolean
   workerMcp?:{command:string;args:string[]}

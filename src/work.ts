@@ -245,6 +245,11 @@ export class WorkManager {
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
+ async inspectJob(owner:WorkOwner,input:z.infer<typeof jobInput>){
+  if(input.action==='read')return this.read(owner,input.id,input.offset,input.limit)
+  const view=input.action==='wait'?await this.wait(owner,input.id,input.yieldMs):await this.stop(owner,input.id)
+  return input.offset===0&&input.limit===resourcePage.defaultCharacters?view:this.read(owner,input.id,input.offset,input.limit)
+ }
  // Terminal shell receipts already know their character length. Read a bounded UTF-8 suffix
  // instead of scanning a large completed log from the start a second time.
  outputTail(owner:WorkOwner,id:string,characters:number){

@@ -1,3 +1,4 @@
+import {heldDirectLabel} from '../chat-status.ts'
 import { ui } from './language.ts'
 import { basename } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -299,6 +300,10 @@ export class TerminalLayout {
   }
   workStatus(view: Snapshot) {
     const state = view.run?.state
+    if (state === 'blocked' && view.conversation.executionMode === 'direct') {
+      const held = heldDirectLabel(view.run?.recovery, ui)
+      if (held) return held
+    }
     if (state === 'cancel_requested') return runLabels()[state]!
     const tasks = view.tasks.filter((t) => t.state === 'running' || t.state === 'queued')
     const calls = view.calls.filter(

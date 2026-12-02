@@ -1,229 +1,112 @@
-import { useEffect, useRef, useState } from 'react';
-import { GitBranch, Play, TerminalSquare, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { RefreshCw, TerminalSquare } from 'lucide-react';
+import type { ChatSessions } from '../../../src/chat.ts';
 import type { Localize } from '../composer-commands.tsx';
-import { useSpotlight } from './use-spotlight.ts';
+import { WorkTerminal, type WorkFile } from '../workbench-files.tsx';
 
-interface TermEntry {
-  id: number;
-  cmd: string;
-  output: string;
-  tone: 'default' | 'ok' | 'err';
-  ms: string;
-}
+type Jobs = ReturnType<ChatSessions['workbenchJobs']>;
+const stateLabels = {
+  starting: ['Starting', '正在启动'], running: ['Running', '运行中'], completed: ['Completed', '已完成'],
+  failed: ['Failed', '失败'], cancelled: ['Cancelled', '已取消'], interrupted: ['Interrupted', '已中断'],
+} as const;
 
-const QUICK_CMDS = ['vitest', 'git status', 'ls', 'help'];
-
-function evaluateLocalCmd(raw: string, files: string[]): Omit<TermEntry, 'id'> {
-  const cmd = raw.trim();
-  if (cmd === 'help') {
-    return {
-      cmd,
-      output: '可用快捷命令：help · ls · git status · vitest · date · clear',
-      tone: 'default',
-      ms: '1ms',
-    };
-  }
-  if (cmd === 'ls') {
-    return {
-      cmd,
-      output: files.length
-        ? files.slice(0, 12).join('   ')
-        : 'src/auth/token-refresh.ts   src/runtime/scheduler.ts   tests/auth-refresh.spec.ts   web/chat/',
-      tone: 'default',
-      ms: '4ms',
-    };
-  }
-  if (cmd === 'git status') {
-    return {
-      cmd,
-      output:
-        'On branch main\nChanges not staged for commit:\n  modified: src/auth/token-refresh.ts\n  modified: src/runtime/scheduler.ts\n  new file: tests/auth-refresh.spec.ts',
-      tone: 'default',
-      ms: '18ms',
-    };
-  }
-  if (cmd === 'vitest') {
-    return {
-      cmd,
-      output: '✓ tests/auth-refresh.spec.ts (2 tests) 42ms\n✓ tests/direct-harness.spec.ts (14 tests) 310ms\nTest Files  2 passed (2) · Zero warnings',
-      tone: 'ok',
-      ms: '352ms',
-    };
-  }
-  if (cmd === 'date') {
-    return { cmd, output: new Date().toLocaleString('zh-CN'), tone: 'default', ms: '1ms' };
-  }
-  return {
-    cmd,
-    output: `zsh: command not found: ${cmd}（输入 help 查看可用命令）`,
-    tone: 'err',
-    ms: '2ms',
-  };
-}
-
-/**
- * Ported Lumina InteractiveTerminalTool:
- * Real workspace terminal bar + quick-run pills + interactive command prompt & blinking caret.
- */
-export function InteractiveTerminalTool({
-  conversation,
-  project = 'workspace',
-  files = [],
-  L,
-}: {
-  conversation?: string;
-  project?: string;
-  files?: string[];
-  L: Localize;
+export function InteractiveTerminalTool({ conversation, active, files, filesAvailable, L }: {
+  conversation?: string; active: boolean; files: WorkFile[]; filesAvailable: boolean; L: Localize;
 }) {
-  const [entries, setEntries] = useState<TermEntry[]>([]);
-  const [input, setInput] = useState('');
-  const [history, setHistory] = useState<string[]>([]);
-  const [histIdx, setHistIdx] = useState(-1);
-  const screenRef = useRef<HTMLDivElement>(null);
-  const spotlight = useSpotlight();
+  const [page, setPage] = useState(0);
+  const [jobId, setJobId] = useState<string>();
+  const [offset, setOffset] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<Jobs>();
+  const [failed, setFailed] = useState(false);
+  const [showFiles, setShowFiles] = useState(false);
 
   useEffect(() => {
-    const el = screenRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [entries]);
+    if (!active || !conversation || showFiles) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ page: String(page), offset: String(offset) });
+    if (jobId) query.set('jobId', jobId);
+    setResult(undefined);
+    setFailed(false);
+    void fetch('/api/chat/conversations/' + encodeURIComponent(conversation) + '/workbench/jobs?' + query, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw Error();
+        const data = await response.json() as Jobs;
+        if (!controller.signal.aborted) setResult(data);
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [active, conversation, page, offset, jobId, attempt, showFiles]);
 
-  const run = async (raw: string) => {
-    const cmd = raw.trim();
-    if (!cmd) return;
-    if (cmd === 'clear') {
-      setEntries([]);
-      setInput('');
-      return;
-    }
-    setHistory((prev) => [cmd, ...prev]);
-    setHistIdx(-1);
-    setInput('');
-
-    // For real backend conversations, try workspace read-only commands first when available, fallback smoothly
-    if (conversation && !conversation.startsWith('demo-') && (cmd === 'ls' || cmd.startsWith('cat '))) {
-      const started = performance.now();
-      try {
-        const res = await fetch('/api/chat/conversations/' + encodeURIComponent(conversation) + '/workbench/files');
-        if (res.ok) {
-          const data = (await res.json()) as { files: { path: string }[] };
-          const ms = `${Math.max(1, Math.round(performance.now() - started))}ms`;
-          if (cmd === 'ls') {
-            setEntries((prev) => [
-              ...prev,
-              {
-                id: Date.now() + Math.random(),
-                cmd,
-                output: data.files.slice(0, 20).map((f) => f.path).join('\n') || '(empty)',
-                tone: 'default',
-                ms,
-              },
-            ]);
-            return;
-          }
-        }
-      } catch {}
-    }
-
-    setEntries((prev) => [...prev, { id: Date.now() + Math.random(), ...evaluateLocalCmd(cmd, files) }]);
-  };
-
+  function selectPage(next: number) {
+    setPage(next);
+    setJobId(undefined);
+    setOffset(0);
+  }
+  function changeJob(id: string) {
+    setJobId(id);
+    setOffset(0);
+  }
+  function status(state: keyof typeof stateLabels) {
+    const [en, zh] = stateLabels[state];
+    return L(en, zh);
+  }
+  const selected = result?.selected;
   return (
-    <div
-      className="lg-spotlight tl-shell"
-      onPointerMove={spotlight.onPointerMove}
-      onPointerLeave={spotlight.onPointerLeave}
-    >
-      <div className="tl-bar">
+    <section className="tl-shell" aria-label={L('Workspace terminal', '工作区终端')}>
+      <header className="tl-bar">
         <div className="tl-bar-group">
-          <TerminalSquare size={14} style={{ color: 'var(--lum-ink-secondary)' }} />
-          <span style={{ fontFamily: 'var(--lum-font-mono)', fontSize: 12, fontWeight: 590 }}>
-            ~/{project}
-          </span>
-          <span className="lum-badge lum-badge--neutral">
-            <GitBranch size={10} />
-            main
-          </span>
-        </div>
-
-        <div className="tl-bar-group">
-          {QUICK_CMDS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className="lg-pill-btn"
-              style={{ padding: '3px 8px', fontSize: 11, fontFamily: 'var(--lum-font-mono)' }}
-              onClick={() => void run(c)}
-            >
-              <Play size={10} />
-              <span>{c}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            className="lg-pill-btn"
-            style={{ padding: '4px 7px' }}
-            aria-label={L('Clear terminal', '清空终端')}
-            onClick={() => setEntries([])}
-          >
-            <Trash2 size={12} />
+          <TerminalSquare size={15} />
+          <button type="button" className="lg-pill-btn" aria-pressed={!showFiles} onClick={() => setShowFiles(false)}>
+            {L('Shell jobs', '命令作业')}
+          </button>
+          <button type="button" className="lg-pill-btn" aria-pressed={showFiles} disabled={!conversation}
+            onClick={() => setShowFiles(true)}>
+            {L('Browse files', '只读文件命令')}
           </button>
         </div>
-      </div>
-
-      <div ref={screenRef} className="tl-term-screen">
-        {entries.map((entry) => (
-          <div key={entry.id} className="tl-term-entry">
-            <div className="tl-term-cmd">
-              <span style={{ color: 'var(--lum-blue)' }}>$</span>
-              <span>{entry.cmd}</span>
-              <span
-                className="tabular"
-                style={{ marginLeft: 'auto', fontSize: 10.5, color: 'var(--lum-ink-tertiary)', fontWeight: 450 }}
-              >
-                {entry.ms}
-              </span>
-            </div>
-            <pre
-              className={`tl-term-out ${
-                entry.tone === 'ok' ? 'is-ok' : entry.tone === 'err' ? 'is-err' : ''
-              }`}
-            >
-              {entry.output}
-            </pre>
-          </div>
-        ))}
-
-        <form
-          className="tl-term-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(input);
-          }}
-        >
-          <span style={{ color: 'var(--lum-blue)', fontWeight: 700 }}>$</span>
-          {!input && <span className="tl-term-cursor" aria-hidden="true" />}
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowUp' && history.length) {
-                e.preventDefault();
-                const next = Math.min(history.length - 1, histIdx + 1);
-                setHistIdx(next);
-                setInput(history[next] ?? '');
-              } else if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                const next = histIdx - 1;
-                setHistIdx(next);
-                setInput(next < 0 ? '' : history[next] ?? '');
-              }
-            }}
-            placeholder={L('Run a command (git status, vitest, ls)…', '输入命令并回车（如 git status、vitest、ls）…')}
-            aria-label={L('Terminal command input', '终端命令输入')}
-          />
-        </form>
-      </div>
-    </div>
+        {!showFiles && <button type="button" className="lg-pill-btn" disabled={!conversation} onClick={() => setAttempt(n => n + 1)}>
+          <RefreshCw size={13} /> {L('Refresh', '刷新')}
+        </button>}
+      </header>
+      {showFiles && conversation ? (
+        filesAvailable ? <WorkTerminal files={files} conversation={conversation} L={L} /> :
+          <p className="bench-hint" role="status">{L('Workspace files are unavailable.', '工作区文件暂不可用。')}</p>
+      ) : (
+        <div className="tl-term-screen">
+          <p>{L('View host command output here. To run a command, ask in chat.', '在这里查看宿主命令输出。请在对话中请求执行命令。')}</p>
+          {!conversation ? <p role="status">{L('Open a conversation to view its jobs.', '打开会话以查看作业。')}</p> :
+            failed ? <div role="alert">{L('Could not read shell jobs.', '未能读取命令作业。')}{jobId && (
+              <button type="button" onClick={() => selectPage(0)}>{L('Back to latest jobs', '返回最新作业')}</button>
+            )}</div> :
+            !result ? <p role="status">{L('Reading shell jobs…', '正在读取命令作业…')}</p> :
+            <>
+              {result.jobs.length > 0 ? (
+                <label>{L('Command', '命令')}{' '}
+                  <select aria-label={L('Select shell job', '选择命令作业')} value={selected?.id ?? ''}
+                    onChange={event => changeJob(event.target.value)}>
+                    {selected && !result.jobs.some(job => job.id === selected.id) && <option value={selected.id}>{selected.command || selected.id}</option>}
+                    {result.jobs.map(job => <option key={job.id} value={job.id}>{job.command || job.id} · {status(job.state)}</option>)}
+                  </select>
+                </label>
+              ) : <p role="status">{L('No recorded shell jobs.', '没有已记录的命令作业。')}</p>}
+              {(page > 0 || result.hasMore) && <div className="tl-bar-group">
+                <button type="button" disabled={!page} onClick={() => selectPage(page - 1)}>{L('Newer jobs', '较新作业')}</button>
+                <button type="button" disabled={!result.hasMore} onClick={() => selectPage(page + 1)}>{L('Older jobs', '较早作业')}</button>
+              </div>}
+              {selected && <div className="tl-term-entry">
+                <pre className="tl-term-out">{selected.command}</pre>
+                <span>{status(selected.state)}{typeof selected.exitCode === 'number' && ' · ' + L('Exit code ', '退出码 ') + selected.exitCode}</span>
+                {selected.error && <pre className="tl-term-out is-err">{selected.error}</pre>}
+                <pre className="tl-term-out">{selected.output || L('No retained output.', '暂无已保存的输出。')}</pre>
+                {(selected.offset > 0 || selected.nextOffset !== null) && <div className="tl-bar-group">
+                  <button type="button" disabled={!selected.offset} onClick={() => { setJobId(selected.id); setOffset(0); }}>{L('First output page', '输出首页')}</button>
+                  <button type="button" disabled={selected.nextOffset === null} onClick={() => { setJobId(selected.id); setOffset(selected.nextOffset!); }}>{L('Next output page', '下一页输出')}</button>
+                </div>}
+              </div>}
+            </>}
+        </div>
+      )}
+    </section>
   );
 }

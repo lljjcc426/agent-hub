@@ -1,32 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronRight, GitBranch, Inbox, RefreshCw } from 'lucide-react';
 import type { ChatCommitHistory } from '../../../src/chat-commit-trail.ts';
 import type { ChatSessions } from '../../../src/chat.ts';
 import type { GetCommitHistory } from '../commit-trail-panel.tsx';
 import type { Localize } from '../composer-commands.tsx';
-import { AgentCheckpoints, type CheckpointNode } from './AgentCheckpoints.tsx';
+import { AgentCheckpoints } from './AgentCheckpoints.tsx';
 import { useSpotlight } from './use-spotlight.ts';
 
 type PendingCard = ReturnType<ChatSessions['view']>['pendingCards'][number];
 
-function commitsToCheckpoints(data: ChatCommitHistory): CheckpointNode[] {
-  const list = data.commits ?? [];
-  const chronological = [...list].reverse();
-  return chronological.map((c, idx) => ({
-    id: c.id || `c-${idx}`,
-    parent: idx > 0 ? chronological[idx - 1]!.id || `c-${idx - 1}` : undefined,
-    title: c.message || c.id,
-    tool: 'git' as const,
-    status: idx === chronological.length - 1 ? ('running' as const) : ('done' as const),
-    files: c.files,
-    meta: (c.id || '').slice(0, 7) || 'HEAD',
-  }));
-}
-
-/**
- * Ported Lumina ActivityCommitTrail drawer panel:
- * Uses AgentCheckpoints for the commit trail view + live Pending items switcher.
- */
 export function ActivityCommitTrail({
   load,
   active,
@@ -34,7 +16,6 @@ export function ActivityCommitTrail({
   onOpenPending,
   L,
 }: {
-  conversationId?: string;
   load: GetCommitHistory;
   active: boolean;
   pendingCards?: PendingCard[];
@@ -71,10 +52,10 @@ export function ActivityCommitTrail({
     return () => controller.abort();
   }, [active, load, targetBranch, attempt]);
 
-  const checkpoints = useMemo(() => (data?.commits?.length ? commitsToCheckpoints(data) : []), [data]);
+  const commits = data?.commits ?? [];
   const branches = data?.branches ?? [];
   const branchLabel = data?.branch || targetBranch;
-  const repoLabel = data?.repositories?.find((r) => r.id === data.repository)?.label ?? data?.repositories?.[0]?.label;
+  const repoLabel = data?.repositories?.find((r) => r.id === data.repository)?.label;
 
   const cycleBranch = () => {
     if (branches.length < 2) return;
@@ -150,14 +131,10 @@ export function ActivityCommitTrail({
               {L('Retry', '重试')}
             </button>
           </div>
-        ) : checkpoints.length > 0 ? (
-          <AgentCheckpoints
-            title={L('Checkpoints', '检查点轨迹')}
-            subtitle={repoLabel}
-            items={checkpoints}
-            L={L}
-            compact
-          />
+        ) : commits.length > 0 ? (
+          <AgentCheckpoints subtitle={repoLabel} items={commits} L={L} />
+        ) : data?.repository ? (
+          <p className="pending-empty" role="status">{L('No commits recorded.', '暂无提交记录。')}</p>
         ) : (
           <p className="pending-empty" role="status">
             {L(

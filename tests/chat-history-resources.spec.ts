@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach,expect,it} from 'vitest'
 import {Runtime} from '../src/runtime.ts'
+import {resourcePage} from '../src/execution-limits.ts'
 import {configSchema} from '../src/config.ts'
 import type {ModelRequest} from '../src/model.ts'
 import type {ToolResult} from '../src/chat-permissions.ts'
@@ -86,6 +87,10 @@ it('reads the previous task from a new private Chat Worker and Router through th
  h.store.put('work',jobId,{id:jobId,ticketId:source,assignmentId:task.assignments.at(-1)!.id,kind:'shell',
   command:'run tests',createdAt:Date.now(),endedAt:Date.now(),state:'completed',exitCode:0})
  writeFileSync(join(h.work.directory,jobId+'.output'),log)
+ const workbench=h.chat.workbenchJobs(chat.id,owner,{page:0,offset:0})
+ expect(workbench.jobs.map(job=>job.id)).toEqual([jobId])
+ expect(workbench.selected).toMatchObject({id:jobId,command:'run tests',exitCode:0,output:log.slice(0,resourcePage.defaultCharacters)})
+ expect(()=>h.chat.workbenchJobs(h.chat.create(owner).id,owner,{jobId,page:0,offset:0})).toThrow('unavailable')
  const permission='permission:'+randomUUID()
  h.store.put('chat-permission',permission,{id:permission,actor:{ticketId:source,conversationId:chat.id,triggerId:first,runId:first,workerId:'builder',mode:'full'},
   tool:'github_git',args:{},facts:{target:'pythc/agent-hub',action:'push',branch:'fix/example'},phase:'complete',approved:true,automatic:true,createdAt:Date.now(),

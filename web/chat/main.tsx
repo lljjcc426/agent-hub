@@ -2034,8 +2034,7 @@ function Chat(p: ChatProps) {
                   <ChatTray id="activity-tray" heading={L('Work activity','工作动态')} icon={<GitCommitHorizontal size={17} aria-hidden="true"/>}
                     closeLabel={L('Hide work activity','隐藏工作动态')} close={()=>closeActivityTray()}>
                     <ActivityCommitTrail
-                      key={activityPresence.view}
-                      conversationId={id ?? undefined}
+                      key={(id ?? '') + ':' + activityPresence.view}
                       load={loadCommitHistory}
                       active={!activityPresence.closing}
                       pendingCards={pendingCards}
@@ -2234,7 +2233,7 @@ function Chat(p: ChatProps) {
                   </div>
                 </ThreadPrimitive.Root>
               </div>
-              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} project={snapshot?.conversation.project} reports={workbenchReports} overlay={panelOverlay}
+              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
                 expanded={benchExpanded} setExpanded={setBenchExpanded} close={closeBench} createConversation={openFirstBrowser} L={L}/>}
               {displayedSession && <aside ref={sessionPresence.ref} id="session-panel" aria-label={L('Session panel', '会话面板')}
                 data-closing={sessionPresence.closing||undefined} inert={sessionPresence.closing} aria-hidden={sessionPresence.closing||undefined}

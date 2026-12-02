@@ -2,11 +2,13 @@ import { mkdirSync, realpathSync } from 'node:fs'
 import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
+import { retainedTurnAnswer, type TurnRef, type RetainedAnswer } from './harness/retained-answer.ts'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
 import type { SourceConfig } from './config.ts'
 import { jobInput, type WorkItem, type WorkOwner } from './work.ts'
+import { ownedCommandReceipt, commandOutputMode, type CommandOutputMode } from './command-receipt.ts'
 import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
 import { abortable } from './abortable.ts'
@@ -20,12 +22,14 @@ import { workerDefinitions, connectionCatalogInput, connectionCallInput } from '
 import { setupWorkspace } from './onboarding.ts'
 import { validRetainedPath } from './chat-file-handoff.ts'
 import { chatDownloadMaxBytes } from './execution-limits.ts'
-import { workbenchDirectory } from './chat-workbench-files.ts'
 import {
   editCommand,
   editInput,
   fileBytes,
-  filesIn,
+  listPage,
+  editFacts,
+  workspaceFileDefinitions,
+  readSnapshot,
   listInput,
   readInput,
   readPage,
@@ -38,8 +42,12 @@ import {
 
 const pathInput = z.string().refine(validRetainedPath)
 const shellInput = z
-  .object({ command: z.string().trim().min(1).max(24000), network: z.boolean().default(false) })
+  .object({
+    command: z.string().trim().min(1).max(24000), network: z.boolean().default(false),
+    yieldMs: jobInput.shape.yieldMs, outputMode: commandOutputMode.optional()
+  })
   .strict()
+const directJobInput = jobInput.extend({ outputMode: commandOutputMode.optional() })
 const oneFile = z.object({ path: pathInput }).strict()
 const attachmentInput = z
   .object({
@@ -108,26 +116,12 @@ function spec(name: string, description: string, schema: z.ZodType): ToolSpec {
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' })
   return { type: 'function', name, description, inputSchema }
 }
-const listTool = spec(
-  'direct_list',
-  'List workspace file paths. Optional directory, literal path substring and pagination.',
-  listInput
-)
-const readTool = spec(
-  'direct_read',
-  'Read UTF-8 text by byte offset. Use the returned revision for an edit and nextOffset for the next page.',
-  readInput
-)
-const searchTool = spec(
-  'direct_search',
-  'Find literal text and line numbers in workspace files. Continue with nextOffset and nextLineOffset, or narrow directory and filename.',
-  searchInput
-)
-const editTool = spec(
-  'direct_edit',
-  'Apply one exact text replacement to the revision returned by direct_read. For a new file in an existing directory set revision to new and oldText to an empty string.',
-  editInput
-)
+const {
+  list: { spec: listTool },
+  read: { spec: readTool },
+  search: { spec: searchTool },
+  edit: { spec: editTool }
+} = workspaceFileDefinitions
 const proposeTool = spec(
   'direct_propose',
   'Stage a suggested edit to a supplied snapshot. The main agent reviews the proposal.',
@@ -135,7 +129,7 @@ const proposeTool = spec(
 )
 const shellTool = spec(
   'superagent_shell',
-  'Run a command in the configured workspace sandbox and collect its exit code and output.',
+  'Run a workspace command. Set yieldMs to return while it runs (default 5000 ms). Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
   shellInput
 )
 const receiptInput = z
@@ -153,7 +147,7 @@ const receiptTool = spec(
 const jobTool = spec(
   'superagent_job',
   'Read, wait for or stop a job started in this turn. Use offset and limit to page through command output.',
-  jobInput
+  directJobInput
 )
 const deliverTool = spec(
   'direct_deliver',
@@ -183,6 +177,7 @@ type Active = {
   controller: AbortController
   owner?: WorkOwner
   outstanding: Set<string>
+  commands: Map<string, CommandOutputMode | undefined>
   attachments: Set<string>
   joining: boolean
   finished: Promise<void>
@@ -192,15 +187,17 @@ const ticket = (id: string) => 'direct:' + id
 
 export class DirectHarness {
   private active = new Map<string, Active>()
-  private decisions = new Map<string, () => void>()
+  private decisions = new Map<string, Set<() => void>>()
   constructor(
     private host: Runtime,
     private infer: (request: ModelRequest) => Promise<ModelResult>
   ) {}
-  canStart(conversationId: string) {
-    return (
-      this.active.size < 4 && ![...this.active.values()].some((run) => run.conversationId === conversationId)
-    )
+  claim(id: string, conversationId: string) {
+    if (this.active.size >= 4 || [...this.active.values()].some(run => run.conversationId === conversationId)) return false
+    // A previous turn may have held this job since the scheduler took its snapshot.
+    return this.host.store.db.prepare(
+      "UPDATE jobs SET state='running',error=NULL WHERE id=? AND kind='direct' AND state='pending' AND json_extract(payload,'$.conversationId')=?"
+    ).run(ticket(id), conversationId).changes === 1
   }
   private context(id: string) {
     const run = this.host.store.get<ChatRun>('chat-run', id)
@@ -319,16 +316,73 @@ export class DirectHarness {
       }
     }
   }
+  private checkpointBinding(conversation: ChatConversation, source: SourceConfig) {
+    const { config } = this.host
+    const session = conversation.directSession
+    const direct = config.execution.direct
+    return stableDigest({
+      session, actor: conversation.actor, source: source.id, sandbox: source.sandbox,
+      driver: config.work.sandboxDriver, network: config.work.network,
+      browser: config.browser.enabled && direct?.browser?.enabled !== false,
+      backend: session?.backendId && config.backends[session.backendId],
+      connections: (direct?.toolConnections ?? []).map(id => [id, config.toolConnections[id]])
+    })
+  }
+  private canRecover(run: ChatRun) {
+    const checkpoint = run.directCheckpoint
+    if (!checkpoint || checkpoint.effect || checkpoint.retried || run.recovery?.state === 'held') return false
+    try {
+      const { conversation, source } = this.context(run.id)
+      this.workspace(conversation, source)
+      if (!this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch) ||
+          checkpoint.binding !== this.checkpointBinding(conversation, source)) return false
+      // A later user turn may already have advanced the very same model thread.
+      const later = this.host.store.db.prepare(
+        "SELECT 1 FROM jobs WHERE kind='direct' AND json_extract(payload,'$.conversationId')=? " +
+        "AND rowid>(SELECT rowid FROM jobs WHERE id=?) AND state!='pending' LIMIT 1"
+      ).get(conversation.id, ticket(run.id))
+      return !later
+    } catch {
+      return false
+    }
+  }
+  private hold(run: ChatRun) {
+    const store = this.host.store
+    store.atomic(() => {
+      if (store.get<ChatRun>('chat-run', run.id)?.recovery?.state === 'held') return
+      this.host.chat.recovery(run.id, { state: 'held', tool: run.directCheckpoint?.effect })
+      // Capture dependants once. A new message sent after the hold is the user's
+      // decision to continue, even if the host restarts before picking it up.
+      const queued = store.db.prepare(
+        "SELECT id,json_extract(payload,'$.triggerId') AS run FROM jobs WHERE kind='direct' AND state='pending' " +
+        "AND json_extract(payload,'$.conversationId')=? AND rowid>(SELECT rowid FROM jobs WHERE id=?)"
+      ).all(run.conversationId, ticket(run.id))
+      for (const row of queued) {
+        store.jobState(String(row.id), 'blocked', 'A preceding direct turn was interrupted before this queued message could start.')
+        this.host.chat.recovery(String(row.run), { state: 'held', blockedByRunId: run.id })
+      }
+    })
+  }
   recover() {
-    for (const row of this.host.store.db
-      .prepare(
-        "SELECT json_extract(payload,'$.triggerId') AS id,json_extract(payload,'$.conversationId') AS conversation FROM jobs WHERE kind='direct' AND state='uncertain'"
-      )
-      .all()) {
-      const run = this.host.store.get<ChatRun>('chat-run', String(row.id))
-      if (run && run.recovery?.state !== 'held') this.host.chat.recovery(run.id, { state: 'held' })
-      for (const action of this.host.permissions.forChat(String(row.conversation)))
-        if (action.actor.runId === row.id) this.host.permissions.cancel(action.id)
+    const store = this.host.store
+    for (const row of store.db.prepare(
+      "SELECT id,json_extract(payload,'$.triggerId') AS run,json_extract(payload,'$.conversationId') AS conversation FROM jobs WHERE kind='direct' AND state='uncertain'"
+    ).all()) {
+      const run = store.get<ChatRun>('chat-run', String(row.run))
+      if (!run || row.id !== ticket(run.id) || row.conversation !== run.conversationId) continue
+      store.atomic(() => {
+        if (run.cancelRequested || run.cancelled) {
+          store.jobState(String(row.id), 'cancelled')
+        } else if (this.canRecover(run)) {
+          store.put('chat-run', run.id, { ...run, directCheckpoint: { ...run.directCheckpoint!, retried: true } })
+          this.host.chat.recovery(run.id, { state: 'rebuilding' })
+          store.jobState(String(row.id), 'pending')
+        } else if (run.recovery?.state !== 'held') {
+          this.hold(run)
+        }
+        for (const action of this.host.permissions.forChat(run.conversationId))
+          if (action.actor.runId === run.id) this.host.permissions.cancel(action.id)
+      })
     }
   }
   assistants(runId: string) {
@@ -358,7 +412,7 @@ export class DirectHarness {
     await this.host.work.stop(owner, jobId)
   }
   decision(id: string) {
-    this.decisions.get(id)?.()
+    for (const resolve of this.decisions.get(id) ?? []) resolve()
   }
   close() {
     for (const active of this.active.values()) active.controller.abort(Error('Host stopped during this turn'))
@@ -375,7 +429,9 @@ export class DirectHarness {
     args: Record<string, unknown>,
     facts: Record<string, string>,
     signal: AbortSignal,
-    perform: (id: string) => Promise<ToolResult>
+    perform: (id: string) => Promise<ToolResult>,
+    shellCallId?: string,
+    readShell?: (id: string) => ToolResult
   ) {
     const actor = () => {
       this.assert(owner, signal)
@@ -387,16 +443,21 @@ export class DirectHarness {
       this.host.permissions.run(actor(), name, args, facts, async (id) => {
         actor()
         return perform(id)
-      })
+      }, undefined, undefined, shellCallId, readShell)
     const result = await invoke()
     if (result.permission !== 'pending') return result
     const { id } = JSON.parse(result.contentItems[0]!.text!)
-    const wait = new Promise<void>((resolve) => this.decisions.set(id, resolve))
+    const waiters = this.decisions.get(id) ?? new Set<() => void>()
+    let wake!: () => void
+    const wait = new Promise<void>((resolve) => { wake = resolve })
+    waiters.add(wake)
+    this.decisions.set(id, waiters)
     try {
       if (this.host.permissions.get(id)?.phase === 'pending') await abortable(wait, signal)
       return await invoke()
     } finally {
-      this.decisions.delete(id)
+      waiters.delete(wake)
+      if (!waiters.size) this.decisions.delete(id)
     }
   }
   private readReceipt(owner: WorkOwner, args: unknown) {
@@ -423,22 +484,28 @@ export class DirectHarness {
     }
     return response({ ...textPage(JSON.stringify(row.result), offset, limit), resource })
   }
-  private receipt(view: ReturnType<Runtime['work']['read']>) {
+  private receipt(owner: WorkOwner, job: ReturnType<Runtime['work']['read']>, mode?: CommandOutputMode) {
+    const view = job.kind === 'shell' ? ownedCommandReceipt(this.host.work, owner, job, mode) : job
     return {
       id: view.id,
       state: view.state,
       exitCode: view.exitCode,
       output: view.output,
       nextOffset: view.nextOffset,
+      outputOffset: view.outputOffset,
+      outputCharacters: view.outputCharacters,
+      ...('outputTail' in view ? { outputTail: view.outputTail } : {}),
+      ...('reportedTests' in view ? { reportedTests: view.reportedTests } : {}),
+      ...('reportedFailures' in view ? { reportedFailures: view.reportedFailures } : {}),
       result: view.result,
       error: view.error
     }
   }
-  private async collect(owner: WorkOwner, job: { id: string }, signal: AbortSignal) {
+  private async collect(owner: WorkOwner, job: { id: string }, signal: AbortSignal, mode?: CommandOutputMode) {
     for (;;) {
       this.assert(owner, signal)
       const view = await this.host.work.wait(owner, job.id, 5000)
-      if (view.state !== 'starting' && view.state !== 'running') return this.receipt(view)
+      if (view.state !== 'starting' && view.state !== 'running') return this.receipt(owner, view, mode)
     }
   }
   private async delegate(owner: WorkOwner, args: unknown, signal: AbortSignal) {
@@ -543,20 +610,8 @@ export class DirectHarness {
         try {
           if (name === receiptTool.name) return this.readReceipt(owner, args)
           if (name === 'direct_read') {
-            const page = readInput.parse(args),
-              file = get(page.path),
-              bytes = Buffer.from(file.text)
-            const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-              bytes.subarray(page.offset, page.offset + page.limit),
-              { stream: page.offset + page.limit < bytes.length }
-            )
-            const end = page.offset + Buffer.byteLength(text)
-            return response({
-              path: file.path,
-              revision: file.revision,
-              text,
-              nextOffset: end < bytes.length ? end : null
-            })
+            const page = readInput.parse(args)
+            return response(await readSnapshot(get(page.path),page))
           }
           if (name === 'direct_propose' && input.proposeEdits) {
             const edit = editInput.parse(args)
@@ -582,21 +637,14 @@ export class DirectHarness {
     this.assert(owner, signal)
     return { threadId: result.threadId, result: { report: result.text, proposedEdits: edits } }
   }
-  private async call(owner: WorkOwner, name: string, args: unknown, signal: AbortSignal) {
+  private async call(owner: WorkOwner, name: string, args: unknown, signal: AbortSignal, callId: string) {
     this.assert(owner, signal)
     try {
       switch (name) {
-        case 'direct_list': {
-          const { directory, pattern, limit, offset } = listInput.parse(args)
-          const { files, truncated } = await filesIn(owner.cwd, directory, pattern)
-          return response({
-            files: files.slice(offset, offset + limit),
-            truncated,
-            nextOffset: files.length > offset + limit ? offset + limit : null
-          })
-        }
+        case 'direct_list':
+          return response(await listPage(owner.cwd, listInput.parse(args), signal))
         case 'direct_read':
-          return response(await readPage(owner.cwd, readInput.parse(args)))
+          return response(await readPage(owner.cwd, readInput.parse(args), signal))
         case 'direct_search':
           return response(await searchFiles(owner.cwd, searchInput.parse(args), signal))
         case 'direct_attachment': {
@@ -687,13 +735,13 @@ export class DirectHarness {
         case 'superagent_read':
           return this.readReceipt(owner, args)
         case 'superagent_job': {
-          const input = jobInput.parse(args)
-          if (input.action === 'stop') await this.host.work.stop(owner, input.id)
-          if (input.action === 'wait') await this.host.work.wait(owner, input.id, input.yieldMs)
-          const view = this.host.work.read(owner, input.id, input.offset, input.limit)
+          const input = directJobInput.parse(args)
+          const view = await this.host.work.inspectJob(owner, input)
+          const active = this.active.get(owner.assignmentId)!
           if (view.state !== 'starting' && view.state !== 'running')
-            this.active.get(owner.assignmentId)?.outstanding.delete(input.id)
-          return response(this.receipt(view))
+            (view.kind === 'shell' ? active.commands : active.outstanding).delete(input.id)
+          const explicitPage = Object.hasOwn(args as object, 'offset') || Object.hasOwn(args as object, 'limit')
+          return response(this.receipt(owner, view, explicitPage ? 'full' : input.outputMode))
         }
         case 'direct_delegate':
           return await this.delegate(owner, args, signal)
@@ -708,21 +756,28 @@ export class DirectHarness {
           if (this.host.config.work.sandboxDriver === 'disabled')
             throw Error('Managed commands are disabled on this host')
           const input = name === 'direct_edit' ? editInput.parse(args) : shellInput.parse(args)
-          if ('path' in input) {
-            if (owner.sandbox !== 'workspace-write') throw Error('This workspace is read-only')
-            if (input.revision === 'new')
-              await workbenchDirectory(owner.cwd, input.path.split('/').slice(0, -1).join('/'))
-            else validateEdit(input, await sourceText(owner.cwd, input.path))
-          }
+          if ('path' in input && owner.sandbox !== 'workspace-write') throw Error('This workspace is read-only')
           const network = 'network' in input && input.network
           if (network && !this.host.config.work.network)
             throw Error('Network access is disabled on this host')
           const shellOwner = { ...owner, network }
-          const command = 'command' in input ? input.command : editCommand(owner.cwd, input)
+          const command = 'command' in input ? input.command : await editCommand(owner.cwd, input)
           const facts: Record<string, string> =
             'command' in input
               ? { command: input.command, cwd: owner.cwd, ...(network ? { access: 'network' } : {}) }
-              : { path: input.path, revision: input.revision, change: input.newText.slice(0, 1000) }
+              : editFacts(input)
+          if ('command' in input) {
+            const { outputMode, ...action } = input
+            const present = (job: ReturnType<Runtime['work']['read']>) => {
+              const commands = this.active.get(owner.assignmentId)!.commands
+              if (job.state === 'starting' || job.state === 'running') commands.set(job.id, outputMode)
+              else commands.delete(job.id)
+              return response(this.receipt(owner, job, outputMode), !['failed', 'interrupted', 'cancelled'].includes(job.state))
+            }
+            return await this.effect(owner, name, action, facts, signal,
+              async id => present(await this.host.work.shell(shellOwner, command, id, input.yieldMs)),
+              callId, id => present(this.host.work.read(owner, id)))
+          }
           return await this.effect(owner, name, input, facts, signal, async (id) => {
             const item = await this.host.work.shell(shellOwner, command, id, 0)
             const receipt = await this.collect(owner, item, signal)
@@ -737,6 +792,50 @@ export class DirectHarness {
       return response(report(error), false)
     }
   }
+  private settle(id: string, text: string) {
+    const store = this.host.store, job = ticket(id)
+    store.atomic(() => {
+      const { directCheckpoint, recovery, ...settled } = store.get<ChatRun>('chat-run', id)!
+      store.put('chat-run', id, settled)
+      this.host.chat.reply(job, id, text)
+      store.jobState(job, 'done')
+    })
+  }
+  private async recoverAnswer(run: ChatRun, cwd: string, signal: AbortSignal) {
+    const checkpoint = run.directCheckpoint!, ref = checkpoint.turn, model = this.host.model
+    // Hosts that recorded no backend turn identity keep their existing read-only retry path.
+    if (!ref) return false
+    let recovery: RetainedAnswer = { state: 'unknown' }
+    try {
+      if (this.context(run.id).conversation.directSession?.threadId === ref.threadId && model.history) {
+        const history = await abortable(model.history(ref.threadId, cwd), signal)
+        recovery = retainedTurnAnswer(history, ref)
+      }
+    } catch {
+      signal.throwIfAborted()
+    }
+    signal.throwIfAborted()
+    const current = this.host.store.get<ChatRun>('chat-run', run.id)
+    try {
+      const { conversation, source } = this.context(run.id)
+      const saved = current?.directCheckpoint
+      if (!current || saved?.effect || saved?.turn?.threadId !== ref.threadId || saved.turn.turnId !== ref.turnId ||
+          conversation.directSession?.threadId !== ref.threadId || this.checkpointBinding(conversation, source) !== checkpoint.binding ||
+          !this.host.chat.currentPermissionEpoch(conversation.owner, current.permissionEpoch)) recovery = { state: 'unknown' }
+    } catch {
+      recovery = { state: 'unknown' }
+    }
+    if (recovery.state === 'retry') return false
+    if (recovery.state === 'complete') this.settle(run.id, recovery.text)
+    else {
+      this.host.store.atomic(() => {
+        if (current && !current.cancelled && !current.cancelRequested) this.hold(current)
+        this.host.store.jobState(ticket(run.id), current?.cancelled || current?.cancelRequested ? 'cancelled' : 'uncertain',
+          'The interrupted model turn could not be verified')
+      })
+    }
+    return true
+  }
   async execute(id: string, conversationId: string) {
     const controller = new AbortController()
     let finish!: () => void
@@ -748,6 +847,7 @@ export class DirectHarness {
       controller,
       finished,
       outstanding: new Set(),
+      commands: new Map(),
       attachments: new Set(),
       joining: false
     }
@@ -757,6 +857,14 @@ export class DirectHarness {
       job = ticket(id)
     try {
       const { run, conversation, source } = this.context(id)
+      if (run.directCheckpoint?.retried && (
+        !this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch) ||
+        run.directCheckpoint.binding !== this.checkpointBinding(conversation, source)
+      )) {
+        this.hold(run)
+        store.jobState(job, 'uncertain', 'The interrupted turn no longer has its original authorization or session')
+        return
+      }
       if (conversation.id !== conversationId) throw Error('Conversation binding changed')
       const sourceRoot = setupWorkspace(this.host.config, source.cwd)
       const cwd = conversation.directSession
@@ -782,6 +890,7 @@ export class DirectHarness {
         network: this.host.config.work.network
       }
       active.owner = owner
+      if (run.directCheckpoint?.retried && await this.recoverAnswer(run, cwd, signal)) return
       const message = store.get<ChatMessage>('chat-message', 'user:' + id)!
       for (const file of message.attachments ?? []) active.attachments.add(file.id)
       const trigger = store.triggers.get(id)!,
@@ -814,6 +923,7 @@ export class DirectHarness {
         : undefined
       const payload = {
         message: message.text,
+        ...(run.directCheckpoint?.retried ? { recovery: 'Resume the interrupted request. The previous attempt had only performed reads.' } : {}),
         assistantTemplates: templates?.length ? templates : undefined,
         allowSubagents: run.allowSubagents === true,
         planOnly: run.startPlan === true,
@@ -845,6 +955,15 @@ export class DirectHarness {
         this.host.agentMemory.recordManifest(scoped, packet.manifest)
         input = packet.input
       } else if (binding.contextId) throw Error('The previous scope is unavailable')
+      const checkpoint = (session: ChatConversation, turn?: TurnRef) => {
+        const current = store.get<ChatRun>('chat-run', id)!
+        const binding = this.checkpointBinding(session, source)
+        store.put('chat-run', id, { ...current, directCheckpoint: {
+          ...current.directCheckpoint, binding, turn, retried: current.directCheckpoint?.retried ?? false
+        } })
+      }
+      checkpoint(this.context(id).conversation)
+      let observedThread: string | undefined
       const request: ModelRequest = {
         directTurn: true,
         role: 'worker',
@@ -874,42 +993,61 @@ export class DirectHarness {
         signal,
         activity: { triggerId: id, sourceId: source.id },
         tools,
-        onTool: async (name, args) => {
+        onTool: async (name, args, callId) => {
           grant()
           if (!tools.some((tool) => tool.name === name))
             return response('Tool is unavailable for this turn', false)
-          const result = await this.call(owner, name, args, signal)
+          const result = await this.call(owner, name, args, signal, callId)
           grant()
           return result
+        },
+        beforeToolEffect: (name) => {
+          grant()
+          const current = store.get<ChatRun>('chat-run', id)!
+          const checkpoint = current.directCheckpoint!
+          if (!checkpoint.effect)
+            store.put('chat-run', id, { ...current, directCheckpoint: { ...checkpoint, effect: name } })
         },
         onOutput: (event) => this.host.chat.output(job, id, event, grant),
         onThread: (threadId) => {
           grant()
           const c = this.context(id).conversation
-          store.put('chat-conversation', c.id, { ...c, directSession: { ...binding, threadId } })
+          observedThread = threadId
+          const next = { ...c, directSession: { ...binding, threadId } }
+          store.atomic(() => {
+            store.put('chat-conversation', c.id, next)
+            checkpoint(next)
+          })
+        },
+        onTurn: (turnId) => {
+          grant()
+          const c = this.context(id).conversation
+          if (observedThread && c.directSession?.threadId === observedThread)
+            checkpoint(c, {threadId: observedThread, turnId})
         }
       }
       let result = await this.infer(request)
-      if (active.outstanding.size) {
+      while (active.outstanding.size || active.commands.size) {
         active.joining = true
-        const completed = await Promise.all(
-          [...active.outstanding].map((id) => this.collect(owner, { id }, signal))
-        )
+        const [completed, commands] = await Promise.all([
+          Promise.all([...active.outstanding].map(id => this.collect(owner, { id }, signal))),
+          Promise.all([...active.commands].map(([id, mode]) => this.collect(owner, { id }, signal, mode)))
+        ])
         grant()
         active.outstanding.clear()
+        active.commands.clear()
         const update = {
-          message:
-            'The background assistants finished. Review their reports, verify any changes and complete the original request.',
+          message: commands.length
+            ? 'The background work finished. Check command exit codes and any assistant reports before completing the request.'
+            : 'The background assistants finished. Review their reports, verify any changes and complete the original request.',
           allowSubagents: run.allowSubagents === true,
-          completed
+          completed,
+          ...(commands.length ? { commands } : {})
         }
         result = await this.infer({ ...request, threadId: result.threadId, input: JSON.stringify(update) })
       }
       grant()
-      store.atomic(() => {
-        this.host.chat.reply(job, id, result.text)
-        store.jobState(job, 'done')
-      })
+      this.settle(id, result.text)
     } catch (error) {
       const run = store.get<ChatRun>('chat-run', id)
       store.jobState(
@@ -917,6 +1055,7 @@ export class DirectHarness {
         run?.cancelRequested ? 'cancelled' : controller.signal.aborted ? 'uncertain' : 'failed',
         report(error).slice(0, 500)
       )
+      if (run?.recovery?.state === 'rebuilding' && !run.cancelRequested && !run.cancelled) this.hold(run)
       if (!run?.cancelRequested && !controller.signal.aborted) {
         try {
           this.context(id)

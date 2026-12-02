@@ -1,0 +1,53 @@
+{
+  "revision": "2db4b23396bd041052ebbb441c7f7798131fea4d",
+  "fixtureSha256": "16ca7b136ec66a6be56716d7f7bbb98e255db6471d7ab593c4b5179f65598f42",
+  "reportCharacters": 3440,
+  "model": "qwen3-8b",
+  "mode": "fixed",
+  "question": "Read the release code at the end of the assistant report. Return only the code.",
+  "instructions": "Use the job tool to get evidence before answering. Minimize retrieved text. If only JSON pages are available, a short first page gives the total length so you can seek to the end.",
+  "childRead": true,
+  "initialReceipt": "[{\"id\":\"5837c737-7d70-4154-b051-56385d5f5d59\",\"state\":\"completed\",\"output\":\"\",\"nextOffset\":null,\"outputOffset\":0,\"outputCharacters\":0,\"result\":{\"report\":\"Check 1 passed with the expected configuration.\\nCheck 2 passed with the expected configuration.\\nCheck 3 passed with the expected configuration.\\nCheck 4 passed with the expected configuration.\\nCheck 5 passed with the expected configuration.\\nCheck 6 passed with the expected configuration.\\nCheck 7 passed with the expected configuration.\\nCheck 8 passed with the expected configuration.\\nCheck 9 passed w\",\"partial\":true,\"proposedEditCount\":0,\"readResult\":{\"tool\":\"superagent_job\",\"arguments\":{\"action\":\"read\",\"id\":\"5837c737-7d70-4154-b051-56385d5f5d59\",\"offset\":0,\"limit\":1200}}}}]",
+  "samples": [
+    {
+      "step": 1,
+      "usage": {
+        "completion_tokens": 7,
+        "prompt_tokens": 1060,
+        "total_tokens": 1067,
+        "prompt_tokens_details": {
+          "cached_tokens": 435
+        }
+      },
+      "text": "K7V9R2",
+      "calls": []
+    }
+  ],
+  "reads": [
+    {
+      "input": {
+        "action": "read",
+        "id": "5837c737-7d70-4154-b051-56385d5f5d59",
+        "offset": 0,
+        "limit": 1
+      },
+      "receipt": "{\"id\":\"5837c737-7d70-4154-b051-56385d5f5d59\",\"state\":\"completed\",\"output\":\"\",\"nextOffset\":null,\"outputOffset\":0,\"outputCharacters\":0,\"result\":{\"format\":\"json\",\"text\":\"{\",\"characters\":3542,\"offset\":0,\"nextOffset\":1}}"
+    },
+    {
+      "input": {
+        "action": "read",
+        "id": "5837c737-7d70-4154-b051-56385d5f5d59",
+        "offset": 3478,
+        "limit": 64
+      },
+      "receipt": "{\"id\":\"5837c737-7d70-4154-b051-56385d5f5d59\",\"state\":\"completed\",\"output\":\"\",\"nextOffset\":null,\"outputOffset\":3478,\"outputCharacters\":0,\"result\":{\"format\":\"json\",\"text\":\"xpected configuration.\\\\nRELEASE_CODE=K7V9R2\\\",\\\"proposedEdits\\\":[]}\",\"characters\":3542,\"offset\":3478,\"nextOffset\":null}}"
+    }
+  ],
+  "expected": "K7V9R2",
+  "answer": "K7V9R2",
+  "passed": true,
+  "totals": {
+    "input": 1060,
+    "output": 7
+  }
+}

@@ -438,3 +438,19 @@ it.each(['revoked','expired'])('refuses strict rehearsal and enable when authori
  expect(()=>f.h.webhooks.control({id:f.grant.id,action:'start_receiving',operationId:'strict-expired-start'})).toThrow('automation_grant_revoked_or_expired')
  expect(f.h.webhooks.grant(f.grant.id).receiving).toBe(false);expect(f.h.store.list('webhook-rehearsal')).toEqual([])
 })
+import {sealFlowDocument} from '../src/flow-contract.ts'
+it('dispatches a signed event to a bound flow once',async()=>{
+ const f=fixture(),doc=sealFlowDocument({format:'roppo-workflow',apiVersion:1,id:'event',version:'1.0.0',name:'Event',description:'',
+  requirements:{modelSlots:{},toolSlots:{},connectorSlots:{}},inputs:{type:'object',properties:{batch:{type:'string'}},required:['batch']},outputs:{type:'string'},
+  execution:{limits:{maxWallMs:1000,maxTotalIterations:1,maxToolCalls:0},root:{type:'code',id:'read',usesTools:[],inputBindings:{batch:{$ref:'$.inputs.batch'}},source:'return inputs.batch',outputSchema:{type:'string'}}},
+  fixtures:{samples:[]}},true)
+ await f.h.flows.saveFlow(doc)
+ f.h.store.put('flow-binding',doc.id,{scopeId:'team',digest:doc.executionDigest,state:'active',toolBindings:{},modelBindings:{}})
+ const grant=f.h.webhooks.create({...f.spec,operationId:'flow-grant',namespace:'flow-events',flowTarget:{flowId:doc.id,parameterMap:{batch:'batch'}}})
+ const event=f.signed()
+ f.h.webhooks.receive(grant.id,event.headers,event.body)
+ f.h.webhooks.receive(grant.id,event.headers,event.body)
+ await until(f,()=>f.h.flows.runsFor(doc.id).some(r=>r.state==='passed'))
+ expect(f.h.flows.runsFor(doc.id).map(r=>r.output)).toEqual(['batch-1'])
+ expect(f.h.store.list('router-goal')).toHaveLength(0)
+})

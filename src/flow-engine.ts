@@ -189,6 +189,7 @@ export class FlowEngine {
         default:{
           const inputs=bind(b.inputBindings,ctx) as Record<string,unknown>
           const sample=doc.fixtures.samples.find(s=>s.id===options.sampleId)??doc.fixtures.samples[0]
+          const offline=options.mode==='fixture'&&(b.type==='llm'||b.type==='tool'&&doc.requirements.toolSlots[b.toolSlot]?.mode==='read')
           const dispatch=async(slot:string,name:string,args:Record<string,unknown>,callId:string)=>{
             const spec=doc.requirements.toolSlots[slot]
             if(!spec?.tools.includes(name))throw Error('Tool outside node grant')
@@ -233,7 +234,12 @@ export class FlowEngine {
           for(let attempt=1;;attempt++){
           const activity=this.host.activity?.begin(b.type==='llm'?'subagent':'tool',b.id,{agentId:'flow:'+runId})
           try{
-            if(b.type==='tool')output=await dispatch(b.toolSlot,b.toolName,inputs,key)
+            if(offline){
+              const recorded=sample?.recordedSteps?.find(s=>s.nodeId===b.id&&s.inputDigest===stableDigest(inputs))
+              if(!recorded)throw Error('Missing recorded fixture output: '+b.id)
+              output=recorded.output
+            }
+            if(b.type==='tool'&&!offline)output=await dispatch(b.toolSlot,b.toolName,inputs,key)
             if(b.type==='code'){
               if(b.inputSchema)check(b.inputSchema,inputs)
               const tools:ToolSpec[]=[],slots=new Map<string,string>()
@@ -254,8 +260,7 @@ export class FlowEngine {
                 output=result.output
               }catch(e){throw interrupted??e}
             }
-            if(b.type==='llm'){
-              if(options.mode==='fixture')throw Error('Fixture model output required')
+            if(b.type==='llm'&&!offline){
               const binding=this.bindings(doc).modelBindings[b.modelSlot],model=this.host.model
               if(!binding||!model)throw Error('Missing model slot')
               const usage=this.host.usage

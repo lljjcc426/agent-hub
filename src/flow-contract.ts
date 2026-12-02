@@ -61,6 +61,7 @@ export const FlowDocumentSchema = z.strictObject({
   execution: z.strictObject({limits: z.strictObject({maxWallMs: positive, maxTotalIterations: positive, maxToolCalls: z.number().int().nonnegative()}), root: block}),
   fixtures: z.strictObject({samples: z.array(z.strictObject({id, name: text, inputs: object,
     mockWriteReceipts: byId(z.strictObject({toolName: text, args: object, requestDigest: digest, mockResult: z.json()})),
+    recordedSteps: z.array(z.strictObject({nodeId:id,inputDigest:digest,output:z.json()})).optional(),
     expectedOutputs: z.json().optional(), expectedAssertionsPass: z.boolean()}))}),
   provenance: z.strictObject({distilledFrom: z.enum(['router-goal','direct-harness','manual']).optional(),
     trialDurationMs: z.number().nonnegative().optional(), trialTotalTokens: z.number().int().nonnegative().optional(),

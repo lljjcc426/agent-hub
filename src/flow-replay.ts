@@ -40,7 +40,13 @@ export async function runShadowReplay({runtime,document,trace,originalInputs,own
       for(const extra of actual)diffs.push({message:'Unexpected write: '+extra.toolName,actualDigest:extra.requestDigest})
       if(stableDigest(run.output)!==stableDigest(trace.outputs))diffs.push({message:'Terminal output differs',expectedDigest:stableDigest(trace.outputs),actualDigest:stableDigest(run.output)})
     }
-    if(!diffs.length)sealedDocument=sealFlowDocument({...document,provenance:{...document.provenance,replayVerifiedAt:new Date().toISOString()}},true)
+    if(!diffs.length){
+      const fixtures={samples:document.fixtures.samples.map(sample=>stableDigest(sample.inputs)!==stableDigest(originalInputs)?sample:{
+        ...sample,recordedSteps:nodeReports.filter(s=>s.state==='passed'&&s.inputs!==undefined&&s.output!==undefined)
+          .map(s=>({nodeId:s.nodeId,inputDigest:stableDigest(s.inputs),output:s.output})),
+      })}
+      sealedDocument=sealFlowDocument({...document,fixtures,provenance:{...document.provenance,replayVerifiedAt:new Date().toISOString()}},true)
+    }
   }catch(error){diffs.push({message:String(error)})}
   finally{store.close();rmSync(dir,{recursive:true,force:true})}
   return {verified:!!sealedDocument,sealedDocument,diffs,nodeReports}

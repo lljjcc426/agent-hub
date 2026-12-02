@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-181818" alt="Apache 2.0"></a>
 </p>
 
-**Tell Roppo what you want done, then review the result.** Roppo is an open-source, local-first workspace for coding, research, documents and recurring work. Choose a direct session for one agent to work in your project, or a team session for your Router to coordinate Workers. A direct session can call temporary assistants when you enable them for a message. [Direct sessions](docs/DIRECT_HARNESS.md)
+**Tell Roppo what you want done, then review the result.** Roppo is an open-source, local-first workspace for coding, research, documents and recurring work. Start a **New thread** for one agent to work in your project. To let it call a temporary assistant, turn on the option in the composer’s **+** menu for that message. Open **Personal assistant** in the sidebar to return to your ongoing team conversation. [Direct sessions](docs/DIRECT_HARNESS.md)
 
 ## Product tour
 

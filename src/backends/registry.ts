@@ -12,7 +12,7 @@ import {bundledCLI,bundledEngineId,prepareBundledOpenCode} from './bundled-openc
 import {backendObjects,backendPackages,readBackendPackage,type BackendPackage} from './plugin-package.ts'
 import type {Config} from '../config.ts'
 import {validateBackendSelection,type BackendDefinition,type AgentOptions,type ApiDefinition,isApiBackend} from '../backend-config.ts'
-import {apiOptions} from '../agent-options.ts'
+import {apiOptions,connectionDefaults} from '../agent-options.ts'
 import {appendAgentPrompt} from '../managed-instructions.ts'
 import {SubscriptionAccounts} from './subscription.ts'
 import {CodexModel,nativeContextProfile} from '../../plugins/backend-codex/model.ts'
@@ -165,6 +165,7 @@ export class BackendRegistry implements Model {
  async run(r:ModelRequest,onPrepared?:(request:ModelRequest)=>void):Promise<ModelResult>{
   const id=r.threadId?this.forThread(r.threadId):r.backendId??this.selected(r.role??(r.ephemeral?'router':'worker'))
   const definition=structuredClone(this.definition(id)),role=r.role??(r.ephemeral?'router':'worker')
+  definition.defaults=connectionDefaults(definition.defaults,r.directTurn)
   const options=boundedBackendOptions(id,definition,r.options??(role==='router'?this.config.execution.router:undefined),this.config.turnTimeoutMs)
   const profile=role==='worker'?this.config.execution.workers?.find(w=>w.id===r.activity?.workerId):role==='router'?this.config.execution.router:undefined
   const profileBackend=profile?.backend??this.selected(role)
@@ -225,8 +226,12 @@ export class BackendRegistry implements Model {
     runOptions={...options,parameters:{},effort:undefined,maxOutputTokens:undefined,maxSteps:d.maxSteps,maxToolCalls:d.maxToolCalls}
     executor=engine.model
    }else executor=this.model(id,options)
+   const instructions=appendAgentPrompt(r.instructions,options.prompt,options.persona)
+   const directPrompt=definition.kind==='codex'&&r.managed&&r.directTurn?stableDigest(instructions):undefined
+   const previousPrompt=r.threadId?this.store.get<{directPrompt?:string}>('native-context',r.threadId)?.directPrompt:undefined
    const prepared:ModelRequest={...r,options:runOptions,compactBeforeTurn:!!compact,
-    onActive:r.onActive?control=>r.onActive!({...control,supportsSteering:executor.describe?.()?.steering}):undefined,onContextReady:()=>{if(definition.kind==='codex'&&r.managed&&nativeThread&&(!legacyContext||compact))this.store.put('native-context',nativeThread,{version:nativeContextProfile,at:Date.now(),compacted:!!compact});r.onContextReady?.()},instructions:appendAgentPrompt(r.instructions,options.prompt,options.persona),model:r.model??(!r.threadId&&role==='router'&&!r.useConnectionDefault?this.config.execution.router?.model:undefined),onThread:threadId=>{nativeThread=threadId;if(!locked){locked=threadId;this.writers.add(threadId)}this.store.put('backend-binding',threadId,binding);r.onThread?.(threadId)}}
+    refreshDirectInstructions:!!r.threadId&&!!directPrompt&&previousPrompt!==directPrompt,
+    onActive:r.onActive?control=>r.onActive!({...control,supportsSteering:executor.describe?.()?.steering}):undefined,onContextReady:()=>{if(definition.kind==='codex'&&r.managed&&nativeThread&&(!legacyContext||compact))this.store.put('native-context',nativeThread,{version:nativeContextProfile,at:Date.now(),compacted:!!compact,...(directPrompt?{directPrompt}:{})});r.onContextReady?.()},instructions,model:r.model??(!r.threadId&&role==='router'&&!r.useConnectionDefault?this.config.execution.router?.model:undefined),onThread:threadId=>{nativeThread=threadId;if(!locked){locked=threadId;this.writers.add(threadId)}this.store.put('backend-binding',threadId,binding);r.onThread?.(threadId)}}
    onPrepared?.(prepared)
    return await executor.run(prepared)}
   catch(error){throw harnessProvider?.failure()??error}

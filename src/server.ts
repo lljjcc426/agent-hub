@@ -86,6 +86,7 @@ import {WebhookError} from './webhook-protocol.ts'
 import {enabledView,viewCatalog,viewArtifactReference,viewVersion} from './workspace-view-package.ts'
 import {viewQuerySchema,workspaceViewData} from './workspace-view-data.ts'
 
+const directModelChoice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional()}).strict()
 const chatTimeZone = z.string().max(100).transform(value => validTimeZone(value) ? value : undefined).optional()
 const approvalIdSchema = z.union([z.string().uuid(),z.string().regex(/^permission:[a-f0-9]{64}$/)])
 
@@ -715,7 +716,14 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const project=runtime.chat.skillProject(owner,conversation===null?undefined:z.string().uuid().parse(conversation))
         send(res,200,library.chatSkills(runtime,endpoint,project));return
       }
-      if(path==='/api/chat/readiness'&&req.method==='GET'){send(res,200,{...runtime.chat.readiness(),...(options.configurationPreview?{ready:false,code:'preview_restricted'}:{}),user:account.status(req).user??null});return}
+      if(path==='/api/chat/readiness'&&req.method==='GET'){
+        const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined)
+        send(res,200,{...runtime.chat.readiness(mode),...(options.configurationPreview?{ready:false,code:'preview_restricted'}:{}),user:account.status(req).user??null});return
+      }
+      if(path==='/api/chat/direct-models'){
+        if(req.method==='GET'){send(res,200,runtime.chat.directModels(undefined,owner));return}
+        if(req.method==='POST'){send(res,201,runtime.chat.chooseDirectModel(undefined,owner,directModelChoice.parse(await operatorBody(req))));return}
+      }
       if(path==='/api/chat/personalization'&&req.method==='POST'){
         const input=chatPersonalizationChange.parse(await operatorBody(req))
         send(res,200,changeChatPersonalization(runtime.store,owner,input));return
@@ -840,7 +848,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         }
         if(action==='model'&&req.method==='GET'){send(res,200,runtime.chat.directModels(id,owner));return}
         if(action==='model'&&req.method==='POST'){
-          const choice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional()}).strict().parse(await operatorBody(req))
+          const choice=directModelChoice.parse(await operatorBody(req))
           send(res,200,runtime.chat.chooseDirectModel(id,owner,choice));return
         }
         if(action==='approval-history'&&req.method==='GET'){

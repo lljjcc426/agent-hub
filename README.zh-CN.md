@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-181818" alt="Apache 2.0"></a>
 </p>
 
-**告诉 Roppo 你想完成什么，然后验收结果。** Roppo 是一个开源、本地优先的工作空间，帮助你处理代码、研究、文档和定期任务。在普通模式下，一个主 Agent 可以自己完成任务，你也可以为某条消息开启临时助手。在团队模式下，Router 负责协调 Workers。[普通模式使用指南](docs/DIRECT_HARNESS.md)
+**告诉 Roppo 你想完成什么，然后验收结果。** Roppo 是一个开源、本地优先的工作空间，帮助你处理代码、研究、文档和定期任务。从侧栏的 **新线程** 开始，主 Agent 可以独立完成任务。需要分工时，从输入框的 **＋** 菜单为本条消息开启助手。侧栏的 **个人助理** 可以回到持续进行的团队对话。[普通模式使用指南](docs/DIRECT_HARNESS.md)
 
 ## 产品演示
 

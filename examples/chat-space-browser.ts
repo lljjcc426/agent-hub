@@ -5,8 +5,17 @@ import {join} from 'node:path'
 import {Runtime} from '../src/runtime.ts'
 import {configSchema} from '../src/config.ts'
 const root=process.env.CHAT_BROWSER_DIR!;mkdirSync(root,{recursive:true})
-const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,workspace:{mode:'source'},allowedActors:['alice']}]})
+const presentation=process.env.CHAT_PRESENTATION_FIXTURE==='1'
+const workspace=presentation?join(root,'workspace'):root
+if(presentation)mkdirSync(workspace,{recursive:true})
+const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
 const h=new Runtime(config,{model:desktopChatFixture({async run(r){const threadId=r.threadId??crypto.randomUUID();r.onThread?.(threadId);r.onTurn?.(crypto.randomUUID());let result;
+ if(presentation && r.role==='router' && JSON.parse(r.input).trigger?.text==='模拟连接中断')throw Error('Fixture model disconnected')
+ if(presentation && r.tools?.some(tool=>tool.name==='direct_list')){
+   const listed=await r.onTool!('direct_list',{},crypto.randomUUID())
+   if(!listed.success)throw Error('Fixture could not list the project')
+   return {threadId,turnId:crypto.randomUUID(),text:'普通模式已列出目录。'}
+ }
  if(r.role==='worker'){
    const reviewer=r.activity?.workerId==='reviewer'
    r.onModel?.(reviewer?'fixture-review':'fixture-developer')
@@ -47,6 +56,14 @@ const {serve}=await import('../src/server.ts'),host=await serve(h,{clientHome:jo
 const setup=await fetch(host.url+'/account/setup',{method:'POST',headers:{authorization,'content-type':'application/json',origin:host.url},body:JSON.stringify({username:'chat-review',displayName:'对话验证',password:'isolated chat browser password',remember:false})});if(setup.status!==201)throw Error('setup failed')
 const cookie=setup.headers.get('set-cookie')!.split(';')[0]!
 const identity=await (await fetch(host.url+'/api/chat/readiness',{headers:{cookie}})).json() as {user:{id:string}}
-const chat=h.chat.space(identity.user.id,true).conversation!
-writeFileSync(join(root,'fixture.json'),JSON.stringify({url:host.url,cookie,chat:chat.id}),{mode:0o600});console.log(host.url)
+const owner=identity.user.id
+const chat=h.chat.space(owner,true,presentation?'team':undefined).conversation!
+const direct=presentation?h.chat.create(owner,undefined,'direct'):undefined
+if(direct){
+ const run=h.chat.send(chat.id,owner,{text:'你好',clientMessageId:crypto.randomUUID()})
+ h.chat.controlPendingWork(chat.id,owner,run.runId,'pause')
+ h.chat.send(direct.id,owner,{text:'请列出目录',clientMessageId:crypto.randomUUID()})
+ h.start()
+}
+writeFileSync(join(root,'fixture.json'),JSON.stringify({url:host.url,cookie,chat:chat.id,direct:direct?.id}),{mode:0o600});console.log(host.url)
 const stop=async()=>{host.server.closeAllConnections();await new Promise<void>(r=>host.server.close(()=>r()));await host.closeRuntime();process.exit(0)};process.on('SIGTERM',()=>void stop());process.on('SIGINT',()=>void stop())

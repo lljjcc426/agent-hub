@@ -73,7 +73,7 @@ function resolvePath(cwd:string,input:string){
   return parts.join('/')
 }
 
-export function WorkTerminal({files,conversation,L}:{files:WorkFile[];conversation:string;L:Localize}){
+export function WorkTerminal({files,conversation,truncated=false,L}:{files:WorkFile[];conversation:string;truncated?:boolean;L:Localize}){
   const [cwd,setCwd]=useState(''),[value,setValue]=useState(''),[history,setHistory]=useState<{command:string;output:string;dir:string}[]>([])
   const [position,setPosition]=useState(0)
   const bottom=useRef<HTMLDivElement>(null)
@@ -91,22 +91,23 @@ export function WorkTerminal({files,conversation,L}:{files:WorkFile[];conversati
     if(verb==='clear'){setHistory([]);setValue('');setPosition(0);return}
     if(verb==='pwd')output='/workspace'+(cwd?'/'+cwd:'')
     else if(verb==='help')output='pwd     ls [path]     cd [path]     cat <file>     clear'
-    else if(verb==='ls')output=file?baseName(target):isDir?entries(files,target).map(([n,d])=>n+(d?'/':'')).join('    '):L('Path unavailable','路径不存在')
+    else if(verb==='ls')output=file?baseName(target):isDir?entries(files,target).map(([n,d])=>n+(d?'/':'')).join('    '):L('Path unavailable in this listing','当前目录列表中没有此路径')
     else if(verb==='cd'){
       if(!arg)setCwd('')
       else if(isDir)setCwd(target)
-      else output=L('Directory unavailable','目录不存在')
+      else output=L('Directory unavailable in this listing','当前列表中没有此目录')
     }else if(verb==='cat'){
       setRunning(true)
-      try{output=file?(await fileText(file,conversation,L)).trimEnd():L('File unavailable','文件不存在')}
+      try{output=file?await fileText(file,conversation,L):L('File unavailable in this listing','当前列表中没有此文件')}
       catch{output=L('Could not read this file','未能读取此文件')}
       finally{setRunning(false)}
     }
-    else output=L('Unknown command. Type help.','不支持此命令。输入 help 查看可用命令。')
+    else output=L('This command is unavailable in the read-only terminal. Type help to list supported commands.','只读终端不支持此命令。输入 help 查看可用命令。')
     setHistory([...history,{command,output,dir:cwd}]);setPosition(history.length+1);setValue('')
   }
   return <div className="bench-terminal"><div className="bench-terminal-heading"><TerminalSquare size={15}/><span>{'/workspace'+(cwd?'/'+cwd:'')}</span><small>{L('Read-only','只读')}</small></div>
     <div className="bench-terminal-scroll"><p className="bench-terminal-help">{L('Type help for available commands.','输入 help 查看可用命令。')}</p>
+      {truncated&&<p className="bench-terminal-help">{L('Only part of the workspace is indexed.','当前只列出部分工作区文件。')}</p>}
       <div role="log">{history.map((h,i)=><div className="bench-terminal-record" key={i}><div><b>{prompt(h.dir)} ❯</b> {h.command}</div>{h.output&&<pre>{h.output}</pre>}</div>)}</div>
       <form onSubmit={execute}><label htmlFor="bench-terminal-command">{prompt(cwd)} ❯</label><input id="bench-terminal-command" readOnly={running} aria-busy={running} aria-label={L('Terminal command','终端命令')} autoCapitalize="off" autoComplete="off" spellCheck={false} value={value} onChange={e=>setValue(e.target.value)} onKeyDown={e=>{
         if(!['ArrowUp','ArrowDown'].includes(e.key))return

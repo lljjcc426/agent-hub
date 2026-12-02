@@ -22,6 +22,8 @@ export interface ModelOutput {id:string;type:'start'|'delta'|'end';text?:string;
 export interface ModelRequest {
   /** Chat owns this model turn and supplies its entire tool surface. */
   directTurn?:boolean
+  /** Refresh older native threads when their active direct instructions have changed. */
+  refreshDirectInstructions?:boolean
   /** A tool-free API read of material supplied in this message. */
   suppliedText?:true
   validateSuppliedRead?:()=>void

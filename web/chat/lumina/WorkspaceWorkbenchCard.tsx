@@ -18,12 +18,10 @@ import { browserUrl } from '../browser-url.ts';
 import type { BenchRequest } from '../chat-workbench.tsx';
 import type { Localize } from '../composer-commands.tsx';
 import { SidebarSeparator } from '../sidebar-separator.tsx';
-import { displayFilePath, FileManager, type WorkFile } from '../workbench-files.tsx';
+import { displayFilePath, FileManager, WorkTerminal, type WorkFile } from '../workbench-files.tsx';
 import { FilePath } from '../worker-file-diff.tsx';
 import type { DiffTarget, WorkerReports } from '../worker-report-groups.ts';
-import { InteractiveTerminalTool } from './InteractiveTerminalTool.tsx';
 import { WorkerFileDiffCard } from './WorkerFileDiffCard.tsx';
-import { useSpotlight } from './use-spotlight.ts';
 import '../chat-workbench.css';
 
 const ICONS = {
@@ -43,12 +41,11 @@ const TOOLS: Exclude<Tab, 'home'>[] = ['files', 'terminal', 'diff', 'browser'];
 
 /**
  * Ported Lumina WorkspaceWorkbenchCard replacing ChatWorkbench:
- * 4-tile launcher + real FileManager + InteractiveTerminalTool + WorkerFileDiffCard + BrowserPanel.
+ * 4-tile launcher + real FileManager + WorkTerminal + WorkerFileDiffCard + BrowserPanel.
  */
 export function WorkspaceWorkbenchCard({
   request,
   conversation,
-  project,
   reports,
   overlay,
   expanded,
@@ -59,7 +56,6 @@ export function WorkspaceWorkbenchCard({
 }: {
   request: BenchRequest | null;
   conversation?: string;
-  project?: string;
   reports: WorkerReports;
   overlay: boolean;
   expanded: boolean;
@@ -75,14 +71,15 @@ export function WorkspaceWorkbenchCard({
   const [browserRequest, setBrowserRequest] = useState<BrowserOpenRequest>();
   const [browser, setBrowser] = useState<BrowserPageStrip>();
   const browserControls = useRef<BrowserPageControls>(null);
-  const [sourceFiles, setSourceFiles] = useState<WorkFile[]>([]);
+  const [{ files: sourceFiles, truncated }, setIndex] = useState<{ files: WorkFile[]; truncated: boolean }>({
+    files: [], truncated: false,
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
   const panel = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const tabPrefix = useId();
-  const spotlight = useSpotlight();
 
   const open = !!request;
 
@@ -202,8 +199,8 @@ export function WorkspaceWorkbenchCard({
     })
       .then(async (res) => {
         if (!res.ok) throw Error();
-        const result = (await res.json()) as { files: WorkFile[] };
-        if (!ctrl.signal.aborted) setSourceFiles(result.files);
+        const result = (await res.json()) as { files: WorkFile[]; truncated: boolean };
+        if (!ctrl.signal.aborted) setIndex(result);
       })
       .catch(() => {
         if (!ctrl.signal.aborted) setError(true);
@@ -223,6 +220,17 @@ export function WorkspaceWorkbenchCard({
     ...tabs.filter((tab): tab is Exclude<Tab, 'browser'> => !isWeb(tab)),
     ...(hasBrowser ? (['browser'] as const) : []),
   ];
+
+  const fileStatus = !conversation ? (
+    <p className="bench-hint">{L('Open a conversation to browse its workspace.', '打开会话后即可浏览工作区。')}</p>
+  ) : error ? (
+    <p className="bench-hint" role="alert">
+      {L('Could not read workspace.', '未能读取工作区。')}{' '}
+      <button type="button" onClick={() => setReload((n) => n + 1)}>{L('Retry', '重试')}</button>
+    </p>
+  ) : loading && !sourceFiles.length ? (
+    <p className="bench-hint" role="status">{L('Loading files…', '读取文件中…')}</p>
+  ) : null;
 
   return (
     <aside
@@ -247,11 +255,7 @@ export function WorkspaceWorkbenchCard({
       {open && !expanded && !overlay && (
         <SidebarSeparator pane="workbench" controls="chat-workbench" label={L('Resize workbench', '调整工作台宽度')} />
       )}
-      <div
-        className="lg-spotlight ah-workbench"
-        onPointerMove={spotlight.onPointerMove}
-        onPointerLeave={spotlight.onPointerLeave}
-      >
+      <div className="ah-workbench">
         <header className="ah-bench-header">
           <div className="ah-bench-tabs" role="tablist" aria-label={L('Workbench tabs', '工作台标签页')}>
             {tabs.map((tab) => {
@@ -414,39 +418,22 @@ export function WorkspaceWorkbenchCard({
                 </div>
               )}
 
-              {tab === 'files' &&
-                (error ? (
-                  <p className="bench-hint" role="alert">
-                    {L('Could not read workspace.', '未能读取工作区。')}{' '}
-                    <button type="button" onClick={() => setReload((n) => n + 1)}>
-                      {L('Retry', '重试')}
-                    </button>
-                  </p>
-                ) : loading && !files.length ? (
-                  <p className="bench-hint" role="status">
-                    {L('Loading files…', '读取文件中…')}
-                  </p>
-                ) : (
-                  <FileManager
-                    reloadToken={reload}
-                    files={files}
-                    conversation={conversation ?? ''}
-                    path={selection?.path}
-                    patch={selection?.patch}
-                    select={(path) => setSelection(path ? { path } : undefined)}
-                    reload={() => setReload((n) => n + 1)}
-                    L={L}
-                  />
-                ))}
-
-              {tab === 'terminal' && (
-                <InteractiveTerminalTool
-                  conversation={conversation}
-                  project={project || 'agent-hub'}
-                  files={files.map((f) => f.path)}
+              {tab === 'files' && (fileStatus ?? (
+                <FileManager
+                  reloadToken={reload}
+                  files={files}
+                  conversation={conversation ?? ''}
+                  path={selection?.path}
+                  patch={selection?.patch}
+                  select={(path) => setSelection(path ? { path } : undefined)}
+                  reload={() => setReload((n) => n + 1)}
                   L={L}
                 />
-              )}
+              ))}
+
+              {tab === 'terminal' && (fileStatus ?? (
+                <WorkTerminal conversation={conversation ?? ''} files={sourceFiles} truncated={truncated} L={L} />
+              ))}
 
               {tab === 'diff' && (
                 <div className="bench-diffs" style={{ padding: 12 }}>

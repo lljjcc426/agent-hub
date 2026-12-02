@@ -74,7 +74,7 @@ export function toolLabel(c: ExecutionCall, L: Localize) {
   }
   const key = c.action?.replace(/^browser:/, '') ?? c.name
   const label = Object.hasOwn(enZh,key) ? enZh[key] : undefined
-  return label ? L(...label) : key || L('Tool call', '调用工具')
+  return label ? L(...label) : L('Tool call', '调用工具')
 }
 export function toolStatus(c: ExecutionCall, L: Localize) {
   if (c.permission === 'pending') return L('Requested approval', '已请求批准')

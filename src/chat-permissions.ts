@@ -250,7 +250,17 @@ function cloneReceipt(a:PermissionAction){
     return {attempts:Number(outcome.attempts),status:String(outcome.status).slice(0,40)}
   }catch{return}
 }
+function fragmentLineCount(text: string) {
+  return String(text ? text.replace(/\n$/, '').split('\n').length : 0)
+}
+
 export function permissionCard(a: PermissionAction, store?:Store) {
+  const facts: Record<string,string> = { tool: a.tool, ...a.facts }
+  // The approval identity includes persisted facts. Derive the preview from the original request on read.
+  if (a.tool === 'direct_edit' && typeof a.args.oldText === 'string' && typeof a.args.newText === 'string') {
+    facts.oldLines = fragmentLineCount(a.args.oldText)
+    facts.newLines = fragmentLineCount(a.args.newText)
+  }
   let executionState:Phase|'failed' = a.phase === 'complete' && a.receipt?.success === false ? 'failed' : a.phase
   if (a.phase === 'complete' && a.tool === 'superagent_shell') {
     const receipt = shellReceipt(a)
@@ -282,7 +292,7 @@ export function permissionCard(a: PermissionAction, store?:Store) {
     notice: a.notice,
     state: state as 'pending' | 'approved' | 'denied' | 'expired',
     method: 'roppo/tool',
-    facts: { tool: a.tool, ...a.facts } as Record<string, string>,
+    facts,
     questions: [],
     expiresAt: null,
   }

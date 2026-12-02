@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Download, Eye, FileSpreadsheet, FileText, FolderOpen, X } from 'lucide-react';
 import type { ChatDelivery } from '../../../src/chat-deliveries.ts';
 import type { Localize } from '../composer-commands.tsx';
-import { useSpotlight } from './use-spotlight.ts';
 
 function formatBytes(bytes?: number) {
   if (!bytes || !Number.isFinite(bytes)) return '';
@@ -36,7 +35,6 @@ export function DeliveryFileCardItem({
 }) {
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<string | null>(null);
-  const spotlight = useSpotlight();
 
   if (!files.length) return null;
   const activePreview = files.find((f) => f.id === previewId);
@@ -52,9 +50,7 @@ export function DeliveryFileCardItem({
         return (
           <div
             key={file.id}
-            className="lg-glass lg-spotlight ah-delivery-card"
-            onPointerMove={spotlight.onPointerMove}
-            onPointerLeave={spotlight.onPointerLeave}
+            className="lg-glass ah-delivery-card"
           >
             <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <div className="ah-file-icon-box">

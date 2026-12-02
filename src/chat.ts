@@ -679,23 +679,28 @@ export class ChatSessions {
     this.changed(id)
     return {stopped:true}
   }
-  directModels(id:string,owner:string){
-    const c=this.get(id,owner)
-    if(c.executionMode!=='direct')throw new ChatError('direct_mode_required','Select a direct conversation.')
+  directModels(id:string|undefined,owner:string){
+    const c=id?this.get(id,owner):undefined
+    if(c&&c.executionMode!=='direct')throw new ChatError('direct_mode_required','Select a direct conversation.')
     const h=this.host,ids=[...new Set([h.config.execution.backend,'codex',...Object.keys(h.config.backends)])]
     return ids.flatMap(backend=>{
       const d=h.model instanceof BackendRegistry?h.model.definition(backend):h.config.backends[backend]
-      if(d?.kind==='plugin'||!this.acceptsProjectSource(c.sourceId,'direct',backend,c.actor))return []
+      if(d?.kind==='plugin'||!(c?this.acceptsProjectSource(c.sourceId,'direct',backend,c.actor):this.source(undefined,'direct',backend)))return []
       return [{backend,label:d?.label??backend,model:d?.model??(backend==='codex'?h.config.model:undefined)}]
     })
   }
-  chooseDirectModel(id:string,owner:string,choice:{backendId:string;model?:string}){
-    const c=this.get(id,owner),offered=this.directModels(id,owner).find(d=>d.backend===choice.backendId)
+  chooseDirectModel(id:string|undefined,owner:string,choice:{backendId:string;model?:string}){
+    const c=id?this.get(id,owner):undefined,offered=this.directModels(id,owner).find(d=>d.backend===choice.backendId)
     if(!offered)throw new ChatError('model_unavailable','This connection is unavailable in this conversation.')
     const binding={backendId:choice.backendId,model:choice.model??offered.model}
     const ready=this.readiness('direct',binding)
     if(!ready.ready)throw new ChatError(ready.code,'The selected direct connection is not ready.')
     return this.host.store.atomic(()=>{
+      if(!c){
+        const next=this.create(owner,undefined,'direct',binding)
+        this.selectPersonal(this.get(next.id,owner))
+        return next
+      }
       const started=this.host.store.db.prepare("SELECT 1 FROM records WHERE kind='chat-run' AND json_extract(body,'$.conversationId')=? LIMIT 1").get(c.id)
       const target=started||c.archived?this.get(this.create(owner,c.project?{cwd:c.project,sourceId:c.sourceId}:undefined,'direct',binding,c.sourceId).id,owner):c
       const next={...target,directModel:binding};this.host.store.put('chat-conversation',next.id,next);this.changed(next.id)

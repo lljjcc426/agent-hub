@@ -20,6 +20,7 @@ import { afterEach, expect, it } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
+import { permissionCard } from '../src/chat-permissions.ts'
 import { planChatHistory } from '../src/history-cleanup.ts'
 import { fileDigest, searchFiles, searchInput } from '../src/direct-files.ts'
 import { parseArgs } from '../src/terminal/main.ts'
@@ -105,6 +106,13 @@ it('runs independent of the Router and Worker pool, preserves its model session,
     return 'Answer ' + JSON.parse(r.input).message
   })
   expect(f.h.chat.readiness().ready).toBe(false)
+  expect(f.h.chat.readiness('direct').ready).toBe(true)
+  const settings = f.h.settings.current()
+  expect(f.h.chat.directModels(undefined, 'owner').map(choice => choice.backend)).toContain('codex')
+  const chosen = f.h.chat.chooseDirectModel(undefined, 'owner', { backendId: 'codex', model: 'only-this-thread' })
+  expect(chosen).toMatchObject({executionMode: 'direct', model: 'only-this-thread'})
+  expect(f.h.chat.view(f.c.id, 'owner').readiness.model).not.toBe('only-this-thread')
+  expect(f.h.settings.current()).toEqual(settings)
   const id = randomUUID(),
     a = f.send('first', undefined, id),
     b = f.send('second')
@@ -134,6 +142,8 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
   const f = fixture(async (r) => {
     if (r.role === 'subagent') {
       expect(r.tools?.map((t) => t.name)).not.toContain('superagent_shell')
+      expect(r.instructions).toContain('temporary assistant')
+      expect(r.instructions).not.toMatch(/superagent_status|Lifecycle states|multi-agent workspace/)
       const file = await use(r, 'direct_read', { path: 'dirty.txt' })
       expect(file.text).toBe('uncommitted')
       if (r.tools?.some((t) => t.name === 'direct_propose'))
@@ -265,13 +275,20 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
     )
     const port = (server.address() as { port: number }).port
     const f = fixture(undefined, {
-      backends: { localapi: { kind, baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'fixture' } },
-      execution: { backend: 'localapi', router: { mode: 'client' }, workers: [] }
+      backends: { localapi: { kind, baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'fixture', defaults: { prompt: 'SHARED_PERSONA_CANARY' } } },
+      execution: { backend: 'localapi', direct: { prompt: 'DIRECT_PROFILE_CANARY' }, router: { mode: 'client', prompt: 'TEAM_ROUTER_CANARY' }, workers: [] }
     })
     writeFileSync(join(f.cwd, 'sample.txt'), 'actual file body')
     await f.settle(f.send('inspect sample'))
     expect(bodies).toHaveLength(2)
     expect(bodies[0].response_format).toBeUndefined()
+    for (const body of bodies) {
+      const instructions = body.instructions ?? body.system ?? body.messages[0].content
+      expect(instructions).toContain('general-purpose assistant')
+      expect(instructions).toContain('DIRECT_PROFILE_CANARY')
+      expect(instructions).not.toMatch(/SHARED_PERSONA_CANARY|TEAM_ROUTER_CANARY|superagent_status|Lifecycle states/)
+      expect(JSON.stringify(body.tools)).not.toMatch(/superagent_status|direct_delegate/)
+    }
     expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
     expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('Observed sample')
     expect(parseArgs(['--mode', 'direct', '--subagents', '-p', 'inspect'])).toMatchObject({
@@ -457,7 +474,7 @@ it.runIf(process.platform === 'darwin')(
       const { revision } = await use(r, 'direct_read', { path: 'value.txt' })
       const edit = await r.onTool!(
         'direct_edit',
-        { path: 'value.txt', revision, oldText: 'original', newText: 'proposal' },
+        { path: 'value.txt', revision, oldText: 'original', newText: 'proposed\nreplacement\n' },
         randomUUID()
       )
       expect(edit.success).toBe(false)
@@ -468,6 +485,7 @@ it.runIf(process.platform === 'darwin')(
     const run = f.send('edit the file'),
       pending = () => f.h.permissions.forChat(f.c.id).find((a) => a.phase === 'pending')
     await f.wait(() => !!pending())
+    expect(permissionCard(pending()!).facts).toMatchObject({ path: 'value.txt', oldLines: '1', newLines: '2' })
     writeFileSync(join(f.cwd, 'value.txt'), 'concurrent edit')
     f.h.chat.answerApproval(f.c.id, 'owner', pending()!.id, 'accept')
     await f.settle(run)

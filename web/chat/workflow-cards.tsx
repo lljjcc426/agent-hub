@@ -2,11 +2,11 @@ import {ArrowLeft, ChevronDown, ChevronRight, CircleHelp, FileText, History, Lis
 import {pendingHref} from './pending-links.ts'
 import { DisclosureRoot, DisclosureSummary } from '../ui/overlays.tsx'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { ChatRunState, ChatSessions, FileReview } from '../../src/chat.ts'
+import type { ChatSessions, FileReview } from '../../src/chat.ts'
 import type { ChatDecision, PublicPlan } from '../../src/chat-workflow.ts'
 import { AgentPlan } from '../ui/agent-run.tsx'
 import { Button } from '../ui/controls.tsx'
-import {AnswerFields, ApprovalFrame, ApprovalStatus, QuestionCard, type ApprovalResult} from './approval-card.tsx'
+import {AnswerFields, ApprovalFrame, ApprovalStatus, editApprovalTitle, QuestionCard, type ApprovalResult} from './approval-card.tsx'
 import { WorkerQuestion } from './worker-question-preview.tsx'
 import type { DecisionAttempt } from './decision-state.ts'
 import { DraftText } from '../ui/delivery-review.tsx'
@@ -23,7 +23,7 @@ type Plan = {
   live: boolean
 }
 type ChatCall = Snapshot['calls'][number]
-export type ThinkingItem = {kind:'thinking'; at:number; runId:string; calls:ChatCall[]; state?:ChatRunState}
+export type ThinkingItem = {kind:'thinking'; at:number; runId:string; calls:ChatCall[]}
 type FlowItem =
   | {kind:'plan'; at:number; plan:Plan}
   | ThinkingItem
@@ -80,7 +80,7 @@ export function groupWorkflow(
     const activities=new Map<string,ChatCall[]>()
     for(const call of snapshot.calls){
       if(workerId&&workerId!==call.workerId)continue
-      if(call.kind==='tool' ? internalTools.has(call.name) : call.name!==call.kind&&!call.status)continue
+      if(call.kind!=='tool' || internalTools.has(call.name))continue
       if(call.permission==='pending' && snapshot.approvals.some(a=>a.runId===call.runId && a.workerId===call.workerId))continue
       const calls=activities.get(call.runId)??[]
       calls.push(call)
@@ -88,10 +88,9 @@ export function groupWorkflow(
     }
     for(const [runId,calls] of activities){
       calls.sort((a,b)=>a.startedAt-b.startedAt)
-      const first=calls.find(call=>call.kind==='tool')??calls.find(call=>call.status||call.state!=='completed')
+      const first=calls[0]
       if(!first)continue
-      const state=snapshot.run?.id===runId?snapshot.run.state:undefined
-      add(runId,first.ticketId,{kind:'thinking',at:first.startedAt,runId,calls,state},calls.some(call=>call.state==='running'))
+      add(runId,first.ticketId,{kind:'thinking',at:first.startedAt,runId,calls},calls.some(call=>call.state==='running'))
     }
   }
   for(const approval of snapshot.approvals){
@@ -310,7 +309,9 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
     return <NativeQuestions request={a} archived={archived}/>
   const pending = a.state === 'pending', disabled = readonly || busy || archived || !pendingIds.has(a.id)
   const labels: Record<string, string> = {
-    tool:L('Tool','工具'),action:L('Action','操作'),change:L('Change','变更'),target:L('Target','目标'),version:L('Version','版本'),branch:L('Branch','分支'),sha:L('Commit','提交'),connection:L('Connection','连接'),access:L('Access','访问权限'),
+    tool:L('Tool','工具'),action:L('Action','操作'),change:a.facts.tool==='direct_edit'?L('Replacement preview','替换内容预览'):L('Change','变更'),target:L('Target','目标'),version:L('Version','版本'),branch:L('Branch','分支'),sha:L('Commit','提交'),connection:L('Connection','连接'),access:L('Access','访问权限'),
+    path: L('File', '文件'), revision: L('Revision', '文件版本'),
+    oldLines: L('Original lines', '原文行数'), newLines: L('Replacement lines', '新内容行数'),
     command: L('Command', '命令'),
     commandActions: L('Command actions', '命令操作'),
     cwd: L('Directory', '工作目录'),
@@ -330,18 +331,23 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
     superagent_browser:L('Interact with page','操作网页'),workspace_browser:L('Interact with page','操作网页'),
     worker_manage:L('Change Worker','更改 Worker'),router_knowledge:L('Change document','更改文档'),
   }
+  const editTitle = editApprovalTitle(a.facts,L)
   const titles: Record<string, string> = {
-    'roppo/tool': actionTitles[a.facts.tool??'']??a.facts.tool??L('Run this action','执行本次操作'),
+    'roppo/tool': editTitle??actionTitles[a.facts.tool??'']??a.facts.tool??L('Run this action','执行本次操作'),
     'item/commandExecution/requestApproval': L('Run command', '执行命令'),
     'item/fileChange/requestApproval': L('Change files', '修改文件'),
     'item/permissions/requestApproval': L('Grant permissions', '授予权限'),
   }
   const scope=a.facts.target || a.facts.cwd || a.facts.connection
+  const {oldLines,newLines} = a.facts
+  const context = editTitle
+    ? oldLines && newLines && L(`Original: ${oldLines} lines · Replacement: ${newLines} lines`, `原文 ${oldLines} 行 → 新内容 ${newLines} 行`)
+    : scope || actor(a.workerId)
   const facts=Object.entries(a.facts).filter(([key])=>key!=='tool')
   return <ApprovalFrame L={L} id={a.id} kind="permission" title={titles[a.method] ?? L('Authorization request','授权请求')}
     notice={a.notice} status={pending ? L('Awaiting approval','待审批') : approvalOutcome(a,L) ?? L('Closed','已结束')}
     result={pending ? undefined : approvalResult(a.state)}>
-    <div className="chat-approval-context">{scope || actor(a.workerId)}</div>
+    {context && <div className="chat-approval-context">{context}</div>}
     {facts.length > 0 && <DisclosureRoot className="workflow-draft pending-fact">
       <DisclosureSummary>{a.facts.command?L('View command','查看命令'):L('Request details','请求详情')}<ChevronDown size={14} aria-hidden="true"/></DisclosureSummary>
       <dl>{facts.map(([key,value])=><div key={key}><dt>{labels[key]??key}</dt><dd><pre tabIndex={0}>{value}</pre></dd></div>)}</dl>
@@ -358,12 +364,6 @@ export function WorkflowCards({ anchor }: { anchor: string }) {
   const { L, blocks, thinking, readonly, answerWorker, refresh } = useContext(Flow)!,
     b = blocks.get(anchor)
   if (!b) return null
-  const states = {
-    pending: L('Pending', '待执行'),
-    running: L('In progress', '进行中'),
-    completed: L('Completed', '已完成'),
-    blocked: L('Blocked', '受阻'),
-  }
   const rows:ReactNode[]=[]
   for(const item of b){
     if(item.kind==='thinking'){
@@ -381,7 +381,7 @@ export function WorkflowCards({ anchor }: { anchor: string }) {
     else {
       const p=item.plan
       rows.push(<div className="workflow-plan transcript-card" key={p.id}>
-        <AgentPlan L={L} title={<><ListChecks size={16} aria-hidden="true"/>{p.title}</>} live={p.live} steps={p.steps.map(s=>({...s,tool:[s.workerId,s.state&&states[s.state]].filter(Boolean).join(' · ')}))}/>
+        <AgentPlan L={L} title={<><ListChecks size={16} aria-hidden="true"/>{p.title}</>} live={p.live} steps={p.steps.map(s=>({id:s.id,title:s.title,tool:s.workerId??''}))}/>
       </div>)
     }
   }

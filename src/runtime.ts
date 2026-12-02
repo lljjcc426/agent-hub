@@ -85,7 +85,7 @@ import {workerProfiles} from './worker-pool.ts'
 import {schedulerStatus,schedulerRoutingKind,schedulerRoutingKey,schedulerInteractiveJob,schedulerFollowupSlot,schedulerUserChatTurn} from './scheduler-status.ts'
 import {Heartbeat} from './heartbeat.ts'
 import type {WorkerProfile} from './backend-config.ts'
-import {mergeOptions} from './agent-options.ts'
+import {connectionDefaults,mergeOptions} from './agent-options.ts'
 import {agentOptionsSchema} from './backend-config.ts'
 import {WorkerManager,managementSpecs,type Delegation} from './worker-manager.ts'
 import {Delegations} from './delegation/manager.ts'
@@ -701,7 +701,7 @@ export class Runtime {
     enforceBudget()
     const profile=role==='router'?this.config.execution.router:context.workerId?workerProfiles(this.config).find(w=>w.id===context.workerId):undefined
     const backend=this.model instanceof BackendRegistry?this.model.definition(request.threadId?this.model.describe(request.threadId).id:request.backendId??this.model.selected(role)):undefined
-    const options=agentOptionsSchema.parse(mergeOptions(backend?.defaults,request.options??(profile?Object.fromEntries(Object.entries(profile).filter(([key])=>key in agentOptionsSchema.shape)):{})))
+    const options=agentOptionsSchema.parse(mergeOptions(connectionDefaults(backend?.defaults,request.directTurn),request.options??(profile?Object.fromEntries(Object.entries(profile).filter(([key])=>key in agentOptionsSchema.shape)):{})))
     if(role==='router'){options.toolConnections=[];request={...request,allowNativeTools:false}}
     const trigger=context.triggerId?this.store.triggers.get(context.triggerId):undefined
     if(request.allowNativeTools&&trigger?.text)request={...request,webEvidenceQuery:trigger.text.slice(0,4000)}
@@ -709,7 +709,7 @@ export class Runtime {
     const scopeId=manifest?.scopeId??(context.ticketId?this.scopes.ownership(context.ticketId)?.scopeId:undefined)??(context.triggerId?this.store.get<any>('router-route',context.triggerId)?.scopeId:undefined)
     if(scopeId)request={...request,contextBudget:scopeBudget(this.scopes.scope(scopeId).contextBytes)}
     if(role==='worker'&&context.ticketId&&!request.ephemeral){const run=this.store.get<Run>('run',context.ticketId);if(run)this.store.put('run',context.ticketId,{...run,agentOptions:options})}
-    if(request.onTool&&(role==='router'||role==='worker')&&this.chat.hasContext(context)){
+    if(!request.directTurn&&request.onTool&&(role==='router'||role==='worker')&&this.chat.hasContext(context)){
       const invoke=request.onTool
       request={...request,tools:[...(request.tools??[]),chatStatusTool,publicPlanTool],onTool:async(name,args,callId)=>{
         if(name!==chatStatusTool.name&&name!==publicPlanTool.name)return invoke(name,args,callId)

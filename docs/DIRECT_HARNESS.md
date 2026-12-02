@@ -1,10 +1,10 @@
 # Roppo 普通模式
 
-在网页 Chat 的输入框上方选择 **普通模式**。主 Agent 可以在同一会话里读代码、修改文件、运行命令、检查结果和交付可下载的文件。它可以自己做完整项工作。使用 **本条消息允许调用子 Agent** 可以让它安排临时助手。下一条消息恢复为单 Agent。已有团队会话继续使用原有模式。
+打开网页 Chat，直接写下任务，或从左侧的 **新线程** 开始一段普通会话。主 Agent 可以自己读代码、改文件、运行命令、核对结果并交付文件。需要分工时，点输入框的 **＋ → 本条消息允许调用助手**，再发送任务。下一条消息默认由主 Agent 独立完成。侧栏的 **个人助理** 打开持续运行的团队会话，**定时任务** 可查看和管理当前会话的计划。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/direct-harness-dark.png">
-  <img src="images/direct-harness-light.png" alt="普通会话中，主 Agent 先独立读取测试，下一轮与临时助手分别核对实现和断言。输入框上方可为每条消息选择是否允许助手。">
+  <img src="images/direct-harness-light.png" alt="普通模式的工作区和消息气泡">
 </picture>
 
 [查看手机端示例](images/direct-harness-mobile.png)
@@ -54,11 +54,11 @@ roppo --mode direct --cwd . --subagents -p '让一个助手审阅当前未提交
 
 ## 中断与恢复
 
-同一会话的用户消息依次执行。重复提交同一个请求时，宿主返回原来的运行记录。若宿主在正在执行的任务中退出，该次运行进入待核对状态。可以查看已保存的操作、命令和交付物，再发起下一条请求。创建第一段普通会话会将状态库格式升至 25。用宿主已有备份命令保留升级前状态，备份检查会拒绝覆盖已经推进的普通会话、授权和执行回执。
+同一会话的用户消息依次执行。重复提交同一个请求时，宿主返回原来的运行记录。若宿主在正在执行的任务中退出，该次运行进入待核对状态。可以查看已保存的操作、命令和交付物，再发起下一条请求。创建第一段普通会话会将状态库格式升至 26。用宿主已有备份命令保留升级前状态，备份检查会拒绝覆盖已经推进的普通会话、授权和执行回执。
 
 ## 设计参考
 
-普通模式借鉴了 OpenCode 的主 Agent、可选子任务和按会话控制工具的方式。Roppo 自己执行模型与工具循环，使用已有的授权、作业、审批和交付机制。[OpenCode Agents](https://opencode.ai/docs/agents/) · [OpenCode Tools](https://opencode.ai/docs/tools/) · [OpenCode 子任务实现](https://github.com/anomalyco/opencode/blob/d69ee1e8c3570ec7a86cb30197dc1c3e1eb53fc6/packages/core/src/tool/plugin/subagent.ts)
+普通模式为主 Agent 和临时助手分别提供指令。主 Agent 在工作区核对上下文，按本轮可用的工具完成修改和验证。临时助手收到明确的子任务和授权的文件快照，向主 Agent 返回报告或修改建议。团队 Router 的身份、常驻任务汇报和工具指令只属于个人助理模式。设计时参考了 OpenCode 的编码提示词、项目规则和子任务权限。[OpenCode 编码提示词（v1.2.0）](https://github.com/anomalyco/opencode/blob/v1.2.0/packages/opencode/src/session/prompt/anthropic.txt) · [Agent 配置](https://opencode.ai/docs/agents/) · [项目规则](https://opencode.ai/docs/instructions/)
 
 文件写入使用局部文本替换。主 Agent 返回目标文本、替换内容和读取时的 SHA-256，宿主在批准后重新核对版本。局部替换也可见于 Aider 的编辑协议。[Aider 编辑格式](https://aider.chat/docs/more/edit-formats.html)
 

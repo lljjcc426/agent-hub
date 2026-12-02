@@ -1,6 +1,6 @@
 /* Both standalone activities and cards inside a reply follow the message text. */
 .transcript-inner {
-  --chat-reply-inset: 32px;
+  --chat-reply-inset: 0px;
   --chat-card-measure: 648px;
   --chat-card-inset: 14px;
   --chat-card-heading: 40px;

@@ -30,7 +30,6 @@ import {
   ArrowDown,
   Box,
   FolderCode,
-  GitFork,
   ListChecks,
   UsersRound,
   FileText,
@@ -44,9 +43,7 @@ import {
   X,
   ChevronRight,
   LoaderCircle,
-  Square,
   AlertCircle,
-  Clock3,
   RefreshCw,
 } from "lucide-react";
 import type { ChatSessions } from "../../src/chat.ts";
@@ -71,6 +68,7 @@ import {WorkflowProvider,WorkflowCards,FileReviewCard,PlanReviewCard,RouterDecis
 import {useAppearanceMode} from './appearance-store.ts';
 import './appearance-theme.css';
 import {ComposerControls} from './composer-actions.tsx';
+import type { ComposerMenuAction } from '../ui/chat-composer.tsx';
 import {ChatTray} from '../ui/pending-requests.tsx';
 import {ThinkingActivity} from './run-thinking.tsx';
 import type {GetCommitHistory} from './commit-trail-panel.tsx';
@@ -107,7 +105,6 @@ const MethodLibrary=lazy(()=>import('./method-library.tsx').then(m=>({default:m.
 const WorkerTemplates=lazy(()=>import('./worker-templates.tsx').then(m=>({default:m.WorkerTemplates})));
 import {WorkspaceTransportOwner} from './workspace-context.tsx';
 const UsageStatisticsPage = lazy(() => import("./usage-statistics.tsx").then(module => ({default: module.UsageStatisticsPage})));
-const CommitTrailPanel=lazy(()=>import("./commit-trail-panel.tsx"));
 const TaskDetail=lazy(()=>import("./task-detail.tsx").then(m=>({default:m.TaskDetail})));
 const FirstChatWelcome=lazy(()=>import("./chat-personalization.tsx").then(m=>({default:m.FirstChatWelcome})));
 const ChatPersonalizationDialog=lazy(()=>import("./chat-personalization.tsx").then(m=>({default:m.ChatPersonalizationDialog})));
@@ -122,7 +119,7 @@ import {chatPersonalizationCopy} from './personalization-copy.ts';
 
 import {useHandoffPlayer,type HandoffCursor} from './use-handoff.ts';
 import {ChatCompanion} from "./companion.tsx";
-import {companionOffer,companionStatus,pendingWaitLabel} from "./companion-state.ts";
+import {companionOffer} from "./companion-state.ts";
 import {InteractionProvider,MessageActions,MessageTimestamp,Reactions,QuotePreview,QuotedMessage,type DraftQuote} from './message-interactions.tsx';
 import {useChatMotion} from './chat-motion.ts';
 import type {ChatQuote,ChatQuoteView} from '../../src/chat-interactions.ts';
@@ -196,15 +193,10 @@ const Context = createContext({
   lang: "en" as Language,
   L: (en: string, zh: string) => en,
   workers: [] as Worker[],
-  routerLabel: 'Roppo',
   openFile: (_file:ChatDelivery)=>{},
   previewFile: (_file:DeliveryFile)=>{},
   openAgent: (_id:string)=>{},
   inspectDiff: (_target:DiffTarget)=>{},
-  run: null as Snapshot['run'],
-  showTranscriptDetails: true,
-  runMessageId: '',
-  waitingLabel: '',
   arrivals: {since: Infinity, seen: new Set<string>()},
 });
 const useUI = () => useContext(Context);
@@ -293,10 +285,6 @@ function Timestamp({ at, receipt }: { at: Date | number; receipt?: 'sending' | '
 function MessageSkill({skill}:{skill?:ChatSkillRef}){
   return skill?<span className="message-skill"><Box size={13}/><span>/{skill.name}</span></span>:null;
 }
-function runLabel(state: string, L: (en: string, zh: string) => string, waitingLabel:string) {
-  if (state==='failed'||state==='blocked') return waitingLabel||L('Progress saved','进度已保留');
-  return ({paused:L('Paused','已暂停'),waiting:waitingLabel||L('Waiting for a task update','等待任务更新'),cancel_requested:L('Stopping…','正在停止…'),cancelled:L('Stopped','已停止')} as Record<string,string>)[state];
-}
 function UserMessage() {
   const { L, previewFile } = useUI(),
     id = useAuiState((s) => s.message.id),
@@ -366,7 +354,7 @@ function Markdown(){
   return <Suspense fallback={<PlainText/>}><RichMarkdown L={L} files={files}/></Suspense>
 }
 function AssistantMessage() {
-  const { L, run, runMessageId, waitingLabel, routerLabel, openFile,previewFile,openAgent,inspectDiff, showTranscriptDetails } = useUI(),
+  const { L, openFile,previewFile,openAgent,inspectDiff } = useUI(),
     deliveries=useAuiState(s=>s.message.metadata.custom?.deliveries) as ChatDelivery[]|undefined,
     workerReports=useAuiState(s=>s.message.metadata.custom?.workerReports) as WorkerReports|undefined,
     assignment=useAuiState(s=>s.message.metadata.custom?.assignment===true),
@@ -376,7 +364,6 @@ function AssistantMessage() {
     attachments = useAuiState((s) => s.message.metadata.custom?.attachments) as ChatAttachment[]|undefined,
     createdAt = useAuiState((s) => s.message.createdAt),
     arrival = useArrival(id, createdAt.getTime()),
-    speaker = useAuiState((s) => s.message.metadata.custom?.speaker) as Snapshot["participants"][number]|undefined,
     recipient = useAuiState((s) => s.message.metadata.custom?.recipient) as Snapshot["participants"][number]|undefined,
     status = useAuiState((s) => s.message.status),
     commentary = useAuiState((s) => !!s.message.metadata.custom?.commentary),
@@ -384,14 +371,12 @@ function AssistantMessage() {
     hasText = useAuiState((s) =>
       s.message.content.some((c) => c.type === "text" && !!c.text),
     ),
-    streaming = status?.type === "running",
-    footerStatus = run && runMessageId === id ? runLabel(run.state,L,waitingLabel??'') : undefined;
-  const continuedReview=useAuiState(s=>!!s.message.metadata.custom?.continuedReview);
+    streaming = status?.type === "running";
   const proposal=useAuiState(s=>s.message.metadata.custom?.planProposal);
   const hasCard=!!(deliveries?.length||fileReview||decision||proposal);
   const patchReceipt=useAuiState(s=>s.message.metadata.custom?.workerPatchReceipt===true);
   if(patchReceipt && workerReports?.length)return <><div className="workflow-block worker-diff-standalone" data-message-id={id}>
-    <WorkerFileDiffCard reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/></div><WorkflowCards anchor={id}/></>;
+    <WorkerFileDiffCard reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/><Timestamp at={createdAt}/></div><WorkflowCards anchor={id}/></>;
   if ((streaming || commentary) && !hasText) return <WorkflowCards anchor={id}/>;
   let body: ReactNode;
   if (sharedImages) {
@@ -412,29 +397,17 @@ function AssistantMessage() {
   return (
     <><MessagePrimitive.Root
       className="message assistant-message"
+      aria-label={L("Assistant reply", "助手回复")}
       data-commentary={commentary ? "true" : undefined}
       data-shared-images={sharedImages ? "true" : undefined}
       data-arrival={arrival}
       data-streaming={streaming ? "true" : undefined}
     >
-      {!continuedReview && <div className="assistant-identity">
-        <AgentAvatar id={speaker?.id} kind={speaker?.kind} size={32} />
-        <strong>{speaker?.kind==='worker'?speaker.label:teamName(speaker?.label??routerLabel)}</strong>
-        <Timestamp at={createdAt}/>
-        {commentary ? <span className="output-state">
-          {streaming && <span className="live-dot" />}{L("Task progress", "任务进度")}
-        </span> : streaming && showTranscriptDetails ? (
-          <span className="output-state">
-            <span className="live-dot" />
-            {L("Writing", "正在输出")}
-          </span>
-        ) : null}
-      </div>}
       <div className="assistant-body">
         <div className={hasCard?"message-line message-card-line":"message-line"} tabIndex={-1}>
           <div className={hasCard?"message-surface":"message-surface assistant-bubble"}>
-            {recipient ? <div className="addressed-message">
-              <button type="button" className="chat-mention" onClick={()=>openAgent(recipient.id)}>@{recipient.kind==='router'?teamName(recipient.label):recipient.label}</button>{' '}{body}
+            {recipient?.kind==='worker' ? <div className="addressed-message">
+              <button type="button" className="chat-mention" onClick={()=>openAgent(recipient.id)}>@{recipient.label}</button>{' '}{body}
             </div> : body}
             <MessageAttachments files={attachments??[]} L={L} onPreview={previewFile}/>
           </div>
@@ -442,25 +415,15 @@ function AssistantMessage() {
         </div>
         {!!workerReports?.length && <WorkerFileDiffCard reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/>}
         <Reactions id={id}/>
-        {run && footerStatus && !(run.state==='waiting' && waitingLabel) ? <span className={'message-status ' + run.state} role="status"><StatusIcon state={run.state} />{footerStatus}</span> : status?.type === 'incomplete' ? <span className="message-status">{status.reason === 'cancelled' ? L('Output stopped','输出已停止') : L('Progress saved','进度已保留')}</span> : null}
+        <Timestamp at={createdAt}/>
       </div>
     </MessagePrimitive.Root><WorkflowCards anchor={id}/></>
   );
 }
-function StatusIcon({ state }: { state: string }) {
-  return state === "waiting" ? (
-    <Clock3 size={16} />
-  ) : state === "cancelled" ? (
-    <Square size={12} />
-  ) : (
-    <span className="idle-dot" />
-  );
-}
-function ThinkingCalls({item,workers,live}:{item:ThinkingItem;workers:Worker[];live:boolean}){
-  const {L,lang,routerLabel}=useUI();
+function ThinkingCalls({item}:{item:ThinkingItem}){
+  const {L}=useUI();
   const arrival=useArrival('thinking:'+item.runId,item.at);
-  return <ThinkingActivityCard calls={item.calls} runState={item.state} L={L} locale={lang} arrival={arrival} live={live}
-    actor={id=>workers.find(w=>w.id===id)?.label??id??routerLabel}/>;
+  return <ThinkingActivityCard calls={item.calls} L={L} arrival={arrival}/>;
 }
 function Readiness({ ready }: { ready: Ready | null }) {
   const { L } = useUI();
@@ -527,6 +490,7 @@ function App() {
   const surfaceRef = useRef(surface);
   surfaceRef.current = surface;
   const setSurface = useCallback((next: 'direct' | 'team') => {
+    if (next !== surfaceRef.current) setReady(null);
     surfaceRef.current = next;
     setSurfaceState(next);
     write('roppo.chat.surface', next);
@@ -604,10 +568,15 @@ function App() {
       if(read('roppo.chat.reset')!==space.cleanup.id){clearChatDrafts();write('roppo.chat.reset',space.cleanup.id)}
     }
     const linked=location.pathname==="/chat" ? chatLocation(location.hash) : undefined;
+    const scheduleThread = location.pathname === '/chat' && location.hash === '#schedules'
+      ? allThreads.find(t => t.id === currentId.current)
+      : undefined;
     if (linked?.conversation) {
       const matched = allThreads.find(t => t.id === linked.conversation);
       if (matched?.executionMode) setSurface(matched.executionMode);
       setId(linked.conversation);
+    } else if (scheduleThread) {
+      setId(scheduleThread.id);
     } else if (surfaceRef.current === 'direct') {
       const latestDirect = allThreads.find(t => t.executionMode === 'direct' && !t.archived);
       const targetId = latestDirect?.id ?? null;
@@ -746,9 +715,9 @@ function App() {
   const readinessVersion = useRef(0);
   const refreshReady = useCallback(async () => {
     const version = ++readinessVersion.current;
-    const next = await api<Ready>("/readiness");
-    if (version === readinessVersion.current) setReady(next);
-  }, []);
+    const next = await api<Ready>("/readiness?mode=" + surface);
+    if (version === readinessVersion.current && surfaceRef.current === surface) setReady(next);
+  }, [surface]);
   useEffect(() => {
     const read = () => {
       refreshReady().catch(() => {});
@@ -886,15 +855,10 @@ function Chat(p: ChatProps) {
     navExpanded,
     setNavExpanded,
   } = p;
-  const [railOpen, setRailOpenState] = useState(() => read('roppo.workspace.railOpen') !== 'false' && !matchMedia('(max-width: 900px)').matches);
-  const setRailOpen = useCallback((next: boolean) => {
-    setRailOpenState(next);
-    write('roppo.workspace.railOpen', String(next));
-  }, []);
   const [allowSubagents, setAllowSubagents] = useState(() => savedPending(id)?.allowSubagents === true);
   const [switchingMode, setSwitchingMode] = useState(false);
   const loadDirectModels = useCallback(
-    (signal: AbortSignal) => api<ReturnType<ChatSessions['directModels']>>('/conversations/' + id + '/model', undefined, 'GET', signal),
+    (signal: AbortSignal) => api<ReturnType<ChatSessions['directModels']>>(id ? '/conversations/' + id + '/model' : '/direct-models', undefined, 'GET', signal),
     [id],
   );
   const openConversation = useCallback(async (target: string, mode: 'direct' | 'team') => {
@@ -994,7 +958,7 @@ function Chat(p: ChatProps) {
     if (creating.current) return;
     creating.current = true;
     try {
-      const conversation = (await spaceRequest({}, "POST")).conversation!;
+      const conversation = (await api<ChatSpace>("/space?mode=" + surface, {}, "POST")).conversation!;
       if (!alive.current || location.pathname !== "/chat") return;
       sessionStorage.setItem('roppo.open-browser',conversation.id);
       carryInitialDraft(conversation.id);
@@ -1091,6 +1055,16 @@ function Chat(p: ChatProps) {
     [narrow, setNarrow] = useState(
       () => matchMedia("(max-width:800px)").matches,
     );
+  const [desktopRailOpen, setDesktopRailOpen] = useState(() => read('roppo.workspace.railOpen') !== 'false');
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const railOpen = narrow ? mobileRailOpen : desktopRailOpen;
+  const setRailOpen = useCallback((next: boolean) => {
+    if (narrow) setMobileRailOpen(next);
+    else {
+      setDesktopRailOpen(next);
+      write('roppo.workspace.railOpen', String(next));
+    }
+  }, [narrow]);
   const alive = useRef(true),
     fetchVersion = useRef(0),
     messagesRef = useRef<Snapshot["messages"]>([]),
@@ -1169,9 +1143,9 @@ function Chat(p: ChatProps) {
   ),[id]);
   const ensureConversation=useCallback(()=>{
     if(id)return Promise.resolve(id);
-    if(!uploadConversation.current)uploadConversation.current=spaceRequest({},'POST').then(space=>{const target=space.conversation!.id;uploadConversationId.current=target;p.handoffCursor.current={id:target,sequence:space.conversation!.sequence};write(draftKey(target),read(draftKey(null)));write(skillDraftKey(target),read(skillDraftKey(null),'null'));return target}).catch(error=>{uploadConversation.current=null;throw error});
+    if(!uploadConversation.current)uploadConversation.current=api<ChatSpace>('/space?mode='+surface,{},'POST').then(space=>{const target=space.conversation!.id;uploadConversationId.current=target;p.handoffCursor.current={id:target,sequence:space.conversation!.sequence};write(draftKey(target),read(draftKey(null)));write(skillDraftKey(target),read(skillDraftKey(null),'null'));return target}).catch(error=>{uploadConversation.current=null;throw error});
     return uploadConversation.current;
-  },[id]);
+  },[id,surface]);
   const attachmentLanguage=useRef(L);attachmentLanguage.current=L;
   const attachmentAdapter=useMemo(()=>createAttachmentAdapter(ensureConversation,boot?.uploads.maxBytes??chatUploadLimits.maxBytes,(en,zh)=>attachmentLanguage.current(en,zh)),[ensureConversation,boot?.uploads.maxBytes]);
   const currentRouter = participants.find(a=>a.id===(snapshot?.routerId??"router"))!;
@@ -1207,8 +1181,6 @@ function Chat(p: ChatProps) {
   const offer=companionReady&&snapshot&&snapshot.conversation.id===id
     ?companionOffer(snapshot):undefined;
   const handoff=useHandoffPlayer(p.handoffCursor,id,snapshot,!configuring&&!around&&!offer,participantFilter);
-  const companionActor=handoff.event?.to??handoff.holder??selected;
-  const companionWorker=companionActor.kind==="worker"?companionActor.id:undefined;
   const viewKey=JSON.stringify([id,participantFilter,around]),viewRef=useRef(viewKey);viewRef.current=viewKey;
   const ready = snapshot?.readiness ?? boot,
     run = snapshot?.run,
@@ -1226,6 +1198,11 @@ function Chat(p: ChatProps) {
   const welcome=!readonly&&!loading&&!snapshot?.messages.length&&!localMessages.length&&!running;
   const planning=snapshot?.conversation.id===id?snapshot?.planning??null:null;
   const livePlan=planning&&planning.state!=='approved'&&planning.state!=='cancelled'?planning:null;
+  const unansweredFailure = !readonly && !around && run?.state==='failed' && !snapshot?.messages.some(message =>
+    message.runId===run.id && message.role==='assistant' && message.speaker?.kind!=='worker' &&
+    !message.opening && !message.commentary && !message.recipient && !message.workerPatchReceipt &&
+    (!message.status || message.status==='complete') && !!message.text.trim()
+  );
   const activePlanId=useRef(livePlan?.id);activePlanId.current=livePlan?.id;
   const loadReferences=useCallback((query:string,signal:AbortSignal)=>
     api<ChatQuoteView[]>('/conversations/'+id+'/references?'+new URLSearchParams({q:query}),undefined,'GET',signal),[id]);
@@ -1243,10 +1220,6 @@ function Chat(p: ChatProps) {
   if (snapshot && arrivals.current.conversationId !== snapshot.conversation.id) arrivals.current = {
     conversationId:snapshot.conversation.id, since:Date.now(), seen:new Set(snapshot.messages.map(m=>m.id)),
   };
-  const runMessageId = !readonly ? snapshot?.messages.findLast(m => m.runId === run?.id && m.role === 'assistant' && !m.opening && !m.commentary && !m.imageShare && !m.recipient)?.id ?? '' : '';
-  const waitingLabel=snapshot ? pendingWaitLabel(snapshot,L,participantFilter) : undefined;
-  const standaloneStatus = run && !(run.state==='waiting' && waitingLabel) && !readonly && !runMessageId
-    ? runLabel(run.state,L,waitingLabel??'') : undefined;
   const fail = (e: unknown) => {
     if (alive.current)
       setError(e instanceof ApiError ? e.code : "network_error");
@@ -1425,10 +1398,6 @@ function Chat(p: ChatProps) {
   }, [id, refresh, resetSends]);
   const blocks=groupWorkflow(snapshot,visibleMessages,display,participantFilter,showTranscriptDetails);
 
-  const continuedReviews=new Set(visibleMessages.filter((m,i)=>{
-    const before=visibleMessages[i-1];
-    return m.fileReview && before?.role==='assistant' && before.runId===m.runId && before.speaker?.id===m.speaker?.id && !before.recipient && !before.commentary && !before.imageShare;
-  }).map(m=>m.id));
   const inlineAnswers = new Set<string>();
   for (const block of blocks.values()) {
     for (const item of block) {
@@ -1465,7 +1434,7 @@ function Chat(p: ChatProps) {
         linkFiles: m.role === 'assistant' ? snapshot?.deliveries.filter(file =>
           file.createdAt <= m.createdAt && (m.ticketId ? file.ticketId === m.ticketId : file.runId === m.runId)
         ) : undefined,
-        continuedReview:continuedReviews.has(m.id),speaker: m.speaker, recipient: showTranscriptDetails ? m.recipient : undefined, attachments: m.attachments, deliveries: m.deliveries,
+        recipient: showTranscriptDetails ? m.recipient : undefined, attachments: m.attachments, deliveries: m.deliveries,
         inlineAnswer:inlineAnswers.has(m.id) && around!==m.id && !m.attachments?.length && !m.skill, ticketId: m.ticketId, decision:m.decision, planProposal:m.planProposal, fileReview:m.fileReview && {...m.fileReview,name:m.text}, quote: m.quote, skill:m.skill, reactions: m.reactions, agentReactions: m.agentReactions,
       } },
       content: [{ type: "text", text: m.text }],
@@ -1576,6 +1545,7 @@ function Chat(p: ChatProps) {
     const media = matchMedia("(max-width:800px)");
     const change = () => {
       setNarrow(media.matches);
+      if (!media.matches) setMobileRailOpen(false);
       if (!media.matches) setMenu(false);
     };
     media.addEventListener("change", change);
@@ -1602,7 +1572,10 @@ function Chat(p: ChatProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
-        if (menu) {
+        if (narrow && !configuring && railOpen) {
+          setRailOpen(false);
+          requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[aria-controls="workspace-rail"]')?.focus());
+        } else if (menu) {
           closeNavigation();
         } else if (activityTrayOpen && !configuring && !(panel && panelOverlay)) {
           closeActivityTray();
@@ -1621,13 +1594,15 @@ function Chat(p: ChatProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menu, panel, bench, panelOverlay, closeNavigation, trayOpen, activityTrayOpen, configuring, selectedTask, contextRevealed]);
+  }, [narrow, railOpen, setRailOpen, menu, panel, bench, panelOverlay, closeNavigation, trayOpen, activityTrayOpen, configuring, selectedTask, contextRevealed]);
   useEffect(() => {
+    if (narrow && !configuring && railOpen)
+      document.querySelector<HTMLButtonElement>('#workspace-rail .ws-rail-top button')?.focus({preventScroll:true});
     if (narrow && menu)
       document
         .querySelector<HTMLElement>('#function-navigation button, #function-navigation a')
         ?.focus();
-  }, [narrow, menu]);
+  }, [narrow, menu, configuring, railOpen]);
   const current = snapshot?.conversation;
   const pendingCards=snapshot?.conversation.id===id?(snapshot?.pendingCards??[]):[];
   const trayVisible=trayOpen&&!configuring&&!(panelOverlay&&panel);
@@ -1749,12 +1724,6 @@ function Chat(p: ChatProps) {
   const isDirect = snapshot?.conversation.executionMode
     ? snapshot.conversation.executionMode === 'direct'
     : surface === 'direct';
-  const companionLiveStatus = companionStatus(snapshot, L, {
-    participantId: companionWorker,
-    connected,
-    sending,
-    loading: loading && !localMessages.length,
-  });
   const startNewDirectThread = async () => {
     if (switchingMode || sending) return;
     setSwitchingMode(true);
@@ -1803,6 +1772,35 @@ function Chat(p: ChatProps) {
       setSwitchingMode(false);
     }
   };
+  const taskMenuActions: ComposerMenuAction[] = [];
+  if (!readonly && !snapshot?.conversation.archived) {
+    if (livePlan) {
+      taskMenuActions.push({
+        id:'cancel-plan', label:L('Cancel plan','取消规划'),
+        onChoose:async () => {
+          try {
+            await api('/conversations/'+id+'/planning',{action:'cancel',planId:livePlan.id});
+            savePlanDraft(false);
+          } catch (error) {
+            setError(error instanceof ApiError ? error.code : 'plan_closed');
+          } finally {
+            await refresh();
+          }
+        },
+      });
+    } else {
+      if (run && (running || run.state==='paused' || run.waitingOnTask)) {
+        const action = run.state==='paused' ? 'resume' : run.beforeWork ? 'pause' : 'cancel';
+        const label = action==='resume' ? L('Resume task','继续任务') : action==='pause' ? L('Pause task','暂停任务') : L('Stop task','停止任务');
+        taskMenuActions.push({id:'control-run', label, disabled:changingRun||run.state==='cancel_requested'||!connected, onChoose:()=>void controlRun(run.id,action)});
+      }
+      for (const task of snapshot?.pausedTasks ?? []) {
+        if (task.id !== run?.id) {
+          taskMenuActions.push({id:'resume-'+task.id, label:L('Resume '+task.title,'继续 '+task.title), disabled:changingRun||!connected, onChoose:()=>void controlRun(task.id,'resume')});
+        }
+      }
+    }
+  }
   const selectDirectThread = (targetId: string) => {
     if (targetId === id && isDirect) return;
     void openConversation(targetId, 'direct');
@@ -1813,15 +1811,11 @@ function Chat(p: ChatProps) {
         lang,
         L,
         workers,
-        routerLabel:currentRouter.label,
         openFile,previewFile:setFile,openAgent:readAgent,inspectDiff:target=>openBench('diff',target),
-        run: showTranscriptDetails ? run ?? null : null,
-        runMessageId,waitingLabel:waitingLabel??'',
-        showTranscriptDetails,
         arrivals:arrivals.current,
       }}
     >
-      <WorkflowProvider value={{L,blocks,readonly:readonly||!!snapshot?.conversation.archived,conversation:id??'',pendingIds:new Set(pendingCards.map(c=>c.id)),actor:id=>participants.find(p=>p.id===id)?.label??id,thinking:item=><ThinkingCalls item={item} workers={workers} live={connected&&!around}/>,
+      <WorkflowProvider value={{L,blocks,readonly:readonly||!!snapshot?.conversation.archived,conversation:id??'',pendingIds:new Set(pendingCards.map(c=>c.id)),actor:id=>participants.find(p=>p.id===id)?.label??id,thinking:item=><ThinkingCalls item={item}/>,
         planning,
         confirmPlan:async messageId=>{try{await api('/conversations/'+id+'/planning',{action:'confirm',messageId});motion.latest()}finally{await refresh()}},
         revisePlan:()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus(),
@@ -1858,9 +1852,6 @@ function Chat(p: ChatProps) {
               activeMode={isDirect ? 'direct' : 'team'}
               activeId={id}
               threads={threads}
-              hubPendingCount={!isDirect ? pendingCards.length : 0}
-              hubBusy={!isDirect && !!run && run.state === 'running'}
-              hubPhase={!isDirect ? companionLiveStatus.phase : 'idle'}
               switching={switchingMode}
               user={boot?.user?.displayName || L('Local account', '本地账户')}
               onNewDirectThread={() => void startNewDirectThread()}
@@ -1891,7 +1882,7 @@ function Chat(p: ChatProps) {
             data-settings-view={configuring ? hash : undefined}
             id="conversation"
             tabIndex={-1}
-            inert={configuring && narrow && menu}
+            inert={narrow && (configuring ? menu : railOpen)}
           >
             {configuring ? <header className="chat-header">
               <button
@@ -1951,6 +1942,8 @@ function Chat(p: ChatProps) {
                         <button
                           type="button"
                           className="icon-button ah-chat-float-btn"
+                          aria-controls="workspace-rail"
+                          aria-expanded={railOpen}
                           aria-label={L('Open workspace sidebar', '展开工作台边栏')}
                           title={L('Open workspace sidebar', '展开工作台边栏')}
                           onClick={() => setRailOpen(true)}
@@ -1961,10 +1954,6 @@ function Chat(p: ChatProps) {
                       <strong className="dh-topbar-title">
                         {snapshot?.conversation.title?.trim() || L('New thread', '新线程')}
                       </strong>
-                      <span className="dh-mode-badge">
-                        <Terminal size={12} aria-hidden="true" />
-                        <span>Harness</span>
-                      </span>
                       {snapshot?.conversation.project && (
                         <span className="dh-project-pill">
                           <FolderCode size={12} aria-hidden="true" />
@@ -2000,15 +1989,13 @@ function Chat(p: ChatProps) {
                     />
                     <ChatCompanionPill
                       visible={!configuring}
-                      actor={companionActor}
                       event={handoff.event}
                       onFinish={handoff.finish}
-                      status={companionLiveStatus}
                       L={L}
-                      panelOpen={panel}
-                      onOpen={() => showPanel(!panel)}
+                      onOpen={() => showPanel(true)}
                     />
                     <ChatFloatEndToolbar
+                      teamOpen={panel} onToggleTeam={() => showPanel(!panel)}
                       L={L}
                       trayButtonRef={trayButton}
                       activityButtonRef={activityButton}
@@ -2035,7 +2022,7 @@ function Chat(p: ChatProps) {
                     closeLabel={L('Hide work activity','隐藏工作动态')} close={()=>closeActivityTray()}>
                     <ActivityCommitTrail
                       key={activityPresence.view}
-                      conversationId={id ?? undefined}
+                      locale={lang}
                       load={loadCommitHistory}
                       active={!activityPresence.closing}
                       pendingCards={pendingCards}
@@ -2081,7 +2068,6 @@ function Chat(p: ChatProps) {
                         ) : (
                           <div className={'empty-state' + (isDirect ? ' dh-empty-state' : '')}>
                             <StarterActionsBar
-                              mode={isDirect ? 'direct' : 'team'}
                               greeting={
                                 isDirect
                                   ? p.preferences?.name
@@ -2136,9 +2122,9 @@ function Chat(p: ChatProps) {
                           }}
                         />
                       )}
-                      {showTranscriptDetails&&run&&standaloneStatus?<div className="run-activity" aria-live="polite">
-                        <div className={"run-status "+run.state}><StatusIcon state={run.state}/><span>{standaloneStatus}</span></div>
-                      </div>:null}
+                      {unansweredFailure && <p className="turn-error-notice" role="alert">
+                        {L('This request could not be completed. You can continue the conversation here.', '这次请求未能完成，你可以在这里继续对话。')}
+                      </p>}
                     </div>
                   </ThreadPrimitive.Viewport>
                   <div className="composer-area">
@@ -2159,36 +2145,14 @@ function Chat(p: ChatProps) {
                     ) : null}
                     {import.meta.env.VITE_WORKBENCH_PREVIEW==='1'&&id&&!readonly&&<WorkbenchDemo conversation={id} refresh={()=>refresh()} L={L}/>}
                     <Readiness ready={ready} />
-                    {!readonly&&!livePlan&&run&&!snapshot?.conversation.archived&&
-                      (running||run.state==='paused'||run.waitingOnTask)&&
-                      <div className="planning-status">
-                        <span role="status">{run.state==='paused'?L('Paused before execution','已在执行前暂停'):null}</span>
-                        <button type="button" className="text-button" disabled={changingRun||run.state==='cancel_requested'||!connected} onClick={()=>void controlRun(run.id,run.state==='paused'?'resume':run.beforeWork?'pause':'cancel')}>{run.state==='paused'?L('Resume task','继续任务'):run.state==='cancel_requested'?L('Stopping…','正在停止…'):
-                          run.beforeWork?L('Pause task','暂停任务'):L('Stop task','停止任务')}</button>
-                      </div>}
-                    {!readonly&&!livePlan&&!snapshot?.conversation.archived&&snapshot?.pausedTasks?.filter(task=>task.id!==run?.id).map(task=>
-                      <div className="planning-status" key={task.id}>
-                        <span>{L('Paused','已暂停')} · {task.title}</span>
-                        <button type="button" className="text-button" disabled={changingRun||!connected} onClick={()=>void controlRun(task.id,'resume')}>
-                          {L('Resume task','继续任务')}
-                        </button>
-                      </div>)}
-                    {livePlan&&!readonly&&!snapshot?.conversation.archived&&<div className="planning-status">
-                      <span role="status">{livePlan.state==='review'?L('Send a message to revise the plan.','发送消息可修改方案。'):
-                        livePlan.state==='question'?L('Answer the question to continue planning.','回答问题后继续拟定方案。'):
-                        livePlan.state==='failed'?L('Planning stopped. Send a message to try again.','方案生成中断，可发送消息重试。'):
-                        L('Preparing the plan…','正在拟定方案…')}</span>
-                      <button type="button" className="text-button" onClick={async ()=>{
-                        try{await api('/conversations/'+id+'/planning',{action:'cancel',planId:livePlan.id});savePlanDraft(false)}
-                        catch(error){setError(error instanceof ApiError?error.code:'plan_closed')}
-                        finally{await refresh()}
-                      }}>{L('Cancel plan','取消规划')}</button>
-                    </div>}
+                    {livePlan?.state==='failed'&&!readonly&&<p className="chat-send-status" role="alert">
+                      {L('Planning was interrupted. Send a message to try again.','方案生成中断，可发送消息重试。')}
+                    </p>}
                     {readonly ? <div className="composer worker-readonly"><textarea disabled rows={1} aria-label={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")} placeholder={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")}/><button onClick={()=>selectAgent(currentRouter.id)}>{L("Message "+currentRouter.label, "前往 "+currentRouter.label)}</button></div> : <ComposerPrimitive.AttachmentDropzone asChild disabled={sending||loadingAttachments||!ready?.ready}><ComposerPrimitive.Root className="composer">
                       <QuotePreview quote={quote} L={L} onClear={()=>saveQuote(null)}/>
                       <div className="composer-attachments"><ComposerPrimitive.Attachments components={{Attachment:ComposerAttachment}}/></div>
                       <ComposerControls visible={!configuring} L={L} sendShortcut={p.sendShortcut} sending={outstanding?.stage==='sending'} router={isDirect ? L('Direct agent', 'Roppo') : currentRouter.label}
-                        directModelPicker={id && isDirect ? (close) => (
+                        directModelPicker={isDirect ? (close) => (
                           <DirectModelPicker
                             L={L}
                             backend={ready?.backend}
@@ -2197,25 +2161,23 @@ function Chat(p: ChatProps) {
                             load={loadDirectModels}
                             onClose={close}
                             save={async (backendId, model) => {
-                              const next = await api<Snapshot['conversation']>('/conversations/' + id + '/model', { backendId, model }, 'POST');
+                              const target = id ?? await uploadConversation.current;
+                              const next = await api<Snapshot['conversation']>(target ? '/conversations/' + target + '/model' : '/direct-models', { backendId, model }, 'POST');
+                              if (!id) carryInitialDraft(next.id);
                               if (next.id === id) await refresh();
                               else await openConversation(next.id, 'direct');
                             }}
                           />
                         ) : undefined}
-                        toolbarExtra={isDirect ? (
-                          <button
-                            type="button"
-                            className="composer-choice dh-subagent-pill"
-                            aria-pressed={allowSubagents}
-                            title={L('Allow temporary sub-agents for this message only', '仅本条消息允许派生临时助手并行协助')}
-                            onClick={() => setAllowSubagents((v) => !v)}
-                          >
-                            <GitFork size={14} aria-hidden="true" />
-                            <span>{L('Sub-agents', '子 Agent')}</span>
-                            {allowSubagents && <i className="dh-subagent-dot" aria-hidden="true" />}
-                          </button>
-                        ) : undefined}
+                        extraActions={[
+                          ...taskMenuActions,
+                          ...(isDirect ? [{
+                            id: 'subagent',
+                            label: L('Allow assistants for this message', '本条消息允许调用助手'),
+                            checked: allowSubagents,
+                            onChoose: () => setAllowSubagents(value => !value),
+                          }] : []),
+                        ]}
                         model={ready?.model || ready?.backend} modelBackend={ready?.backend} mode={p.approvalMode} usage={usage}
                         loadSkills={loadSkills} skill={skill} onSkillChange={saveSkill}
                         loadReferences={id ? loadReferences : undefined} onReference={quoteMessage}
@@ -2234,7 +2196,7 @@ function Chat(p: ChatProps) {
                   </div>
                 </ThreadPrimitive.Root>
               </div>
-              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} project={snapshot?.conversation.project} reports={workbenchReports} overlay={panelOverlay}
+              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
                 expanded={benchExpanded} setExpanded={setBenchExpanded} close={closeBench} createConversation={openFirstBrowser} L={L}/>}
               {displayedSession && <aside ref={sessionPresence.ref} id="session-panel" aria-label={L('Session panel', '会话面板')}
                 data-closing={sessionPresence.closing||undefined} inert={sessionPresence.closing} aria-hidden={sessionPresence.closing||undefined}

@@ -42,6 +42,9 @@ export function transcriptApprovals(store:Store, conversation:string, window:{fr
     const request=row.kind==='approval'?publicApproval(JSON.parse(String(row.body))):permissionCard(JSON.parse(String(row.body)),store)
     // The transcript only needs the sentence. Full command text is fetched on opening an archive item.
     const facts:Record<string,string>={}
+    if(request.facts.tool==='direct_edit') {
+      for(const key of ['path','revision','oldLines','newLines'])if(request.facts[key])facts[key]=request.facts[key]!
+    }
     for(const key of ['tool','reason','target'])if(request.facts[key])facts[key]=request.facts[key]!.slice(0,360)
     if(request.facts.command)facts.command='…'
     return {...request,facts}

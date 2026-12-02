@@ -1,11 +1,7 @@
 import { useId, useState, type CSSProperties } from 'react';
 import {
-  Check,
-  Clock3,
   ListTree,
-  Loader2,
   Network,
-  ShieldAlert,
 } from 'lucide-react';
 import type { TaskActivity } from '../../src/chat-task-activity.ts';
 import { AgentAvatar, teamName } from './agent-avatar.tsx';
@@ -42,39 +38,6 @@ function mapState(raw?: string, reviewing?: boolean, question?: string): BranchS
   if (reviewing || raw === 'running' || raw === 'in_progress' || raw === 'working') return 'running';
   if (raw === 'completed' || raw === 'done' || raw === 'passed' || raw === 'ended') return 'done';
   return 'idle';
-}
-
-function StatusChip({ state, L }: { state: BranchState; L: (en: string, zh: string) => string }) {
-  if (state === 'done') {
-    return (
-      <span className="rt-status-chip" data-state="done">
-        <Check size={10} strokeWidth={2.6} aria-hidden="true" />
-        <span>{L('Done', '已完成')}</span>
-      </span>
-    );
-  }
-  if (state === 'running') {
-    return (
-      <span className="rt-status-chip" data-state="running">
-        <Loader2 size={10} className="spin" aria-hidden="true" />
-        <span>{L('Running', '执行中')}</span>
-      </span>
-    );
-  }
-  if (state === 'waiting') {
-    return (
-      <span className="rt-status-chip" data-state="waiting">
-        <ShieldAlert size={10} aria-hidden="true" />
-        <span>{L('Attention', '待确认')}</span>
-      </span>
-    );
-  }
-  return (
-    <span className="rt-status-chip" data-state="idle">
-      <Clock3 size={10} aria-hidden="true" />
-      <span>{L('Standby', '待命')}</span>
-    </span>
-  );
 }
 
 export function RoppoTaskTreePanel({
@@ -161,16 +124,6 @@ export function RoppoTaskTreePanel({
       <header className="rt-head">
         <div className="rt-head-title">
           <strong>{L('Collaboration Tree', '多 Agent 协作树')}</strong>
-          <span className="rt-live-badge">
-            <span className="rt-live-dot" aria-hidden="true" />
-            <span>
-              {anyWaiting
-                ? L('Needs reply', '待确认')
-                : anyRunning
-                  ? L('Orchestrating', '协同派发中')
-                  : L(`${branches.length} Workers`, `${branches.length} 个 Worker`)}
-            </span>
-          </span>
         </div>
         <div className="rt-controls">
           <button
@@ -211,15 +164,8 @@ export function RoppoTaskTreePanel({
               </div>
               <div className="rt-router-meta">
                 <strong>{teamName(routerLabel)}</strong>
-                <small>
-                  {anyWaiting
-                    ? L('Waiting on user decision', '等待你的确认后继续推进')
-                    : anyRunning
-                      ? L('Dispatching & synthesizing subtasks', '正在统筹子任务并汇总上下文')
-                      : L('Router orchestrator · Ready', '主控 Router · 随时分派任务')}
-                </small>
+
               </div>
-              <StatusChip state={anyWaiting ? 'waiting' : anyRunning ? 'running' : allDone ? 'done' : 'idle'} L={L} />
             </div>
           </div>
 
@@ -297,7 +243,6 @@ export function RoppoTaskTreePanel({
                       </div>
                     </div>
                   )}
-                  <StatusChip state={branch.state} L={L} />
                   {branch.tasks.length > 0 && (
                     <div className="rt-subtasks">
                       {branch.tasks.map((task) => (
@@ -335,7 +280,6 @@ export function RoppoTaskTreePanel({
                   <strong>{branch.label}</strong>
                   <small>{branch.subtitle}</small>
                 </div>
-                <StatusChip state={branch.state} L={L} />
               </button>
             ) : (
               <div key={branch.id} className="rt-outline-row">
@@ -344,7 +288,6 @@ export function RoppoTaskTreePanel({
                   <strong>{branch.label}</strong>
                   <small>{branch.subtitle}</small>
                 </div>
-                <StatusChip state={branch.state} L={L} />
               </div>
             );
           })}

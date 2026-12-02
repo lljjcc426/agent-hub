@@ -5,7 +5,7 @@
 .user-bubble{line-height:1.65;padding-block:9px;white-space:normal;min-width:0}
 .transcript .message { margin-bottom: 12px; }
 .transcript .user-message { gap: 2px; }
-.transcript .assistant-identity { margin-bottom: 2px; }
+.assistant-body > .message-time-control { margin-top: 2px; }
 .conversation-body .assistant-message .assistant-body { max-width: 100%; }
 .message-line {
   display: flex;
@@ -21,6 +21,12 @@
 .user-message .message-line { flex-direction: row-reverse; }
 .message-line > .user-bubble { max-width: 648px; }
 .user-message[data-outgoing] .user-bubble { white-space: pre-wrap; }
+.turn-error-notice {
+  margin-block: 8px;
+  color: var(--c-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .message-time-control { line-height: 1; }
 .message-time-trigger { display: inline-flex; align-items: center; min-height: 20px; padding-inline: 4px; border-radius: 5px; }
 .message-time-trigger .message-time { padding: 0; }

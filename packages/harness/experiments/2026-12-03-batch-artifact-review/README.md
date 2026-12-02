@@ -52,12 +52,17 @@
 
 根目录 `tsc --noEmit` 通过。独立 harness 构建后，用 `node --test --test-concurrency=2 packages/harness/test/*.test.mjs` 跑通 136 项。Direct 使用默认时限的一次高负载复测有 5 项超过 5 秒，单独以 `vitest run tests/direct-harness.spec.ts --testTimeout=30000` 复跑，38 项全部通过。协议回归覆盖 OpenAI Chat、Responses 和 Anthropic 三种本地 HTTP 测试端点。本轮实际推理的模型为上述 Qwen。
 
+与开发分支同期的补丁诊断和公开测试改动合并后，在 `8c24a99` 对三个通过文件判分的样本重放了助手的实际补丁、发布的 ID 和主 Agent 的单读或批读参数，所得审阅回执与原始 JSON 全部一致。合并后的类型检查、144 项独立 harness 测试及 38 项 Direct 测试全部通过。
+
 从仓库根目录校验归档并复算每轮的判分和用量。
 
 ```sh
 study=packages/harness/experiments/2026-12-03-batch-artifact-review
 (cd "$study" && shasum -a 256 -c SHA256SUMS)
 node "$study/score.mjs" "$study"/runs/*.json
+for run in baseline-01 baseline-02-metal candidate-03-metal; do
+  node --import tsx/esm "$study/recovery.mjs" --replay "$study/runs/$run.json"
+done
 ```
 
 重新推理时，在对应 SHA 的检出目录安装锁定依赖。每轮完整任务先启动一个空缓存的独立服务。`MODEL_PATH` 指向上述 GGUF，`GPU_LAYERS` 在 CPU 上设为 `0`，Metal 上设为 `99`。

@@ -7,7 +7,9 @@ import { fileDigest } from '../../../../src/direct-files.ts'
 import { recoveryScore } from './score.mjs'
 
 const [endpoint, prior, output] = process.argv.slice(2)
-if (!output) throw Error('Usage: recovery.mjs QWEN_ROOT_URL PAIRED_RUN_JSON NEW_OUTPUT_JSON')
+const replay = endpoint === '--replay'
+if (!prior || (!replay && !output))
+  throw Error('Usage: recovery.mjs QWEN_ROOT_URL PAIRED_RUN_JSON NEW_OUTPUT_JSON | --replay PAIRED_RUN_JSON')
 const run = JSON.parse(await readFile(prior, 'utf8'))
 assert.ok(run.grade.passed)
 const versions = new Map()
@@ -30,6 +32,13 @@ function read(args) {
     const file = versions.get(id)
     return file && reviewDirectProposal(id, file.source, file.proposal, page)
   })
+}
+if (replay) {
+  const reviews = run.coordinator.flatMap(step => step.calls).filter(call => call.name === 'read_artifact' && call.success)
+  assert.ok(reviews.length)
+  for (const call of reviews) assert.deepEqual(read(call.args), call.receipt)
+  console.log('Verified proposals and original review receipts:', published.length, reviews.length)
+  process.exit(0)
 }
 const firstArgs = { ids: [published[0].id, 'mistyped'] }
 const initial = read(firstArgs)

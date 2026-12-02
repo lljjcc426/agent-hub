@@ -75,10 +75,24 @@ export class FlowEngine {
     return b
   }
   async startRun(flowId:string,inputs:unknown,options:Options={}){
+    return this.start(flowId,inputs,options,randomUUID())
+  }
+  async startTriggered(scopeId:string,eventId:string,flowId:string,inputs:unknown){
+    const doc=this.getFlow(flowId)
+    if(this.bindings(doc).scopeId!==scopeId)throw Error('Workflow unavailable for this scope')
+    const runId=stableDigest(['flow-trigger',scopeId,eventId])
+    const previous=this.host.store.get<FlowRun>('flow-run',runId)
+    if(previous){
+      if(previous.flowId!==flowId||stableDigest(previous.inputs)!==stableDigest(inputs))throw Error('Flow trigger identity conflict')
+      return this.active.get(runId)??previous
+    }
+    return this.start(flowId,inputs,{},runId)
+  }
+  private start(flowId:string,inputs:unknown,options:Options,runId:string){
     const doc=this.getFlow(flowId)
     if(options.mode!=='fixture')this.bindings(doc)
     check(doc.inputs,inputs)
-    const run:FlowRun={runId:randomUUID(),flowId,doc,inputs,options,state:'running',started:Date.now(),toolCalls:0}
+    const run:FlowRun={runId,flowId,doc,inputs,options,state:'running',started:Date.now(),toolCalls:0}
     this.saveRun(run)
     return this.drive(run)
   }

@@ -1371,6 +1371,7 @@ export class Runtime {
     else if(['router','router-admit','router-followup'].includes(job.kind))await this.coordinate(job)
     else if(job.kind==='router-batch')await this.proactive.evaluate((job.payload as any).batchId)
     else if(job.kind==='workflow-decision')await this.workflows.decideReply((job.payload as any).triggerId)
+    else if(job.kind==='router-flow-run')await this.proactive.runFlow((job.payload as {runId:string}).runId)
     else if(job.kind==='router-skill-run')this.proactive.runSkill((job.payload as any).runId)
     else if(job.kind==='router-scheduled-followup')await this.proactive.followSchedule((job.payload as any).runId)
     else if (job.kind === 'assess') await this.assess(job.payload as Candidate)

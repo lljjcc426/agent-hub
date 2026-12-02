@@ -567,3 +567,18 @@ it('reads external delivery uncertainty independently without mutating runs, que
  f.h.store.outbox.send({id:'internal-only',kind:'reply',text:'private report',channel:{...message.channel,address:{...message.channel.address,routerInbox:'true'}}})
  expect(f.h.proactive.snapshot('team').runs.find(r=>r.id===run.id)!.lifecycle.delivery.messages).toBe(1)
 })
+import {sealFlowDocument} from '../src/flow-contract.ts'
+it('dispatches a scheduled flow without a planning turn',async()=>{
+ const f=fixture(),anchor=f.receive('Authorize scheduled calculation');await until(f.h,()=>f.calls.length===1)
+ const doc=sealFlowDocument({format:'roppo-workflow',apiVersion:1,id:'clock',version:'1.0.0',name:'Clock',description:'',
+  requirements:{modelSlots:{},toolSlots:{},connectorSlots:{}},inputs:{type:'object'},outputs:{type:'integer'},
+  execution:{limits:{maxWallMs:1000,maxTotalIterations:1,maxToolCalls:0},root:{type:'code',id:'calc',usesTools:[],inputBindings:{},source:'return 42',outputSchema:{type:'integer'}}},
+  fixtures:{samples:[]}},true)
+ await f.h.flows.saveFlow(doc)
+ f.h.store.put('flow-binding',doc.id,{scopeId:'team',state:'active',digest:doc.executionDigest,toolBindings:{},modelBindings:{}})
+ f.plan(anchor.triggerId,{target:{kind:'flow',flowId:doc.id,inputBindings:{}}})
+ f.advance(1001)
+ await until(f.h,()=>f.h.flows.runsFor(doc.id).some(r=>r.state==='passed'))
+ expect(f.h.flows.runsFor(doc.id).map(r=>r.output)).toEqual([42])
+ expect(f.calls).toHaveLength(1)
+})

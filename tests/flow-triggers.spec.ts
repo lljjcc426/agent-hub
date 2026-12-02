@@ -21,5 +21,10 @@ it('scopes discovery and execution using caller identity supplied by the host',a
     expect(await executeFlowTool(flows,{scopeId:'team-b'},'flow_list',{})).toEqual([])
     await expect(executeFlowTool(flows,{scopeId:'team-b'},'flow_run',{flowId:doc.id,inputs:{n:4}})).rejects.toThrow(/available/i)
     expect(await executeFlowTool(flows,{scopeId:'team-a'},'flow_run',{flowId:doc.id,inputs:{n:4}})).toMatchObject({state:'passed',output:5})
+    const occurrence=await flows.startTriggered('team-a','clock:1',doc.id,{n:8})
+    const replay=await flows.startTriggered('team-a','clock:1',doc.id,{n:8})
+    expect(replay.runId).toBe(occurrence.runId)
+    expect(replay.output).toBe(9)
+    await expect(flows.startTriggered('team-a','clock:1',doc.id,{n:9})).rejects.toThrow(/conflict/i)
   }finally{store.close();rmSync(dir,{recursive:true,force:true})}
 })

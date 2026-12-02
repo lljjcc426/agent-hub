@@ -8,8 +8,8 @@ export function catalogModelWindow(rows:unknown[],model:string){
   const row=catalogRecord(rows.find(row=>catalogIds(row).includes(model)))
   if(!row)return
   const limit=catalogRecord(row.limit),provider=catalogRecord(row.top_provider)
-  const parsed=modelWindowSchema.safeParse({context:row.context_window??row.context_length??limit?.context,
-    output:row.max_output_tokens??provider?.max_completion_tokens??limit?.output})
+  const parsed=modelWindowSchema.safeParse({context:row.context_window??row.context_length??row.inputTokenLimit??limit?.context,
+    output:row.max_output_tokens??row.outputTokenLimit??provider?.max_completion_tokens??limit?.output})
   if(parsed.success)return parsed.data
 }
 
@@ -25,7 +25,7 @@ export function catalogRows(body:unknown):unknown[]|undefined {
 
 export function catalogIds(row:unknown):string[] {
   const item=catalogRecord(row)
-  return (typeof row==='string'?[row]:[item?.model,item?.id,item?.slug])
+  return (typeof row==='string'?[row]:[item?.model,item?.id,item?.slug,typeof item?.name==='string'&&item.name.startsWith('models/')?item.name.slice(7):undefined])
     .filter((id):id is string=>typeof id==='string'&&id.trim().length>0&&id.length<=300)
 }
 
@@ -65,8 +65,24 @@ function catalogRequest(endpoint:CatalogEndpoint) {
 export async function apiModelCatalog(endpoint:CatalogEndpoint,credential?:string,timeoutMs=5_000) {
   const {url,kind,paginated}=catalogRequest(endpoint)
   const headers=apiHeaders({...endpoint,kind},credential), signal=AbortSignal.timeout(timeoutMs)
+  if(kind==='gemini')url.searchParams.set('pageSize',String(maxModels))
   const first=await catalogJson(url.href,headers,signal), rows=catalogRows(first)
   if(!rows)throw Error('Invalid model catalog')
+  if(kind==='gemini'){
+    const result=rows.slice(0,maxModels),seen=new Set<string>()
+    let token=catalogRecord(first)?.nextPageToken
+    while(typeof token==='string'&&token&&result.length<maxModels){
+      if(seen.has(token))throw Error('Model catalog returned a repeated page token')
+      seen.add(token)
+      url.searchParams.set('pageToken',token)
+      const page=await catalogJson(url.href,headers,signal),entries=catalogRows(page)
+      if(!entries)throw Error('Invalid model catalog page')
+      if(!entries.length)break
+      result.push(...entries.slice(0,maxModels-result.length))
+      token=catalogRecord(page)?.nextPageToken
+    }
+    return result
+  }
   if(!paginated)return rows
   const output=catalogRecord(catalogRecord(first)?.output)
   const total=output?.total, size=output?.page_size
@@ -84,7 +100,7 @@ export async function apiModelCatalog(endpoint:CatalogEndpoint,credential?:strin
 }
 
 const endpoints:Record<ApiDefinition['kind'],string>={
-  'openai-chat':'chat_completions','openai-responses':'responses',anthropic:'anthropic_messages',
+  'openai-chat':'chat_completions','openai-responses':'responses',anthropic:'anthropic_messages',gemini:'generate_content',
 }
 const knownEndpoints=new Set(Object.values(endpoints))
 const openAiNonChat=/^(?:gpt-image-|chatgpt-image-|dall-e-|text-embedding-|text-search-|whisper-|tts-|omni-moderation-|text-moderation-|sora-)/
@@ -99,6 +115,7 @@ export function selectableModelIds(rows:unknown[],endpoint?:Pick<CatalogEndpoint
   for(const row of rows) {
     const entry=catalogRecord(row), id=catalogIds(row)[0]
     if(!id||entry?.hidden===true||entry?.active===false||entry?.lifecycle==='retired')continue
+    if(endpoint?.kind==='gemini'&&Array.isArray(entry?.supportedGenerationMethods)&&!entry.supportedGenerationMethods.includes('generateContent'))continue
     const capabilities=catalogRecord(entry?.capabilities)
     if(expected==='chat_completions'&&capabilities?.completion_chat===false)continue
     const architecture=catalogRecord(entry?.architecture), inference=catalogRecord(entry?.inference_metadata)

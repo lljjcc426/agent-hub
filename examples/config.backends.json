@@ -20,6 +20,12 @@
       "apiKeyEnv": "OPENAI_API_KEY",
       "outputFormat": "json-schema"
     },
+    "gemini": {
+      "kind": "gemini",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "YOUR_GEMINI_MODEL",
+      "apiKeyEnv": "GEMINI_API_KEY"
+    },
     "anthropic": {
       "kind": "anthropic",
       "baseUrl": "https://api.anthropic.com/v1",

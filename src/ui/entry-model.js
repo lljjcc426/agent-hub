@@ -146,9 +146,9 @@ function entryModelSettings() {
   } else if (entryModel.mode === 'codex') {
     form.append(entryLink(L('Codex installation and sign-in', '安装并登录 Codex'), 'https://developers.openai.com/codex/cli/'))
   } else {
-    form.append(entryModelField('provider', L('Provider', '服务商'), [['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['custom', L('Another provider or team service', '其他服务商或团队服务')]]))
+    form.append(entryModelField('provider', L('Provider', '服务商'), [['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['gemini', 'Google Gemini'], ['custom', L('Another provider or team service', '其他服务商或团队服务')]]))
     if (entryModel.provider === 'custom') form.append(entryModelField('endpoint', L('Service address', '服务地址'), null, 'url', true))
-    if (entryModel.provider !== 'anthropic') form.append(entryModelField('protocol', L('API format', 'API 格式'), Object.entries(guideApiFormats).filter(([id]) => entryModel.provider === 'custom' || id !== 'anthropic')))
+    if (entryModel.provider !== 'anthropic') form.append(entryModelField('protocol', L('API format', 'API 格式'), Object.entries(guideApiFormats).filter(([id]) => entryModel.provider === 'custom' || (entryModel.provider === 'gemini' ? id === 'gemini' : id.startsWith('openai-')))))
     form.append(entryModelField('model', L('Model name', '模型名称'), null, 'text', true), entryModelField('credential', L('API key', 'API 密钥'), null, 'password'))
   }
   const check = action(entryState.busy === 'model-check' ? L('Checking…', '正在检查…') : entryModel.check ? L('Check again', '重新检查') : L('Check connection', '检查连接'), null, entryModelCanApply() ? 'btn' : 'btn primary')

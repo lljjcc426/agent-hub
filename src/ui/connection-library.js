@@ -2,8 +2,9 @@ const connectionLibraryState = { search: '', filter: 'all', selected: '' }
 function connectionProvider(service) {
   const definition = service.definition || S.base?.config.backends?.[service.id] || { kind: service.kind }
   if (definition.subscription) return 'openai'
+  if (definition.kind === 'gemini') return 'gemini'
   if (definition.kind === 'codex') return 'codex'
-  if (definition.kind === 'plugin') return ({ 'claude-code': 'anthropic', 'gemini-cli': 'gemini', 'opencode-cli': 'opencode' })[definition.plugin] || definition.plugin
+  if (definition.kind === 'plugin') return ({ 'claude-code': 'anthropic', 'gemini-cli': 'gemini' })[definition.plugin] || definition.plugin
   let host = ''; try { host = new URL(definition.baseUrl).hostname } catch {}
   return Object.keys(providerDefaults).find(id => new URL(providerDefaults[id].endpoint).hostname === host) || 'custom'
 }

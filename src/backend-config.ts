@@ -36,7 +36,7 @@ export const modelWindowSchema=z.object({
 }).strict().refine(limit=>limit.output<limit.context,'Output reserve must fit inside the context window')
 export type ModelWindow=z.infer<typeof modelWindowSchema>
 export const apiBackendDefinition=z.object({
-  kind:z.enum(['openai-responses','openai-chat','anthropic']),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),baseUrl:apiBase,model:z.string().min(1),apiKeyEnv:envName.optional(),
+  kind:z.enum(['openai-responses','openai-chat','anthropic','gemini']),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),baseUrl:apiBase,model:z.string().min(1),apiKeyEnv:envName.optional(),
   images:z.boolean().default(false),maxSteps:z.number().int().min(1).max(modelSteps.max).default(modelSteps.default),
   maxToolCalls:z.number().int().min(1).max(modelToolCalls.max).default(modelToolCalls.default),
   maxContextBytes:z.number().int().min(4096).max(maxWireBytes).default(32_000_000),
@@ -79,7 +79,8 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
  if(c.backends.codex&&c.backends.codex.kind!=='codex')throw Error('The backend ID codex is reserved for native Codex conversations')
  for(const id of [c.execution.backend,c.execution.direct?.backend,c.execution.router?.backend,...Object.values(c.execution.roles),...(c.execution.workers??[]).map(w=>w.backend),...(c.execution.management?.backends??[])])if(id&&id!=='codex'&&!c.backends[id])throw Error('Unknown execution backend: '+id)
  for(const d of Object.values(c.backends))if(d.kind!=='codex'&&d.kind!=='plugin'&&d.subscription&&(d.kind!=='openai-responses'||d.baseUrl.replace(/\/+$/,'')!=='https://api.openai.com/v1'||d.apiKeyEnv))throw Error('ChatGPT subscription requires the public Responses API and its own OAuth account')
- for(const d of Object.values(c.backends))if(d.kind==='plugin'&&d.plugin==='opencode-cli'&&'apiProtocol' in d.config)throw Error('The API protocol is supplied internally by Roppo')
+ for(const d of Object.values(c.backends))if(d.kind==='gemini'&&d.images)throw Error('The Gemini connection currently accepts text tool results only; disable image tools.')
+ for(const d of Object.values(c.backends))if(d.kind==='plugin'&&d.plugin==='opencode-cli')throw Error('The OpenCode execution backend was retired. Select an API model connection to use the Roppo harness.')
  if(c.execution.workers&&new Set(c.execution.workers.map(w=>w.id)).size!==c.execution.workers.length)throw Error('Duplicate worker id')
  for(const profile of [c.execution.router,...(c.execution.workers??[])]){
   if(!profile)continue

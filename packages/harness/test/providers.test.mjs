@@ -491,3 +491,59 @@ test('Gemini preflight sees the exact isolated wire payload and can reject befor
   assert.deepEqual(requests[0].body, inspected)
   assert.equal(requests[0].body.contents[0].parts[0].text, 'quota check')
 })
+
+test('Gemini binds signed history to endpoint, model and credential scope independently of generation options', async (t) => {
+  const { createGeminiProvider } = await import('../dist/index.js')
+  const parts = [{ thoughtSignature: 'opaque', text: 'signed' }]
+  const { baseUrl, requests } = await fixture(t, (res) =>
+    res.end(
+      JSON.stringify({
+        candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP' }],
+      }),
+    ),
+  )
+  const base = {
+    baseUrl,
+    model: 'issuer',
+    apiKey: 'synthetic-key',
+    headers: { 'x-goog-user-project': 'project-a' },
+  }
+  const provider = createGeminiProvider(base),
+    input = {
+      messages: [{ role: 'user', content: 'first' }],
+      tools: [],
+      signal: new AbortController().signal,
+    }
+  const reply = await provider.step(input)
+  const history = {
+    ...input,
+    messages: [
+      ...input.messages,
+      { role: 'assistant', content: reply.text, calls: [], providerState: reply.providerState },
+      { role: 'user', content: 'continue' },
+    ],
+  }
+  const changed = createGeminiProvider({
+    ...base,
+    maxOutputTokens: 200,
+    generationConfig: { temperature: 0.3 },
+  })
+  assert.notEqual(changed.id, provider.id)
+  assert.equal(changed.historyBinding, provider.historyBinding)
+  await changed.step(history)
+  assert.deepEqual(requests[1].body.contents[1].parts, parts)
+  for (const config of [
+    { baseUrl: baseUrl + '/other' },
+    { model: 'other' },
+    { apiKey: 'other' },
+    { headers: { 'x-goog-user-project': 'project-b' } },
+  ]) {
+    const other = createGeminiProvider({ ...base, ...config })
+    assert.notEqual(other.historyBinding, provider.historyBinding)
+    await assert.rejects(other.step(history), /different model binding/)
+  }
+  const legacy = structuredClone(history.messages)
+  legacy[1].providerState.providerId = 'gemini:' + 'a'.repeat(64)
+  await assert.rejects(provider.step({ ...input, messages: legacy }), /Legacy Gemini signature history/)
+  assert.equal(requests.length, 2)
+})

@@ -13,7 +13,7 @@ import {BackendRegistry} from '../../src/backends/registry.ts'
 import {buildBackendPackage,activateBackendPackages} from '../../src/backends/plugin-package.ts'
 import type {ModelRequest} from '../../src/model.ts'
 const kind=process.argv[2]!,definition=JSON.parse(readFileSync(process.argv[3]!,'utf8'))
-if(!['claude','gemini','opencode'].includes(kind))throw Error('Unknown reference CLI')
+if(!['claude','gemini'].includes(kind))throw Error('Unknown reference CLI')
 const root=mkdtempSync(join(tmpdir(),'roppo-cli-live-'+kind+'-')),reportFile=join(root,'report.json')
 const manifest=JSON.parse(readFileSync(resolve('plugins/backend-'+kind+'/manifest.json'),'utf8'))
 const pkg=await buildBackendPackage(resolve('plugins/backend-'+kind+'/index.ts'),manifest,join(root,'package'))

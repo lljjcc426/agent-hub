@@ -15,6 +15,7 @@ export function backendPackages(config:Pick<Config,'backendPlugins'>){
  for(const ref of config.backendPlugins){
   if(!isAbsolute(ref.directory))throw Error('Backend plugin directory must be absolute; loadConfig resolves configuration paths')
   const pkg=readBackendPackage(ref.directory,ref.digest)
+  if(pkg.manifest.id==='opencode-cli')throw Error('The OpenCode backend package was retired. Remove it from backendPlugins and select an API model connection.')
   if(packages.has(pkg.manifest.id))throw Error('Duplicate execution backend plugin')
   packages.set(pkg.manifest.id,pkg)
  }
@@ -43,5 +44,5 @@ export function activateBackendPackages(store:Store,config:Config){
   installBackendPackage(pkg.directory,config.stateDir,pkg.digest)
   if(!old||old.digest!==pkg.digest)store.put('backend-plugin-installation',id,{id,digest:pkg.digest,version:pkg.manifest.version,stateVersion:pkg.manifest.stateVersion,revision:(old?.revision??0)+1,previousDigest:old?.digest})
  }
- for(const old of store.list<any>('backend-plugin-installation'))if(!packages.has(old.id))throw Error('Installed execution backend cannot be silently removed; retain its package for existing histories')
+ for(const old of store.list<any>('backend-plugin-installation'))if(old.id!=='opencode-cli'&&!packages.has(old.id))throw Error('Installed execution backend cannot be silently removed; retain its package for existing histories')
 }

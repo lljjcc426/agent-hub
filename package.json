@@ -21,7 +21,8 @@
     "typecheck:ui": "tsc -p web/component-preview/tsconfig.json",
     "typecheck:chat": "tsc -p web/chat/tsconfig.json",
     "prestart": "npm run build:chat",
-    "pretest": "npm run build:chat"
+    "pretest": "npm run build:chat",
+    "build:harness": "tsc -p packages/harness/tsconfig.json"
   },
   "dependencies": {
     "@assistant-ui/react": "0.15.32",
@@ -34,6 +35,7 @@
     "agent-browser": "0.27.0",
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
+    "eventsource-parser": "3.1.1",
     "jsonc-parser": "3.3.1",
     "katex": "0.19.1",
     "lucide-react": "1.70.0",
@@ -70,10 +72,21 @@
   "overrides": {
     "katex": "$katex"
   },
-  "optionalDependencies": {
-    "opencode-ai": "1.19.5"
-  },
   "bin": {
     "roppo": "bin/roppo.mjs"
+  },
+  "imports": {
+    "#roppo-harness": {
+      "roppo-production": "./packages/harness/dist/index.js",
+      "default": "./packages/harness/src/index.ts"
+    },
+    "#roppo-harness/cli": {
+      "roppo-production": "./packages/harness/dist/cli/main.js",
+      "default": "./packages/harness/src/cli/main.ts"
+    },
+    "#roppo-harness/dispatch": {
+      "roppo-production": "./packages/harness/dist/tools/dispatch.js",
+      "default": "./packages/harness/src/tools/dispatch.ts"
+    }
   }
 }

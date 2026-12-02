@@ -21,7 +21,7 @@ import {jobInput,type WorkItem} from '../work.ts'
 import type {ThreadStore} from './api.ts'
 import {bundledEngineId} from './bundled-opencode.ts'
 import {retryableInferenceStatus} from './api-errors.ts'
-import {openCodeReadOnlyTools} from '../../plugins/backend-opencode/native-tools.ts'
+import {openCodeReadOnlyTools} from '../../plugins/cli-shared/retired-opencode.ts'
 import type {PluginThread,PluginToolEffect} from './plugin-process.ts'
 import {maxWebPageCheckpointBytes,maxWebReplayPages,webBatchUrls,webPageCheckpointSchema,webPageDirectory,webPageFile,
  type WebBatchReplay,type WebBatchReplayRef,type WebPageCheckpoint} from './opencode-web-checkpoint.ts'

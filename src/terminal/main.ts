@@ -469,7 +469,7 @@ async function interactive(client: TerminalClient, c: Conversation, o: Options) 
 }
 export async function main(args: string[]): Promise<number> {
   if (args[0] === 'harness') {
-    const cli = await import('../../packages/harness/src/cli/main.ts')
+    const cli = await import('#roppo-harness/cli')
     return cli.main(args.slice(1))
   }
   let json = args.includes('--json')

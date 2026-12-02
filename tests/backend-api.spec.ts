@@ -329,6 +329,24 @@ it.each(kinds)('%s acknowledges source steering only when it enters the next per
  expect(consumed).toBe(0);release()
  expect(JSON.parse((await running).text).answer).toBe('new');expect(consumed).toBe(1);expect(calls).toBe(2)
 })
+it('rejects steering received after output acceptance, even before the host run promise resolves',async()=>{
+ const f=await server(()=>output('openai-chat','{"answer":"done"}'))
+ const backing=memory()
+ let control:Parameters<NonNullable<ModelRequest['onActive']>>[0]
+ let delivered=false,late:Promise<string>|undefined
+ const store:ThreadStore={get:backing.get,put(kind,id,value){
+  backing.put(kind,id,value)
+  if(!late&&kind==='backend-thread'&&(value as any)?.turns.at(-1)?.harnessAudit?.events.at(-1)?.type==='task.completed'){
+   late=control.steer('late input',()=>{delivered=true}).then(()=>'accepted',error=>(error as Error).message)
+  }
+ }}
+ const model=new ApiModel('test',definition('openai-chat',f.url),store,10000)
+ const result=await model.run(request({onActive:c=>{control=c}}))
+ expect(JSON.parse(result.text).answer).toBe('done')
+ expect(await late).toMatch(/no longer accepts input/i)
+ expect(delivered).toBe(false)
+})
+
 it.each(kinds)('%s executes a real HTTP tool loop and resumes persisted history without Codex',async kind=>{
  let calls=0
  const fixture=await server((b,path,h)=>{

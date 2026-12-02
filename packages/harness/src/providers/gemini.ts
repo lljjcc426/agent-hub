@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { Json, JsonObject, Message, ModelProvider, ToolCall } from '../contracts/index.js'
 import { modelUsage } from '../contracts/usage.js'
 import {
@@ -24,14 +24,16 @@ function toolOutput(content: string): Json {
   }
 }
 
-function contents(messages: readonly Message[], providerId: string) {
+function contents(messages: readonly Message[], historyBinding: string) {
   const system: { text: string }[] = []
   const turns: { role: string; parts: Json[] }[] = []
   for (const entry of history(messages)) {
     if (entry.role === 'system') system.push({ text: entry.content })
     else if (entry.role === 'user') turns.push({ role: 'user', parts: [{ text: entry.content }] })
     else if (entry.role === 'assistant') {
-      const parts = replay(entry, providerId) ?? [
+      if (entry.providerState?.providerId.startsWith('gemini:'))
+        throw new Error('Legacy Gemini signature history has no credential binding. Start a new session.')
+      const parts = replay(entry, historyBinding) ?? [
         ...(entry.content ? [{ text: entry.content }] : []),
         ...entry.calls.map((call) => ({
           functionCall: { id: call.id, name: call.name, args: object(parseJson(call.arguments)) },
@@ -92,7 +94,9 @@ export interface GeminiOptions extends ConnectionOptions {
   generationConfig?: JsonObject
 }
 
-export function createGeminiProvider(options: GeminiOptions): ModelProvider {
+export function createGeminiProvider(
+  options: GeminiOptions,
+): ModelProvider & { readonly historyBinding: string } {
   const beforeRequest = options.beforeRequest
   const settings = structuredClone(options.generationConfig ?? {})
   for (const key of ['maxOutputTokens', 'max_output_tokens', 'candidateCount', 'candidate_count']) {
@@ -103,12 +107,25 @@ export function createGeminiProvider(options: GeminiOptions): ModelProvider {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(model)) throw new Error('Invalid Gemini model resource name')
   const method = options.stream ? 'streamGenerateContent' : 'generateContent'
   const api = connection('gemini', 'models/' + model + ':' + method, { ...options, model }, settings)
+  // Output schemas, token limits and SSE framing apply to the current request. Signed
+  // history belongs to the issuing model and credential scope across those turns.
+  const issuer = new URL(options.baseUrl)
+  const scope = [
+    issuer.origin,
+    issuer.pathname.replace(/\/+$/, ''),
+    model,
+    options.apiKey ?? null,
+    [...new Headers(options.headers).entries()],
+  ]
+  const historyBinding =
+    'gemini-history/v1:' + createHash('sha256').update(JSON.stringify(scope)).digest('hex')
   return {
-    id: api.id,
+    id: api.id + '/' + historyBinding,
+    historyBinding,
     async step({ messages, tools, signal, onText }) {
       signal.throwIfAborted()
       const wire: JsonObject = {
-        ...contents(messages, api.id),
+        ...contents(messages, historyBinding),
         generationConfig: { ...settings, maxOutputTokens: api.maxOutput, candidateCount: 1 },
         ...(tools.length
           ? {
@@ -176,7 +193,7 @@ export function createGeminiProvider(options: GeminiOptions): ModelProvider {
         ...result(output, calls),
         ...(metadata && { usage: usage(metadata) }),
         ...(calls.length || parts.some((part) => part.thoughtSignature || part.thought === true)
-          ? { providerState: { providerId: api.id, items: parts } }
+          ? { providerState: { providerId: historyBinding, items: parts } }
           : {}),
       }
     },

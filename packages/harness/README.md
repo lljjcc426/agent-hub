@@ -35,6 +35,8 @@ HARNESS_PROTOCOL=gemini HARNESS_MODEL="$MY_GEMINI_MODEL" HARNESS_API_KEY="$GEMIN
   node dist/cli/bin.js run --workspace ./project --stream '读取 README.md 并概括用途。'
 ```
 
+Gemini 保留模型返回的签名历史。Roppo 的同一对话可切换 SSE、JSON 输出约束和每轮输出上限。续接会核对原模型、端点、项目请求头和凭据指纹。更换凭据，或旧记录缺少该绑定时，需要新开对话。
+
 ## 嵌入宿主
 
 ```ts

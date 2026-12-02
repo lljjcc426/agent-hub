@@ -74,14 +74,14 @@ function decisionSettings() {
   const services = Object.entries(S.draft.backends || {}).filter(([, value]) => !['codex', 'plugin'].includes(value.kind) && !value.subscription)
   const type = provider?.kind === 'backend' ? 'backend:' + provider.id : provider?.kind || ''
   const choices = [['', L('Choose a connection', '选择模型连接')], ...services.map(([id, value]) => ['backend:' + id, L('Use ', '使用 ') + (value.label || id)]),
-    ['jev', 'Jev · TypeSafe'], ['openai-chat', L('OpenAI Chat / local model', 'OpenAI Chat / 本地模型')], ['openai-responses', 'OpenAI Responses'], ['anthropic', 'Anthropic Messages']]
+    ['jev', 'Jev · TypeSafe'], ['openai-chat', L('OpenAI Chat / local model', 'OpenAI Chat / 本地模型')], ['openai-responses', 'OpenAI Responses'], ['anthropic', 'Anthropic Messages'], ['gemini', 'Google Gemini API']]
   fields.append(teamField('decision-provider', L('Connection', '模型连接'), type, value => {
     clearRelated('decision.provider')
     decisionWrite('provider', value.startsWith('backend:') ? { kind: 'backend', id: value.slice(8) } : !value ? undefined : value === 'jev'
       ? { kind: 'jev', baseUrl: 'https://api.typesafe.ai/v1', model: 'jev-latest', apiKeyEnv: 'TYPESAFE_API_KEY' }
-      : { kind: value, baseUrl: value === 'anthropic' ? 'https://api.anthropic.com/v1' : 'http://127.0.0.1:8080/v1', model: '', parameters: {}, outputFormat: 'json-schema', chatTokenField: 'max_tokens' })
+      : { kind: value, baseUrl: value === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta' : value === 'anthropic' ? 'https://api.anthropic.com/v1' : 'http://127.0.0.1:8080/v1', model: '', parameters: {}, outputFormat: 'json-schema', chatTokenField: 'max_tokens' })
     const nextKind = value.startsWith('backend:') ? S.draft.backends[value.slice(8)]?.kind : value
-    if (['jev', 'anthropic'].includes(nextKind)) decisionWrite('effort', undefined)
+    if (['jev', 'anthropic', 'gemini'].includes(nextKind)) decisionWrite('effort', undefined)
     if (nextKind === 'jev') decisionWrite('parameters', {})
     render(); document.getElementById('decision-provider')?.focus({ preventScroll: true })
   }, { values: choices }))
@@ -118,7 +118,7 @@ function decisionSettings() {
   extra.append(limits, inputField('decision.instructions', L('Additional instructions', '补充指令'), { type: 'area' }))
   const kind = provider?.kind === 'backend' ? S.draft.backends[provider.id]?.kind : provider?.kind
   if (kind && kind !== 'jev') {
-    if (kind !== 'anthropic') extra.append(teamField('decision-effort', L('Reasoning effort', '思考强度'), config.effort || '', value => decisionWrite('effort', value || undefined), {
+    if (!['anthropic', 'gemini'].includes(kind)) extra.append(teamField('decision-effort', L('Reasoning effort', '思考强度'), config.effort || '', value => decisionWrite('effort', value || undefined), {
       values: [['', L('Provider default', '服务默认')], ['none', L('Off', '关闭思考')], ...['minimal', 'low', 'medium', 'high', 'xhigh'].map(v => [v, v])]
     }))
     extra.append(jsonField('decision.parameters', L('Provider parameters (JSON)', '服务参数（JSON）'), { objectType: 'object' }))

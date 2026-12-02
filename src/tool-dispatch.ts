@@ -1,5 +1,5 @@
 import {toolParallelism} from './execution-limits.ts'
-import {ToolDispatch as HarnessDispatch} from '../packages/harness/src/tools/dispatch.ts'
+import {ToolDispatch as HarnessDispatch} from '#roppo-harness/dispatch'
 import type {ToolResult} from './chat-permissions.ts'
 
 export class ToolResourceUnavailable extends Error {}

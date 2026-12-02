@@ -10,6 +10,7 @@ export function apiHeaders(d:Pick<ApiDefinition,'kind'|'apiKeyEnv'|'headers'|'he
  }
  headers['content-type']='application/json'
  if(d.kind==='anthropic'){headers['anthropic-version']='2023-06-01';if(credential)headers['x-api-key']=credential}
+ else if(d.kind==='gemini'){if(credential)headers['x-goog-api-key']=credential}
  else if(credential)headers.authorization='Bearer '+credential
  return headers
 }

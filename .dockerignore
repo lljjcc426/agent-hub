@@ -22,6 +22,7 @@
 !tests/**
 !plugins/
 !plugins/**
+plugins/backend-opencode/
 !examples/
 !examples/linux-container-check.ts
 !examples/plugins/

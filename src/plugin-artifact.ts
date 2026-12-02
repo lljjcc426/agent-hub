@@ -25,7 +25,10 @@ export function readArtifact<M extends ArtifactManifest>(directory:string,parser
 export async function buildArtifact<M extends ArtifactManifest>(entry:string,manifest:Record<string,unknown>,destination:string,parser:ManifestParser<M>){
  if(existsSync(destination))throw Error('Package destination already exists')
  const {build}=await import('esbuild')
- const result=await build({entryPoints:[resolve(entry)],bundle:true,write:false,format:'esm',platform:'node',target:'node22',packages:'bundle',legalComments:'inline',banner:{js:'import {createRequire as __pluginCreateRequire} from "node:module";const require=__pluginCreateRequire(import.meta.url);'}})
+ // esbuild resolves package imports itself. Mirror the host's chosen SDK entry so
+ // plugins can still be packaged from a production image containing only dist.
+ const production=import.meta.resolve('#roppo-harness').endsWith('/dist/index.js')
+ const result=await build({...(production?{conditions:['roppo-production','module']}:{}),entryPoints:[resolve(entry)],bundle:true,write:false,format:'esm',platform:'node',target:'node22',packages:'bundle',legalComments:'inline',banner:{js:'import {createRequire as __pluginCreateRequire} from "node:module";const require=__pluginCreateRequire(import.meta.url);'}})
  const code=result.outputFiles[0]!.contents
  const parsed=parser.parse({...manifest,entry:'plugin.mjs',codeSha256:sha(code)})
  mkdirSync(destination,{recursive:true,mode:0o700})

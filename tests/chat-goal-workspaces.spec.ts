@@ -285,15 +285,15 @@ it('reports each requested goal and resumes the eligible work once through the R
  expect(workerRuns).toBe(4)
 },30000)
 
-it('returns a readable receipt before OpenCode truncates a large Router result',async()=>{
+it('lets the Router page a retained large goal result with its original authority',async()=>{
  let goalId='',readBack=false
  const f=fixture(async r=>{
   if(r.role!=='router')return {...ready('On hold'),state:'blocked'}
   if(JSON.parse(r.input).trigger?.text==='Inspect the full plan'){
-   r.onConfiguration?.({requested:{},sent:{harness:'opencode'}})
-   const ref=await tool<{status:string;resource:string}>(r,'router_goal',{action:'inspect',id:goalId})
-   expect(ref.status).toBe('retained')
-   expect(ref.resource).toMatch(/^model-tool-receipt\//)
+   const callId=randomUUID(),data=await r.onTool!('router_goal',{action:'inspect',id:goalId},callId)
+   expect(data.success).toBe(true)
+   const saved=await r.retainToolResult!(callId,data)
+   const ref={resource:'model-tool-receipt/'+saved}
    let text='',offset:number|null=0
    do{
     const page: {text:string;nextOffset:number|null}=await tool(r,'router_read',{resource:ref.resource,offset,limit:64000})

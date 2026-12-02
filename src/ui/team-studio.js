@@ -172,6 +172,11 @@ function teamField(id, label, value, change, options = {}) {
 }
 function teamReasoning(current) {
   const backend = current.router ? executionDraft().router : current.value.backend
+  if (S.draft.backends?.[backend]?.kind === 'gemini') {
+    const field = add(el('div', 'team-fields'), el('p', 'team-help', L('Configure this model’s thinkingConfig in Advanced parameters.', '在高级参数的 thinkingConfig 中设置此模型的思考能力。')))
+    if (current.value.effort !== undefined) field.append(opButton(L('Remove generic effort override', '移除通用 effort 覆盖'), () => { teamWrite('effort', undefined); render() }, 'button'))
+    return field
+  }
   if (S.draft.backends?.[backend]?.kind === 'anthropic') {
     const field = add(el('div', 'team-fields'), el('p', 'team-help', L('Anthropic thinking is configured using thinking / output_config in Advanced parameters. Generic reasoning effort is not supported.', 'Anthropic 思考能力请在高级参数中设置 thinking / output_config，不支持通用 effort。')))
     if (current.value.effort !== undefined) field.append(opButton(L('Remove generic effort override', '移除通用 effort 覆盖'), () => { teamWrite('effort', undefined); render() }, 'button'))
@@ -343,7 +348,7 @@ function teamNativeTool(current) {
   const definition = S.draft.backends?.[backend]
   const driver = definition?.kind === 'plugin' ? definition.plugin : definition?.kind || backend
   const search = ['codex', 'codex-cli'].includes(driver)
-  if ((!current.router || current.value.mode === 'host') && (search || ['claude-code', 'gemini-cli', 'opencode-cli'].includes(driver))) {
+  if ((!current.router || current.value.mode === 'host') && (search || ['claude-code', 'gemini-cli'].includes(driver))) {
     const native = search ? 'cached-web-search' : 'task-list'
     const checkbox = el('input'); checkbox.type = 'checkbox'; checkbox.checked = current.value.nativeTool === native
     checkbox.onchange = () => writeTeamField(current, 'nativeTool', checkbox.checked ? native : undefined)

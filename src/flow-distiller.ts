@@ -5,6 +5,8 @@ import {executeFlowLlmNode} from './flow-llm-adapter.ts'
 import {extractTrialTrace,type ExecutionTraceSource,type NormalizedTrialTrace} from './flow-trace-extractor.ts'
 import type {Runtime} from './runtime.ts'
 import {z} from 'zod'
+import {runShadowReplay} from './flow-replay.ts'
+import type {FlowBindings} from './flow-engine.ts'
 
 type Host=Pick<Runtime,'model'>&Partial<Pick<Runtime,'store'|'usage'>>
 interface DistillOptions {runtime:Host;source:ExecutionTraceSource;nlDescription:string;backendId?:string;model?:string;maxCompileRepairs?:number;signal?:AbortSignal}
@@ -52,7 +54,21 @@ export async function distillWorkflowFromTrial(options:DistillOptions){
 export function draftWorkflowFromDescription(options:Omit<DistillOptions,'source'>){
   return compileDraft(options)
 }
-async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:ExecutionTraceSource},trace?:NormalizedTrialTrace){
+export async function buildAndReplayWorkflow(options:DistillOptions & {
+  runtime:Host & Partial<Pick<Runtime,'toolConnections'>>;
+  bindings:(doc:FlowDocument)=>Pick<FlowBindings,'modelBindings'|'toolBindings'>
+}){
+  const trace=await extractTrialTrace(options.runtime,options.source)
+  let feedback:unknown,compileRepairs=0
+  for(let attempt=0;;attempt++){
+    const built=await compileDraft(options,trace,feedback)
+    compileRepairs+=built.report.repairRounds
+    const replay=await runShadowReplay({runtime:options.runtime,document:built.draft,trace,originalInputs:trace.inputs,bindings:options.bindings(built.draft)})
+    if(replay.verified||attempt===2)return {...built,trace,replay,compileRepairs,replayRepairs:attempt}
+    feedback={candidate:built.draft.execution,diagnostics:replay.diffs,observedSteps:replay.nodeReports}
+  }
+}
+async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:ExecutionTraceSource},trace?:NormalizedTrialTrace,initialFeedback?:unknown){
   const {runtime,source,signal}=options
   const translated=trace?.steps.flatMap((step,index)=>{
     const source=step.transpilableToQuickJS?translateDataCommand(String(step.args.command)):undefined
@@ -63,10 +79,10 @@ async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:Execu
   // full local parser are independent of a provider's schema dialect limits.
   const responseSchema={type:'object',required:Object.keys(candidateSchema.shape),
     properties:Object.fromEntries(Object.keys(candidateSchema.shape).map(k=>[k,{}])),additionalProperties:false}
-  const instructions='Produce a portable structured workflow. Parameterize variable sample values using $.inputs references. Translate pure data processing into bounded QuickJS code. Use parallel branches only for independent reads and bounded forEach for repeated items. Preserve external operations as tool nodes. Return the candidate JSON described by the grammar.'
+  const instructions='Produce a portable structured workflow. Bind a runtime input with an object, for example inputBindings: {"rows":{"$ref":"$.inputs.rows"}}. A string such as "$.inputs.rows" is literal text. Code source is the body of an async function: access the bound value as inputs.rows and return a JSON value. Only inputBindings keys are available on inputs. Bind a prior result with {"$ref":"$.steps.step_id.outputs"}. Tool inputBindings resolve to the arguments object passed directly to the tool. Preserve the tool argument names and result envelope seen in the trace. Translate pure data processing into bounded QuickJS code. Use parallel branches only for independent reads and bounded forEach for repeated items. Return the candidate JSON described by the grammar.'
   const start=Date.now(),maxRepairs=Math.min(3,Math.max(0,options.maxCompileRepairs??3))
   const reports:unknown[]=[]
-  let feedback:unknown=null
+  let feedback:unknown=initialFeedback??null
   for(let round=0;round<=maxRepairs;round++){
     const callId=randomUUID()
     runtime.usage?.begin(callId,'subagent',{agentId:'flow-distill'},'workflow_distill')

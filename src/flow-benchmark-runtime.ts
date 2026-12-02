@@ -10,8 +10,7 @@ import type {Model,ToolSpec} from './model.ts'
 import {FlowEngine} from './flow-engine.ts'
 import {FlowPortability} from './flow-portability.ts'
 import {readFlowDocument,type FlowDocument} from './flow-contract.ts'
-import {distillWorkflowFromTrial} from './flow-distiller.ts'
-import {runShadowReplay} from './flow-replay.ts'
+import {buildAndReplayWorkflow} from './flow-distiller.ts'
 import {registerTraceProvider,type TrialEvent} from './flow-trace-extractor.ts'
 import type {RouterGoal} from './router-goals.ts'
 import type {BenchModel,BenchmarkDriver} from './flow-benchmark.ts'
@@ -136,9 +135,8 @@ export function runtimeBenchmarkDriver(base:Config):BenchmarkDriver{
         const source={kind:'benchmark-seed',id:seed.id}
         const unregister=registerTraceProvider(env.runtime,{canExtract:s=>s.kind===source.kind,extract:async()=>({accepted:true,inputs:seed.input,outputs:trial.output,events:env.events})})
         try{
-          const built=await distillWorkflowFromTrial({runtime:env.runtime,source,nlDescription:task,backendId:model.backend??model.id,model:model.model})
-          const replay=await runShadowReplay({runtime:env.runtime,document:built.draft,trace:built.trace,originalInputs:seed.input,bindings:env.bindings(built.draft)})
-          return {document:replay.sealedDocument&&JSON.stringify(replay.sealedDocument),verified:replay.verified,repairs:built.report.repairRounds,
+          const {replay,compileRepairs,replayRepairs}=await buildAndReplayWorkflow({runtime:env.runtime,source,nlDescription:task,backendId:model.backend??model.id,model:model.model,bindings:env.bindings})
+          return {document:replay.sealedDocument&&JSON.stringify(replay.sealedDocument),verified:replay.verified,repairs:compileRepairs,replayRepairs,
             error:replay.verified?undefined:JSON.stringify(replay.diffs),metrics:env.metrics()}
         }finally{unregister()}
       }catch(e){return {verified:false,repairs:null,error:String(e),metrics:env.metrics()}}

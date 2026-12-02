@@ -31,6 +31,8 @@ def main():
     cli = arguments(__doc__)
     cli.add_argument("--instance", type=Path, required=True)
     cli.add_argument("--archive", type=Path, required=True)
+    cli.add_argument("--harness-extended-files", action="store_true",
+                     help="enable the Harness CLI's optional search and patch tools for this variant")
     opt = cli.parse_args()
     opt.output = opt.output.resolve()
     opt.cli = opt.cli.resolve()

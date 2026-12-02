@@ -118,4 +118,11 @@ roppo-harness artifact RUN_ID --id ARTIFACT_ID
 
 原生 CLI 使用独立的显式授权。Codex 模式使用其自身的主机只读能力，逐文件授权不等同于该模式。Claude 的 prompt-only 模式关闭工具。外部运行可能产生无法由内核强制限制的推理费用，配置硬用量上限的运行会拒绝此类工具。沙箱驱动、Roppo 自定义业务工具、自动上下文压缩和跨会话检索记忆均未在此实现。
 
-组织工作层次和验收设计参考 [Anthropic 工作流与 Agent 模式](https://www.anthropic.com/research/building-effective-agents) 与 [长任务的可验证产物](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)。工具接入遵循 [MCP 工具协议](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)，Gemini 工具配对遵循 [Google 函数调用文档](https://ai.google.dev/gemini-api/docs/function-calling)。
+## 设计依据与实现取舍
+
+| 工程问题 | 本项目的选择 | 一手资料 |
+| --- | --- | --- |
+| 谁控制运行，谁提供环境？ | Roppo 管理产品会话、用户授权和工作区。Harness 管理运行、工具决策和事件。SDK 可以在没有文件系统的情况下完成任务。 | [OpenAI Agents API 架构](https://developers.openai.com/api/docs/guides/agents-api/architecture)、[Microsoft Agent Harness](https://learn.microsoft.com/en-us/agent-framework/concepts/harness) |
+| 单个模型与团队如何共用内核？ | 根任务与子任务使用相同的模型循环。自研的父子调度、角色授权和共享预算负责协调并发。把委派留作可选能力，便于用同一任务实测其开销。 | [Codex 多 Agent 控制器源码](https://github.com/openai/codex/blob/main/codex-rs/core/src/agent/control.rs)、[Anthropic 工作流与 Agent 模式](https://www.anthropic.com/research/building-effective-agents) |
+| 如何判断中断前做了什么、交付是否正确？ | 自研运行账本、写入回执和子任务提案，通过 SQLite 事务持久化。宿主可提供独立验收程序，基准从磁盘读取实际交付物。 | [Anthropic 长任务实践](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)、[OpenAI Harness engineering](https://openai.com/index/harness-engineering/) |
+| 哪些底层能力复用开源项目？ | MCP 连接和传输用官方 TypeScript SDK，JSON Schema 校验用 Ajv，事件流分帧用 eventsource-parser，版本化文件从 Git 对象读取。各模型适配器负责把工具结果和签名按原协议送回模型。 | [MCP 工具规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)、[Gemini 函数调用](https://ai.google.dev/gemini-api/docs/function-calling) |

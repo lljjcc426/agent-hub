@@ -107,8 +107,12 @@ export class WorkspaceTerminals {
       screen = new Headless.Terminal({ cols, rows, scrollback: 600, allowProposedApi: true, logLevel: 'off' })
       const serialize = new Serializer.SerializeAddon()
       screen.loadAddon(serialize)
+      const env = sandboxEnvironment(scratch, launch.developerBin, network)
+      const utf8 = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8'
       const pty = ptyModule.spawn(launch.command, launch.args, { name: 'xterm-256color', cols, rows, cwd: scope.cwd,
-        env: { ...sandboxEnvironment(scratch, launch.developerBin, network), SHELL: shell, TERM: 'xterm-256color',
+        env: { ...env, LANG: env.LANG || utf8, LC_CTYPE: /utf-?8/i.test(env.LANG ?? '') ? env.LANG : utf8,
+          ...(env.LC_ALL && !/utf-?8/i.test(env.LC_ALL) ? { LC_ALL: utf8 } : {}), LESSCHARSET: 'utf-8',
+          SHELL: shell, TERM: 'xterm-256color',
           ZDOTDIR:scratch, ENV:join(scratch,'.shrc'), BASH_SILENCE_DEPRECATION_WARNING:'1', HISTFILE: '/dev/null' } })
       const s: Session = { id: randomUUID(), scope, author, agentKey, label, request, number: Math.max(0, ...sessions.map(s => s.number)) + 1,
         pty, screen, serialize, scratch, shell: basename(shell), tail: '', cursor: 0, pending: 0, ready: false, startupInput: '', released: false, writes: new Set(), waiters: new Set() }

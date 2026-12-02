@@ -37,6 +37,8 @@ realPty('reconnects to a real PTY and scopes input, rendered output and process 
     expect(rendered).toMatch(/\/dev\/(?:ttys|pts\/)/); expect(rendered).toContain('31 93')
     expect(rendered.match(/stty size/g)).toHaveLength(1)
     expect(rendered).not.toContain('\x1b'); expect(readFileSync(join(cwd,'counted'),'utf8')).toBe('ok\n')
+    host.write(scope,user.id,"printf '\\344\\270\\255\\346\\226\\207\\n' | less -FRX\r",randomUUID())
+    await screen(user.id,'中文')
     const replay = await host.output(scope,user.id,undefined,new AbortController().signal)
     expect(replay.reset).toBe(true); expect(replay.data).toContain('COUNT=84')
     await expect(host.agent({...scope,conversation:randomUUID()},{action:'read',sessionId:user.id})).rejects.toThrow('no longer available')

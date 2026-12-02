@@ -1,3 +1,4 @@
+import {heldDirectLabel} from '../../src/chat-status.ts';
 import type {ChatSessions} from '../../src/chat.ts';
 
 type Snapshot=ReturnType<ChatSessions['view']>;
@@ -31,6 +32,10 @@ function currentRequests(snapshot:Snapshot,participant?:string){
 }
 
 export function pendingWaitLabel(snapshot:Snapshot,L:Localize,participant?:string){
+ if(!participant&&snapshot.conversation?.executionMode==='direct'&&snapshot.run?.state==='blocked'){
+   const label=heldDirectLabel(snapshot.run.recovery,L)
+   if(label)return label
+ }
  const items=currentRequests(snapshot,participant)
  if(items.some(c=>c.kind==='approval'&&c.request.method!=='item/tool/requestUserInput'))return L('Awaiting your approval','等待你的审批')
  if(items.some(c=>c.kind==='file'))return L('Awaiting file review','等待你审阅文件')

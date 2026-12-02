@@ -1,12 +1,8 @@
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { posix, join } from 'node:path'
+import { linePage, searchText } from './workspace-text.ts'
 import { z } from 'zod'
-import {
-  listWorkbenchFiles,
-  openWorkbenchFile,
-  visibleWorkbenchPath,
-  workbenchDirectory
-} from './chat-workbench-files.ts'
+import { openWorkbenchFile, visibleWorkbenchPath, workbenchDirectory } from './chat-workbench-files.ts'
 import { validRetainedPath } from './chat-file-handoff.ts'
 import { isHostPrivateFile } from './private-files.ts'
 
@@ -17,6 +13,7 @@ export const listInput = z
   .object({
     directory: z.string().default(''),
     pattern: z.string().max(200).optional(),
+    glob: z.string().min(1).max(200).optional(),
     offset: pageOffset,
     limit
   })
@@ -26,48 +23,130 @@ export const searchInput = z
     directory: z.string().default(''),
     query: z.string().min(1).max(200),
     pattern: z.string().max(200).optional(),
+    glob: z.string().min(1).max(200).optional(),
     offset: pageOffset,
     lineOffset: pageOffset
   })
   .strict()
 export const readInput = z
-  .object({ path: pathSchema, offset: pageOffset, limit: z.number().int().min(4).max(20000).default(10000) })
+  .object({
+    path: pathSchema,
+    offset: pageOffset,
+    limit: z.number().int().min(4).max(20000).default(10000),
+    startLine: z.number().int().positive().optional(),
+    lineCount: z.number().int().min(1).max(1000).optional()
+  })
   .strict()
+const editBlock = z.object({ oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
 export const editInput = z
   .object({
     path: pathSchema,
     revision: z.string().regex(/^(new|[a-f0-9]{64})$/),
-    oldText: z.string().max(48000),
-    newText: z.string().max(48000)
+    oldText: editBlock.shape.oldText.optional(),
+    newText: editBlock.shape.newText.optional(),
+    edits: z.array(editBlock).min(1).max(48).optional()
   })
   .strict()
+  .refine(
+    (input) =>
+      input.edits
+        ? input.oldText === undefined && input.newText === undefined
+        : input.oldText !== undefined && input.newText !== undefined,
+    'Use oldText and newText, or an edits array'
+  )
+function fileDefinition<S extends z.ZodObject>(name: string, description: string, validator: S) {
+  const { $schema, ...schema } = z.toJSONSchema(validator, { target: 'draft-7', io: 'input' })
+  return {
+    name,
+    description,
+    validator,
+    schema,
+    spec: { type: 'function' as const, name, description, inputSchema: schema }
+  }
+}
+export const workspaceFileDefinitions = {
+  list: fileDefinition(
+    'direct_list',
+    'List visible workspace files. Use glob for shell-style patterns (e.g. src/**/*.ts); plain pattern is a path substring. Continue with nextOffset.',
+    listInput
+  ),
+  read: fileDefinition(
+    'direct_read',
+    'Read UTF-8 text. Use startLine (1-based) and lineCount, or offset in bytes. Continue with nextLine or nextOffset. Editable files include a revision.',
+    readInput
+  ),
+  search: fileDefinition(
+    'direct_search',
+    'Find literal text in visible UTF-8 files, optionally restricted by directory and glob. Results include line numbers. Continue with nextOffset and nextLineOffset.',
+    searchInput
+  ),
+  edit: fileDefinition(
+    'direct_edit',
+    'Apply oldText/newText or an edits array atomically to one file at the revision returned by direct_read. Every oldText must match exactly once in the original. For a new file use revision new and one empty oldText.',
+    editInput
+  )
+} as const
+export const workspaceFileNames = new Set(Object.values(workspaceFileDefinitions).map((tool) => tool.name))
 export type EditInput = z.infer<typeof editInput>
 export const fileDigest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
 const editableBytes = 512 * 1024
 
-export async function filesIn(root: string, directory: string, pattern?: string) {
-  if (directory) await workbenchDirectory(root, directory)
-  const index = await listWorkbenchFiles(directory ? join(root, directory) : root)
-  return {
-    truncated: index.truncated,
-    files: index.files
-      .map((f) => (directory ? directory + '/' + f.path : f.path))
-      .filter((path) => !pattern || path.includes(pattern))
+// Use the same visibility, directory identity and credential checks as the workbench,
+// but walk sorted entries a directory at a time. Its UI index has a separate 5,000 entry limit.
+async function* pathsIn(
+  root: string,
+  directory: string,
+  pattern?: string,
+  glob?: string,
+  signal?: AbortSignal
+) {
+  const patternGlob = pattern && /[*?{}\[\]]/.test(pattern) ? pattern : undefined
+  async function* visit(dir: string): AsyncGenerator<string> {
+    signal?.throwIfAborted()
+    let entries
+    try {
+      entries = await workbenchDirectory(root, dir)
+    } catch (error) {
+      if (dir === directory) throw error
+      return
+    }
+    const names = entries
+      .map((entry) => entry.name + (entry.resource.startsWith('chat-directory/') ? '/' : ''))
       .sort()
+    for (const name of names) {
+      signal?.throwIfAborted()
+      const path = dir ? dir + '/' + name : name
+      if (name.endsWith('/')) {
+        yield* visit(path.slice(0, -1))
+        continue
+      }
+      const relative = directory ? path.slice(directory.length + 1) : path
+      const matches = (matcher: string) => posix.matchesGlob(matcher.includes('/') ? relative : name, matcher)
+      if (glob && !matches(glob)) continue
+      if (pattern && !path.includes(pattern) && !(patternGlob && matches(patternGlob))) continue
+      yield path
+    }
   }
+  yield* visit(directory)
+}
+
+export async function listPage(root: string, input: z.infer<typeof listInput>, signal?: AbortSignal) {
+  const files: string[] = []
+  let offset = 0
+  for await (const path of pathsIn(root, input.directory, input.pattern, input.glob, signal)) {
+    if (offset++ < input.offset) continue
+    if (files.length === input.limit)
+      return { files, truncated: false, nextOffset: input.offset + files.length }
+    files.push(path)
+  }
+  return { files, truncated: false, nextOffset: null }
 }
 
 export async function fileBytes(root: string, path: string, max: number) {
   const file = await openWorkbenchFile(root, path)
   try {
     if (file.size > max) throw Error('File exceeds the size limit for this operation')
-    const bytes = Buffer.alloc(file.size)
-    let offset = 0
-    while (offset < bytes.length) {
-      const read = await file.handle.read(bytes, offset, bytes.length - offset, offset)
-      if (!read.bytesRead) throw Error('File changed during the read')
-      offset += read.bytesRead
-    }
+    const bytes = await readBytes(file, 0, file.size)
     await file.verify()
     return bytes
   } finally {
@@ -84,109 +163,193 @@ export async function sourceText(root: string, path: string) {
   }
 }
 
-export async function readPage(root: string, input: z.infer<typeof readInput>) {
+type OpenFile = Awaited<ReturnType<typeof openWorkbenchFile>>
+async function readBytes(file: OpenFile, start: number, length: number) {
+  const bytes = Buffer.alloc(length)
+  let offset = 0
+  while (offset < bytes.length) {
+    const part = await file.handle.read(bytes, offset, bytes.length - offset, start + offset)
+    if (!part.bytesRead) throw Error('File changed during the read')
+    offset += part.bytesRead
+  }
+  return bytes
+}
+type ReadInput = z.infer<typeof readInput>
+async function* decodeFile(file: OpenFile, signal?: AbortSignal) {
+  const buffer = Buffer.allocUnsafe(64 * 1024)
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  for (let offset = 0; offset < file.size; ) {
+    signal?.throwIfAborted()
+    const { bytesRead } = await file.handle.read(
+      buffer,
+      0,
+      Math.min(buffer.length, file.size - offset),
+      offset
+    )
+    if (!bytesRead) throw Error('File changed during the read')
+    const bytes = buffer.subarray(0, bytesRead)
+    if (bytes.includes(0)) throw Error('Binary file; choose a text file')
+    yield decoder.decode(bytes, { stream: true })
+    offset += bytesRead
+  }
+  yield decoder.decode()
+}
+
+function byLine(input: ReadInput) {
+  const use = input.startLine !== undefined || input.lineCount !== undefined
+  if (use && input.offset) throw Error('Use a line number or byte offset, not both')
+  return use
+}
+function bytePage(bytes: Buffer, input: ReadInput, size: number) {
+  const end = input.offset + bytes.length
+  if (bytes.includes(0)) throw Error('Binary file; use a file delivery or an appropriate reader')
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, {
+    stream: end < size
+  })
+  const next = input.offset + Buffer.byteLength(text)
+  return { text, nextOffset: next < size ? next : null }
+}
+export async function readSnapshot(file: { path: string; revision: string; text: string }, input: ReadInput) {
+  const bytes = Buffer.from(file.text)
+  if (input.offset > bytes.length) throw Error('Offset is beyond the end of the file')
+  const page = byLine(input)
+    ? await linePage([file.text], bytes.length, input.startLine ?? 1, input.lineCount ?? 100, input.limit)
+    : bytePage(bytes.subarray(input.offset, input.offset + input.limit), input, bytes.length)
+  return { path: file.path, revision: file.revision, size: bytes.length, ...page }
+}
+
+export async function readPage(root: string, input: ReadInput, signal?: AbortSignal) {
   const file = await openWorkbenchFile(root, input.path)
   try {
     if (input.offset > file.size) throw Error('Offset is beyond the end of the file')
-    // A small file is read once to return a revision suitable for an exact edit.
-    const full = file.size <= editableBytes
-    const start = full ? 0 : input.offset,
-      buffer = Buffer.alloc(full ? file.size : Math.min(input.limit, file.size - start))
-    let read = 0
-    while (read < buffer.length) {
-      const part = await file.handle.read(buffer, read, buffer.length - read, start + read)
-      if (!part.bytesRead) throw Error('File changed during the read')
-      read += part.bytesRead
+    if (file.size <= editableBytes) {
+      const bytes = await readBytes(file, 0, file.size)
+      await file.verify()
+      if (byLine(input)) {
+        if (bytes.includes(0)) throw Error('Binary file; choose a text file')
+        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+        return readSnapshot({ path: input.path, revision: fileDigest(bytes), text }, input)
+      }
+      return {
+        path: input.path,
+        revision: fileDigest(bytes),
+        size: file.size,
+        ...bytePage(bytes.subarray(input.offset, input.offset + input.limit), input, file.size)
+      }
     }
+    if (byLine(input)) {
+      const page = await linePage(
+        decodeFile(file, signal),
+        file.size,
+        input.startLine ?? 1,
+        input.lineCount ?? 100,
+        input.limit
+      )
+      await file.verify()
+      return { path: input.path, size: file.size, ...page }
+    }
+    const buffer = await readBytes(file, input.offset, Math.min(input.limit, file.size - input.offset))
     await file.verify()
-    const bytes = full ? buffer.subarray(input.offset, input.offset + input.limit) : buffer
-    const end = input.offset + bytes.length
-    if (bytes.includes(0)) throw Error('Binary file; use a file delivery or an appropriate reader')
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, {
-      stream: end < file.size
-    })
-    const nextOffset = input.offset + Buffer.byteLength(text)
-    return {
-      path: input.path,
-      text,
-      revision: full ? fileDigest(buffer) : undefined,
-      nextOffset: nextOffset < file.size ? nextOffset : null,
-      size: file.size
-    }
+    return { path: input.path, size: file.size, ...bytePage(buffer, input, file.size) }
   } finally {
     await file.handle.close()
   }
 }
 
-export async function searchFiles(root: string, input: z.infer<typeof searchInput>, signal: AbortSignal) {
-  const { files, truncated } = await filesIn(root, input.directory, input.pattern)
+export async function searchFiles(root: string, input: z.infer<typeof searchInput>, signal?: AbortSignal) {
   const matches: { path: string; line: number; text: string }[] = []
   let scanned = 0,
-    unreadable = 0
-  for (const path of files.slice(input.offset, input.offset + 64)) {
-    signal.throwIfAborted()
+    unreadable = 0,
+    offset = 0
+  for await (const path of pathsIn(root, input.directory, input.pattern, input.glob, signal)) {
+    if (offset++ < input.offset) continue
+    if (scanned === 64 || matches.length === 60)
+      return { matches, scanned, unreadable, truncated: false, nextOffset: offset - 1, nextLineOffset: 0 }
     scanned++
     try {
-      const { text } = await sourceText(root, path)
-      const lines = text.split('\n'),
-        first = scanned === 1 ? input.lineOffset : 0
-      for (let i = first; i < lines.length; i++) {
-        const line = lines[i]!
-        const at = line.indexOf(input.query)
-        if (at !== -1) matches.push({ path, line: i + 1, text: line.slice(Math.max(0, at - 90), at + 180) })
-        if (matches.length === 60) {
-          const file = input.offset + scanned - 1,
-            next = i + 1 < lines.length ? file : file + 1
+      const file = await openWorkbenchFile(root, path)
+      try {
+        const result = await searchText(
+          decodeFile(file, signal),
+          input.query,
+          scanned === 1 ? input.lineOffset : 0,
+          60 - matches.length
+        )
+        await file.verify()
+        matches.push(...result.matches.map((match) => ({ path, ...match })))
+        if (result.nextLine)
           return {
             matches,
             scanned,
             unreadable,
-            truncated,
-            nextOffset: next < files.length ? next : null,
-            nextLineOffset: next === file ? i + 1 : 0
+            truncated: false,
+            nextOffset: offset - 1,
+            nextLineOffset: result.nextLine
           }
-        }
+      } finally {
+        await file.handle.close()
       }
     } catch {
+      signal?.throwIfAborted()
       unreadable++
     }
   }
-  return {
-    matches,
-    scanned,
-    unreadable,
-    truncated,
-    nextLineOffset: 0,
-    nextOffset: input.offset + scanned < files.length ? input.offset + scanned : null
-  }
+  return { matches, scanned, unreadable, truncated: false, nextOffset: null, nextLineOffset: 0 }
 }
 
-export function validateEdit(input: EditInput, current?: { revision: string; text: string }) {
+function editBlocks(input: EditInput) {
+  return input.edits ?? [{ oldText: input.oldText!, newText: input.newText! }]
+}
+function editPlan(input: EditInput, current?: { revision: string; text: string }) {
+  const blocks = editBlocks(input)
   if (!current) {
-    if (input.revision !== 'new' || input.oldText !== '')
-      throw Error('Creating a file requires revision new and empty oldText')
-    return input.newText
+    if (input.revision !== 'new' || blocks.length !== 1 || blocks[0]!.oldText !== '')
+      throw Error('Creating a file requires revision new and one empty oldText')
+    return [{ at: 0, end: 0, text: blocks[0]!.newText }]
   }
   if (input.revision !== current.revision)
     throw Error('File changed. Read its current revision before editing')
-  const at = current.text.indexOf(input.oldText)
-  if (!input.oldText || at < 0 || current.text.indexOf(input.oldText, at + 1) !== -1)
-    throw Error('oldText must match exactly once')
-  return current.text.slice(0, at) + input.newText + current.text.slice(at + input.oldText.length)
+  const operations = blocks
+    .map(({ oldText, newText }) => {
+      const at = current.text.indexOf(oldText)
+      if (!oldText || at < 0 || current.text.indexOf(oldText, at + 1) !== -1)
+        throw Error('Each oldText must match exactly once')
+      return { at, end: at + oldText.length, text: newText }
+    })
+    .sort((a, b) => b.at - a.at)
+  for (let i = 1; i < operations.length; i++)
+    if (operations[i]!.end > operations[i - 1]!.at) throw Error('Edit blocks overlap in the original file')
+  return operations
 }
-
+export function validateEdit(input: EditInput, current?: { revision: string; text: string }) {
+  let text = current?.text ?? ''
+  for (const op of editPlan(input, current)) text = text.slice(0, op.at) + op.text + text.slice(op.end)
+  return text
+}
+export function editFacts(input: EditInput) {
+  return {
+    path: input.path,
+    revision: input.revision,
+    change: JSON.stringify(editBlocks(input)).slice(0, 1000)
+  }
+}
 // The mutation runs in the same OS sandbox as a project command. Check the revision
 // again inside the sandbox, including after a human has spent time reviewing the edit.
-export function editCommand(root: string, input: EditInput) {
+export async function editCommand(root: string, input: EditInput) {
   if (!visibleWorkbenchPath(input.path) || isHostPrivateFile(join(root, input.path)))
     throw Error('File is unavailable')
+  if (input.revision === 'new') await workbenchDirectory(root, input.path.split('/').slice(0, -1).join('/'))
+  const operations = editPlan(
+    input,
+    input.revision === 'new' ? undefined : await sourceText(root, input.path)
+  )
   const program = `
     const fs=require('node:fs'),crypto=require('node:crypto'),p=require('node:path')
-    const {path,revision,oldText,newText}=JSON.parse(Buffer.from(process.argv[1],'base64'))
+    const {expectedRoot,path,revision,operations}=JSON.parse(Buffer.from(process.argv[1],'base64'))
     const parent=p.dirname(path),file=p.resolve(path),root=fs.realpathSync('.')
-    if(!file.startsWith(root+p.sep)||fs.realpathSync(parent)!==p.dirname(file))throw Error('Parent directory changed')
+    if(root!==expectedRoot||!file.startsWith(root+p.sep)||fs.realpathSync(parent)!==p.dirname(file))throw Error('Parent directory changed')
     if(revision==='new'){
-      if(oldText!=='')throw Error('Expected empty oldText')
+      const newText=operations[0].text
       const temp=p.join(p.dirname(file),'.roppo-edit-'+crypto.randomUUID())
       try{
         fs.writeFileSync(temp,newText,{flag:'wx'})
@@ -200,11 +363,11 @@ export function editCommand(root: string, input: EditInput) {
         if(!before.isFile()||before.nlink!==1n||before.size>524288n)throw Error('Not an editable file')
         const bytes=fs.readFileSync(fd),old=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)
         if(crypto.createHash('sha256').update(bytes).digest('hex')!==revision)throw Error('Revision conflict')
-        const at=old.indexOf(oldText)
-        if(!oldText||at<0||old.indexOf(oldText,at+1)!==-1)throw Error('Expected exactly one match')
+        let updated=old
+        for(const op of operations)updated=updated.slice(0,op.at)+op.text+updated.slice(op.end)
         const temp=p.join(p.dirname(file),'.roppo-edit-'+crypto.randomUUID())
         try{
-          fs.writeFileSync(temp,old.slice(0,at)+newText+old.slice(at+oldText.length),{flag:'wx',mode:Number(before.mode&511n)})
+          fs.writeFileSync(temp,updated,{flag:'wx',mode:Number(before.mode&511n)})
           const live=fs.lstatSync(file,{bigint:true})
           if(live.dev!==before.dev||live.ino!==before.ino||live.ctimeNs!==before.ctimeNs||fs.realpathSync(parent)!==p.dirname(file))throw Error('Revision conflict')
           fs.renameSync(temp,file)
@@ -214,7 +377,13 @@ export function editCommand(root: string, input: EditInput) {
     console.log(JSON.stringify({path,revision:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}))
   `
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
-  return [process.execPath, '-e', program, Buffer.from(JSON.stringify(input)).toString('base64')]
-    .map(quote)
-    .join(' ')
+  const encoded = Buffer.from(
+    JSON.stringify({ expectedRoot: root, path: input.path, revision: input.revision, operations })
+  ).toString('base64')
+  // WorkManager uses /bin/sh -c, whose single argument must fit in the host's exec limit.
+  if (encoded.length + program.length > (process.platform === 'linux' ? 120_000 : 240_000))
+    throw Error(
+      'Edit exceeds one sandbox command. Split the change and read the new revision after each edit.'
+    )
+  return [process.execPath, '-e', program, encoded].map(quote).join(' ')
 }

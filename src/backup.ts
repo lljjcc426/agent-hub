@@ -111,6 +111,18 @@ export async function restoreState(config:Config,directory:string){
        UNION ALL SELECT 'direct-job',id,state FROM jobs WHERE kind='direct' ORDER BY 1,2`).all()
      if(JSON.stringify(directState(live))!==JSON.stringify(directState(old)))throw Error('Direct Chat sessions, grants or execution receipts advanced after backup; reconcile before restore')
     }
+    // A restored host must still recognize every delivered shell call, including
+    // aliases received while its original command was pending or in progress.
+    const shellCalls=(db:DatabaseSync)=>db.prepare(`SELECT c.id,c.body,json_extract(p.body,'$.phase') AS phase,
+      json_extract(p.body,'$.jobId') AS jobId,json_extract(j.body,'$.state') AS state,json_extract(j.body,'$.exitCode') AS exitCode
+      FROM records c LEFT JOIN records p ON p.kind='chat-permission' AND p.id=json_extract(c.body,'$.id')
+      LEFT JOIN records j ON j.kind='work' AND j.id=json_extract(p.body,'$.jobId')
+      WHERE c.kind='chat-shell-call' ORDER BY c.id`).all()
+    const liveCalls=shellCalls(live)
+    if(liveCalls.length){
+     const saved=new Map(shellCalls(old).map(row=>[row.id,JSON.stringify(row)]))
+     if(liveCalls.some(row=>saved.get(row.id)!==JSON.stringify(row)))throw Error('Shell invocation receipts advanced after backup; reconcile before restore')
+    }
     const hasEffectReceipt=(db:DatabaseSync)=>!!db.prepare("SELECT 1 AS found FROM records WHERE kind='workflow-action' AND json_type(body,'$.effectReceipt')='object' LIMIT 1").get()
     if(liveSchema>=GOAL_UPDATE_SOURCES_DB_SCHEMA){
      const updates=(db:DatabaseSync)=>db.prepare(`WITH goals AS (

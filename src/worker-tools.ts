@@ -33,8 +33,10 @@ import {GithubError,githubFailure} from './github-errors.ts'
 import {ArtifactReadError} from './goal-artifacts.ts'
 import {chatArtifactDeliver,chatArtifactFind,chatArtifactOpen,chatArtifactSpecs,deliverChatArtifactInput,findChatArtifactInput} from './chat-retained-artifacts.ts'
 import type {Runtime} from './runtime.ts'
+import {workerFileWorkspace} from './worker-file-workspace.ts'
+import {editCommand,editFacts,listPage,readPage,searchFiles,workspaceFileDefinitions,workspaceFileNames} from './direct-files.ts'
 import {jobInput,WorkItemUnavailable,type WorkOwner} from './work.ts'
-import {commandReceipt,commandOutputMode,type CommandOutputMode} from './command-receipt.ts'
+import {ownedCommandReceipt,commandOutputMode,type CommandOutputMode} from './command-receipt.ts'
 import type {ToolSpec} from './model.ts'
 import {knowledgeCommandSchema,knowledgeSpecs} from './knowledge.ts'
 import {browserReceiptId} from './browser-manager.ts'
@@ -48,6 +50,7 @@ const isWorkflowPlan=(name:string|undefined,value:unknown)=>name==='superagent_w
 export const connectionCatalogInput=z.object({connection:z.string().optional(),tool:z.string().optional()}).strict().refine(x=>!x.tool||!!x.connection,'Select a connection to inspect a tool')
 export const connectionCallInput=z.object({connection:z.string(),tool:z.string(),arguments:z.record(z.string(),z.unknown()),requestId:z.string().min(1).max(200)}).strict()
 export const workerDefinitions=[
+ ...Object.values(workspaceFileDefinitions),
  {name:chatArtifactOpen,description:'Open the exact file identified by chat_artifact_find in this Chat as a read-only input for this Worker. Use the returned path with task tools. For large archives, list matching members and read targeted files. A draft remains a draft.',validator:deliverChatArtifactInput,schema:z.toJSONSchema(deliverChatArtifactInput,{target:'draft-7',io:'input'})},
  ...chatArtifactSpecs.map(spec=>({name:spec.name,description:spec.description,schema:spec.inputSchema,
   validator:spec.name===chatArtifactFind?findChatArtifactInput:deliverChatArtifactInput})),
@@ -146,6 +149,46 @@ export class WorkerTools {
   const authority=this.host.taskAuthority(owner.ticketId)
   const trigger=authority?.parentTrigger??this.host.store.tickets.get(owner.ticketId)!.origin.triggerId
   const actor=this.host.chat.permissionActor(trigger,owner.ticketId,owner.agentId)
+  if(workspaceFileNames.has(name)){
+   const backend=currentRun?.backendId??this.host.config.execution.roles.worker??this.host.config.execution.backend
+   const selected=allowed??this.host.config.backends[backend]?.defaults?.tools
+   if(selected&&!selected.includes(name))return {success:false,contentItems:[{type:'inputText',text:'Tool is disabled for this Worker'}]}
+   if(!actor||owner.agentId||this.host.delegation.forTicket(owner.ticketId)||!this.host.chat.hasContext({ticketId:owner.ticketId})||
+     !this.host.store.get('worker-assignment',owner.ticketId)||currentRun?.cwd!==owner.cwd)throw Error('A current local Chat workspace assignment is required')
+   const result=(value:unknown,success=true):ToolResult=>({success,contentItems:[{type:'inputText',text:JSON.stringify(value)}]})
+   const failed=(error:unknown)=>result({error:error instanceof Error?error.message:String(error)},false)
+   let root:string
+   try {root=workerFileWorkspace(this.host,owner)}catch(error){checkAuthority();return failed(error)}
+   const check=()=>{
+    checkAuthority()
+    if(this.host.chat.permissionActor(trigger,owner.ticketId)?.runId!==actor.runId||workerFileWorkspace(this.host,owner)!==root)
+      throw Error('Workspace assignment changed')
+   }
+   if(name==='direct_edit'){
+    if(owner.sandbox!=='workspace-write'||this.host.config.work.sandboxDriver==='disabled')throw Error('Workspace editing is unavailable')
+    return this.host.permissions.run(actor,name,args,{...editFacts(args),cwd:root},async id=>{
+     check()
+     let command:string
+     try { command=await editCommand(root,args) }
+     catch(error){check();return result({path:args.path,error:error instanceof Error?error.message:String(error)},false)}
+     check()
+     const editOwner={...owner,cwd:root,network:false}
+     let job=await this.host.work.shell(editOwner,command,id,5000,undefined,'direct_edit')
+     while(job.state==='starting'||job.state==='running'){
+      check()
+      job=await this.host.work.wait(editOwner,job.id,1000)
+     }
+     check()
+     return result({id:job.id,state:job.state,exitCode:job.exitCode,output:job.output,error:job.error},job.state==='completed')
+    },expectedId,input.notice)
+   }
+   if(expectedId)throw Error('This file read does not accept an approval')
+   try {
+    const page=name==='direct_list'?await listPage(root,args,signal):name==='direct_read'?await readPage(root,args,signal):await searchFiles(root,args,signal)
+    check()
+    return result(page)
+   }catch(error){checkAuthority();return failed(error)}
+  }
   if(name===routerFileTool.name){
    if(!actor||owner.agentId||this.host.goals.forTask(owner.ticketId)?.managed)throw Error('Deliver this task’s files through the Worker report.')
    checkAuthority()
@@ -289,7 +332,7 @@ export class WorkerTools {
   }
   const backend=currentRun?.backendId??this.host.config.execution.roles.worker??this.host.config.execution.backend
   const receiptTools=allowed??this.host.config.backends[backend]?.defaults?.tools
-  const execute=(receiptId?:string)=>this.execute({checkAuthority,plan,attempt,signal,jobReceipt:jobReceipt&&(!receiptTools||receiptTools.includes('superagent_job')),outputMode},owner,name,name==='superagent_shell'&&receiptId?{...args,requestId:receiptId}:args,continuation,writePaths,publication,workflowRevision)
+  const execute=(receiptId?:string,readShellId?:string)=>this.execute({checkAuthority,plan,attempt,signal,readShellId,jobReceipt:jobReceipt&&(!receiptTools||receiptTools.includes('superagent_job')),outputMode},owner,name,name==='superagent_shell'&&receiptId?{...args,requestId:receiptId}:args,continuation,writePaths,publication,workflowRevision)
   if(expectedId&&(!actor||!risk))throw Error('The approved Worker action is no longer available')
   if(!actor&&this.host.chat.hasContext({ticketId:owner.ticketId,triggerId:trigger})&&(workerRisk(name,args)||['superagent_shell','superagent_tool'].includes(name)))throw Error('The task no longer owns its Chat permissions')
   if(actor&&risk){
@@ -298,12 +341,12 @@ export class WorkerTools {
     const current=this.host.chat.permissionActor(trigger,owner.ticketId,owner.agentId)
     if(!current||current.runId!==actor.runId)throw Error('The task no longer owns its Chat permissions')
     submitting?.()
-    return this.host.permissions.run(current,name,args,risk,execute,expectedId,input.notice)
+    return this.host.permissions.run(current,name,args,risk,execute,expectedId,input.notice,name==='superagent_shell'?args.requestId:undefined,id=>execute(undefined,id))
   }
   submitting?.()
   return execute()
  }
- private async execute(fence:{jobReceipt:boolean;outputMode?:CommandOutputMode;checkAuthority:()=>void;plan:boolean;attempt?:WorkerAttempt;signal?:AbortSignal},owner:WorkOwner,name:string,args:any,continuation?:TaskContinuation,writePaths?:string[],publication?:{sha:string;branch:string},workflowRevision?:string):Promise<ToolResult>{
+ private async execute(fence:{jobReceipt:boolean;outputMode?:CommandOutputMode;readShellId?:string;checkAuthority:()=>void;plan:boolean;attempt?:WorkerAttempt;signal?:AbortSignal},owner:WorkOwner,name:string,args:any,continuation?:TaskContinuation,writePaths?:string[],publication?:{sha:string;branch:string},workflowRevision?:string):Promise<ToolResult>{
   const {checkAuthority,plan,attempt}=fence
   checkAuthority()
   let result:any
@@ -392,7 +435,7 @@ export class WorkerTools {
    if(read.failure){checkAuthority();return read.failure}
    result=read.value
   }
-  else if(name==='superagent_shell')result=await this.host.work.shell(owner,args.command,args.requestId,args.yieldMs,writePaths)
+  else if(name==='superagent_shell')result=fence.readShellId?this.host.work.read(owner,fence.readShellId):await this.host.work.shell(owner,args.command,args.requestId,args.yieldMs,writePaths)
   else if(name==='superagent_spawn')result=await this.host.work.agent(owner,args.prompt,args.requestId)
   else if(name==='superagent_ack'){
    if(owner.agentId)return acknowledgementRefusal('subagent')
@@ -413,7 +456,7 @@ export class WorkerTools {
   else if(name==='superagent_publish'){if(owner.agentId||owner.sandbox!=='workspace-write'||!this.host.config.delivery.workerPublish)throw Error('Worker publication is not enabled for this root worker');const ticket=this.host.store.tickets.get(owner.ticketId)!;result=await deliverDraft(this.host,owner.ticketId,ticket.mandate.actor.source,args.title,args.body,owner.assignmentId,publication)}
   else if(name==='superagent_review')result=await this.host.reviews.act(owner,args.triggerId,args.action,args.reason,args.evidenceJobId)
   else if(name==='superagent_job'){
-   try{result=args.action==='read'?this.host.work.read(owner,args.id,args.offset,args.limit):args.action==='wait'?await this.host.work.wait(owner,args.id,args.yieldMs):await this.host.work.stop(owner,args.id)}
+   try{result=await this.host.work.inspectJob(owner,args)}
    catch(error){
     if(!(error instanceof WorkItemUnavailable))throw error
     return {success:false,contentItems:[{type:'inputText',text:'This assignment cannot access that job. Use its own job IDs and retained workspace files.'}]}
@@ -434,7 +477,7 @@ export class WorkerTools {
    return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)},{type:'inputImage',imageUrl:'data:'+image.mimeType+';base64,'+image.data}]}
   }
   if(result?.kind==='image')return {success:true,contentItems:[{type:'inputImage',imageUrl:'data:'+result.mimeType+';base64,'+result.data}]}
-  if(fence.jobReceipt&&result?.kind==='shell')result=commandReceipt(result,fence.outputMode,limit=>this.host.work.outputTail(owner,result.id,limit))
+  if(fence.jobReceipt&&result?.kind==='shell')result=ownedCommandReceipt(this.host.work,owner,result,fence.outputMode)
   const failedCommand=name==='superagent_shell' && ['failed','interrupted','cancelled'].includes(result?.state)
   return {success:!failedCommand,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
  }

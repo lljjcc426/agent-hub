@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, CornerDownLeft, Ellipsis, Folder, Plus, Quote, Search, Square, TerminalSquare, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, CornerDownLeft, Ellipsis, Folder, History, Plus, Quote, Search, Square, TerminalSquare, X } from 'lucide-react'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import type { Localize } from './composer-commands.tsx'
 import '@xterm/xterm/css/xterm.css'
 import './workspace-terminal.css'
+import { CommandHistory } from './lumina/CommandHistory.tsx'
 
 type Session = { id: string; number: number; label?: string; author: 'user'|'agent'; shell: string; exited: boolean }
 type Listing = { enabled: boolean; selectedId?: string; sessions: Session[]; directory?: string }
@@ -56,11 +57,12 @@ function Console({ url, session, L, quote, onClose, onRefresh }: {
 }) {
   const viewport = useRef<HTMLDivElement>(null), term = useRef<Terminal>(null), search = useRef<SearchAddon>(null)
   const findInput = useRef<HTMLInputElement>(null), menu = useRef<HTMLDetailsElement>(null)
-  const [selection, setSelection] = useState(''), [finding, setFinding] = useState(false), [needle, setNeedle] = useState('')
+  const [selectedText, setSelection] = useState(''), [foundText,setFoundText] = useState(''), [finding, setFinding] = useState(false), [needle, setNeedle] = useState('')
   const [connection, setConnection] = useState<'live'|'connecting'|'retry'|'ended'|'input-error'>('connecting')
   const [reconnect, setReconnect] = useState(0), [confirmClose, setConfirmClose] = useState(false)
   const [copied, setCopied] = useState(false)
   const refresh = useRef(onRefresh); refresh.current = onRefresh
+  const selection=selectedText || (finding ? foundText : '')
   const editable = session.author === 'user'
   useEffect(() => {
     const node = viewport.current!
@@ -135,13 +137,13 @@ function Console({ url, session, L, quote, onClose, onRefresh }: {
     }
   }, [url, editable, reconnect])
   function find(previous = false, query = needle, incremental = false) {
-    if (!query) { term.current?.clearSelection(); setSelection(''); return }
+    if (!query) { term.current?.clearSelection(); setSelection(''); setFoundText(''); return }
     if (previous) search.current?.findPrevious(query)
     else search.current?.findNext(query,{incremental})
     // xterm may update an existing programmatic selection without a selection-change event.
-    setSelection(term.current?.getSelection() ?? '')
+    setFoundText(term.current?.getSelection() ?? '')
   }
-  function dismissFind() { setFinding(false); search.current?.clearDecorations(); term.current?.focus() }
+  function dismissFind() { setFinding(false); setFoundText(''); search.current?.clearDecorations(); term.current?.focus() }
   const takeQuote = () => { if (selection.trim()) quote(selection); if (menu.current) menu.current.open = false }
   const actionButton = (title: string, icon: React.ReactNode, act: () => void, disabled = false) =>
     <button type="button" className="term-icon" aria-label={title} title={title} onClick={act} disabled={disabled}>{icon}</button>
@@ -184,6 +186,7 @@ function Console({ url, session, L, quote, onClose, onRefresh }: {
 export default function WorkspaceTerminal({ conversation, L, quote }: { conversation: string; L: Localize; quote: (value: string) => void }) {
   const base = '/api/chat/conversations/' + encodeURIComponent(conversation) + '/workbench/terminals'
   const [list, setList] = useState<Listing>(), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const [history,setHistory] = useState(false)
   const initial = useRef(crypto.randomUUID()), version = useRef(0), alive = useRef(true)
   async function refresh() {
     const n = ++version.current
@@ -216,19 +219,24 @@ export default function WorkspaceTerminal({ conversation, L, quote }: { conversa
     finally { if (alive.current) setBusy(false) }
   }
   const current = list?.sessions.find(s => s.id === list.selectedId)
-  if (list && !list.enabled) return <div className="bench-reader-idle"><TerminalSquare size={24}/><span>{L('Interactive terminals are unavailable on this host.','当前实例未启用交互终端。')}</span></div>
+  const historyTitle=history?L('Return to live terminal','返回实时终端'):L('Command history','命令历史')
   return <section className="work-terminal" aria-label={L('Workspace terminal','工作区终端')}>
     <header className="term-bar">
       {list?.directory && <span className="term-folder"><Folder size={15}/><span>{list.directory}</span></span>}
-      {current && <label className="term-select"><select value={current.id} disabled={busy} aria-label={L('Terminal session','终端会话')}
+      {!history && current && <label className="term-select"><select value={current.id} disabled={busy} aria-label={L('Terminal session','终端会话')}
         onChange={e => { const id=e.target.value; void act(() => request(base+'/'+id,{action:'select'})) }}>
         {list?.sessions.map(s => <option key={s.id} value={s.id}>{label(s,L)}</option>)}</select><ChevronDown size={12}/></label>}
-      <button type="button" className="term-icon" disabled={!list || busy} title={L('New terminal','新建终端')} aria-label={L('New terminal','新建终端')}
-        onClick={() => void act(() => request(base,{requestId:crypto.randomUUID()}))}><Plus size={16}/></button>
+      <button type="button" className="term-icon" aria-label={historyTitle} title={historyTitle} onClick={()=>setHistory(value=>!value)}>
+        {history?<TerminalSquare size={15}/>:<History size={15}/>}
+      </button>
+      {!history && <button type="button" className="term-icon" disabled={!list?.enabled || busy} title={L('New terminal','新建终端')} aria-label={L('New terminal','新建终端')}
+        onClick={() => void act(() => request(base,{requestId:crypto.randomUUID()}))}><Plus size={16}/></button>}
     </header>
     {error && <div className="term-notice" role="status">{error==='terminal_limit'?L('Close a session to open another.','请先结束一个会话，再新建终端。'):L('The terminal could not connect.','终端连接失败。')}
       <button onClick={()=>void refresh()}>{L('Retry','重试')}</button></div>}
-    {current ? <Console key={current.id} session={current} url={base+'/'+current.id} L={L} quote={quote}
+    {history ? <CommandHistory conversation={conversation} L={L}/> : list && !list.enabled
+      ? <div className="bench-reader-idle"><TerminalSquare size={24}/><span>{L('Interactive terminals are unavailable on this host.','当前实例未启用交互终端。')}</span></div>
+      : current ? <Console key={current.id} session={current} url={base+'/'+current.id} L={L} quote={quote}
       onRefresh={()=>void refresh()} onClose={()=>void act(()=>request(base+'/'+current.id,{action:'close'}))}/>
       : <div className="bench-reader-idle"><TerminalSquare size={24}/><span>{L('Open a terminal in this workspace','在此工作区打开终端')}</span></div>}
   </section>

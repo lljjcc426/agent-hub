@@ -6,7 +6,13 @@ export const chatStatusSchema=z.object({
  label:z.string().trim().min(1).max(48).refine(value=>!/[\r\n\x00-\x1f]/.test(value),'Use one short line'),
 }).strict()
 export type ChatStatus= z.infer<typeof chatStatusSchema> & {updatedAt:number}
-export type ChatRecovery={state:'rebuilding'|'held';tool?:string;receiptId?:string}
+export type ChatRecovery={state:'rebuilding'|'held';tool?:string;receiptId?:string;blockedByRunId?:string}
+export function heldDirectLabel(recovery:ChatRecovery|undefined,localize:(en:string,zh:string)=>string){
+ if(recovery?.state!=='held')return
+ return recovery.blockedByRunId
+  ?localize('Queued request paused. Review the earlier turn before sending a new request.','排队请求已暂停。请核对上一轮结果后再发新请求。')
+  :localize('Turn interrupted. Review the saved results before continuing.','本轮已中断。请核对已保存的结果后再继续。')
+}
 export const chatStatusTool={
  type:'function',name:'superagent_status',
  description:'Update the short public Chat status for your current work. Use the user language, about 6–12 Chinese characters or 3–7 words, e.g. 正在审查输入组件. Report only an observable task stage, without private reasoning, secrets, or a claim of completion. Call once when starting substantial work and when the stage changes, not for every step. This only updates the interface; it does not send a message or change task state.',

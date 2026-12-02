@@ -22,4 +22,9 @@
 .term-screen{flex:1;min-height:0;min-width:0;padding:12px 6px 7px 13px;overflow:hidden}.term-screen .xterm{height:100%}.term-screen .xterm-helper-textarea:focus-visible{outline:0}
 .term-find{padding:5px 10px;border-bottom:1px solid var(--c-line);font-size:12px;color:var(--c-muted)}.term-find input{flex:1;min-width:0;background:transparent;border:0;color:var(--c-text);font:inherit}
 .term-notice{padding:5px 13px;font-size:12px;color:var(--c-muted);background:var(--c-side)}.term-notice button{background:transparent;border:0;color:var(--c-accent,var(--c-text));font:inherit}
+.term-history{flex:1;min-height:0;overflow:auto;padding:14px;color:var(--c-text);font-size:12px}
+.term-history header,.term-history nav{display:flex;align-items:center;gap:8px}.term-history header{justify-content:space-between}
+.term-history select{display:block;max-width:100%;margin:10px 0;padding:6px 8px;border:1px solid var(--c-line);border-radius:6px;background:var(--c-bg);color:inherit;font:inherit}
+.term-history p,.term-history small{color:var(--c-muted)}.term-history pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 Menlo,monospace}.term-history-command{font-weight:600}
+.term-history nav button,.term-history p button{padding:4px 7px;background:transparent;color:inherit;border:1px solid var(--c-line);border-radius:5px;font:inherit}
 @container bench (max-width:410px){.term-folder{display:none}.term-shell{margin:0 3px}}

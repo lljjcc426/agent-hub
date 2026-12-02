@@ -48,6 +48,7 @@ export function toolLabel(c: Pick<ExecutionCall, 'trace' | 'action' | 'name'>, L
     'opencode/webfetch_batch': ['Fetch pages in parallel', '并行抓取网页'],
     superagent_browser: ['Use browser', '使用浏览器'],
     workspace_browser: ['Use browser', '使用浏览器'],
+    workspace_terminal: ['Use workspace terminal', '使用工作区终端'],
     superagent_spawn: ['Delegate subtask', '分派子任务'],
     router_manage: ['Manage task', '管理任务'],
     chat_deliver_file: ['Prepare file', '准备交付文件'],
@@ -71,6 +72,11 @@ export function toolLabel(c: Pick<ExecutionCall, 'trace' | 'action' | 'name'>, L
     new_tab: ['Open tab', '打开标签页'],
     select_tab: ['Select tab', '切换标签页'],
     close_tab: ['Close tab', '关闭标签页'],
+  }
+  if(c.name==='workspace_terminal'){
+    const title=({list:['List terminals','查看终端会话'],read:['Read terminal output','读取终端输出'],open:['Open agent terminal','新建 Agent 终端'],
+      run:['Run terminal command','运行终端命令'],interrupt:['Interrupt command','中断终端命令'],close:['End terminal session','结束终端会话']} as Record<string,[string,string]>)[c.action??'']
+    return title?L(...title):L('Use workspace terminal','使用工作区终端')
   }
   const key = c.action?.replace(/^browser:/, '') ?? c.name
   const label = Object.hasOwn(enZh,key) ? enZh[key] : undefined

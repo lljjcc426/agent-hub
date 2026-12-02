@@ -71,6 +71,7 @@ export type ChatExecutionMode = 'direct' | 'team'
 interface Conversation {
   fork?: CheckpointFork
   directWorkspaceId?: string
+  directPrepared?: {cwd:string;sourceRoot:string}
   executionMode?:ChatExecutionMode
   directModel?:ChatRouterBinding
   directSession?:{cwd:string;sourceRoot:string;backendId?:string;model?:string;threadId?:string;contextId?:string}
@@ -782,7 +783,9 @@ export class ChatSessions {
   }
   update(id:string,owner:string,patch:{title?:string;archived?:boolean}){
     const c=this.get(id,owner),next={...c,...patch,updatedAt:Date.now()}
-    this.host.store.put('chat-conversation',id,next);return this.publicConversation(next)
+    this.host.store.put('chat-conversation',id,next)
+    if(next.archived)this.host.terminals.closeConversation(id,owner)
+    return this.publicConversation(next)
   }
   memory(id:string,owner:string,input?:{kind:'manage'|'memory';command:unknown}){
     const conversation=this.get(id,owner)
@@ -841,13 +844,17 @@ export class ChatSessions {
     const dest=this.workerDestination(ticketId,{includeSilent:true})
     if(dest)return {conversationId:dest.c.id,runId:dest.run.id,workerId:dest.worker.id}
   }
-  taskWorkspaceBrowser(ticketId:string){
+  explicitWorkspaceTask(ticketId:string){
     const dest=this.workerDestination(ticketId)
     const triggerId=this.host.taskAuthority(ticketId)?.parentTrigger
     if(!dest||!triggerId||dest.run.id!==triggerId||!this.host.store.get('chat-run',triggerId)||
-      !this.host.store.triggers.get(triggerId)?.human||!this.host.browser.workspaceEnabled(dest.c.owner))return
+      !this.host.store.triggers.get(triggerId)?.human||dest.c.archived)return
     if(this.host.routerIngress.authority(triggerId,dest.c.discussion).strength==='explicit')
       return {owner:dest.c.owner,conversationId:dest.c.id,triggerId}
+  }
+  taskWorkspaceBrowser(ticketId:string){
+    const origin=this.explicitWorkspaceTask(ticketId)
+    return origin && this.host.browser.workspaceEnabled(origin.owner) ? origin : undefined
   }
   answerApproval(id:string,owner:string,requestId:string,value:unknown){
     this.get(id,owner)
@@ -1278,7 +1285,20 @@ export class ChatSessions {
     if(!source?.allowedActors.includes(c.actor))throw unavailableFile()
     const root=setupWorkspace(this.host.config,source.cwd)
     if(c.project&&root!==c.project)throw unavailableFile()
-    return c.executionMode==='direct'&&c.directSession?this.host.direct.workspace(c,source):root
+    return c.executionMode==='direct'&&(c.directSession||c.directPrepared)?this.host.direct.workspace(c,source):root
+  }
+  terminalScope(id:string, owner:string) {
+    const c=this.get(id,owner), entry=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)
+    if(c.archived || !entry || entry.actor!==c.actor || !entry.source.capabilities.events)
+      throw new ChatError('terminal_unavailable','This conversation no longer has access to a terminal.',403)
+    return {conversation:id, owner, source:entry.source.id, cwd:this.workbenchRoot(id,owner), sandbox:entry.source.sandbox}
+  }
+  async prepareTerminal(id:string, owner:string) {
+    this.terminalScope(id,owner)
+    const c=this.get(id,owner)
+    if(c.executionMode==='direct')
+      await this.host.direct.prepare(c,this.source(c.sourceId,c.executionMode,c.directModel?.backendId)!.source,id)
+    return this.terminalScope(id,owner)
   }
   workbenchFile(id:string,owner:string,path:string,patchId?:string){
     const source=this.workbenchRoot(id,owner)

@@ -23,15 +23,43 @@ import {blockedByRouterRecovery} from '../src/router-operation-recovery.ts'
 const roots:string[]=[],hosts:Runtime[]=[],servers:Server[]=[]
 afterEach(async()=>{for(const s of servers.splice(0)){s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()))}for(const h of hosts.splice(0))await h.close();for(const p of roots.splice(0))rmSync(p,{recursive:true,force:true})})
 const report={state:'ready',summary:'Worker checked the evidence',reply:'Worker result',question:null,askedBy:null,handbacks:[]}
-function fixture(run?:(r:ModelRequest)=>Promise<unknown>,writable=false){
+function fixture(run?:(r:ModelRequest)=>Promise<unknown>,writable=false,separateWorkspace=false){
   const root=mkdtempSync(join(tmpdir(),'roppo-chat-'));roots.push(root)
-  const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:writable?(process.platform==='darwin'?'seatbelt':'bubblewrap'):'disabled'},execution:{router:{mode:'host',model:'router-one',effort:'medium'},management:{enabled:true},workers:[{id:'research',label:'Research',backend:'codex'},{id:'review',label:'Review',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator'],...(writable?{sandbox:'workspace-write'}:{})}]})
+  const cwd=separateWorkspace?join(root,'project'):root
+  if(separateWorkspace)mkdirSync(cwd)
+  const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:writable?(process.platform==='darwin'?'seatbelt':'bubblewrap'):'disabled'},execution:{router:{mode:'host',model:'router-one',effort:'medium'},management:{enabled:true},workers:[{id:'research',label:'Research',backend:'codex'},{id:'review',label:'Review',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],...(writable?{sandbox:'workspace-write'}:{})}]})
   const calls:ModelRequest[]=[]
   const model={async run(r:ModelRequest){calls.push(r);const threadId=r.threadId??randomUUID(),turnId=randomUUID();r.onThread?.(threadId);r.onTurn?.(turnId);return {threadId,turnId,text:JSON.stringify(run?await run(r):{reply:'Router reply: '+JSON.parse(r.input).trigger.text})}}}
   const h=new Runtime(config,{model});hosts.push(h)
   return {h,config,model,calls,root}
 }
 const send=(h:Runtime,id:string,text='Hello Router',clientMessageId=randomUUID())=>h.chat.send(id,'owner',{text,clientMessageId})
+it.skipIf(process.platform!=='darwin')('lets the PA read the user terminal and start a separate terminal for the same chat',async()=>{
+  let verified=false
+  const {h}=fixture(async r=>{
+    const call=async(args:unknown)=>{
+      const result=await r.onTool!('workspace_terminal',args,randomUUID())
+      if(!result.success)throw Error(result.contentItems[0]?.text)
+      return JSON.parse(result.contentItems[0]!.text!)
+    }
+    expect((await call({action:'read'})).text).toContain('PA=323')
+    const session=await call({action:'open',label:'review'})
+    await call({action:'run',sessionId:session.id,command:'echo PA_RESULT=$((7*11))'})
+    await expect.poll(async()=>(await call({action:'read',sessionId:session.id})).text).toContain('PA_RESULT=77')
+    verified=true
+    return {reply:'Verified.'}
+  },true,true)
+  const chat=h.chat.create('owner')
+  h.chat.setApprovalMode('owner','full')
+  const scope=await h.chat.prepareTerminal(chat.id,'owner')
+  const user=h.terminals.open(scope,'user',randomUUID())
+  h.terminals.write(scope,user.id,'echo PA=$((17*19))\r',randomUUID())
+  await expect.poll(()=>h.terminals.agent(scope,{action:'read'})).toMatchObject({text:expect.stringContaining('PA=323')})
+  send(h,chat.id,'Read my terminal and start a separate shell for your check.')
+  await settle(h,()=>verified)
+  expect(h.terminals.list(scope).selectedId).toBe(user.id)
+})
+
 it('requires two planning answers and the latest proposal confirmation before admitting work',async()=>{
   const {h,calls}=fixture(async request=>{
     const input=JSON.parse(request.input)

@@ -34,7 +34,7 @@
 .bench-search,.bench-searchline{display:flex;align-items:center;gap:9px;color:var(--c-muted)}
 .bench-search{width:100%;background:var(--c-bg);border:1px solid var(--c-line);border-radius:14px;padding:0 14px;height:46px;box-shadow:0 2px 8px #00000006}
 .bench-search:focus-within{border-color:var(--rp-focus,var(--c-muted))}
-.bench-search input,.bench-searchline input,.bench-terminal input{width:100%;min-width:0;outline:none!important;background:transparent;border:0;color:var(--c-text)}
+.bench-search input,.bench-searchline input{width:100%;min-width:0;outline:none!important;background:transparent;border:0;color:var(--c-text)}
 .bench-search input{font-size:14px;align-self:stretch}
 .bench-launchers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
 .bench-launchers button{display:flex;align-items:flex-start;flex-direction:column;gap:12px;justify-content:center;padding:12px 11px;min-height:77px;border:1px solid var(--c-line);border-radius:12px;background:var(--c-side);text-align:start}
@@ -74,26 +74,13 @@
 .bench-tree-row span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bench-tree-row svg,.bench-reader>header>svg{color:var(--c-muted)}.bench-tree-indent{width:13px;flex:none}
 .bench-reader{min-width:0;flex:1;display:flex;flex-direction:column;overflow:hidden}
-.bench-reader header,.bench-terminal-heading{height:41px;flex:none;border-bottom:1px solid var(--c-line);display:flex;align-items:center;gap:8px;padding:0 12px}
+.bench-reader header{height:41px;flex:none;border-bottom:1px solid var(--c-line);display:flex;align-items:center;gap:8px;padding:0 12px}
 .bench-back-files{display:none}
 .bench-reader-idle{flex:1;height:100%;min-height:100px;display:grid;align-content:center;justify-items:center;gap:10px;color:var(--c-muted);font-size:13px}
-.bench-source,.bench-terminal-scroll{flex:1;min-height:0;overflow:auto;font:12px/1.7 var(--roppo-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace)}
+.bench-source{flex:1;min-height:0;overflow:auto;font:12px/1.7 var(--roppo-font-mono,ui-monospace,SFMono-Regular,Menlo,monospace)}
 .bench-source{padding-block:8px}.bench-source>div{display:flex;min-width:max-content;padding-inline:7px;gap:10px}
 .bench-source>div>span{width:2.5ch;text-align:right;color:var(--c-muted);user-select:none}
 .bench-source code{font:inherit;white-space:pre}
-.bench-terminal{flex:1;min-height:0;display:flex;flex-direction:column}
-.bench-terminal-heading{color:var(--c-muted);font:12px var(--roppo-font-mono,monospace)}
-.bench-terminal-heading small{margin-inline-start:auto;font:11px system-ui}
-.bench-terminal-shortcuts{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:8px 12px;border-bottom:1px solid var(--c-line)}
-.bench-terminal-shortcuts button{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid var(--c-line);border-radius:6px;background:transparent;color:var(--c-muted);font:12px var(--roppo-font-mono,monospace)}
-.bench-terminal-shortcuts button:hover:not(:disabled){color:var(--c-text);background:var(--c-hover)}
-.bench-terminal-shortcuts button:disabled{opacity:.45}
-.bench-terminal-clear{margin-inline-start:auto}
-.bench-terminal-scroll{padding:12px 15px}
-.bench-terminal-help{color:var(--c-muted);margin:0 0 12px}
-.bench-terminal-scroll form{display:flex;align-items:center;gap:7px}
-.bench-terminal-scroll :is(b,label){color:var(--c-muted);font-weight:600}
-.bench-terminal-record pre{font:inherit;margin:3px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .bench-browser{display:flex;flex:1;flex-direction:column;min-height:0}
 .bench-browser .browser-panel{position:relative;inset:auto;z-index:auto;display:flex;flex:1;min-height:0;flex-direction:column;width:100%;max-width:none;border:0;padding:0;background:var(--c-bg)}
 .bench-browser .browser-viewport{min-height:0;min-width:0;flex:1;max-height:none;background:var(--c-bg)}
@@ -116,7 +103,7 @@
 @media(max-width:600px){
   .bench-header{padding:6px;gap:1px}.bench-tab [role=tab]{min-height:37px}
   .bench-diffs .patch-controls :is(button,.patch-open-select){min-width:30px;min-height:36px}
-  .bench-start input,.bench-searchline input,.bench-terminal input{font-size:16px}
+  .bench-start input,.bench-searchline input{font-size:16px}
 }
 :root[data-appearance-motion=on] .chat-workbench{transition:none}
 @media(prefers-reduced-motion:reduce){.chat-workbench{transition:none}}

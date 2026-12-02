@@ -37,7 +37,7 @@ export interface WorkHooks {
  agent(item:WorkItem,signal:AbortSignal):Promise<{threadId:string;result:unknown}>
 }
 /** A linked checkout is registered by both the worktree and the common repo. A gitfile alone grants nothing. */
-function linkedGitDirectory(cwd:string){
+export function linkedGitDirectory(cwd:string){
  try{
   if(lstatSync(cwd).isSymbolicLink()||!lstatSync(join(cwd,'.git')).isFile())return
   const options={cwd,encoding:'utf8' as const,timeout:2000,stdio:['ignore','pipe','ignore'] as ['ignore','pipe','ignore']}

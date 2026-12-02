@@ -75,6 +75,7 @@ import {accountPage} from './ui/account.ts'
 import {chatPage,chatAsset} from './ui/chat-page.ts'
 import {ChatError} from './chat.ts'
 import {listWorkbenchFiles,readWorkbenchFile} from './chat-workbench-files.ts'
+import {chatTerminalRequest,terminalPath} from './chat-terminal-http.ts'
 import {openWorkerPatch,sendWorkerPatch,revealLocalFile,revealRetainedDelivery,sendRetainedDelivery} from './chat-file-http.ts'
 import {heartbeatChange} from './heartbeat.ts'
 import {changeChatPersonalization,chatPersonalizationChange} from './chat-personalization.ts'
@@ -762,6 +763,14 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       if(path==='/api/chat/conversations'){
         if(req.method==='GET'){send(res,200,{conversations:runtime.chat.list(owner,query.get('archived')==='true')});return}
         if(req.method==='POST'){const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined);const from=query.get('from');send(res,201,from?runtime.chat.createRelated(owner,z.string().uuid().parse(from),mode??'team'):runtime.chat.create(owner,undefined,mode));return}
+      }
+      const terminal=path.match(terminalPath)
+      if(terminal){
+        const localTerminal=local&&!options.configurationPreview&&!req.headers.forwarded&&!req.headers['x-forwarded-for']&&!req.headers['x-real-ip']&&
+          (req.method==='GET'||req.headers.origin===requestOrigin)
+        const result=await chatTerminalRequest(runtime,req,res,terminal,owner,localTerminal,query,()=>operatorBody(req),()=>requireCurrentOperator(req))
+        if(!res.destroyed)send(res,200,result)
+        return
       }
       const workbench=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/(files|file|reveal)$/)
       if(workbench){

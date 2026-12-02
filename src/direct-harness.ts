@@ -10,6 +10,7 @@ import type { SourceConfig } from './config.ts'
 import { jobInput, type WorkItem, type WorkOwner } from './work.ts'
 import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
+import { terminalFacts, terminalInput, terminalRead, workspaceTerminalTool } from './terminal-contract.ts'
 import { abortable } from './abortable.ts'
 import { textPage } from './context-budget.ts'
 import { prepareWorkspace, retainedWorkspace } from './workspace.ts'
@@ -204,6 +205,7 @@ const ticket = (id: string) => 'direct:' + id
 export class DirectHarness {
   private active = new Map<string, Active>()
   private decisions = new Map<string, () => void>()
+  private preparing = new Map<string, { task: Promise<string>; controller: AbortController; users: number }>()
   constructor(
     private host: Runtime,
     private infer: (request: ModelRequest) => Promise<ModelResult>
@@ -250,7 +252,7 @@ export class DirectHarness {
     return { run, conversation, source }
   }
   workspace(conversation: ChatConversation, source: SourceConfig) {
-    const binding = conversation.directSession
+    const binding = conversation.directSession ?? conversation.directPrepared
     const root = setupWorkspace(this.host.config, source.cwd)
     if (!binding || root !== binding.sourceRoot) throw Error('Direct workspace source changed')
     const expected =
@@ -259,6 +261,30 @@ export class DirectHarness {
         : retainedWorkspace(this.host.config.stateDir, conversation.directWorkspaceId ?? conversation.id)
     if (expected !== binding.cwd) throw Error('Direct workspace binding changed')
     return expected
+  }
+  async prepare(conversation: ChatConversation, source: SourceConfig, ticketId: string, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    if (conversation.directSession || conversation.directPrepared) return this.workspace(conversation, source)
+    const key = conversation.directWorkspaceId ?? conversation.id
+    const sourceRoot = setupWorkspace(this.host.config, source.cwd)
+    let pending = this.preparing.get(key)
+    if (!pending) {
+      const controller = new AbortController()
+      const task = prepareWorkspace(this.host.config, source, ticketId, controller.signal, key)
+        .finally(() => this.preparing.delete(key))
+      pending = { task, controller, users: 0 }
+      this.preparing.set(key, pending)
+    }
+    pending.users++
+    let cwd: string
+    try { cwd = await abortable(pending.task, signal) }
+    finally { if (--pending.users === 0 && signal?.aborted) pending.controller.abort(signal.reason) }
+    const current = this.host.store.get<ChatConversation>('chat-conversation', conversation.id)
+    if (!current || current.archived || current.sourceId !== source.id ||
+        this.host.memory.cleanup.blocked('chat-conversation', current.id, current)) throw Error('Conversation is unavailable')
+    if (!current.directSession && !current.directPrepared)
+      this.host.store.put('chat-conversation', current.id, { ...current, directPrepared: { cwd, sourceRoot } })
+    return this.workspace({ ...current, directPrepared: { cwd, sourceRoot } }, source)
   }
   valid(owner: OwnerKey | WorkOwner) {
     const id = owner.assignmentId,
@@ -376,6 +402,7 @@ export class DirectHarness {
     this.decisions.get(id)?.()
   }
   close() {
+    for (const preparation of this.preparing.values()) preparation.controller.abort(Error('Host stopped during workspace setup'))
     for (const active of this.active.values()) active.controller.abort(Error('Host stopped during this turn'))
   }
   async cancel(id: string) {
@@ -717,6 +744,18 @@ export class DirectHarness {
           this.assert(owner, signal)
           return response(this.host.chat.deliverDirect(owner.assignmentId, basename(path), bytes))
         }
+        case 'workspace_terminal': {
+          const input = terminalInput.parse(args)
+          const { conversation } = this.context(owner.assignmentId)
+          const invoke = async (operation?: string) => {
+            this.assert(owner, signal)
+            const scope = this.host.chat.terminalScope(conversation.id, conversation.owner)
+            if (scope.cwd !== owner.cwd) throw Error('Terminal workspace changed')
+            return response(await this.host.terminals.agent(scope, input, operation, 'primary', signal))
+          }
+          return terminalRead(input.action) ? await invoke()
+            : await this.effect(owner, name, input, { ...terminalFacts(input), cwd: owner.cwd }, signal, invoke)
+        }
         case 'superagent_shell':
         case 'direct_edit': {
           if (this.host.config.work.sandboxDriver === 'disabled')
@@ -773,9 +812,7 @@ export class DirectHarness {
       const { run, conversation, source } = this.context(id)
       if (conversation.id !== conversationId) throw Error('Conversation binding changed')
       const sourceRoot = setupWorkspace(this.host.config, source.cwd)
-      const cwd = conversation.directSession
-        ? this.workspace(conversation, source)
-        : await prepareWorkspace(this.host.config, source, id, signal, conversation.directWorkspaceId ?? conversation.id)
+      const cwd = await this.prepare(conversation, source, id, signal)
       signal.throwIfAborted()
       const current = this.context(id).conversation
       const binding = current.directSession ?? {
@@ -811,6 +848,7 @@ export class DirectHarness {
         tools.push(browserTool)
       if (this.host.config.work.sandboxDriver !== 'disabled') {
         tools.push(shellTool)
+        if (this.host.terminals.enabled) tools.push(workspaceTerminalTool)
         if (source.sandbox === 'workspace-write') tools.push(editTool)
       }
       if (run.allowSubagents) tools.push(delegateTool)

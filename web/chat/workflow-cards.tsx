@@ -333,6 +333,8 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
     proposedNetworkPolicyAmendments: L('Suggested network rules', '建议的网络规则'),
   }
   const actionTitles:Record<string,string>={
+    workspace_terminal:({open:a.facts.access==='network'?L('Open an agent terminal with network access','为 Agent 新建联网终端'):L('Open an agent terminal','为 Agent 新建终端'),run:L('Run a terminal command','运行终端命令'),
+      interrupt:L('Interrupt the terminal command','中断终端命令'),close:L('End the terminal session','结束终端会话')} as Record<string,string>)[a.facts.action??'']??L('Use terminal','使用终端'),
     superagent_shell:a.facts.target?L('Write to shared directory','写入共享目录'):a.facts.access==='network'?L('Run command with network access','联网运行命令'):L('Run command','运行命令'),
     github_git:a.facts.action==='clone'?L('Clone GitHub repository','克隆 GitHub 仓库'):a.facts.action==='push'?L('Push Git branch','推送 Git 分支'):L('Fetch Git branch','获取 Git 分支'),
     superagent_publish:L('Publish draft','发布草稿'),superagent_review:L('Submit review','提交评审'),
@@ -347,18 +349,19 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
     'item/fileChange/requestApproval': L('Change files', '修改文件'),
     'item/permissions/requestApproval': L('Grant permissions', '授予权限'),
   }
-  const scope=a.facts.target || a.facts.cwd || a.facts.connection
+  const terminal=a.facts.tool==='workspace_terminal'
+  const scope=(terminal && ((a.facts.command !== '…' && a.facts.command) || a.facts.label)) || a.facts.target || a.facts.cwd || a.facts.connection
   const {oldLines,newLines} = a.facts
   const context = editTitle
     ? oldLines && newLines && L(`Original: ${oldLines} lines · Replacement: ${newLines} lines`, `原文 ${oldLines} 行 → 新内容 ${newLines} 行`)
-    : scope || actor(a.workerId)
-  const facts=Object.entries(a.facts).filter(([key])=>key!=='tool')
+    : scope || (!terminal && actor(a.workerId))
+  const facts=Object.entries(a.facts).filter(([key])=>key!=='tool' && !(terminal && ['action','session','label','command'].includes(key)))
   return <ApprovalFrame L={L} id={a.id} kind="permission" title={titles[a.method] ?? L('Authorization request','授权请求')}
     notice={a.notice} status={pending ? L('Awaiting approval','待审批') : approvalOutcome(a,L) ?? L('Closed','已结束')}
     result={pending ? undefined : approvalResult(a.state)}>
     {context && <div className="chat-approval-context">{context}</div>}
     {facts.length > 0 && <DisclosureRoot className="workflow-draft pending-fact">
-      <DisclosureSummary>{a.facts.command?L('View command','查看命令'):L('Request details','请求详情')}<ChevronDown size={14} aria-hidden="true"/></DisclosureSummary>
+      <DisclosureSummary>{a.facts.command&&!terminal?L('View command','查看命令'):L('Request details','请求详情')}<ChevronDown size={14} aria-hidden="true"/></DisclosureSummary>
       <dl>{facts.map(([key,value])=><div key={key}><dt>{labels[key]??key}</dt><dd><pre tabIndex={0}>{value}</pre></dd></div>)}</dl>
     </DisclosureRoot>}
     {pending ? <div className="chat-approval-actions">
@@ -468,7 +471,7 @@ function HistoryResults({read,select,query,result}:{read:ReadHistory;select:(id:
         <button type="button" className="history-row" onClick={()=>select(item.id)}>
           <Icon size={17} aria-hidden="true"/>
           <span className="history-row-label">
-            <strong>{item.label || (item.tool==='superagent_shell'?L('Run command','运行命令'):L('Operation approval','操作审批'))}</strong>
+            <strong>{item.tool==='workspace_terminal' && (!item.label || item.label===item.tool) ? L('Workspace terminal','工作区终端') : item.label || (item.tool==='superagent_shell'?L('Run command','运行命令'):L('Operation approval','操作审批'))}</strong>
             <time dateTime={new Date(item.createdAt).toISOString()}>{time.format(item.createdAt)}</time>
           </span>
           <ApprovalStatus state={item.result} label={resultLabel(item.result,L)}/>

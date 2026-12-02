@@ -1,4 +1,5 @@
 import { stableDigest } from './sources.ts'
+import { terminalFacts, terminalInput } from './terminal-contract.ts'
 import type { Store } from './store.ts'
 import type { ToolContent } from './model.ts'
 import type { ApprovalOrigin } from './approvals.ts'
@@ -301,12 +302,15 @@ export function permissionCard(a: PermissionAction, store?:Store) {
 const interactiveBrowser = new Set(['click', 'fill', 'press', 'login'])
 const routerActions: Readonly<Record<string, ReadonlySet<string>>> = {
   workspace_browser: interactiveBrowser,
+  workspace_terminal: new Set(['open', 'run', 'interrupt', 'close']),
   worker_manage: new Set(['destroy', 'cancel', 'retire', 'rebuild']),
   router_knowledge: new Set(['delete', 'restore']),
   router_manage: new Set(['run.cancel']),
   router_goal: new Set(['cancel']),
 }
 export function routerRisk(tool: string, args: Record<string, unknown>) {
+  if (tool==='workspace_terminal' && routerActions.workspace_terminal!.has(String(args.action)))
+    return terminalFacts(terminalInput.parse(args))
   if (routerActions[tool]?.has(String(args.action))) return actionFacts(tool, args)
 }
 export function actionFacts(tool: string, args: Record<string, unknown>): Record<string, string> {

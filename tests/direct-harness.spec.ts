@@ -94,6 +94,64 @@ async function use(r: ModelRequest, name: string, args: unknown) {
   if (!result.success) throw Error(result.contentItems[0]?.text)
   return JSON.parse(result.contentItems[0]!.text!)
 }
+it.skipIf(process.platform !== 'darwin')('reads the selected terminal and opens an agent PTY through direct tool dispatch', async () => {
+  const f = fixture(async r => {
+    const terminal = (input: unknown) => use(r, 'workspace_terminal', input)
+    const visible = await terminal({action:'read'})
+    expect(visible.text).toContain('DIRECT=221')
+    const session = await terminal({action:'open',label:'tests'})
+    const result = await terminal({action:'run',sessionId:session.id,command:'printf "done" > direct-result'})
+    expect(result.id).toBe(session.id)
+    return 'Finished.'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const scope = await f.h.chat.prepareTerminal(f.c.id,'owner')
+  const user = f.h.terminals.open(scope,'user',randomUUID())
+  f.h.terminals.write(scope,user.id,'echo DIRECT=$((13*17))\r',randomUUID())
+  await f.wait(() => f.h.terminals.list(scope).sessions.length===1)
+  await expect.poll(async()=>await f.h.terminals.agent(scope,{action:'read'})).toMatchObject({text:expect.stringContaining('DIRECT=221')})
+  await f.settle(f.send('Read the terminal and run a check in your own terminal'))
+  await expect.poll(()=>existsSync(join(f.cwd,'direct-result'))).toBe(true)
+  expect(f.h.terminals.list(scope).selectedId).toBe(user.id)
+})
+
+it.skipIf(process.platform === 'win32')('prepares one managed workspace when the terminal opens before the first direct turn', async () => {
+  const f=fixture(async r=>{
+    const file=await use(r,'direct_read',{path:'prepared.txt'})
+    expect(file.text).toContain('prepared once')
+    return 'Workspace checked.'
+  }, cwd=>({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',
+    workspace:{mode:'directory',prepare:{command:'/bin/sh',args:['-c','echo "prepared once" >> prepared.txt']}}}]}))
+  const [one,two]=await Promise.all([f.h.chat.prepareTerminal(f.c.id,'owner'),f.h.chat.prepareTerminal(f.c.id,'owner')])
+  expect(one.cwd).toBe(two.cwd)
+  expect(one.cwd).not.toBe(f.cwd)
+  expect(f.h.chat.workbenchRoot(f.c.id,'owner')).toBe(one.cwd)
+  expect(readFileSync(join(one.cwd,'prepared.txt'),'utf8')).toBe('prepared once\n')
+  await f.settle(f.send('Read the prepared file'))
+  expect(f.h.chat.workbenchRoot(f.c.id,'owner')).toBe(one.cwd)
+})
+
+it.skipIf(process.platform !== 'darwin')('honors a denied terminal command without touching the user session or the filesystem', async () => {
+  let dispatched = true
+  const f = fixture(async r => {
+    const opened=await use(r,'workspace_terminal',{action:'open',label:'review'})
+    const result=await r.onTool!('workspace_terminal',{action:'run',sessionId:opened.id,command:'touch must-not-exist'},randomUUID())
+    dispatched=result.success
+    return 'Checked permission.'
+  })
+  const run=f.send('Use a separate review terminal')
+  const next=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
+  await f.wait(()=>next()?.facts.action==='open')
+  expect(f.h.terminals.list(f.h.chat.terminalScope(f.c.id,'owner')).sessions).toHaveLength(0)
+  f.h.chat.answerApproval(f.c.id,'owner',next()!.id,'accept')
+  await f.wait(()=>next()?.facts.action==='run')
+  expect(next()!.facts.command).toBe('touch must-not-exist')
+  f.h.chat.answerApproval(f.c.id,'owner',next()!.id,'decline')
+  await f.settle(run)
+  expect(dispatched).toBe(false)
+  expect(existsSync(join(f.cwd,'must-not-exist'))).toBe(false)
+})
+
 it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
   const f = fixture(async (r) => {
     expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(false)

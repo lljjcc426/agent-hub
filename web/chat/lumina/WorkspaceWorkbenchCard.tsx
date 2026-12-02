@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   FileCode2,
@@ -19,12 +19,13 @@ import { browserUrl } from '../browser-url.ts';
 import { AgentCheckpoints, type CheckpointPanelProps } from './AgentCheckpoints.tsx';
 import type { Localize } from '../composer-commands.tsx';
 import { SidebarSeparator } from '../sidebar-separator.tsx';
-import { displayFilePath, FileManager, WorkTerminal, type WorkFile } from '../workbench-files.tsx';
+import { displayFilePath, FileManager, type WorkFile } from '../workbench-files.tsx';
 import { FilePath } from '../worker-file-diff.tsx';
 import type { DiffTarget, WorkerReports } from '../worker-report-groups.ts';
 import { WorkerFileDiffCard } from './WorkerFileDiffCard.tsx';
 import '../chat-workbench.css';
 
+const WorkspaceTerminal = lazy(() => import('../workspace-terminal.tsx'));
 const ICONS = {
   home: Plus,
   files: FolderOpen,
@@ -43,7 +44,7 @@ const TOOLS: Exclude<Tab, 'home'>[] = ['files', 'terminal', 'diff', 'browser', '
 
 export type BenchRequest = {
   serial: number;
-  kind: 'resume' | 'diff' | 'browser' | 'checkpoints';
+  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal';
   target?: DiffTarget;
   browser?: BrowserOpenRequest;
 };
@@ -58,6 +59,7 @@ export function WorkspaceWorkbenchCard({
   setExpanded,
   close,
   createConversation,
+  quoteTerminal,
   L,
 }: {
   request: BenchRequest | null;
@@ -68,7 +70,8 @@ export function WorkspaceWorkbenchCard({
   expanded: boolean;
   setExpanded: (value: boolean) => void;
   close: () => void;
-  createConversation: () => Promise<void>;
+  createConversation: (tool?: 'browser'|'terminal') => Promise<void>;
+  quoteTerminal: (value:string) => void;
   L: Localize;
 }) {
   const [tabs, setTabs] = useState<Entry[]>(['home']);
@@ -78,7 +81,7 @@ export function WorkspaceWorkbenchCard({
   const [browserRequest, setBrowserRequest] = useState<BrowserOpenRequest>();
   const [browser, setBrowser] = useState<BrowserPageStrip>();
   const browserControls = useRef<BrowserPageControls>(null);
-  const [{ files: sourceFiles, truncated }, setIndex] = useState<{ files: WorkFile[]; truncated: boolean }>({
+  const [{ files: sourceFiles }, setIndex] = useState<{ files: WorkFile[]; truncated: boolean }>({
     files: [], truncated: false,
   });
   const [loading, setLoading] = useState(false);
@@ -167,6 +170,7 @@ export function WorkspaceWorkbenchCard({
 
   function launch(tab: Tab) {
     if (tab === 'browser') browse();
+    else if (tab === 'terminal' && !conversation) void createConversation('terminal');
     else activate(tab, active === 'home');
   }
 
@@ -192,7 +196,7 @@ export function WorkspaceWorkbenchCard({
 
   useLayoutEffect(() => {
     if (!request) return;
-    if (request.kind === 'diff' || request.kind === 'checkpoints') {
+    if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal') {
       activate(request.kind, active === 'home');
     } else if (request.kind === 'browser') {
       browse(undefined, request.browser);
@@ -211,7 +215,14 @@ export function WorkspaceWorkbenchCard({
     }
   }, [selectedKey, open, request?.serial]);
 
-  const needsFiles = open && (active === 'home' || active === 'files' || active === 'terminal');
+  useEffect(() => {
+    if (conversation) {
+      const key='roppo.terminal-view.'+conversation;
+      if (open && active==='terminal') sessionStorage.setItem(key,'1');
+      else sessionStorage.removeItem(key);
+    }
+  },[conversation,open,active]);
+  const needsFiles = open && (active === 'home' || active === 'files');
   useEffect(() => {
     if (!needsFiles || !conversation) {
       setLoading(false);
@@ -498,9 +509,12 @@ export function WorkspaceWorkbenchCard({
                 />
               ))}
 
-              {tab === 'terminal' && (fileStatus ?? (
-                <WorkTerminal conversation={conversation ?? ''} files={sourceFiles} truncated={truncated} L={L} />
-              ))}
+              {tab === 'terminal' && open && active === tab && (conversation
+                ? <Suspense fallback={<div className="bench-reader-idle" role="status">{L('Opening terminal…','正在打开终端…')}</div>}>
+                    <WorkspaceTerminal conversation={conversation} quote={quoteTerminal} L={L}/>
+                  </Suspense>
+                : <div className="bench-reader-idle"><TerminalSquare size={25}/><button className="bench-launch-terminal"
+                    onClick={()=>void createConversation('terminal')}>{L('Open workspace terminal','打开工作区终端')}</button></div>)}
 
               {tab === 'diff' && (
                 <div className="bench-diffs" style={{ padding: 12 }}>

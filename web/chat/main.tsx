@@ -931,7 +931,7 @@ function Chat(p: ChatProps) {
   const [panel,setTeamPanelOpen]=useConversationState(id, () => false);
   const [contextCard,setContextCard]=useConversationState<'hidden'|'shown'|'revealed'>(id, () => 'hidden');
   const contextRevealed=contextCard==='revealed';
-  const [bench,setBench]=useConversationState<BenchRequest|null>(id, () => null),[benchExpanded,setBenchExpanded]=useConversationState(id, () => false);
+  const [bench,setBench]=useConversationState<BenchRequest|null>(id, () => id && sessionStorage.getItem('roppo.terminal-view.'+id)==='1' ? {serial:0,kind:'terminal'} : null),[benchExpanded,setBenchExpanded]=useConversationState(id, () => false);
   const benchSerial=useRef(0),benchOrigin=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(configuring){setTeamPanelOpen(false);setContextCard('hidden');setBench(null);setBenchExpanded(false)}},[configuring]);
   const [teamTab,setTeamTab]=useConversationState<TeamTab>(id, () => initialPanel().tab),[file,setFile]=useConversationState<DeliveryFile|null>(id, () => null);
@@ -957,7 +957,10 @@ function Chat(p: ChatProps) {
   const retryAcceptance=useCallback((task:string,revision:number) =>
     api<AcceptanceRetryResult>('/conversations/'+id+'/task-acceptance',{task,revision}),[id]);
   useEffect(()=>{
-    if(new URL(route,location.origin).searchParams.get('browser')==='open'||(id&&sessionStorage.getItem('roppo.open-browser')===id)){
+    if(id&&(new URL(route,location.origin).searchParams.get('terminal')==='open'||sessionStorage.getItem('roppo.open-terminal')===id)){
+      sessionStorage.removeItem('roppo.open-terminal');
+      setBench({serial:++benchSerial.current,kind:'terminal'});
+    } else if(new URL(route,location.origin).searchParams.get('browser')==='open'||(id&&sessionStorage.getItem('roppo.open-browser')===id)){
       sessionStorage.removeItem('roppo.open-browser');
       setBench({serial:++benchSerial.current,kind:'browser'});
     }
@@ -970,13 +973,13 @@ function Chat(p: ChatProps) {
   const taskPresence = usePanelPresence(shownTask);
   const [pickerRequest,setPickerRequest]=useState(0);
   const creating = useRef(false);
-  const openFirstBrowser = async () => {
+  const openFirstBrowser = async (tool: 'browser'|'terminal' = 'browser') => {
     if (creating.current) return;
     creating.current = true;
     try {
       const conversation = (await api<ChatSpace>("/space?mode=" + surface, {}, "POST")).conversation!;
       if (!alive.current || location.pathname !== "/chat") return;
-      sessionStorage.setItem('roppo.open-browser',conversation.id);
+      sessionStorage.setItem('roppo.open-'+tool,conversation.id);
       carryInitialDraft(conversation.id);
       await refreshList();
       if (alive.current && location.pathname === "/chat") navigate(conversation.id);
@@ -2212,6 +2215,12 @@ function Chat(p: ChatProps) {
                 </ThreadPrimitive.Root>
               </div>
               {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
+                quoteTerminal={value=>{
+                  const draft=runtime.thread.composer, current=draft.getState().text;
+                  draft.setText((current ? current+'\n\n' : '')+value.trimEnd().split('\n').map(line=>'> '+line).join('\n')+'\n\n');
+                  if(panelOverlay)closeBench();
+                  requestAnimationFrame(()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus());
+                }}
                 checkpoints={{load:loadCheckpoints, fork:forkCheckpoint, open:openConversation, revision:snapshot, lang}}
                 expanded={benchExpanded} setExpanded={setBenchExpanded} close={closeBench} createConversation={openFirstBrowser} L={L}/>}
               {displayedSession && <aside ref={sessionPresence.ref} id="session-panel" aria-label={L('Session panel', '会话面板')}

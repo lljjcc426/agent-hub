@@ -63,6 +63,7 @@ export function isRouterRead(name:string,args:unknown){
   case 'worker_manage':return action==='list'||action==='inspect'||action==='result'
   case 'router_goal':return action==='list'||action==='inspect'
   case 'router_journal':return action==='read'
+  case 'workspace_terminal':return action==='list'||action==='read'
   case 'workspace_browser':return action==='snapshot'
   case 'chat_opening':case 'superagent_status':case toolDescriptionName:return true
   default:return false

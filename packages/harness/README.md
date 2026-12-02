@@ -18,6 +18,8 @@ node dist/cli/bin.js run --workspace ./project --write --delegate \
 
 工作区目录须已存在。省略 `--workspace` 可进行纯问答。`--write` 启用按版本的写入，`--extended-files` 增加指定文件的文本搜索和批量局部替换。`--output-schema FILE` 验证根任务的 JSON 输出，`--require-file PATH` 可重复使用，收尾时重新读取交付文件并记录内容摘要。`--require-change PATH` 在首次推理前固定该文件的内容摘要，收尾时检查新建或改动已经落盘。要求程序语义正确时，宿主可用 `acceptOutput` 运行独立验收程序并返回修正意见。
 
+通过模型调用内置 `file_edit` 整体替换已有文件时，同一任务须先用 `file_read` 完整读取该路径的当前版本。读取可分页、乱序或并行，偏移量按 Unicode 码点计算。若有缺页，工具回执给出下一处待补读的偏移量。局部修改可直接用 `file_patch` 在指定版本上匹配原文。创建文件使用 `revision: "new"`。助手与父任务各自记录读取范围，父任务仍可按基线版本应用助手已提交的完整提案。
+
 ## 模型连接
 
 | HARNESS_PROTOCOL | 基础 URL 示例 | 行为 |

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { builtinFileTool } from '../contracts/file-operation.js'
 import type { HarnessTool, JsonObject, ToolContext } from '../contracts/index.js'
 
 export const maxFileBytes = 256 * 1024
@@ -49,7 +50,7 @@ export interface FileVersion {
   revision: string
 }
 export function readTool(load: (path: string, context: ToolContext) => Promise<FileVersion>): HarnessTool {
-  return {
+  return builtinFileTool('page-read', {
     name: 'file_read',
     effect: 'read',
     description:
@@ -76,7 +77,7 @@ export function readTool(load: (path: string, context: ToolContext) => Promise<F
         nextOffset: end < chars.length ? end : null,
       }
     },
-  }
+  })
 }
 
 export function textVersion(text: unknown): FileVersion {

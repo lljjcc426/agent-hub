@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { open, opendir, lstat, realpath, link, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { builtinFileTool } from '../contracts/file-operation.js'
 import type { HarnessTool, WorkspaceBinding, WorkspaceFiles } from '../contracts/index.js'
 import { patchTool, searchTool } from './text-operations.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
@@ -219,7 +220,7 @@ export async function createWorkspace(directory: string, options: { writable?: b
   }
 
   const tools = [list, readTool(currentFile)]
-  if (options.writable) tools.push(edit)
+  if (options.writable) tools.push(builtinFileTool('whole-file-edit', edit))
   if (options.extendedTools) {
     tools.push(searchTool(currentFile))
     if (options.writable) tools.push(patchTool(currentFile, edit))

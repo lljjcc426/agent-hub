@@ -1,3 +1,4 @@
+import { builtinFileTool } from '../contracts/file-operation.js'
 import type { HarnessTool, ToolContext, WorkspaceBinding, WorkspaceFiles } from '../contracts/index.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import {
@@ -147,7 +148,7 @@ export function createFileSystemWorkspace(
         return { path, revision: next.revision }
       },
     }
-    tools.push(write)
+    tools.push(builtinFileTool('whole-file-edit', write))
     if (options.extendedTools) tools.push(patchTool(load, write))
   }
   return {

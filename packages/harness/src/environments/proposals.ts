@@ -1,3 +1,4 @@
+import { builtinFileTool } from '../contracts/file-operation.js'
 import type { HarnessTool, JsonObject, WorkspaceFiles, WorkspaceFile } from '../contracts/index.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import {
@@ -116,7 +117,7 @@ export function createProposalWorkspace(base: WorkspaceFiles, writable: readonly
     current = draft
   }
   return {
-    tools: grants.size ? [read, edit] : [read],
+    tools: grants.size ? [read,builtinFileTool('whole-file-edit', edit)] : [read],
     readFiles,
     changes,
     restore,

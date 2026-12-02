@@ -1,3 +1,4 @@
+import { fileOperation, type FileOperation } from '../contracts/file-operation.js'
 import { Ajv, type ValidateFunction } from 'ajv'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import type { HarnessTool, Json, JsonObject, ToolCall, ToolDefinition } from '../contracts/index.js'
@@ -37,6 +38,7 @@ export function canonical(value: Json): string {
 
 export interface Registered {
   spec: ToolDefinition
+  fileOperation?: FileOperation
   effect: HarnessTool['effect']
   execute: HarnessTool['execute']
   validate: ValidateFunction
@@ -94,6 +96,7 @@ export function register(
     }
     result.set(tool.name, {
       spec,
+      fileOperation: fileOperation(tool),
       effect: tool.effect,
       execute: tool.execute.bind(tool),
       validate: compile(spec.inputSchema),

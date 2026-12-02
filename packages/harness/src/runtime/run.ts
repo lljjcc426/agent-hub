@@ -1,3 +1,4 @@
+import { FileReadCoverage } from './file-read-coverage.js'
 import { createHash } from 'node:crypto'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import { inferenceRunner } from './inference.js'
@@ -57,6 +58,7 @@ const applyArtifact = {
 }
 
 interface Task {
+  fileReads: FileReadCoverage
   id: string
   provider: ModelProvider
   prompt: string
@@ -260,6 +262,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             (!role?.tools || role.tools.includes(t.name)),
         )
         const task: Task = {
+          fileReads: new FileReadCoverage(),
           id,
           allowDelegation: parent.allowDelegation && (!role?.tools || role.tools.includes('delegate')),
           depth: parent.depth + 1,
@@ -367,6 +370,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           task.id,
           previous.observed.map((taskId) => ({ taskId })),
         )
+      if (tool?.fileOperation === 'page-read') task.fileReads.observe(call.arguments, String(previous.content))
       return String(previous.content)
     }
     const intent = { ...details, effect, inputDigest: digest, taskId: task.id }
@@ -383,6 +387,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         },
         { taskId: task.id, type, data: { ...details, ...data } },
       )
+      if (type === 'tool.completed' && tool?.fileOperation === 'page-read') task.fileReads.observe(call.arguments, content)
       if (observed) team.observed(task.id, observed)
       return content
     }
@@ -410,6 +415,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         (coordination && !compile(coordination.inputSchema)(args))
       )
         throw new Error('Arguments do not match the tool schema')
+      if (tool?.fileOperation === 'whole-file-edit') task.fileReads.requireWholeFile(args)
       if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args)
       if (artifact) {
         if (!compile(artifactInput)(args)) throw new Error('Invalid artifact ID')
@@ -667,6 +673,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         },
       )
     output = await loop({
+      fileReads: new FileReadCoverage(),
       id: runId,
       allowDelegation,
       depth: 0,

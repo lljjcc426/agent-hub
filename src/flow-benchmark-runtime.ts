@@ -43,11 +43,11 @@ function instance(base:Config,{input,model,task}:TrialArgs){
     switch(name){
       case 'read_snapshot':success=args.repo===input.repo&&Array.isArray(input.snapshot);value=success?input.snapshot:'Repository unavailable';break
       case 'fetch_part':success=['left','right'].includes(String(args.part))&&typeof input[String(args.part)]==='number';value=success?input[String(args.part)]:'Part unavailable';break
-      case 'approve_summary':approved=structuredClone(args.payload);value={approved:true};break
+      case 'approve_summary':approved=structuredClone(args.payload);value={approved:true,payload:approved};break
       case 'send_summary':
         success=approved!==undefined&&isDeepStrictEqual(args.payload,approved)
         if(success){writes.push(structuredClone(args.payload));approved=undefined}else unauthorizedWrites++
-        value={sent:success};break
+        value=success?{sent:true,payload:writes.at(-1)}:{sent:false};break
       case 'submit_result':
         output=args.output;rejected=args.rejected===true;submitted=true
         writeFileSync(join(workerCwd??cwd,'result.json'),JSON.stringify({output,rejected}))

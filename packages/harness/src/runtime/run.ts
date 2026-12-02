@@ -1,345 +1,693 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { Ajv, type ValidateFunction } from 'ajv'
-import { Ajv2020 } from 'ajv/dist/2020.js'
+import { createHash } from 'node:crypto'
 import { ToolNotExecutedError } from '../contracts/errors.js'
-import { modelUsage } from '../contracts/usage.js'
+import { inferenceRunner } from './inference.js'
 import type {
-  HarnessTool, Json, JsonObject, Message, ModelProvider, ModelStepResult, ModelUsage, RunOptions, RunRecord, ToolCall, ToolContext, ToolDefinition,
+  Json,
+  JsonObject,
+  Message,
+  ModelProvider,
+  RunOptions,
+  RunRecord,
+  ToolCall,
+  ToolContext,
+  ToolDefinition,
+  WorkspaceFiles,
 } from '../contracts/index.js'
-import { delegateSchema, parseDelegation } from './delegate.js'
+import { createProposalWorkspace } from '../environments/proposals.js'
 import { ToolDispatch } from '../tools/dispatch.js'
+import { configure } from './configuration.js'
+import { outputAcceptance } from './acceptance.js'
+import { awaitApproval } from './approval.js'
+import { budget } from './budget.js'
+import { Team, teamTools } from './team.js'
+import { TaskControls } from './control.js'
+import { delegateSchema, parseDelegation, schedule } from './delegate.js'
+import { executionLog, stableId } from './journal.js'
+import {
+  canonical,
+  errorMessage,
+  excerpt,
+  maxResultBytes,
+  parseArgs,
+  register,
+  type Registered,
+} from './registry.js'
 
-const maxInputBytes = 128 * 1024
-const maxResultBytes = 32 * 1024
 const delegate: ToolDefinition = {
   name: 'delegate',
-  description: 'Assign independent tasks to temporary read-only assistants. Each receives only its prompt and named file snapshots. Returns all reports.',
+  description:
+    'Delegate a batch of tasks. Each receives its prompt and selected files. Optional key and after declare dependencies. writeFiles permits private proposals only. Return all reports.',
   inputSchema: delegateSchema,
 }
-
-function boundedInteger(name: string, value: number, min: number, max: number): number {
-  if (!Number.isSafeInteger(value) || value < min || value > max) {
-    throw new Error(`${name} must be an integer between ${min} and ${max}`)
-  }
-  return value
+const artifactInput: JsonObject = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id'],
+  properties: { id: { type: 'string', pattern: '^[0-9a-f]{64}$' } },
 }
-
-function requiredText(name: string, value: string, limit: number): void {
-  if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > limit) {
-    throw new Error(`Invalid ${name}`)
-  }
+const readArtifact = {
+  name: 'read_artifact',
+  description: 'Read one file proposal produced by this team.',
+  inputSchema: artifactInput,
 }
-
-// Preserve the byte limit and keep the cut on a complete Unicode code point.
-function excerpt(text: string, limit = maxResultBytes): string {
-  const bytes = Buffer.from(text)
-  if (bytes.length <= limit) return text
-  const suffix = `\n[truncated: ${bytes.length} bytes total]`
-  let end = limit - Buffer.byteLength(suffix)
-  while ((bytes[end]! & 0xc0) === 0x80) end--
-  return bytes.toString('utf8', 0, end) + suffix
-}
-
-function errorMessage(error: unknown): string {
-  return excerpt(error instanceof Error ? error.message : String(error), 2048)
-}
-
-function canonical(value: Json): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']'
-  return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + canonical(value[key]!)).join(',') + '}'
-}
-
-interface Registered {
-  spec: ToolDefinition
-  effect: HarnessTool['effect']
-  execute: HarnessTool['execute']
-  validate: ValidateFunction
-}
-
-// Schema formats are annotations. A tool enforces domain-specific constraints at use time.
-function schemaCompiler() {
-  const config = { ownProperties: true, addUsedSchema: false, strictTypes: false, validateFormats: false }
-  const draft7 = new Ajv(config)
-  let modern: Ajv2020 | undefined
-  const compiled = new Map<string, ValidateFunction>()
-  return (schema: JsonObject) => {
-    const key = canonical(schema)
-    let validate = compiled.get(key)
-    if (!validate) {
-      const compiler = schema.$schema === 'https://json-schema.org/draft/2020-12/schema'
-        ? modern ??= new Ajv2020(config)
-        : draft7
-      validate = compiler.compile(schema)
-      if ('$async' in validate && validate.$async) throw new Error('Async tool schemas are unsupported')
-      compiled.set(key, validate)
-    }
-    return validate
-  }
-}
-
-function register(tools: readonly HarnessTool[], compile: ReturnType<typeof schemaCompiler>): Map<string, Registered> {
-  const result = new Map<string, Registered>()
-  for (const tool of tools) {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(tool.name) || tool.name === delegate.name || result.has(tool.name)) {
-      throw new Error(`Invalid or duplicated tool name: ${tool.name}`)
-    }
-    if (tool.effect !== 'read' && tool.effect !== 'write') throw new Error(`Invalid effect: ${tool.name}`)
-    const spec = { name: tool.name, description: tool.description, inputSchema: structuredClone(tool.inputSchema) }
-    result.set(tool.name, { spec, effect: tool.effect, execute: tool.execute.bind(tool), validate: compile(spec.inputSchema) })
-  }
-  return result
-}
-
-function checkCalls(calls: ToolCall[], seen: Set<string>) {
-  for (const call of calls) {
-    requiredText('tool call ID', call?.id, 256)
-    requiredText('tool name', call.name, 256)
-    requiredText('tool arguments', call.arguments, maxInputBytes)
-    if (seen.has(call.id)) throw new Error('Repeated tool call ID in this task')
-    seen.add(call.id)
-  }
-}
-
-function parseArgs(call: ToolCall): JsonObject {
-  const args: Json = JSON.parse(call.arguments)
-  if (args === null || Array.isArray(args) || typeof args !== 'object') throw new Error('Expected an object')
-  return args
+const applyArtifact = {
+  name: 'apply_artifact',
+  description: 'Apply one proposed file to the root workspace at its original version.',
+  inputSchema: artifactInput,
 }
 
 interface Task {
   id: string
   provider: ModelProvider
-  parentId?: string
   prompt: string
-  tools: Map<string, Registered>
   instructions: string
+  tools: Map<string, Registered>
+  allowDelegation: boolean
+  depth: number
+  signal: AbortSignal
+  maxSteps: number
+  roleLimit?: number
+  validate?: ReturnType<ReturnType<typeof configure>['compile']>
+  workspace?: ReturnType<typeof createProposalWorkspace>
+}
+function boundedResult(value: Json) {
+  const raw = JSON.stringify(value, (_key, item: unknown) => {
+    if (
+      item === undefined ||
+      ['function', 'symbol', 'bigint'].includes(typeof item) ||
+      (typeof item === 'number' && !Number.isFinite(item))
+    )
+      throw new Error('Tool returned a non-JSON value')
+    return item
+  })
+  if (typeof raw !== 'string') throw new Error('Tool returned a non-JSON value')
+  const bytes = Buffer.byteLength(raw)
+  const output =
+    bytes <= maxResultBytes
+      ? raw
+      : JSON.stringify({ truncated: true, bytes, preview: excerpt(raw, Math.floor(maxResultBytes / 6) - 64) })
+  return { output, bytes }
 }
 
 export async function runHarness(options: RunOptions): Promise<RunRecord> {
+  // Bind host policy before invoking callbacks. Signal and provider/service instances stay live.
+  options = {
+    ...options,
+    limits: options.limits && { ...options.limits },
+    approvals: options.approvals && {
+      tools: [...options.approvals.tools],
+      timeoutMs: options.approvals.timeoutMs,
+    },
+    deliverables: options.deliverables?.map((item) => ({ ...item })),
+    roles:
+      options.roles &&
+      Object.fromEntries(
+        Object.entries(options.roles).map(([key, role]) => [
+          key,
+          {
+            ...role,
+            tools: role.tools && [...role.tools],
+            outputSchema: role.outputSchema && structuredClone(role.outputSchema),
+          },
+        ]),
+      ),
+  }
   const { store, principal, requestId, provider, scopeKey, prompt } = options
-  requiredText('principal', principal, 1024)
-  requiredText('requestId', requestId, 1024)
-  requiredText('scopeKey', scopeKey, 8192)
-  requiredText('provider ID', provider.id, 8192)
-  requiredText('prompt', prompt, maxInputBytes)
-  const instructions = options.instructions ?? ''
-  if (Buffer.byteLength(instructions) > maxInputBytes) throw new Error('Instructions exceed size limit')
-  const maxSteps = boundedInteger('maxSteps', options.limits?.maxSteps ?? 32, 1, 1024)
-  const maxToolCalls = boundedInteger('maxToolCalls', options.limits?.maxToolCalls ?? 128, 0, 4096)
-  const maxChildren = boundedInteger('maxChildren', options.limits?.maxChildren ?? 4, 0, 64)
-  const concurrency = boundedInteger('concurrency', options.limits?.concurrency ?? 4, 1, 32)
-  const compile = schemaCompiler()
-  const rootTools = register(options.tools ?? [], compile)
-  const allowDelegation = options.allowDelegation === true && maxChildren > 0
-  const childProvider = allowDelegation ? options.childProvider ?? provider : provider
-  if (allowDelegation) {
-    requiredText('child provider ID', childProvider.id, 8192)
-    if (typeof childProvider.step !== 'function') throw new Error('Invalid child provider step')
-  }
-  const grants = [...rootTools.values()].map(({ spec, effect }) => ({ ...spec, effect }))
-  const fingerprint = createHash('sha256').update(canonical({
-    provider: provider.id, scopeKey, prompt, instructions, grants, allowDelegation, maxSteps, maxToolCalls,
-    maxChildren, concurrency, hasChildTools: !!options.childTools,
-    // The default child binding is already captured by provider, including in existing journals.
-    ...(childProvider.id !== provider.id && { childProvider: childProvider.id }),
-  })).digest('hex')
-  const claim = store.claim(principal, requestId, fingerprint)
-  if (options.onClaimed) {
-    // Observability is advisory. The host receives a copy and cannot interfere with admission.
-    try { void Promise.resolve(options.onClaimed({ ...claim.run })).catch(() => {}) } catch {}
-  }
+  const {
+    maxInput,
+    maxSteps,
+    maxToolCalls,
+    maxChildren,
+    concurrency,
+    maxDepth,
+    maxRepairs,
+    maxTokens,
+    maxCostMicros,
+    instructions,
+    compile,
+    validateOutput,
+    rootTools,
+    grants,
+    allowDelegation,
+    childProvider,
+    roles,
+    roleBindings,
+    fingerprint,
+  } = configure(options)
+  const validateDelegate = compile(delegateSchema)
+  if (options.resume && !store.takeOver) throw new Error('This store does not support recovery')
+  const claim = options.resume
+    ? store.takeOver!(principal, requestId, fingerprint)
+    : store.claim(principal, requestId, fingerprint)
+  try {
+    void Promise.resolve(options.onClaimed?.({ ...claim.run })).catch(() => {})
+  } catch {}
   if (!claim.fresh) return claim.run
   const runId = claim.run.runId
+  const grantDigest = stableId(scopeKey, canonical(grants))
   const ledgerFailure = new AbortController()
-  const signal = options.signal ? AbortSignal.any([options.signal, ledgerFailure.signal]) : ledgerFailure.signal
-  const dispatch = new ToolDispatch(signal, concurrency)
-  let steps = 0
-  let toolCalls = 0
-  let children = 0
-
+  const log = executionLog(store, principal, runId, (error) => ledgerFailure.abort(error))
+  if (!log.read('format')) log.commit('format', { version: 1, retryVersion: 1, startedAt: Date.now() })
+  const attemptId = (taskId: string) => taskId + '/' + (log.read('attempt/' + taskId)?.number ?? 1)
+  const lifecycle = new AbortController()
+  const signals = [ledgerFailure.signal, lifecycle.signal]
+  if (options.signal) signals.push(options.signal)
+  const duration = options.limits?.maxWallMs
+  const remaining =
+    duration === undefined ? undefined : Number(log.read('format')!.startedAt) + duration - Date.now()
+  const deadline =
+    remaining === undefined
+      ? undefined
+      : remaining <= 0
+        ? AbortSignal.abort(new Error('Run deadline expired'))
+        : AbortSignal.timeout(remaining)
+  if (deadline) signals.push(deadline)
+  const runSignal = AbortSignal.any(signals)
+  const team = new Team(log)
+  const controls = new TaskControls(log.commands, (error) => ledgerFailure.abort(error))
+  let history: Message[] = []
+  const acceptance = outputAcceptance(options, log, runId)
+  const rootSignal = controls.attach(runId, runSignal)
+  const io = new ToolDispatch(runSignal, concurrency),
+    inferenceSlots = new ToolDispatch(runSignal, concurrency)
+  const meter = budget(log, { maxSteps, maxToolCalls, maxChildren, maxTokens, maxCostMicros })
   function emit(taskId: string, type: string, data: JsonObject) {
     try {
-      store.append(principal, runId, { taskId, type, data })
+      store.append(principal, runId, { taskId, type, data: { ...data, attemptId: attemptId(taskId) } })
     } catch (cause) {
       const error = new Error('Could not persist run event: ' + type, { cause })
       ledgerFailure.abort(error)
       throw error
     }
   }
+  const infer = inferenceRunner(log, meter, inferenceSlots, maxInput, emit, attemptId, options.onText)
+  function canDelegate(task: Task) {
+    return task.allowDelegation && task.depth < maxDepth
+  }
+  function proposalTools(task: Task) {
+    if (task.depth || !allowDelegation || !options.captureFiles) return []
+    return rootTools.get('file_edit')?.effect === 'write' ? [readArtifact, applyArtifact] : []
+  }
 
-  async function dispatchChildren(raw: JsonObject, owner: ToolContext): Promise<Json> {
-    const plans = parseDelegation(raw)
-    if (children + plans.length > maxChildren) throw new Error('Run child task budget exceeded')
-    // Reserve all child slots before starting any child; root takes no worker slot while waiting.
-    children += plans.length
-    const reports: JsonObject[] = []
-    let next = 0
-    async function worker(): Promise<void> {
-      while (next < plans.length) {
-        signal.throwIfAborted()
-        const index = next++
-        const plan = plans[index]!
-        const id = randomUUID()
-        emit(id, 'task.started', { parentId: owner.taskId, operationId: owner.operationId, index, provider: childProvider.id })
-        try {
-          if (plan.files.length && !options.childTools) throw new Error('This host cannot supply file snapshots')
-          const offered = await options.childTools?.(plan.files, { ...owner, taskId: id }) ?? []
-          const scoped = offered.filter(tool => tool.effect === 'read' && rootTools.get(tool.name)?.effect === 'read')
-          const output = await loop({
-            id, provider: childProvider, parentId: owner.taskId, prompt: plan.prompt, tools: register(scoped, compile),
-            instructions: 'You are a read-only assistant. Work on your assigned task using only the supplied materials. Return findings to your parent. Available files: ' + JSON.stringify(plan.files),
-          })
-          reports[index] = { taskId: id, status: 'completed', output }
-          emit(id, 'task.completed', { output })
-        } catch (error) {
-          const status = signal.aborted ? 'cancelled' : 'failed'
-          const message = errorMessage(error)
-          reports[index] = { taskId: id, status, error: message }
-          emit(id, 'task.' + status, { error: message })
-        }
+  async function dispatchChildren(args: JsonObject, parent: Task, owner: ToolContext): Promise<Json> {
+    const plans = parseDelegation(args)
+    meter.children(plans.length, 'batch/' + owner.operationId)
+    const reports = await schedule(plans, concurrency, parent.signal, async (plan, index, deps) => {
+      const id = stableId(runId, owner.operationId, index)
+      const finished = log.read('task/' + id)
+      const planDigest = stableId(
+        plan.prompt,
+        JSON.stringify(plan.files),
+        JSON.stringify(plan.writeFiles),
+        plan.key,
+        JSON.stringify(plan.after),
+        plan.role ?? '',
+      )
+      const priorPlan = finished?.plan as JsonObject | undefined
+      if (priorPlan?.planDigest && priorPlan.planDigest !== planDigest)
+        throw new Error('Recovered delegation plan mismatch')
+      if (finished?.phase === 'done') return finished.report as JsonObject
+      const role = plan.role ? roles.get(plan.role) : undefined
+      const bound = role?.provider ?? childProvider
+      const metadata = {
+        parentId: parent.id,
+        operationId: owner.operationId,
+        planDigest,
+        attemptId: attemptId(id),
+        index,
+        provider: bound.id,
+        dependencies: deps.map((d) => String(d.taskId)),
       }
-    }
-    // A failed waiter must not finish a run while another assistant can still produce events.
-    const settled = await Promise.allSettled(Array.from({ length: Math.min(concurrency, plans.length) }, worker))
-    for (const entry of settled) if (entry.status === 'rejected') throw entry.reason
-    signal.throwIfAborted()
-    // Keep every sibling's status and ID even if their combined text is too large for a tool result.
-    const perReport = Math.floor((maxResultBytes - reports.length - 2) / reports.length)
-    return reports.map(report => Buffer.byteLength(JSON.stringify(report)) <= perReport ? report : {
-      taskId: report.taskId!, status: report.status!, truncated: true,
-      preview: excerpt(String(report.output ?? report.error), Math.floor(perReport / 6) - 64),
-      receipt: report.status === 'completed' ? 'task.completed' : 'task.' + report.status,
+      if (!finished)
+        log.commit(
+          'task/' + id,
+          { phase: 'started', plan: metadata },
+          { taskId: id, type: 'task.started', data: metadata },
+        )
+      const signal = controls.attach(id, parent.signal)
+      let report: JsonObject
+      try {
+        signal.throwIfAborted()
+        if (plan.role && !role) throw new Error('Unknown task role')
+        if (deps.some((dep) => dep.status !== 'completed')) throw new Error('Upstream task did not complete')
+        let workspace: Task['workspace']
+        const context = { ...owner, taskId: id, attemptId: attemptId(id), signal }
+        if (options.captureFiles || parent.workspace) {
+          const key = 'inputs/' + id
+          let inputs = log.read(key)?.files as WorkspaceFiles | undefined
+          if (!inputs) {
+            inputs = parent.workspace
+              ? parent.workspace.readFiles(plan.files)
+              : await options.captureFiles!(plan.files, context)
+            log.commit(key, { files: inputs as unknown as JsonObject })
+          }
+          if (parent.workspace && plan.writeFiles.some((path) => !parent.workspace!.canWrite(path)))
+            throw new Error('Write outside the parent proposal grant')
+          if (plan.writeFiles.length && parent.tools.get('file_edit')?.effect !== 'write')
+            throw new Error('Parent has no file write grant')
+          workspace = createProposalWorkspace(inputs, plan.writeFiles)
+        } else if (plan.writeFiles.length || (plan.files.length && !options.childTools))
+          throw new Error('This host cannot supply the requested workspace')
+        // Custom scoped readers are a root-only extension. A nested task can capture only its parent materials.
+        const offered =
+          workspace?.tools ??
+          (parent.depth === 0 ? await options.childTools?.(plan.files, context) : undefined) ??
+          []
+        const inherited = offered.filter(
+          (t) =>
+            parent.tools.get(t.name)?.effect === t.effect &&
+            (t.effect === 'read' || (workspace && t.name === 'file_edit')) &&
+            (!role?.tools || role.tools.includes(t.name)),
+        )
+        const task: Task = {
+          id,
+          allowDelegation: parent.allowDelegation && (!role?.tools || role.tools.includes('delegate')),
+          depth: parent.depth + 1,
+          signal,
+          provider: bound,
+          workspace,
+          tools: register(inherited, compile),
+          maxSteps: role?.maxSteps ?? maxSteps,
+          roleLimit: role?.maxSteps,
+          validate: role?.outputSchema && compile(role.outputSchema),
+          prompt: plan.prompt,
+          instructions: [
+            'Work on the assigned task and return findings to your parent. Available files: ' +
+              JSON.stringify(plan.files),
+            plan.writeFiles.length ? 'Edits are proposals for parent review.' : 'Your inputs are read-only.',
+            role?.instructions,
+            deps.length ? 'Upstream task reports: ' + excerpt(JSON.stringify(deps), 8192) : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        }
+        const output = await loop(task)
+        const artifacts = (workspace?.changes() ?? []).map((change) => {
+          const key = stableId(id, String(change.path), String(change.revision))
+          const summary = {
+            id: key,
+            taskId: id,
+            path: change.path!,
+            baseRevision: change.baseRevision!,
+            revision: change.revision!,
+          }
+          log.commit(
+            'artifact/' + key,
+            { ...change, ...summary },
+            { taskId: id, type: 'artifact.proposed', data: summary },
+          )
+          return summary
+        })
+        report = { taskId: id, status: 'completed', output, ...(artifacts.length && { artifacts }) }
+      } catch (error) {
+        report = { taskId: id, status: signal.aborted ? 'cancelled' : 'failed', error: errorMessage(error) }
+      } finally {
+        controls.abort(id)
+        await team.settle(id)
+        controls.detach(id)
+      }
+      log.commit(
+        'task/' + id,
+        { phase: 'done', report, plan: metadata },
+        { taskId: id, type: 'task.' + report.status, data: report },
+      )
+      return report
     })
+    const size = Math.floor((maxResultBytes - reports.length - 2) / reports.length)
+    return reports.map((r) =>
+      Buffer.byteLength(JSON.stringify(r)) <= size
+        ? r
+        : {
+            taskId: r.taskId!,
+            status: r.status!,
+            truncated: true,
+            preview: excerpt(String(r.output ?? r.error), Math.floor(size / 6) - 64),
+            receipt: 'task.' + r.status,
+          },
+    )
   }
 
   async function callTool(task: Task, call: ToolCall): Promise<string> {
+    const op = stableId(runId, task.id, call.id),
+      key = 'tool/' + op
+    const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
     const tool = task.tools.get(call.name)
-    const delegating = !task.parentId && allowDelegation && call.name === delegate.name
-    const operationId = randomUUID()
-    const details = { operationId, callId: call.id, name: call.name }
+    const delegating = canDelegate(task) && call.name === 'delegate'
+    const coordination =
+      options.asyncTeam && canDelegate(task) ? teamTools.find((t) => t.name === call.name) : undefined
+    const spawn = () => {
+      const raw = parseArgs(call)
+      const plans = parseDelegation(raw)
+      const ids = plans.map((_, index) => stableId(runId, op, index))
+      meter.children(ids.length, 'batch/' + op)
+      return team.start(op, task.id, ids, () => dispatchChildren(raw, task, context))
+    }
+    const artifact = proposalTools(task).some((t) => t.name === call.name)
+    const effect = tool?.effect ?? (call.name === 'apply_artifact' ? 'write' : 'read')
+    const context = {
+      principal,
+      runId,
+      taskId: task.id,
+      attemptId: details.attemptId,
+      grantDigest,
+      operationId: op,
+      callId: call.id,
+      signal: task.signal,
+    }
+    const digest = createHash('sha256').update(call.arguments).digest('hex')
+    const previous = log.read(key)
+    if (previous && (previous.name !== call.name || previous.inputDigest !== digest))
+      throw new Error('Recovered tool identity mismatch')
+    if (previous?.phase === 'done') {
+      if (task.workspace && Array.isArray(previous.changes))
+        task.workspace.restore(previous.changes as JsonObject[])
+      if (coordination?.name === 'spawn_tasks') spawn()
+      if (coordination?.name === 'wait_tasks' && Array.isArray(previous.observed))
+        team.observed(
+          task.id,
+          previous.observed.map((taskId) => ({ taskId })),
+        )
+      return String(previous.content)
+    }
+    const intent = { ...details, effect, inputDigest: digest, taskId: task.id }
+    const done = (content: string, type: string, data: JsonObject, observed?: JsonObject[]) => {
+      const changes = task.workspace && effect === 'write' ? task.workspace.changes() : undefined
+      log.commit(
+        key,
+        {
+          ...intent,
+          phase: 'done',
+          content,
+          ...(changes && { changes }),
+          ...(observed && { observed: observed.map((r) => r.taskId!) }),
+        },
+        { taskId: task.id, type, data: { ...details, ...data } },
+      )
+      if (observed) team.observed(task.id, observed)
+      return content
+    }
+    const unknown = (message: string): never => {
+      if (!previous?.unknown)
+        log.commit(
+          key,
+          { ...intent, phase: 'started', unknown: true },
+          { taskId: task.id, type: 'tool.unknown', data: { ...details, error: message } },
+        )
+      throw new Error('Outcome unknown for write operation ' + op + '; inspect before retrying')
+    }
+    if (previous && effect === 'write' && !task.workspace)
+      return unknown('Recovered a write intent without a result')
     let args: JsonObject
+    let proposedFile: JsonObject | undefined
+    let reviewedEdit: JsonObject | undefined
     try {
-      if (!tool && !delegating) throw new Error('Tool is not available to this task')
+      if (!tool && !delegating && !coordination && !artifact)
+        throw new Error('Tool is not available to this task')
       args = parseArgs(call)
-      if (tool && !tool.validate(args)) throw new Error('Arguments do not match the tool schema')
-      if (delegating) parseDelegation(args)
-    } catch (error) {
-      const message = errorMessage(error)
-      emit(task.id, 'tool.rejected', { ...details, error: message })
-      return JSON.stringify({ error: message, executed: false })
-    }
-
-    signal.throwIfAborted()
-    const effect = tool?.effect ?? 'read'
-    const inputDigest = createHash('sha256').update(call.arguments).digest('hex')
-    emit(task.id, 'tool.started', { ...details, effect, inputDigest })
-    const context = { principal, runId, taskId: task.id, operationId, signal }
-    let content: string
-    try {
-      const value = tool ? await tool.execute(args, context) : await dispatchChildren(args, context)
-      content = JSON.stringify(value)
-      if (typeof content !== 'string') throw new Error('Tool returned a non-JSON value')
-    } catch (error) {
-      const message = errorMessage(error)
-      if (error instanceof ToolNotExecutedError) {
-        emit(task.id, 'tool.rejected', { ...details, error: message })
-        return JSON.stringify({ error: message, executed: false })
+      if (
+        (tool && !tool.validate(args)) ||
+        (delegating && !validateDelegate(args)) ||
+        (coordination && !compile(coordination.inputSchema)(args))
+      )
+        throw new Error('Arguments do not match the tool schema')
+      if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args)
+      if (artifact) {
+        if (!compile(artifactInput)(args)) throw new Error('Invalid artifact ID')
+        proposedFile = log.read('artifact/' + args.id)
+        if (!proposedFile) throw new Error('Unknown artifact in this run')
+        if (call.name === 'apply_artifact') {
+          reviewedEdit = {
+            path: proposedFile.path!,
+            revision: proposedFile.baseRevision!,
+            text: proposedFile.text!,
+          }
+          if (!rootTools.get('file_edit')!.validate(reviewedEdit))
+            throw new Error('Proposed edit falls outside the root tool schema')
+        }
       }
-      emit(task.id, effect === 'write' ? 'tool.unknown' : 'tool.failed', { ...details, error: message })
-      if (effect === 'write') throw new Error(`Outcome unknown for write operation ${operationId}; inspect before retrying`)
-      signal.throwIfAborted()
-      return JSON.stringify({ error: message })
+    } catch (error) {
+      const message = errorMessage(error)
+      return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', { error: message })
     }
-    const bytes = Buffer.byteLength(content)
-    const output = bytes <= maxResultBytes ? content : JSON.stringify({
-      truncated: true, bytes, preview: excerpt(content, Math.floor(maxResultBytes / 6) - 64),
-    })
-    emit(task.id, 'tool.completed', { ...details, output, bytes })
-    return output
+    task.signal.throwIfAborted()
+    const requiresApproval =
+      options.approvals?.tools.includes(call.name) ||
+      (['apply_artifact', 'file_patch'].includes(call.name) && options.approvals?.tools.includes('file_edit'))
+    const approval =
+      requiresApproval && options.approvals
+        ? await awaitApproval(
+            log,
+            options.approvals,
+            {
+              ...details,
+              runId,
+              taskId: task.id,
+              grantDigest,
+              inputDigest: reviewedEdit ? stableId(digest, canonical(reviewedEdit)) : digest,
+            },
+            reviewedEdit ? { ...args, fileEdit: reviewedEdit } : args,
+            task.signal,
+          )
+        : undefined
+    const execute = async () => {
+      task.signal.throwIfAborted()
+      if (approval && (!approval.allowed || Date.now() >= approval.expiresAt)) {
+        const error = 'Approval denied or expired'
+        return done(JSON.stringify({ error, executed: false }), 'tool.rejected', { error })
+      }
+      if (!previous)
+        log.commit(
+          key,
+          { ...intent, phase: 'started' },
+          { taskId: task.id, type: 'tool.started', data: intent },
+        )
+      if (approval) {
+        // Recording intent can block on another SQLite writer. Stop commands or expiry may win
+        // during that wait. No external method has run, so an intervening cancellation is known.
+        controls.refresh()
+        if (task.signal.aborted || Date.now() >= approval.expiresAt) {
+          const error = 'Approval interrupted or expired before dispatch'
+          return done(JSON.stringify({ error, executed: false }), 'tool.rejected', { error })
+        }
+      }
+      let observed: JsonObject[] | undefined
+      let result: ReturnType<typeof boundedResult>
+      try {
+        let value: Json
+        if (delegating) value = await dispatchChildren(args, task, context)
+        else if (coordination) {
+          if (call.name === 'spawn_tasks') value = spawn()
+          else if (call.name === 'wait_tasks') {
+            observed = await team.wait(task.id, args.ids as string[], args.mode === 'any', task.signal)
+            value = observed
+          } else {
+            const child = String(args.id)
+            const report = team.result(task.id, child)
+            if (call.name === 'task_result') value = report
+            else {
+              if (!store.command) throw new ToolNotExecutedError('Store has no task command channel')
+              store.command(principal, runId, {
+                id: op,
+                taskId: child,
+                action: call.name === 'stop_task' ? 'stop' : 'message',
+                text: String(args.text ?? args.reason),
+              })
+              value = { taskId: child, queued: true }
+            }
+          }
+        } else if (artifact) {
+          value =
+            call.name === 'read_artifact'
+              ? proposedFile!
+              : await rootTools.get('file_edit')!.execute(reviewedEdit!, context)
+        } else value = await tool!.execute(args, context)
+        result = boundedResult(value)
+      } catch (error) {
+        const message = errorMessage(error)
+        if (error instanceof ToolNotExecutedError)
+          return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', {
+            error: message,
+          })
+        if (effect === 'write') return unknown(message)
+        task.signal.throwIfAborted()
+        return done(JSON.stringify({ error: message }), 'tool.failed', { error: message })
+      }
+      return done(result.output, 'tool.completed', result, observed)
+    }
+    return delegating || coordination ? execute() : io.run(effect === 'read', execute)
   }
 
-  async function appendToolResults(task: Task, calls: readonly ToolCall[], messages: Message[]) {
+  async function appendResults(task: Task, calls: ToolCall[], messages: Message[]) {
     let index = 0
     while (index < calls.length) {
-      signal.throwIfAborted()
+      task.signal.throwIfAborted()
       const first = index
       while (index < calls.length && task.tools.get(calls[index]!.name)?.effect === 'read') index++
       if (index > first) {
         const reads = calls.slice(first, index)
-        const results = await Promise.allSettled(reads.map(call =>
-          dispatch.run(true, () => callTool(task, call)),
-        ))
-        for (const [position, result] of results.entries()) {
-          if (result.status === 'rejected') throw result.reason
-          messages.push({ role: 'tool', callId: reads[position]!.id, content: result.value })
+        const results = await Promise.allSettled(reads.map((call) => callTool(task, call)))
+        for (const [i, r] of results.entries()) {
+          if (r.status === 'rejected') throw r.reason
+          messages.push({ role: 'tool', callId: reads[i]!.id, content: r.value })
         }
-        continue
+      } else {
+        const call = calls[index++]!
+        const content = await callTool(task, call)
+        messages.push({ role: 'tool', callId: call.id, content })
       }
-
-      const call = calls[index++]!
-      // The parent holds no I/O slot while waiting for its assistants. Mutations are admitted
-      // individually, so an unknown effect prevents the next mutation from even entering the queue.
-      const content = call.name === delegate.name
-        ? await callTool(task, call)
-        : await dispatch.run(false, () => callTool(task, call))
-      messages.push({ role: 'tool', callId: call.id, content })
     }
   }
 
   async function loop(task: Task): Promise<string> {
     const messages: Message[] = []
     if (task.instructions) messages.push({ role: 'system', content: task.instructions })
+    if (!task.depth) messages.push(...history)
+    const historyStart = messages.length
     messages.push({ role: 'user', content: task.prompt })
-    const specs = [...task.tools.values()].map(tool => tool.spec)
-    if (!task.parentId && allowDelegation) specs.push(delegate)
-    const seen = new Set<string>()
-    while (true) {
-      signal.throwIfAborted()
-      // Keep one final synthesis step for the parent even if multiple assistants exhaust their allocation.
-      const reserved = task.parentId ? 1 : 0
-      if (steps >= maxSteps - reserved) throw new Error('Run model step budget exhausted')
-      const step = ++steps
-      const inference = { step, provider: task.provider.id }
-      emit(task.id, 'model.started', inference)
-      const started = performance.now()
-      let usage: ModelUsage | undefined
-      let reply: ModelStepResult
-      try {
-        reply = await task.provider.step({ messages, tools: specs, signal })
-        usage = modelUsage(reply.usage)
-        signal.throwIfAborted()
-        if (typeof reply.text !== 'string' || Buffer.byteLength(reply.text) > maxInputBytes) throw new Error('Invalid model text or response too large')
-        // This guard also bounds validation of malformed adapter responses.
-        if (!Array.isArray(reply.calls) || reply.calls.length > maxToolCalls - toolCalls) throw new Error('Tool call budget exceeded or invalid model response')
-        checkCalls(reply.calls, seen)
-        if (!reply.calls.length && !reply.text.trim()) throw new Error('Model returned an empty final answer')
-      } catch (error) {
-        emit(task.id, signal.aborted ? 'model.cancelled' : 'model.failed', {
-          ...inference, durationMs: Math.round(performance.now() - started), error: errorMessage(error), ...(usage && { usage }),
-        })
-        throw error
-      }
-      toolCalls += reply.calls.length
-      emit(task.id, 'model.completed', {
-        ...inference, calls: reply.calls.length, durationMs: Math.round(performance.now() - started), ...(usage && { usage }),
-      })
-      if (!reply.calls.length) return reply.text
-      messages.push({ role: 'assistant', content: reply.text, calls: reply.calls })
-      await appendToolResults(task, reply.calls, messages)
+    const tools = [...task.tools.values()].map((t) => t.spec)
+    if (canDelegate(task)) {
+      tools.push(delegate)
+      if (options.asyncTeam) tools.push(...teamTools)
     }
+    tools.push(...proposalTools(task))
+    const seen = new Set<string>(),
+      consumed = new Set<string>()
+    let repairs = 0
+    for (let turn = 0; turn < task.maxSteps; turn++) {
+      task.signal.throwIfAborted()
+      const key = 'model/' + task.id + '/' + turn
+      const saved = log.read(key)
+      const notes =
+        (saved?.notes as unknown as ReturnType<typeof controls.messages> | undefined) ??
+        controls.messages(task.id, consumed)
+      for (const note of notes) {
+        consumed.add(note.id)
+        messages.push({ role: 'user', content: note.text })
+      }
+      const reply = await infer({
+        taskId: task.id,
+        turn,
+        provider: task.provider,
+        signal: task.signal,
+        reserveParent: task.depth > 0,
+        taskLimit: task.roleLimit,
+        tools,
+        messages,
+        notes,
+        seen,
+        key,
+        saved,
+      })
+      messages.push({
+        role: 'assistant',
+        content: reply.text,
+        calls: reply.calls,
+        ...(reply.providerState && { providerState: reply.providerState }),
+      })
+      if (reply.calls.length) {
+        await appendResults(task, reply.calls, messages)
+        continue
+      }
+      const joinKey = 'join/' + task.id + '/' + turn
+      const recordedJoin = log.read(joinKey)
+      const pending = recordedJoin ? [] : team.pending(task.id)
+      if (recordedJoin || pending.length) {
+        const reports = recordedJoin
+          ? (recordedJoin.reports as JsonObject[])
+          : await team.wait(task.id, pending, false, task.signal)
+        // Persist the parent transition before hiding any finished child from pending().
+        if (!recordedJoin) log.commit(joinKey, { reports })
+        team.observed(task.id, reports)
+        messages.push({
+          role: 'user',
+          content:
+            'Your remaining children have finished. Give the final result using these reports: ' +
+            excerpt(JSON.stringify(reports), 8192),
+        })
+        continue
+      }
+      const feedback = await acceptance.check(
+        { id: task.id, root: !task.depth, validate: task.validate, signal: task.signal },
+        turn,
+        reply.text,
+      )
+      if (feedback) {
+        if (++repairs > maxRepairs) throw new Error('Output acceptance failed: ' + excerpt(feedback, 2048))
+        messages.push({ role: 'user', content: excerpt(feedback, 8192) })
+        continue
+      }
+      if (controls.messages(task.id, consumed).length) continue
+      task.signal.throwIfAborted()
+      if (!log.sealTask(task.id, consumed)) continue
+      if (!task.depth && options.sessionId)
+        log.commit('transcript', { messages: messages.slice(historyStart) as unknown as Json })
+      return reply.text
+    }
+    throw new Error('Task model step budget exhausted')
   }
-
-  let status: Exclude<RunRecord['status'], 'running'>
-  let output: string
+  let status: Exclude<RunRecord['status'], 'running'>, output: string
   try {
-    emit(runId, 'task.started', { provider: provider.id, scopeDigest: createHash('sha256').update(scopeKey).digest('hex') })
-    output = await loop({ id: runId, provider, prompt, instructions, tools: rootTools })
-    signal.throwIfAborted()
+    if (options.sessionId) {
+      if (!store.attachSession) throw new Error('Store does not support sessions')
+      history = store.attachSession(
+        principal,
+        runId,
+        options.sessionId,
+        stableId(
+          scopeKey,
+          provider.id,
+          canonical(grants),
+          instructions,
+          canonical(roleBindings),
+          childProvider.id,
+          ...(allowDelegation || options.captureFiles || options.childTools
+            ? [
+                canonical({
+                  allowDelegation,
+                  maxDepth,
+                  asyncTeam: !!options.asyncTeam,
+                  capture: !!options.captureFiles,
+                  scopedChildTools: !!options.childTools,
+                }),
+              ]
+            : []),
+          ...(options.approvals ? [canonical([...new Set(options.approvals.tools)].sort())] : []),
+        ),
+      )
+    }
+    await acceptance.captureBaseline(rootSignal)
+    if (!log.read('root'))
+      log.commit(
+        'root',
+        { started: true },
+        {
+          taskId: runId,
+          type: 'task.started',
+          data: { provider: provider.id, scopeDigest: stableId(scopeKey), attemptId: attemptId(runId) },
+        },
+      )
+    output = await loop({
+      id: runId,
+      allowDelegation,
+      depth: 0,
+      signal: rootSignal,
+      provider,
+      prompt,
+      instructions,
+      tools: rootTools,
+      validate: validateOutput,
+      maxSteps,
+    })
+    rootSignal.throwIfAborted()
     status = 'completed'
   } catch (error) {
-    status = options.signal?.aborted ? 'cancelled' : 'failed'
+    status =
+      rootSignal.aborted && !ledgerFailure.signal.aborted && !deadline?.aborted ? 'cancelled' : 'failed'
     output = errorMessage(error)
+  } finally {
+    lifecycle.abort()
+    await team.settle()
+    controls.close()
   }
   emit(runId, 'task.' + status, { output })
   return store.finish(principal, runId, status, output)

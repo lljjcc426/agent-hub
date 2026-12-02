@@ -1,5 +1,13 @@
-/** Only the parent can advertise this tool. The host binds each child's capabilities. */
-export const delegateSchema = {
+import type { JsonObject } from '../contracts/index.js'
+
+const short = { type: 'string', minLength: 1, maxLength: 64 }
+const paths = {
+  type: 'array',
+  maxItems: 32,
+  uniqueItems: true,
+  items: { type: 'string', minLength: 1, maxLength: 1024 },
+}
+export const delegateSchema: JsonObject = {
   type: 'object',
   additionalProperties: false,
   required: ['tasks'],
@@ -14,11 +22,11 @@ export const delegateSchema = {
         required: ['prompt', 'files'],
         properties: {
           prompt: { type: 'string', minLength: 1, maxLength: 8192 },
-          files: {
-            type: 'array',
-            maxItems: 32,
-            items: { type: 'string', minLength: 1, maxLength: 1024 },
-          },
+          files: paths,
+          writeFiles: paths,
+          key: short,
+          role: short,
+          after: { type: 'array', maxItems: 15, uniqueItems: true, items: short },
         },
       },
     },
@@ -28,26 +36,81 @@ export const delegateSchema = {
 export interface DelegatedTask {
   prompt: string
   files: string[]
+  writeFiles: string[]
+  key: string
+  after: string[]
+  role?: string
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-export function parseDelegation(value: unknown): DelegatedTask[] {
-  if (
-    !isRecord(value) || Object.keys(value).length !== 1 ||
-    !Array.isArray(value.tasks) || value.tasks.length === 0 || value.tasks.length > 16
-  ) throw new Error('delegate expects between 1 and 16 tasks')
-
-  return value.tasks.map((task: unknown) => {
-    if (
-      !isRecord(task) || Object.keys(task).some((key) => key !== 'prompt' && key !== 'files') ||
-      typeof task.prompt !== 'string' || !task.prompt.trim() || task.prompt.length > 8192 ||
-      !Array.isArray(task.files) || task.files.length > 32 ||
-      !task.files.every((path: unknown): path is string => typeof path === 'string' &&
-        path.length > 0 && path.length <= 1024)
-    ) throw new Error('Each delegated task requires a prompt and a list of files')
-    return { prompt: task.prompt, files: [...new Set(task.files)] }
+export function parseDelegation(value: JsonObject): DelegatedTask[] {
+  if (!Array.isArray(value.tasks)) throw new Error('Expected tasks')
+  const plans = value.tasks.map((raw, i) => {
+    const item = raw as JsonObject
+    const plan: DelegatedTask = {
+      prompt: item.prompt as string,
+      files: item.files as string[],
+      writeFiles: (item.writeFiles ?? []) as string[],
+      key: (item.key ?? String(i + 1)) as string,
+      after: (item.after ?? []) as string[],
+      role: item.role as string | undefined,
+    }
+    if (!plan.prompt.trim() || !plan.key.trim()) throw new Error('Each task requires a prompt and a key')
+    if (plan.writeFiles.some((path) => !plan.files.includes(path)))
+      throw new Error('Every proposed write must name a supplied file')
+    return plan
   })
+  const pending = new Set(plans.map((p) => p.key))
+  if (pending.size !== plans.length) throw new Error('Duplicate delegation key')
+  if (plans.some((p) => p.after.some((k) => !pending.has(k)))) throw new Error('Unknown task dependency')
+  while (pending.size) {
+    const ready = plans.filter((p) => pending.has(p.key) && p.after.every((k) => !pending.has(k)))
+    if (!ready.length) throw new Error('Cyclic task dependencies')
+    for (const p of ready) pending.delete(p.key)
+  }
+  return plans
+}
+
+/** A blocked dependency never occupies an executor slot. All started siblings settle before returning. */
+export async function schedule(
+  plans: DelegatedTask[],
+  concurrency: number,
+  signal: AbortSignal,
+  execute: (plan: DelegatedTask, index: number, dependencies: JsonObject[]) => Promise<JsonObject>,
+) {
+  const reports: JsonObject[] = []
+  const waiting = new Set(plans.map((_, i) => i))
+  const finished = new Map<string, JsonObject>()
+  const active = new Set<Promise<void>>()
+  const failures: unknown[] = []
+  while (waiting.size || active.size) {
+    if (!signal.aborted && !failures.length) {
+      for (const i of waiting) {
+        if (active.size >= concurrency) break
+        const plan = plans[i]!
+        if (!plan.after.every((key) => finished.has(key))) continue
+        waiting.delete(i)
+        const job = execute(
+          plan,
+          i,
+          plan.after.map((key) => finished.get(key)!),
+        )
+          .then((report) => {
+            reports[i] = report
+            finished.set(plan.key, report)
+          })
+          .catch((error) => {
+            failures.push(error)
+          })
+          .finally(() => {
+            active.delete(job)
+          })
+        active.add(job)
+      }
+    }
+    if (!active.size) break
+    await Promise.race(active)
+  }
+  if (failures.length) throw failures[0]
+  signal.throwIfAborted()
+  return reports
 }

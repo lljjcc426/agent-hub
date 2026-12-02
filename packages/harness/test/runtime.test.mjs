@@ -312,15 +312,18 @@ test('a missing durable admission receipt prevents executing a write', async t =
   const opts = options(t, () => ({ text: '', calls: [call('1', 'save', {})] }), {
     tools: [tool('save','write', async () => { writes++; return true })],
   })
-  const append = opts.store.append.bind(opts.store)
-  opts.store.append = (owner, id, event) => {
-    if (event.type === 'tool.started') throw new Error('transaction rolled back')
-    append(owner, id, event)
+  const open = opts.store.journal.bind(opts.store)
+  opts.store.journal = (...args) => {
+    const ledger = open(...args)
+    return { ...ledger, put(key, value, event) {
+      if (event?.type === 'tool.started') throw new Error('transaction rolled back')
+      ledger.put(key, value, event)
+    } }
   }
   const run = await runHarness(opts)
   assert.equal(run.status, 'failed')
   assert.equal(writes, 0)
-  assert.match(run.output, /persist run event/)
+  assert.match(run.output, /persist run checkpoint/)
 })
 
 test('concurrent assistants cannot collectively exceed the whole-run tool-call budget', async t => {

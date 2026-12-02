@@ -1,74 +1,60 @@
 # @roppo/harness
 
-可独立安装的 TypeScript Agent 运行时。同一次运行可以只请求一个模型，也可以让主 Agent 把独立的调查交给多个只读助手，最后汇总结果。CLI 与嵌入式 API 使用相同的模型循环、文件工具和 SQLite 账本。
+Roppo 的独立 TypeScript Agent 运行时。一个模型可以完成普通问答、连续调用工具或带多个助手工作。宿主也可以为角色选择不同模型。Node.js 最低版本为 22.19。
 
-## 运行第一个任务
+## 安装并运行
 
-需要 Node.js 22.19 或更新版本。在本目录执行以下命令。
-
-```sh
-npm ci
-npm test
-node dist/cli/bin.js --help
-```
-
-设置 `HARNESS_BASE_URL` 和 `HARNESS_MODEL`，使用需要认证的服务时再设置 `HARNESS_API_KEY`。基础 URL 要包含服务的版本前缀，例如本地服务的 `http://127.0.0.1:11434/v1`。运行 `--delegate` 时，可用 `HARNESS_CHILD_MODEL` 为助手选择同一端点上的其他模型。模型须支持 Chat Completions 和任务所需的 function calling。普通问答直接用 `run "问题"` 即可。
+在本目录执行 `npm ci && npm test`。构建后的 CLI 入口为 `node dist/cli/bin.js`。安装打包后的 npm 包会提供 `roppo-harness`。Roppo 源码仓库还提供 `node bin/roppo.mjs harness`。运行 `npm run test:packed` 会在另一个空项目中安装打包产物，再经安装后的 CLI 验收。
 
 ```sh
-mkdir -p example-project
-printf '草稿\n' > example-project/note.txt
-node dist/cli/bin.js run --workspace example-project --write --request-id edit-01 \
-  '读取 note.txt，把第一行改为已审核，再读取文件确认结果。'
+export HARNESS_MODEL=qwen3-8b
+export HARNESS_BASE_URL=http://127.0.0.1:19272/v1
+node dist/cli/bin.js capabilities
+node dist/cli/bin.js run --workspace ./project --write --extended-files --request-id edit-01 \
+  '查找 README.md 中的旧标题，按读取的版本修正，然后重新读取核对。'
+node dist/cli/bin.js run --workspace ./project --write --delegate \
+  '用两个助手审阅两个文件。助手若有修改建议，在自己的 writeFiles 中编辑，父任务核查后调用 apply_artifact。'
 ```
+
+工作区目录须已存在。省略 `--workspace` 可进行纯问答。`--write` 启用按版本的写入，`--extended-files` 增加指定文件的文本搜索和批量局部替换。`--output-schema FILE` 验证根任务的 JSON 输出，`--require-file PATH` 可重复使用，收尾时重新读取交付文件并记录内容摘要。`--require-change PATH` 在首次推理前固定该文件的内容摘要，收尾时检查新建或改动已经落盘。要求程序语义正确时，宿主可用 `acceptOutput` 运行独立验收程序并返回修正意见。
+
+## 模型连接
+
+| HARNESS_PROTOCOL | 基础 URL 示例 | 行为 |
+| --- | --- | --- |
+| `chat-completions`（默认） | `http://127.0.0.1:19272/v1` | OpenAI 兼容的工具调用和回执 |
+| `responses` | `https://api.openai.com/v1` | OpenAI Responses，按调用 ID 配对，保留后续轮次需要的协议状态 |
+| `anthropic` | `https://api.anthropic.com/v1` | Anthropic Messages，保留内容块和签名 |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta` | Google Gemini generateContent 和 streamGenerateContent，保留 functionCall、functionResponse 与 thoughtSignature |
+
+`HARNESS_API_KEY` 由宿主提供。省略基础 URL 时按选定协议使用其默认服务。`--stream` 将正文增量输出到 stderr，stdout 始终用于最终 JSON。`HARNESS_STREAM=1` 可启用流式传输而仅打印最终结果。工具只有在模型完成本轮响应且参数通过校验后才进入执行。
 
 ```sh
-printf '接口支持取消。\n' > example-project/api.txt
-printf '文件写入需要版本号。\n' > example-project/files.txt
-node dist/cli/bin.js run --workspace example-project --delegate \
-  '请使用 delegate，把 api.txt 和 files.txt 分给两个助手各自阅读，最后汇总两项约束。'
+HARNESS_PROTOCOL=gemini HARNESS_MODEL="$MY_GEMINI_MODEL" HARNESS_API_KEY="$GEMINI_API_KEY" \
+  HARNESS_BASE_URL=https://generativelanguage.googleapis.com/v1beta \
+  node dist/cli/bin.js run --workspace ./project --stream '读取 README.md 并概括用途。'
 ```
-
-CLI 在 stderr 输出刚领取的 run ID，stdout 输出最终的 JSON。用同一个数据库可以在另一进程查询运行状态和有序事件。默认库位于 `$XDG_STATE_HOME/roppo-harness/runs.sqlite`，未设置时使用 `~/.local/state/roppo-harness/runs.sqlite`。可在每条命令中用 `--db PATH` 指定其他位置，数据库须位于此次模型可见工作区之外。
-
-```sh
-node dist/cli/bin.js status RUN_ID
-node dist/cli/bin.js events RUN_ID --after 0 --limit 50
-```
-
-在 Roppo 仓库根目录也可以运行 `node bin/roppo.mjs harness ...`。独立包安装后提供 `roppo-harness` 命令。运行 `npm run test:packed` 会把 tarball 安装到临时空项目，通过已安装的命令复跑文件编辑与多助手任务。
 
 ## 嵌入宿主
 
-所有助手默认使用主 Agent 的模型，宿主也可以通过 `childProvider?: ModelProvider` 为所有子任务指定一个模型，运行事件会记录每次推理实际使用的提供方。
-
 ```ts
-import { createChatCompletionsProvider, createWorkspace, runHarness, SqliteRunStore } from '@roppo/harness'
+import { createModelProvider, createWorkspace, runHarness, SqliteRunStore } from '@roppo/harness'
 
-const workspace = await createWorkspace('./example-project', { writable: false })
-const store = new SqliteRunStore('./state/runs.sqlite')
+const project = await createWorkspace('./project', { writable: true, extendedTools: true })
+const store = new SqliteRunStore('./private/run-ledger.sqlite')
 try {
   const run = await runHarness({
-    principal: 'example-user',
-    requestId: 'review-01',
-    prompt: '请将 api.txt 和 files.txt 分给两个助手，汇总两份发现。',
-    scopeKey: workspace.scopeKey,
-    provider: createChatCompletionsProvider({
-      baseUrl: process.env.HARNESS_BASE_URL!,
-      model: process.env.HARNESS_MODEL!,
-      apiKey: process.env.HARNESS_API_KEY,
-    }),
-    ...(process.env.HARNESS_CHILD_MODEL && {
-      childProvider: createChatCompletionsProvider({
-        baseUrl: process.env.HARNESS_BASE_URL!,
-        model: process.env.HARNESS_CHILD_MODEL,
-        apiKey: process.env.HARNESS_API_KEY,
-      }),
-    }),
-    tools: workspace.tools,
-    childTools: workspace.childTools,
-    allowDelegation: true,
-    limits: { maxSteps: 12, maxChildren: 2, concurrency: 2, maxToolCalls: 10 },
+    ...project,
     store,
+    provider: createModelProvider({ protocol: 'chat-completions', model: 'qwen3-8b',
+      baseUrl: 'http://127.0.0.1:19272/v1' }),
+    principal: 'local-user',
+    requestId: 'review-01',
+    prompt: '请委派调查并核对结论。所有修改先以提案提交。',
+    allowDelegation: true,
+    asyncTeam: true,
+    roles: { reviewer: { tools: ['file_read'], instructions: '给出可复核的证据', maxSteps: 4 } },
+    limits: { maxSteps: 30, maxToolCalls: 60, maxDepth: 2, maxChildren: 4, concurrency: 2 },
   })
   console.log(run.status, run.output)
 } finally {
@@ -76,54 +62,54 @@ try {
 }
 ```
 
-`principal` 由宿主认证。`scopeKey` 应绑定工作区、凭据所属账户、授权和适配器配置版本，使用非机密的标识。仅使用示例中的本地工作区时，`workspace.scopeKey` 已包含路径、目录身份和读写模式。接入其他工具时由宿主合并这些标识，权限调整后更新版本。相同主体、请求键和执行配置返回已有记录。请求键对应的输入或授权发生变化时，调用被拒绝。
+`principal` 由宿主认证。`scopeKey` 必须绑定工作区、账号、授权和适配器配置版本。本地工作区提供自身的范围指纹，增加其他连接、回调或工具时，宿主应把它们的非机密绑定标识并入范围。用户身份、额度或权限不能由模型自行声明。
 
-## 多 Agent 怎样执行
+## 多 Agent 协作
 
-- 主 Agent 只有在启用 `allowDelegation` 时才能调用 `delegate`。每个助手拥有独立任务 ID、消息历史和工具集。主 Agent 通过子任务的 prompt 传达约束。当前支持一层委派。
-- 一次委派提交一组 `{ prompt, files }`。本地适配器为每个助手捕获指定文件的内容和版本。助手只能读取自己的快照。大结果在汇总时保留每个助手的状态、标识与摘要。SQLite 事件保存对应助手的最终输出。
-- 所有任务共用模型轮数、工具调用数与助手总数预算。默认分别为 32、128、4，默认并发数为 4。助手预算用尽时会产出失败报告，调度器为父任务保留最后一轮模型调用。并发上限分别作用于正在运行的助手和可重叠的只读工具。
-- 连续只读调用可以并行，模型按原调用顺序收到结果。写操作独占执行。宿主已确认没有发生变更时可抛出 `ToolNotExecutedError`，例如文件版本冲突，模型可重新读取后修正。其他写入异常记为 `tool.unknown` 并终止该次运行。应核对外部状态后再决定如何处理。
-- `AbortSignal` 传递到模型、工具和助手。宿主适配器应响应取消。调度器等已启动的助手和工具结束再收尾。进程被强制终止后，原运行和已提交事件可查，当前版本保留其运行中状态，尚无跨进程断点续跑或待核对写入的恢复命令。
+- `delegate` 提交一组任务后等待全部报告。每项含 `prompt` 和 `files`，可指定 `key`、`after`、`role`、`writeFiles`。依赖图先验证未知节点和环。下游收到成功的上游报告，上游失败会阻止依赖它的任务继续执行。
+- `--async-team` 或 SDK 的 `asyncTeam: true, allowDelegation: true` 开放 `spawn_tasks`、`wait_tasks`（任一或全部）、`task_result`、`message_task` 和 `stop_task`。父任务仅能控制自己的直接子任务。取消会沿子树传播。父任务准备结束时会等待尚未领取的结果并进行汇总。
+- 默认最多委派一层。`--depth N` 可开启嵌套。各助手拥有独立消息、任务 ID 和工具授权，可读取指定版本的快照。`writeFiles` 必须是其输入文件的子集。私有文件提案保留原始版本、修改内容和摘要。父任务用 `apply_artifact` 在原始版本仍匹配时提交到工作区，冲突会生成可读回执。多文件提案逐文件应用。
+- `--steps`、`--max-children`、`--concurrency`、`--timeout-ms` 管理整次运行的资源。SDK 可限制工具调用数和角色模型轮数。模型步骤、工具调用和失败尝试均有记录。跨层等待会释放推理槽。角色还可指定 `outputSchema`，上游报告通过校验后才会交给依赖任务。
+- 需要严格 token 或金额上限时，模型适配器须提供每次推理的保证上界。已知部署上限可用 `meteredProvider` 或 CLI 的 `HARNESS_CONTEXT_TOKENS`、`HARNESS_MAX_OUTPUT_TOKENS` 绑定。金额还须配置输入和输出每百万 token 的价格，单位为货币最小计量的百万分之一（例如美元的 microdollar），用 `HARNESS_INPUT_MICROS_PER_MILLION`、`HARNESS_OUTPUT_MICROS_PER_MILLION` 指定。`--max-tokens` 与 `--max-cost-micros` 在并发推理前预留额度。缺失用量的请求消耗预留额。模型端的上下文和输出上限须与宿主声明相符。
 
-模型事件记录单次调用的耗时。提供方返回用量时，事件同时保存输入、输出以及可用的缓存或总 token 数。未上报的字段省略。可按 run ID 汇总主任务和各助手的调用成本。
+## 运行记录与恢复
 
-## 模块与扩展
+CLI 默认使用 `$XDG_STATE_HOME/roppo-harness/runs.sqlite` 或 `~/.local/state/roppo-harness/runs.sqlite`。每条命令均可用 `--db PATH` 选择数据库，数据库须位于模型工作区之外。它包含执行所需的模型记录和工具回执，应按工作数据管理。CLI 领取运行后立即在 stderr 给出 run ID。相同主体和请求键重复提交会返回原运行。改变绑定或输入时会拒绝复用。
 
-| 目录 | 职责 | 接入点 |
-| --- | --- | --- |
-| `src/contracts` | 公共类型、运行选项、工具效果和错误语义 | `ModelProvider`、`HarnessTool`、`RunStore`、`ToolContext` |
-| `src/runtime` | 模型循环、委派、预算、取消、回执和最终结果 | `runHarness(options)` |
-| `src/tools` | 只读并发、独占写入及 FIFO 准入 | 内核和 Roppo 共用的调度器 |
-| `src/providers` | 翻译消息与工具定义，校验模型响应 | 自定义 `ModelProvider.step` 可接入其他协议 |
-| `src/environments` | 本地文件、快照、可插拔沙箱作业 | `createWorkspace`、`createSandboxTools(driver)` |
-| `src/connectors` | MCP 发现与调用，限制工具目录和主体 | `connectMcpTools`，支持 stdio 与 Streamable HTTP |
-| `src/storage` | SQLite WAL、请求去重、按主体查询、原子收尾 | `SqliteRunStore` 或实现 `RunStore` |
-| `src/cli`、`test` | 命令入口、适配器与故障测试、打包验收 | `npm test`、`npm run test:packed` |
-
-**文件系统。** 宿主实现 `WorkspaceBinding`，提供授权范围标识、根工具和 `childTools(files, context)` 快照工厂，即可接入容器卷、虚拟文件系统或对象存储。子任务只能得到父任务已授权的只读工具名。内置本地适配器面向受信任的项目目录，支持 UTF-8 文件分页读取、基于 SHA-256 版本的新建和替换。参与协作的写入方按文件加锁。需要隔离外部并发修改或运行不受信任程序时应由宿主提供独立工作区。
-
-**沙箱。** 驱动实现 `probe / authorize / start / inspect / stop`，启动探针通过后开放 `job_start / job_status / job_stop`。每次操作重新向驱动核验权限。驱动须持久化作业 ID 并提供真实退出状态。独立 CLI 默认开放指定的项目文件工具，命令执行需要宿主注入已验证的驱动。
-
-**MCP。** 宿主显式绑定主体、工具名、读写效果和连接方式。示例使用 Streamable HTTP。
-
-```ts
-import { connectMcpTools } from '@roppo/harness'
-
-const mcp = await connectMcpTools({
-  principal: 'example-user',
-  namespace: 'docs',
-  transport: { kind: 'http', url: process.env.MCP_URL! },
-  allowTools: { search: 'read' },
-})
-try {
-  // 把 mcp.tools 加入该主体的根工具集，并将连接和授权版本纳入 scopeKey。
-  console.log(mcp.tools.map(tool => tool.name))
-} finally {
-  await mcp.close()
-}
+```sh
+roppo-harness status RUN_ID
+roppo-harness metrics RUN_ID
+roppo-harness events RUN_ID --follow --after 14
+roppo-harness events RUN_ID --wire --after 0 --limit 50
+roppo-harness message RUN_ID --task TASK_ID --id note-1 '改用刚确认的验收条件'
+roppo-harness stop RUN_ID --task TASK_ID
+roppo-harness artifact RUN_ID --id ARTIFACT_ID
 ```
 
-MCP 服务的认证材料留在宿主。模型看到授予的工具名、描述和输入 schema。连接绑定到根任务所属主体，工具目录变化后需重新建连。stdio 的命令、参数和环境由宿主提供。
+- **逐操作审批。** `run --approve-tool file_edit --approval-timeout-ms 300000` 启用文件编辑审批。订阅者从 `approval.requested` 获取 challenge，以 `approval RUN_ID --id CHALLENGE` 读取待执行参数，核对后附加 `--decision allow` 或 `--decision deny`。决定绑定主体、运行、任务尝试、操作、参数摘要、授权指纹和截止时间，持久化后可重连读取。
+- **订阅和计量。** SDK 的 `subscribeRun(store, principal, runId, {after, signal})` 及 CLI 的 `events --follow` 按已消费的序号续读。`runMetrics` 和 CLI 的 `metrics` 汇总父子及重试的推理、工具、耗时、用量。可用数据覆盖次数由 `metered`、`cacheReported` 和 `costReported` 标记。
+- **进程中断。** 使用原来的 prompt、请求 ID、工作区、工具、模型等参数重新执行 `run`，并添加 `--resume`。本地 SQLite 核验前一写入者已经退出，按已确认的模型决策、原始文件快照和工具回执恢复。旧进程存活、身份未知或权限改变时会拒绝接管。
+- **外部写入缺少回执。** 用实际外部记录确认结果后运行 `reconcile RUN_ID --operation OP_ID --outcome '{"executed":true,"result":{...}}'`，或在确认未执行后提供 `{"executed":false}`。再用原参数 `run --resume`。未知操作不会自动重发。
+- **重试失败分支。** 用 `retry RUN_ID --task TASK_ID --id RETRY_KEY` 准备，然后 `run --resume`。重试保留原预算、成功兄弟和已确认的上游效果，并使受影响的依赖与汇总重新运行。存在未知外部写、已发生的下游不可逆写或会话已推进时，运行时会拒绝局部重算。
+- **连续对话。** `--session ID` 将独立请求组织成按顺序执行的会话，后续使用新请求键。主体、工作区、模型等绑定必须一致。一个会话同时只允许一个活动轮次，仅已完成的轮次进入后续历史。运行检查点与会话记录用于本次执行和显式会话续接。
 
-**当前接入范围。** 本包可独立运行，也已提供 Roppo 终端子命令。Roppo Chat Direct 与 Team Worker 的授权、会话和产物适配，以及替换 OpenCode，属于后续产品接入阶段。首版的模型传输为非流式 Chat Completions。其他模型协议可实现同一个端口。
+## 模块、扩展与验证
+
+| 目录 | 主要接口与职责 |
+| --- | --- |
+| `src/contracts` | 模型、工具、运行、工作区、账本与版本化事件协议；`wireEvent`、`parseRunEvent` |
+| `src/runtime` | 准入、推理循环、工具调度、父子协作、角色、预算、控制命令、验收和恢复 |
+| `src/providers` | 四种模型协议与 SSE 解析、终止校验、用量与可选费率 |
+| `src/environments` | 本地文件、快照、私有提案及宿主可注入的沙箱端口 |
+| `src/connectors` | 官方 MCP SDK 的 stdio 与 Streamable HTTP；宿主授权表决定工具名、主体和读写范围 |
+| `src/executors` | 可选的原生 Codex／Claude CLI 任务。宿主显式指定可执行文件、授权、状态目录和模型。模型步数和费用由原生 CLI 管理 |
+| `src/storage` | SQLite WAL、写入者身份、请求去重、执行检查点、会话与选择性重试 |
+| `src/cli`、`test`、`bench` | CLI、协议与故障测试、真实模型工作流及公开基准驱动 |
+
+读取 Git 中的固定版本可使用 `await createGitWorkspace(repository, ref)`。`ref` 默认是 `HEAD`，挂载时解析为不可变的树对象。挂载支持裸仓库、本地目录分页、文本搜索和按文件选择的子任务快照。符号链接与子模块均不在授权范围内。缺失对象会报错；驱动只读取本地对象。需要读取未提交更改时，使用 `createWorkspace` 挂载工作目录。
+
+宿主可用 `createFileSystemWorkspace(driver, options)` 接其他文件系统。驱动提供稳定的挂载标识及一次性批量快照，按能力增加目录分页和单文件条件写入。内核负责校验路径、内容摘要、作用域、大小及写入回执。远端驱动自行核验传入的主体与操作标识。临时项目或契约测试可用 `createMemoryWorkspace(initialFiles)`。`createWorkspace` 面向可信本地项目。它支持可见 UTF-8 项目文件和按摘要的条件写入。进程级隔离由外部环境提供。MCP 通过 `connectMcpTools({principal,namespace,transport,allowTools})` 在宿主建立，加入对应主体的根工具，并在退出时调用 `close()`。MCP 凭据与 stdio 配置始终由宿主提供。
+
+原生 CLI 使用独立的显式授权。Codex 模式使用其自身的主机只读能力，逐文件授权不等同于该模式。Claude 的 prompt-only 模式关闭工具。外部运行可能产生无法由内核强制限制的推理费用，配置硬用量上限的运行会拒绝此类工具。沙箱驱动、Roppo 自定义业务工具、自动上下文压缩和跨会话检索记忆均未在此实现。
+
+组织工作层次和验收设计参考 [Anthropic 工作流与 Agent 模式](https://www.anthropic.com/research/building-effective-agents) 与 [长任务的可验证产物](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)。工具接入遵循 [MCP 工具协议](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)，Gemini 工具配对遵循 [Google 函数调用文档](https://ai.google.dev/gemini-api/docs/function-calling)。

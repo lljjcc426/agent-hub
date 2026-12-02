@@ -103,7 +103,7 @@ export async function connectMcpTools(options: McpConnectionOptions): Promise<Mc
   }
   options.signal?.throwIfAborted()
   const transport = makeTransport(options.transport, timeout)
-  const client = new Client({ name: 'roppo-harness', version: '0.1.0' }, { capabilities: {} })
+  const client = new Client({ name: 'roppo-harness', version: '0.2.0' }, { capabilities: {} })
   const lifetime = new AbortController()
   let closePromise: Promise<void> | undefined
   function close(): Promise<void> {

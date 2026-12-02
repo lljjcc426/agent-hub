@@ -17,24 +17,36 @@ export interface ToolCall {
   arguments: string
 }
 
+export interface ProviderState {
+  providerId: string
+  items: Json[]
+}
+
 export type Message =
   | { role: 'system' | 'user'; content: string }
-  | { role: 'assistant'; content: string; calls: ToolCall[] }
+  | { role: 'assistant'; content: string; calls: ToolCall[]; providerState?: ProviderState }
   | { role: 'tool'; callId: string; content: string }
 
 export interface ModelStepResult {
   text: string
   calls: ToolCall[]
+  providerState?: ProviderState
   usage?: ModelUsage
 }
 
 export interface ModelProvider {
   /** Non-secret binding identity used when checking repeated requests. */
   readonly id: string
+  /** Provider-guaranteed upper bound for an inference with these messages and tools. */
+  quote?(request: { messages: readonly Message[]; tools: readonly ToolDefinition[] }): {
+    tokens: number
+    costMicros?: number
+  }
   step(request: {
     messages: readonly Message[]
     tools: readonly ToolDefinition[]
     signal: AbortSignal
+    onText?: (delta: string) => void
   }): Promise<ModelStepResult>
 }
 
@@ -43,10 +55,15 @@ export interface ToolContext {
   runId: string
   taskId: string
   operationId: string
+  /** Current task attempt. Selective retry advances it; process recovery retains it. */
+  attemptId?: string
+  grantDigest?: string
+  callId?: string
   signal: AbortSignal
 }
 
 export interface HarnessTool extends ToolDefinition {
+  unmeteredInference?: true
   effect: 'read' | 'write'
   /** Validate arguments before performing any effect. */
   execute(args: JsonObject, context: ToolContext): Promise<Json>
@@ -70,7 +87,31 @@ export interface RunEvent extends EventInput {
   sequence: number
 }
 
+export interface RunCommand {
+  id: string
+  taskId: string
+  action: 'message' | 'stop'
+  text: string
+}
+
+export interface ApprovalDecision {
+  challenge: string
+  decision: 'allow' | 'deny'
+}
+
+export interface ExecutionJournal {
+  read(key: string): JsonObject | undefined
+  put(key: string, value: JsonObject, event?: EventInput): void
+  commands(): RunCommand[]
+  sealTask(taskId: string, consumed: ReadonlySet<string>): boolean
+}
+
 export interface RunStore {
+  decideApproval?(principal: string, runId: string, decision: ApprovalDecision): void
+  command?(principal: string, runId: string, command: RunCommand): void
+  attachSession?(principal: string, runId: string, sessionId: string, binding: string): Message[]
+  journal?(principal: string, runId: string): ExecutionJournal
+  takeOver?(principal: string, requestId: string, fingerprint: string): { fresh: boolean; run: RunRecord }
   claim(principal: string, requestId: string, fingerprint: string): { fresh: boolean; run: RunRecord }
   get(principal: string, runId: string): RunRecord | undefined
   append(principal: string, runId: string, event: EventInput): void
@@ -82,10 +123,35 @@ export interface RunStore {
 export interface WorkspaceBinding {
   readonly scopeKey: string
   readonly tools: readonly HarnessTool[]
+  captureFiles?: (files: readonly string[], context: ToolContext) => Promise<WorkspaceFiles>
   childTools(files: readonly string[], owner: ToolContext): Promise<readonly HarnessTool[]>
 }
 
+export interface AgentRole {
+  /** Validate the delegated report before it can unblock a dependent task. */
+  outputSchema?: JsonObject
+  provider?: ModelProvider
+  instructions?: string
+  tools?: readonly string[]
+  maxSteps?: number
+}
+
+export interface WorkspaceFile {
+  text: string
+  revision: string
+}
+export type WorkspaceFiles = Record<string, WorkspaceFile | null>
+
 export interface RunOptions {
+  /** Take over a local journal only after its prior writer has exited. */
+  resume?: boolean
+  asyncTeam?: boolean
+  sessionId?: string
+  roles?: Readonly<Record<string, AgentRole>>
+  /** Ask the principal to approve individual tool operations before admission. */
+  approvals?: { tools: readonly string[]; timeoutMs: number }
+  /** Capture the exact starting versions. Null means a new file may be proposed. */
+  captureFiles?: (files: readonly string[], context: ToolContext) => Promise<WorkspaceFiles>
   provider: ModelProvider
   /** Use a host-selected provider for delegated tasks. Defaults to the root provider. */
   childProvider?: ModelProvider
@@ -99,9 +165,28 @@ export interface RunOptions {
   scopeKey: string
   signal?: AbortSignal
   /** Reports admission (including duplicate requests) before inference starts. */
+  onText?: (delta: string, taskId: string) => void
+  /** Required root outputs. Re-read these from the host before accepting the run. */
+  deliverables?: readonly { path: string; revision?: string; changed?: boolean }[]
+  outputSchema?: JsonObject
+  maxOutputRepairs?: number
+  acceptOutput?: (
+    text: string,
+    context: ToolContext,
+  ) => Promise<{ accepted: true } | { accepted: false; feedback: string }>
   onClaimed?: (run: RunRecord) => void
   allowDelegation?: boolean
-  limits?: { maxSteps?: number; maxChildren?: number; concurrency?: number; maxToolCalls?: number }
+  limits?: {
+    maxSteps?: number
+    maxChildren?: number
+    concurrency?: number
+    maxToolCalls?: number
+    maxDepth?: number
+    maxInputBytes?: number
+    maxTokens?: number
+    maxCostMicros?: number
+    maxWallMs?: number
+  }
   /** Return read tools restricted to the requested immutable material. */
   childTools?: WorkspaceBinding['childTools']
 }

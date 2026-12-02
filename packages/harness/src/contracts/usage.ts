@@ -4,6 +4,7 @@ export type ModelUsage = {
   outputTokens: number
   cachedInputTokens?: number
   totalTokens?: number
+  costMicros?: number
 }
 
 function count(name: string, value: unknown): number {
@@ -22,7 +23,9 @@ export function modelUsage(value: unknown): ModelUsage | undefined {
     inputTokens: count('inputTokens', fields.inputTokens),
     outputTokens: count('outputTokens', fields.outputTokens),
   }
-  if (fields.cachedInputTokens != null) usage.cachedInputTokens = count('cachedInputTokens', fields.cachedInputTokens)
+  if (fields.cachedInputTokens != null)
+    usage.cachedInputTokens = count('cachedInputTokens', fields.cachedInputTokens)
   if (fields.totalTokens != null) usage.totalTokens = count('totalTokens', fields.totalTokens)
+  if (fields.costMicros != null) usage.costMicros = count('costMicros', fields.costMicros)
   return usage
 }

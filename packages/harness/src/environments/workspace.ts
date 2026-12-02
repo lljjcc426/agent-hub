@@ -1,71 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { open, opendir, lstat, realpath, link, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import type { HarnessTool, JsonObject, WorkspaceBinding } from '../contracts/index.js'
+import type { HarnessTool, WorkspaceBinding, WorkspaceFiles } from '../contracts/index.js'
+import { patchTool, searchTool } from './text-operations.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
-
-const maxFileBytes = 256 * 1024
-const maxSnapshotBytes = 1024 * 1024
-const projectDotfiles = new Set(['.github', '.gitignore', '.gitattributes', '.editorconfig', '.dockerignore'])
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
-const integerSchema = { type: 'integer', minimum: 0 }
-const pathSchema = { type: 'string', minLength: 1, maxLength: 4096 }
-
-function validSegment(value: string): boolean {
-  return value.length > 0 && (!value.startsWith('.') || projectDotfiles.has(value))
-    && value.toLowerCase() !== 'node_modules' && !/[\\:\x00-\x1f]/u.test(value)
-}
-
-function pathValue(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 4096 || !value.split('/').every(validSegment)) {
-    throw new Error('Choose a visible relative workspace path')
-  }
-  return value
-}
-
-function integer(value: unknown, fallback: number, min: number, max: number): number {
-  if (value === undefined) return fallback
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
-    throw new Error('Invalid page bounds')
-  }
-  return value
-}
-
-function fields(args: JsonObject, names: string[]) {
-  if (Object.keys(args).some(name => !names.includes(name))) throw new Error('Unknown tool argument')
-}
-
-function schema(properties: JsonObject, required: string[]): JsonObject {
-  return { type: 'object', properties, required, additionalProperties: false }
-}
-
-interface FileVersion {
-  text: string
-  revision: string
-}
-function readTool(load: (path: string) => Promise<FileVersion>): HarnessTool {
-  return {
-    name: 'file_read', effect: 'read',
-    description: 'Read a UTF-8 file and its SHA-256 revision. Offset and limit count Unicode code points. Continue from nextOffset.',
-    inputSchema: schema({ path: pathSchema, offset: integerSchema, limit: { type: 'integer', minimum: 1, maximum: 8000 } }, ['path']),
-    async execute(args, { signal }) {
-      fields(args, ['path', 'offset', 'limit'])
-      const path = pathValue(args.path)
-      const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER)
-      const limit = integer(args.limit, 4000, 1, 8000)
-      signal.throwIfAborted()
-      const file = await load(path)
-      signal.throwIfAborted()
-      const chars = Array.from(file.text)
-      const end = Math.min(chars.length, offset + limit)
-      return {
-        path, revision: file.revision, text: chars.slice(offset, end).join(''),
-        nextOffset: end < chars.length ? end : null
-      }
-    }
-  }
-}
+import { directoryValue, digest, fields, integer, integerSchema, maxFileBytes, maxSnapshotBytes, pathSchema, pathValue, readTool, schema, validSegment } from './file-tools.js'
 
 function sameVersion(a: BigIntStats, b: BigIntStats): boolean {
   return a.dev === b.dev && a.ino === b.ino && a.ctimeNs === b.ctimeNs && b.isFile() && b.nlink === 1n
@@ -75,7 +15,7 @@ function sameVersion(a: BigIntStats, b: BigIntStats): boolean {
  * File tools for a trusted local project, not OS process isolation. Participating
  * writers serialize per file. Uncooperative external writers need an isolated checkout.
  */
-export async function createWorkspace(directory: string, options: { writable?: boolean } = {}): Promise<WorkspaceBinding> {
+export async function createWorkspace(directory: string, options: { writable?: boolean; extendedTools?: boolean } = {}): Promise<WorkspaceBinding & Required<Pick<WorkspaceBinding, 'captureFiles'>>> {
   const root = await realpath(directory)
   const identity = await lstat(root, { bigint: true })
   if (!identity.isDirectory()) throw new Error('Workspace must be a directory')
@@ -123,14 +63,21 @@ export async function createWorkspace(directory: string, options: { writable?: b
     }, []),
     async execute(args, { signal }) {
       fields(args, ['directory', 'offset', 'limit'])
-      const directory = args.directory === undefined || args.directory === '' ? '' : pathValue(args.directory)
+      const directory = directoryValue(args.directory)
       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER)
       const limit = integer(args.limit, 50, 1, 100)
       const absolute = join(root, directory)
       signal.throwIfAborted()
-      await checkDirectory(absolute)
+      await checkDirectory(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw new Error('Directory does not exist. Call file_list with {} to see the project root.')
+        throw error
+      })
       const entries = []
-      for await (const entry of await opendir(absolute)) {
+      const contents = await opendir(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw new Error('Directory does not exist. Call file_list with {} to see the project root.')
+        throw error
+      })
+      for await (const entry of contents) {
         signal.throwIfAborted()
         if (!validSegment(entry.name) || (!entry.isFile() && !entry.isDirectory())) continue
         entries.push({ name: entry.name, kind: entry.isDirectory() ? 'directory' : 'file' })
@@ -226,39 +173,60 @@ export async function createWorkspace(directory: string, options: { writable?: b
     }
   }
 
-  const childTools: WorkspaceBinding['childTools'] = async (files, { signal }) => {
+  const captureFiles: NonNullable<WorkspaceBinding['captureFiles']> = async (files, { signal }) => {
     if (files.length > 24) throw new Error('Too many files for one assistant snapshot')
-    const snapshot = new Map<string, FileVersion>()
-    const versions = new Map<string, BigIntStats>()
+    const snapshot: WorkspaceFiles = Object.create(null)
+    const versions = new Map<string, BigIntStats | null>()
     let bytes = 0
     for (const file of new Set(files)) {
       signal.throwIfAborted()
       const path = pathValue(file)
-      const captured = await currentFile(path)
-      if ((bytes += captured.bytes) > maxSnapshotBytes) throw new Error('Assistant snapshot exceeds 1 MiB')
-      snapshot.set(path, { text: captured.text, revision: captured.revision })
-      versions.set(path, captured.stat)
+      try {
+        const captured = await currentFile(path)
+        if ((bytes += captured.bytes) > maxSnapshotBytes) throw new Error('Assistant snapshot exceeds 1 MiB')
+        snapshot[path] = { text: captured.text, revision: captured.revision }
+        versions.set(path, captured.stat)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        await checkDirectory(dirname(join(root, path)))
+        snapshot[path] = null
+        versions.set(path, null)
+      }
     }
-    // A writer can commit while the other inputs are being read. Reject a mixed
-    // snapshot; after capture the child reads only the retained strings.
+    // Reject mixed snapshots, including files created between the two passes.
     for (const [path, before] of versions) {
       const absolute = join(root, path)
       await checkDirectory(dirname(absolute))
-      if (!sameVersion(before, await lstat(absolute, { bigint: true }))) {
+      const after = await lstat(absolute, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (before ? !after || !sameVersion(before, after) : after !== null) {
         throw new Error('Workspace changed while capturing assistant inputs')
       }
     }
     signal.throwIfAborted()
-    return snapshot.size ? [readTool(async path => {
-      const file = snapshot.get(path)
+    return snapshot
+  }
+  const childTools: WorkspaceBinding['childTools'] = async (files, owner) => {
+    const snapshot = await captureFiles(files, owner)
+    if (Object.values(snapshot).some(value => value === null)) throw new Error('Assistant input file is missing')
+    return files.length ? [readTool(async path => {
+      const file = snapshot[path]
       if (!file) throw new Error('File outside the assistant snapshot')
       return file
     })] : []
   }
 
+  const tools = [list, readTool(currentFile)]
+  if (options.writable) tools.push(edit)
+  if (options.extendedTools) {
+    tools.push(searchTool(currentFile))
+    if (options.writable) tools.push(patchTool(currentFile, edit))
+  }
   return {
-    tools: options.writable === true ? [list, readTool(currentFile), edit] : [list, readTool(currentFile)],
-    childTools,
-    scopeKey: digest(JSON.stringify(['local-workspace/v1', root, String(identity.dev), String(identity.ino), options.writable === true]))
+    tools,
+    childTools, captureFiles,
+    scopeKey: digest(JSON.stringify(['local-workspace/v1', root, String(identity.dev), String(identity.ino), options.writable === true, ...(options.extendedTools ? ['extended-tools'] : [])]))
   }
 }

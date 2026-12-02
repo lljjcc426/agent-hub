@@ -171,7 +171,7 @@ export class WorkerTools {
      catch(error){check();return result({path:args.path,error:error instanceof Error?error.message:String(error)},false)}
      check()
      const editOwner={...owner,cwd:root,network:false}
-     let job=await this.host.work.shell(editOwner,command,id,5000)
+     let job=await this.host.work.shell(editOwner,command,id,5000,undefined,'direct_edit')
      while(job.state==='starting'||job.state==='running'){
       check()
       job=await this.host.work.wait(editOwner,job.id,1000)

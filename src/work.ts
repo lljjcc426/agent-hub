@@ -20,9 +20,10 @@ export class WorkItemUnavailable extends Error {constructor(){super('Work item i
 
 export const isDirectWork=(ticketId:string)=>ticketId.startsWith('direct:')
 export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean;reviewBasis?:{attemptId:string;inputDigest:string}}
+type ShellTool = 'superagent_shell' | 'direct_edit'
 export interface WorkItem extends WorkOwner {
  id:string;kind:'shell'|'agent';state:'starting'|'running'|'completed'|'failed'|'cancelled'|'interrupted';
- modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
+ shellTool?:ShellTool;modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
  createdAt:number;endedAt?:number;pid?:number;command?:string;prompt?:string;threadId?:string;
  notify:'auto'|'held'|'sent'|'collected'|'dropped';deadline?:number;result?:unknown;exitCode?:number|null;error?:string
 }
@@ -136,20 +137,47 @@ export class WorkManager {
  private key(owner:WorkOwner,requestId:string){return owner.ticketId+':'+owner.assignmentId+':'+(owner.agentId??'root')+':'+requestId}
  /** Approved shell work uses the host permission receipt ID as its execution request key. */
  matchesRequest(item:WorkItem,requestId:string){return this.store.get<string>('work-request',this.key(item,requestId))===item.id}
- private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string}){
+ /** User-facing shell history. Old jobs lack shellTool, but their exact owner/request link was
+  * committed with the job. Permission-backed edits and commands can share the same shell process type. */
+ shellCommands(ticketId:string){
+  const jobs=this.list(ticketId).filter(job=>job.kind==='shell')
+  const legacy=new Map(jobs.filter(job=>!job.shellTool).map(job=>[job.id,job]))
+  if(!legacy.size)return jobs.filter(job=>job.shellTool==='superagent_shell')
+  const commands=new Set<string>()
+  const requests=this.store.db.prepare("SELECT id,body FROM records WHERE kind='work-request' AND id>=? AND id<?")
+  const action=this.store.db.prepare("SELECT json_extract(body,'$.tool') AS tool FROM records WHERE kind='chat-permission' AND id=?")
+  for(const row of requests.iterate(ticketId+':',ticketId+';')){
+   const job=legacy.get(JSON.parse(String(row.body)))
+   if(!job)continue
+   const key=String(row.id),prefix=this.key(job,'')
+   if(!key.startsWith(prefix))continue
+   const requestId=key.slice(prefix.length),permission=action.get(requestId)
+   // A missing host receipt cannot establish a user command. Raw tool request IDs
+   // predate approval-backed shell jobs and remain valid for ordinary commands.
+   const isCommand=permission ? permission.tool==='superagent_shell' : !/^permission:[a-f0-9]{64}$/.test(requestId)
+   if(isCommand)commands.add(job.id)
+  }
+  return jobs.filter(job=>job.shellTool==='superagent_shell'||commands.has(job.id))
+ }
+ private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;shellTool?:ShellTool}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
-  if(previous){const item=this.own(owner,previous);if(item.kind!==kind||item.command!==body.command||item.prompt!==body.prompt)throw Error('Work request id reused with different content');return {item,fresh:false}}
+  if(previous){
+   const item=this.own(owner,previous)
+   if(item.kind!==kind||item.command!==body.command||item.prompt!==body.prompt||(item.shellTool&&item.shellTool!==body.shellTool))
+    throw Error('Work request id reused with different content')
+   return {item,fresh:false}
+  }
   return this.store.atomic(()=>{
    const item:WorkItem={...owner,...body,id:randomUUID(),kind,state:'starting',createdAt:Date.now(),notify:'auto'}
    this.put(item);this.store.put('work-request',key,item.id);return {item,fresh:true}
   })
  }
- async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[]){
+ async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='superagent_shell'){
   if(this.config.work.sandboxDriver==='disabled')throw Error('Managed shell is disabled; configure a sandbox driver before requesting commands')
   if(this.config.work.sandboxDriver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
   if(this.config.work.sandboxDriver==='bubblewrap'&&process.platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
-  const {item,fresh}=this.create(owner,'shell',requestId,{command})
+  const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool})
   if(fresh){
    const allRoots=[...new Set([...(owner.sandbox==='workspace-write'?[owner.cwd]:[]),...(writablePaths??[])].map(p=>resolve(p)))]
    const roots=allRoots.filter(p=>!allRoots.some(parent=>parent!==p&&p.startsWith(parent+sep)))
@@ -241,7 +269,7 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}

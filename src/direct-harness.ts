@@ -779,7 +779,7 @@ export class DirectHarness {
               callId, id => present(this.host.work.read(owner, id)))
           }
           return await this.effect(owner, name, input, facts, signal, async (id) => {
-            const item = await this.host.work.shell(shellOwner, command, id, 0)
+            const item = await this.host.work.shell(shellOwner, command, id, 0, undefined, 'direct_edit')
             const receipt = await this.collect(owner, item, signal)
             return response(receipt, receipt.state === 'completed' && receipt.exitCode === 0)
           })

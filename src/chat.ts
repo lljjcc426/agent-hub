@@ -1249,8 +1249,8 @@ export class ChatSessions {
           }catch{continue}
           const receipts=new Map(requests.filter(action=>action.jobId).map(action=>[action.jobId,action.id]))
           const unbound=requests.filter(action=>!action.jobId)
-          for(const job of h.work.list('direct:'+run.id)){
-            if(job.assignmentId!==run.id||job.agentId||job.kind!=='shell'||h.memory.cleanup.blocked('work',job.id,job))continue
+          for(const job of h.work.shellCommands('direct:'+run.id)){
+            if(job.assignmentId!==run.id||job.agentId||h.memory.cleanup.blocked('work',job.id,job))continue
             const receipt=receipts.get(job.id)
             if(receipt?h.work.matchesRequest(job,receipt):unbound.some(action=>h.work.matchesRequest(job,action.id)))jobs.push(job)
           }
@@ -1268,8 +1268,8 @@ export class ChatSessions {
             if(saved)h.memory.validate(saved.manifest)
           }catch{continue}
           const prior=h.store.get<{at:number}>('task-continuation',assignment.ticketId)
-          for(const job of h.work.list(assignment.ticketId)){
-            if(job.kind==='shell'&&(!prior||job.createdAt>prior.at)&&!h.memory.cleanup.blocked('work',job.id,job))jobs.push(job)
+          for(const job of h.work.shellCommands(assignment.ticketId)){
+            if((!prior||job.createdAt>prior.at)&&!h.memory.cleanup.blocked('work',job.id,job))jobs.push(job)
           }
         }
       }

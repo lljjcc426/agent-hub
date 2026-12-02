@@ -86,6 +86,7 @@ it('reads the previous task from a new private Chat Worker and Router through th
  // Shape of the already-persisted 4337 push receipt. No GitHub write is sent by this test.
  h.store.put('work',jobId,{id:jobId,ticketId:source,assignmentId:task.assignments.at(-1)!.id,kind:'shell',
   command:'run tests',createdAt:Date.now(),endedAt:Date.now(),state:'completed',exitCode:0})
+ h.store.put('work-request',[source,task.assignments.at(-1)!.id,'root','run-tests'].join(':'),jobId)
  writeFileSync(join(h.work.directory,jobId+'.output'),log)
  const workbench=h.chat.workbenchJobs(chat.id,owner,{page:0,offset:0})
  expect(workbench.jobs.map(job=>job.id)).toEqual([jobId])

@@ -6,6 +6,7 @@ import { expect, it } from 'vitest'
 import { configSchema } from '../src/config.ts'
 import { resourcePage } from '../src/execution-limits.ts'
 import { Runtime } from '../src/runtime.ts'
+import { preparePersonalSetup } from '../src/personal-setup.ts'
 import { serve } from '../src/server.ts'
 import type { WorkItem } from '../src/work.ts'
 
@@ -64,3 +65,73 @@ it('returns only retained shell commands for the authenticated Direct conversati
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
+  'shows user commands and hides managed edits in Team HTTP history, including jobs retained before shellTool', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'roppo-team-job-history-')))
+    const config = preparePersonalSetup(dir).config
+    config.execution.workers = [{ id: 'builder', backend: 'codex' }]
+    const command = 'node -e "process.stdout.write(\'normal output\')"'
+    let shellId = '', editId = '', problem: unknown, finished = false
+    const host = new Runtime(config, { model: { async run(request) {
+      const threadId = request.threadId ?? randomUUID(), turnId = randomUUID()
+      request.onThread?.(threadId)
+      if (request.role !== 'worker') return { threadId, turnId, text: '{"reply":""}' }
+      try {
+        const call = async (name: string, args: object) => {
+          const reply = await request.onTool!(name, args, randomUUID())
+          expect(reply.success, reply.contentItems[0]?.text).toBe(true)
+          return JSON.parse(reply.contentItems[0]!.text!)
+        }
+        editId = (await call('direct_edit', {
+          path: 'notes.txt', revision: 'new', oldText: '', newText: 'private edit payload',
+        })).id
+        shellId = (await call('superagent_shell', { command, requestId: randomUUID() })).id
+      } catch (error) { problem = error } finally { finished = true }
+      return { threadId, turnId, text: JSON.stringify({ state: 'waiting', summary: 'Done', reply: '', question: null, handbacks: [], appliedChatInputs: [] }) }
+    } } })
+    let server: Awaited<ReturnType<typeof serve>> | undefined
+    try {
+      server = await serve(host)
+      const owner = 'local-operator', chat = host.chat.create(owner, undefined, 'team')
+      host.chat.setApprovalMode(owner, 'full')
+      const { runId } = host.chat.send(chat.id, owner, { text: 'Edit my notes and run a command.', clientMessageId: randomUUID() })
+      const discussion = 'local:chat:' + chat.id, trigger = host.store.triggers.get(runId)!
+      const scoped = host.scopes.context(trigger, discussion)
+      await host.manager.call({ action: 'assign', id: 'builder', text: 'Edit notes and check the command.', revision: 0, requestId: 'assign' },
+        { trigger, discussion, scoped, manifest: scoped && host.memory.build(scoped, {}, 'codex').manifest })
+      await expect.poll(async () => { await host.tick(); return finished }, { timeout: 12000, interval: 15 }).toBe(true)
+      if (problem) throw problem
+      expect(readFileSync(join(config.sources[0]!.cwd, 'notes.txt'), 'utf8')).toBe('private edit payload')
+      const edit = host.store.get<WorkItem>('work', editId)!, shell = host.store.get<WorkItem>('work', shellId)!
+      expect(edit.shellTool).toBe('direct_edit')
+      expect(shell.shellTool).toBe('superagent_shell')
+      const url = server.url + '/api/chat/conversations/' + chat.id + '/workbench/jobs'
+      const headers = { authorization: 'Bearer ' + readFileSync(server.tokenPath, 'utf8').trim() }
+      const assertPage = async () => {
+        const response = await fetch(url, { headers })
+        expect(response.status).toBe(200)
+        const page = await response.json() as ReturnType<typeof host.chat.workbenchJobs>
+        expect(page.jobs.map(job => job.id)).toEqual([shellId])
+        expect(page.selected).toMatchObject({ id: shellId, command, output: 'normal output' })
+        expect((await fetch(url + '?jobId=' + editId, { headers })).status).toBe(404)
+      }
+      await assertPage()
+      // Recreate the retained pre-discriminator format, preserving the real durable request/permission links.
+      for (const { shellTool, ...legacy } of [edit, shell]) host.store.put('work', legacy.id, legacy)
+      await assertPage()
+      // Some legacy commands ran directly, using the caller's request key without an approval row.
+      const link = host.store.db.prepare("SELECT id FROM records WHERE kind='work-request' AND body=?").get(JSON.stringify(shellId))!
+      host.store.db.prepare("UPDATE records SET id=? WHERE kind='work-request' AND id=?").run(
+        [shell.ticketId, shell.assignmentId, 'root', randomUUID()].join(':'), String(link.id))
+      await assertPage()
+      const approval = host.permissions.forChat(chat.id).find(action => action.tool === 'direct_edit')!
+      host.store.db.prepare("DELETE FROM records WHERE kind='chat-permission' AND id=?").run(approval.id)
+      await assertPage()
+    } finally {
+      if (server) await server.shutdown()
+      else await host.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 20000
+)

@@ -1,0 +1,135 @@
+
+> agent-hub@0.10.0 build:chat
+> vite build --config web/chat/vite.config.ts
+
+vite v8.3.6 building client environment for production...
+transforming...
+✓ 3431 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/chat/KaTeX_Size3-Regular-CTq5MqoE.woff               4.42 kB
+dist/chat/KaTeX_Size4-Regular-Dl5lxZxV.woff2              4.92 kB
+dist/chat/KaTeX_Size2-Regular-Dy4dx90m.woff2              5.20 kB
+dist/chat/KaTeX_Size1-Regular-mCD8mA8B.woff2              5.46 kB
+dist/chat/KaTeX_Size4-Regular-BF-4gkZK.woff               5.98 kB
+dist/chat/KaTeX_Size2-Regular-oD1tc_U0.woff               6.18 kB
+dist/chat/KaTeX_Size1-Regular-C195tn64.woff               6.49 kB
+dist/chat/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2        6.90 kB
+dist/chat/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2           6.91 kB
+dist/chat/worker-sage-B1FdvT5J.webp                       6.92 kB
+dist/chat/worker-stone-BzCmBFih.webp                      7.07 kB
+dist/chat/router-CdEQ2LcK.webp                            7.25 kB
+dist/chat/linear-BihyrT6v.svg                             7.57 kB │ gzip:   2.06 kB
+dist/chat/KaTeX_Size3-Regular-DgpXs0kz.ttf                7.58 kB
+dist/chat/KaTeX_Caligraphic-Regular-CTRA-rTL.woff         7.65 kB
+dist/chat/KaTeX_Caligraphic-Bold-BEiXGLvX.woff            7.71 kB
+dist/chat/KaTeX_Script-Regular-D3wIWfF6.woff2             9.64 kB
+dist/chat/feishu-C4OMrjCW.ico                             9.66 kB
+dist/chat/worker-clay-C3cY4ina.webp                       9.97 kB
+dist/chat/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2         10.34 kB
+dist/chat/KaTeX_Size4-Regular-DWFBv043.ttf               10.36 kB
+dist/chat/KaTeX_Script-Regular-D5yQViql.woff             10.58 kB
+dist/chat/worker-blue-DmwDpwtY.webp                      10.87 kB
+dist/chat/KaTeX_Fraktur-Regular-CTYiF6lA.woff2           11.31 kB
+dist/chat/KaTeX_Fraktur-Bold-CL6g_b3V.woff2              11.34 kB
+dist/chat/KaTeX_Size2-Regular-B7gKUWhC.ttf               11.50 kB
+dist/chat/KaTeX_SansSerif-Italic-C3H0VqGB.woff2          12.02 kB
+dist/chat/KaTeX_SansSerif-Bold-D1sUS0GD.woff2            12.21 kB
+dist/chat/KaTeX_Size1-Regular-Dbsnue_I.ttf               12.22 kB
+dist/chat/KaTeX_SansSerif-Regular-CS6fqUqJ.woff          12.31 kB
+dist/chat/KaTeX_Caligraphic-Regular-wX97UBjC.ttf         12.34 kB
+dist/chat/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf            12.36 kB
+dist/chat/KaTeX_Fraktur-Regular-Dxdc4cR9.woff            13.20 kB
+dist/chat/KaTeX_Fraktur-Bold-BsDP51OF.woff               13.29 kB
+dist/chat/KaTeX_Typewriter-Regular-CO6r4hn1.woff2        13.56 kB
+dist/chat/dingtalk-D1UEQAoU.png                          13.93 kB
+dist/chat/KaTeX_SansSerif-Italic-DN2j7dab.woff           14.11 kB
+dist/chat/KaTeX_SansSerif-Bold-DbIhKOiC.woff             14.40 kB
+dist/chat/wecom-d52lYE_7.ico                             15.08 kB
+dist/chat/index.html                                     15.37 kB │ gzip:   5.03 kB
+dist/chat/KaTeX_Typewriter-Regular-C0xS9mPB.woff         16.02 kB
+dist/chat/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2           16.40 kB
+dist/chat/KaTeX_Math-Italic-t53AETM-.woff2               16.44 kB
+dist/chat/KaTeX_Script-Regular-C5JkGWo-.ttf              16.64 kB
+dist/chat/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2           16.78 kB
+dist/chat/KaTeX_Main-Italic-NWA7e6Wa.woff2               16.98 kB
+dist/chat/roppo-body-CGAs-79B.webp                       17.75 kB
+dist/chat/KaTeX_Math-BoldItalic-iY-2wyZ7.woff            18.66 kB
+dist/chat/KaTeX_Math-Italic-DA0__PXp.woff                18.74 kB
+dist/chat/KaTeX_Main-BoldItalic-SpSLRI95.woff            19.41 kB
+dist/chat/KaTeX_SansSerif-Regular-BNo7hRIc.ttf           19.43 kB
+dist/chat/KaTeX_Fraktur-Regular-CB_wures.ttf             19.57 kB
+dist/chat/KaTeX_Fraktur-Bold-BdnERNNW.ttf                19.58 kB
+dist/chat/KaTeX_Main-Italic-BMLOBm91.woff                19.67 kB
+dist/chat/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf            22.36 kB
+dist/chat/KaTeX_SansSerif-Bold-CFMepnvq.ttf              24.50 kB
+dist/chat/KaTeX_Main-Bold-Cx986IdX.woff2                 25.32 kB
+dist/chat/KaTeX_Main-Regular-B22Nviop.woff2              26.27 kB
+dist/chat/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf          27.55 kB
+dist/chat/KaTeX_AMS-Regular-BQhdFMY1.woff2               28.07 kB
+dist/chat/KaTeX_Main-Bold-Jm3AIy58.woff                  29.91 kB
+dist/chat/KaTeX_Main-Regular-Dr94JaBh.woff               30.77 kB
+dist/chat/KaTeX_Math-BoldItalic-B3XSjfu4.ttf             31.19 kB
+dist/chat/KaTeX_Math-Italic-flOr_0UB.ttf                 31.30 kB
+dist/chat/notion-BcmA6aa5.ico                            32.03 kB
+dist/chat/KaTeX_Main-BoldItalic-DzxPMmG6.ttf             32.96 kB
+dist/chat/KaTeX_AMS-Regular-DMm9YOAa.woff                33.51 kB
+dist/chat/KaTeX_Main-Italic-3WenGoN9.ttf                 33.58 kB
+dist/chat/KaTeX_Main-Bold-waoOVXN0.ttf                   51.33 kB
+dist/chat/KaTeX_Main-Regular-ypZvNtVU.ttf                53.58 kB
+dist/chat/KaTeX_AMS-Regular-DRggAlZN.ttf                 63.63 kB
+dist/chat/roppo-mark-BYU2AzxO.png                       514.66 kB
+dist/chat/app-brand-DRn0eoSj.css                          0.32 kB │ gzip:   0.17 kB
+dist/chat/work-register-DJp0fvLG.css                      1.89 kB │ gzip:   0.64 kB
+dist/chat/connectors-C4alUGB6.css                         3.61 kB │ gzip:   1.08 kB
+dist/chat/runtime-configuration-G76nRQMi.css              4.10 kB │ gzip:   1.19 kB
+dist/chat/team-configuration-2hi74AXk.css                 4.26 kB │ gzip:   1.27 kB
+dist/chat/worker-templates-B75mBGlX.css                   4.67 kB │ gzip:   1.40 kB
+dist/chat/chat-personalization-Bf0Bsd3o.css               7.81 kB │ gzip:   2.29 kB
+dist/chat/work-pages-_sC3xeTz.css                         7.89 kB │ gzip:   2.03 kB
+dist/chat/automations-Btcc9LyI.css                        8.93 kB │ gzip:   2.08 kB
+dist/chat/usage-statistics-SP75Fn1N.css                  11.08 kB │ gzip:   2.79 kB
+dist/chat/appearance-settings-g5ueqCBS.css               14.18 kB │ gzip:   3.19 kB
+dist/chat/plugin-marketplace-PuDGdXz8.css                15.85 kB │ gzip:   3.66 kB
+dist/chat/FlowsWorkspace-DDOR82S5.css                    16.67 kB │ gzip:   3.00 kB
+dist/chat/run-visualizations-iIOGIgDz.css                25.16 kB │ gzip:   6.05 kB
+dist/chat/katex-DDHRMgKq.css                             30.09 kB │ gzip:   7.98 kB
+dist/chat/index-X7PZfbGm.css                            344.81 kB │ gzip:  62.99 kB
+dist/chat/check-CcsJZSH6.js                               0.16 kB │ gzip:   0.16 kB
+dist/chat/wrench-C0xp959Z.js                              0.34 kB │ gzip:   0.26 kB
+dist/chat/file-markdown-r7NZmEpZ.js                       0.55 kB │ gzip:   0.37 kB
+dist/chat/workspace-read-Cwj8qFj2.js                      0.58 kB │ gzip:   0.37 kB
+dist/chat/work-items-Cmf3ghlV.js                          0.70 kB │ gzip:   0.47 kB
+dist/chat/commit-trail-panel-DmIIFIkf.js                  3.04 kB │ gzip:   1.54 kB
+dist/chat/createLucideIcon-BuYdGt4m.js                    3.08 kB │ gzip:   1.48 kB
+dist/chat/app-brand-BH-5CuOG.js                           5.96 kB │ gzip:   2.37 kB
+dist/chat/team-configuration-NrYkNsOb.js                  7.82 kB │ gzip:   3.18 kB
+dist/chat/markdown-BIMv-_kb.js                            8.05 kB │ gzip:   2.99 kB
+dist/chat/jsx-runtime-DrhFgKA6.js                         8.96 kB │ gzip:   3.40 kB
+dist/chat/task-progress-rJl3CU7w.js                       9.58 kB │ gzip:   3.99 kB
+dist/chat/work-inbox-D43FoI9u.js                         10.34 kB │ gzip:   3.94 kB
+dist/chat/usage-statistics-B9WtKFlF.js                   12.58 kB │ gzip:   4.67 kB
+dist/chat/chat-personalization-BV22FnkY.js               13.21 kB │ gzip:   5.69 kB
+dist/chat/run-visualizations-CbCWrhSF.js                 16.03 kB │ gzip:   5.93 kB
+dist/chat/runtime-configuration-DFcdDwov.js              17.24 kB │ gzip:   6.05 kB
+dist/chat/method-library-DQEqu1u7.js                     17.82 kB │ gzip:   6.49 kB
+dist/chat/task-detail-BF5zdLgp.js                        20.06 kB │ gzip:   7.73 kB
+dist/chat/worker-templates-D7WdWkEV.js                   26.33 kB │ gzip:   8.72 kB
+dist/chat/automations-LXe6387j.js                        27.99 kB │ gzip:   9.27 kB
+dist/chat/appearance-settings-C8iBq4PE.js                31.84 kB │ gzip:   9.44 kB
+dist/chat/plugin-marketplace-DRsR4js9.js                 39.77 kB │ gzip:  13.43 kB
+dist/chat/connectors-C6958jTf.js                         46.23 kB │ gzip:  15.87 kB
+dist/chat/schemas-BpDmjEAD.js                            86.72 kB │ gzip:  24.70 kB
+dist/chat/FlowsWorkspace-eg0tVtnV.js                    250.04 kB │ gzip:  82.18 kB
+dist/chat/katex.min-DFycqKBE.js                         439.26 kB │ gzip: 131.79 kB
+dist/chat/_virtual_configuration-content-DBdtecRt.js    752.64 kB │ gzip: 260.04 kB
+dist/chat/index-CLAssGVX.js                           1,043.66 kB │ gzip: 321.80 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 900 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0mweb/chat/configuration.tsx is dynamically imported by web/chat/workspace-context.tsx but also statically imported by web/chat/main.tsx, dynamic import will not move module into another chunk.
+
+✓ built in 400ms

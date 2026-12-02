@@ -1,0 +1,147 @@
+{
+  "revision": "12aacbff2c9b8ae187809d3fb96ade941bea056c",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 512,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 180000
+  },
+  "driver": "seatbelt",
+  "node": "v24.15.0",
+  "question": "Use two assistants, one per file. In alpha.conf change workers=2 to workers=3. In beta.conf change retries=4 to retries=5. Delegate both with permission to propose edits using file_patch. When they finish, review each proposal by ID with read_artifact. If its change matches the request, apply it with apply_artifact using that ID. Report the outcome for both files.",
+  "fixtures": [
+    {
+      "path": "alpha.conf",
+      "before": "workers=2\n",
+      "after": "workers=3\n"
+    },
+    {
+      "path": "beta.conf",
+      "before": "retries=4\n",
+      "after": "retries=5\n"
+    }
+  ],
+  "jobState": "done",
+  "elapsedMs": 203602,
+  "assistants": [],
+  "coordinator": [
+    {
+      "step": 1,
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "alpha.conf",
+            "glob": "alpha.conf",
+            "offset": 0,
+            "limit": 60
+          },
+          "success": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "beta.conf",
+            "glob": "beta.conf",
+            "offset": 0,
+            "limit": 60
+          },
+          "success": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "text": "The files `alpha.conf` and `beta.conf` are not available in the specified workspace. Please ensure that these files are present in the directory `<fixture>/project` and try again. If they are not there, please provide the correct file paths.",
+      "calls": []
+    }
+  ],
+  "approvals": [],
+  "finalFiles": {
+    "alpha.conf": "workers=2\n",
+    "beta.conf": "retries=4\n"
+  },
+  "answer": "The files `alpha.conf` and `beta.conf` are not available in the specified workspace. Please ensure that these files are present in the directory `<fixture>/project` and try again. If they are not there, please provide the correct file paths.",
+  "usage": [
+    {
+      "role": "direct",
+      "assistantId": null,
+      "state": "completed",
+      "attempts": {
+        "0": "completed"
+      },
+      "steps": [
+        {
+          "id": "628c6940-3db1-42b2-80ae-285b8e1cadf4:0",
+          "inputTokens": 3710,
+          "cachedInputTokens": 0,
+          "outputTokens": 88,
+          "totalTokens": 3798
+        },
+        {
+          "id": "628c6940-3db1-42b2-80ae-285b8e1cadf4:1",
+          "inputTokens": 3819,
+          "cachedInputTokens": 3706,
+          "outputTokens": 88,
+          "totalTokens": 3907
+        },
+        {
+          "id": "628c6940-3db1-42b2-80ae-285b8e1cadf4:2",
+          "inputTokens": 3928,
+          "cachedInputTokens": 3815,
+          "outputTokens": 91,
+          "totalTokens": 4019
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "requests": 3,
+    "input": 11457,
+    "cachedInput": 7521,
+    "output": 267,
+    "total": 11724
+  },
+  "grade": {
+    "files": [
+      {
+        "path": "alpha.conf",
+        "staged": false,
+        "reviewed": false,
+        "appliedAfterReview": false,
+        "privateUntilApproval": false,
+        "finalBytesMatch": false
+      },
+      {
+        "path": "beta.conf",
+        "staged": false,
+        "reviewed": false,
+        "appliedAfterReview": false,
+        "privateUntilApproval": false,
+        "finalBytesMatch": false
+      }
+    ],
+    "independent": false,
+    "metered": false,
+    "passed": false
+  }
+}

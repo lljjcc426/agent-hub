@@ -119,10 +119,24 @@ function atPath(schema:Schema|undefined, path:string[], optional:boolean):Schema
   }
   return schema
 }
-export function validateGraphSemantics(doc:FlowDocument){
+export function validateGraphSemantics(doc:FlowDocument,inspectNodeId?:string){
   const diagnostics:FlowCompileDiagnostic[]=[],nodeIds=new Set<string>()
+  const availableRefs:string[]=[]
   type State=Map<string,Schema>
   function visit(b:FlowBlock,state:State,loop:boolean){
+    if(b.id===inspectNodeId){
+      const add=(prefix:string,schema:Schema)=>{
+        availableRefs.push(prefix)
+        for(const key of Array.isArray(schema.required)?schema.required:[]){
+          if(typeof key!=='string')continue
+          const child=atPath(schema,[key],false)
+          if(child)add(prefix+'.'+key,child)
+        }
+      }
+      add('$.inputs',doc.inputs)
+      for(const [id,schema] of state)add('$.steps.'+id+'.outputs',schema)
+      if(loop)availableRefs.push('$.loop.item','$.loop.index')
+    }
     const error=(code:string,message:string,field?:string)=>diagnostics.push({nodeId:b.id,code,message,field})
     if(nodeIds.has(b.id))error('duplicate_id','Duplicate step identifier')
     nodeIds.add(b.id)
@@ -176,5 +190,5 @@ export function validateGraphSemantics(doc:FlowDocument){
     }else if(b.type==='sequence')b.steps.forEach(child=>visit(child,state,loop))
   }
   visit(doc.execution.root,new Map(),false)
-  return {diagnostics,nodeIds:[...nodeIds]}
+  return {diagnostics,nodeIds:[...nodeIds],availableRefs}
 }

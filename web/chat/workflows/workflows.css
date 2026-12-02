@@ -1,0 +1,15 @@
+.flows-workspace{padding:20px;display:grid;gap:12px;color:inherit;min-width:0}
+.flows-workspace header,.flow-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.flows-workspace h1{font-size:22px;margin:0}
+.flows-workspace textarea{display:block;width:100%;min-height:6rem;font:12px/1.5 monospace;box-sizing:border-box}
+.flows-workspace button{padding:5px 8px;cursor:pointer}
+.flows-workspace svg:not(.react-flow__edges){vertical-align:middle}
+.flows-workspace button>svg{width:16px;height:16px}
+.flow-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,28%);border:1px solid #8885}
+.flow-body aside{padding:12px;min-width:0;border-inline-start:1px solid #8885}
+.flow-canvas{height:60vh;min-height:340px}
+.flow-step{width:150px;padding:8px;border:1px solid #888;border-radius:4px;background:Canvas;color:CanvasText}
+.flow-step small{display:block}.flow-step.invalid,.flow-step[data-state=failed]{border:2px dashed #ac2929}
+.flow-step[data-state=passed]{border-color:#32804a}.flow-step[data-state=waiting_approval]{border-color:#aa7518}
+.flows-workspace pre{overflow:auto;max-height:32vh}.flows-workspace [role=alert]{color:#b93636}
+@media(max-width:700px){.flow-body{grid-template-columns:1fr}.flow-body aside{border:0}.flow-canvas{height:45vh}}

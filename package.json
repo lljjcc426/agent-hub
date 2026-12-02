@@ -25,10 +25,12 @@
   "dependencies": {
     "@assistant-ui/react": "0.15.32",
     "@assistant-ui/react-markdown": "0.14.24",
+    "@dagrejs/dagre": "^3.1.4",
     "@ffmpeg-installer/ffmpeg": "1.1.0",
     "@larksuiteoapi/node-sdk": "1.76.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@wecom/aibot-node-sdk": "1.0.7",
+    "@xyflow/react": "^12.12.1",
     "adm-zip": "0.6.1",
     "agent-browser": "0.27.0",
     "ajv": "8.20.0",

@@ -3,6 +3,19 @@ import {Ajv2020} from 'ajv/dist/2020.js'
 import {getQuickJS} from 'quickjs-emscripten'
 import type {FlowBlock,FlowDocument} from './flow-contract.ts'
 import {childLists,validateGraphSemantics} from './flow-graph-shared.ts'
+export async function checkFlowSource(source:string){
+  const vm=(await getQuickJS()).newContext()
+  try{
+    const result=vm.evalCode('(async (inputs, tools) => {\n'+source+'\n})','flow.js',{compileOnly:true})
+    if(result.error){
+      const error=vm.dump(result.error)
+      result.error.dispose()
+      const match=/flow\.js:(\d+)/.exec(String(error.stack))
+      return {message:String(error.message),line:Math.max(1,Math.min(source.split('\n').length,Number(match?.[1]??2)-1))}
+    }
+    result.value.dispose()
+  }finally{vm.dispose()}
+}
 
 export async function compileFlowDocument(doc:FlowDocument){
   const {diagnostics,nodeIds}=validateGraphSemantics(doc)
@@ -20,17 +33,8 @@ export async function compileFlowDocument(doc:FlowDocument){
     if('outputSchema' in b)validate(b.outputSchema,'outputSchema',b.id)
     if(b.type==='code'){
       if(b.inputSchema)validate(b.inputSchema,'inputSchema',b.id)
-      const vm=(await getQuickJS()).newContext()
-      try{
-        const result=vm.evalCode('(async (inputs, tools) => {\n'+b.source+'\n})','flow.js',{compileOnly:true})
-        if(result.error){
-          const error=vm.dump(result.error)
-          result.error.dispose()
-          const match=/flow\.js:(\d+)/.exec(String(error.stack))
-          diagnostics.push({code:'invalid_script',nodeId:b.id,field:'source',message:String(error.message),
-            line:Math.max(1,Math.min(b.source.split('\n').length,Number(match?.[1]??2)-1))})
-        }else result.value.dispose()
-      }finally{vm.dispose()}
+      const error=await checkFlowSource(b.source)
+      if(error)diagnostics.push({code:'invalid_script',nodeId:b.id,field:'source',...error})
     }
     for(const list of childLists(b))for(const child of list)await visit(child)
   }

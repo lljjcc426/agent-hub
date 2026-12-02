@@ -63,6 +63,7 @@ function sections(L: L, views: { id: string; label: string }[], query: string) {
       rows: [
         row('team', L('Agent team', 'Agent 团队'), Users, h => h === 'team' || h.startsWith('team/') || h.startsWith('execution/configuration')),
         row('worker-templates', L('Worker templates','Worker 模板'), UserRoundCog),
+        row('workflows', L('Workflows','工作流'), Boxes, h=>h==='workflows'||h.startsWith('workflows/')),
         row('models', L('Model connections', '模型连接'), Boxes),
         row('prompts', L('Behavior rules', '行为规则'), FileSliders),
         row('advanced/configuration', L('Run settings', '运行配置'), Gauge, undefined,

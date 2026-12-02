@@ -1,7 +1,7 @@
 import {z} from 'zod'
 import type {Runtime} from './runtime.ts'
-import {readFlowDocument,sealFlowDocument,computeFlowExecutionDigest} from './flow-contract.ts'
-import {compileFlowDocument} from './flow-compiler.ts'
+import {readFlowDocument,sealFlowDocument,computeFlowExecutionDigest,parseNodeEdit} from './flow-contract.ts'
+import {compileFlowDocument,checkFlowSource} from './flow-compiler.ts'
 import {runtimeFlowPortability} from './flow-portability.ts'
 import {distillWorkflowFromTrial} from './flow-distiller.ts'
 import {runShadowReplay} from './flow-replay.ts'
@@ -33,6 +33,11 @@ export async function flowHttp(runtime:Runtime,method:string,path:string,body:un
     if(parts.length===2&&parts[1]==='export')return portable.exportFlow(parts[0]!)
   }
   if(method!=='POST')throw Error('Unknown flow route')
+  if(parts.join('/')==='validate/source')return {error:await checkFlowSource(z.strictObject({source:z.string().max(32768)}).parse(body).source)}
+  if(parts.join('/')==='validate/node'){
+    const edit=z.strictObject({nodeId:id,nodeType:id,value:z.unknown()}).parse(body)
+    return parseNodeEdit(edit.nodeId,edit.nodeType,edit.value)
+  }
   if(parts.join('/')==='import/preview')return portable.previewImport(z.strictObject({raw:id}).parse(body).raw)
   if(parts.join('/')==='import'){const p=z.strictObject({raw:id,requestId:id}).parse(body);return portable.importFlow(p.raw,p.requestId)}
   if(parts.join('/')==='save'){

@@ -42,6 +42,11 @@ const block: z.ZodType<FlowBlock> = z.lazy(() => z.discriminatedUnion('type', [
   z.strictObject({id, type: z.literal('tryCatch'), try: block, catch: block, finally: block.optional()}),
 ]))
 const description = z.string().optional()
+export function parseNodeEdit(nodeId:string,nodeType:string,value:unknown):FlowBlock {
+  const parsed=block.parse(value)
+  if(parsed.id!==nodeId || parsed.type!==nodeType)throw Error('Node ID and type must stay stable')
+  return parsed
+}
 const requirements = z.strictObject({
   modelSlots: byId(z.strictObject({tier: z.enum(['reasoning','fast','coding','general']), capabilities: z.array(z.enum(['jsonSchema','vision'])), description})),
   toolSlots: byId(z.strictObject({kind: z.enum(['host_tool','mcp','connector','sandbox_shell','browser']), tools: z.array(text).min(1),

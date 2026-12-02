@@ -166,3 +166,22 @@ test('oversized batches retain ordered IDs, complete previews and short recovery
   assert.deepEqual(reader.read(reader.parse({id:deferred.id,view:'change'}), inspect), inspect(deferred.id))
   assert.throws(() => reader.read(reader.parse({ids}), () => { throw Error('storage failure') }), /storage failure/)
 })
+
+test('batch file pages keep complete Unicode text within the byte budget', async () => {
+  const { createArtifactReader } = await import('../dist/index.js')
+  const reader = createArtifactReader(/^[a-f0-9]{64}$/, '')
+  const ids = Array.from({ length: 8 }, (_, i) => String(i).repeat(64))
+  const text = '🌱'.repeat(2048)
+  const read = id => ({ id, path: id[0] + '.txt', text, offset: 0, nextOffset: 2048 })
+  const page = { view: 'file', limit: 2048 }
+  const result = reader.read(reader.parse({ ids, ...page }), read)
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 32 * 1024)
+  assert.deepEqual(result.items.map(row => row.id), ids)
+  assert.ok(result.items.some(row => row.error) && result.items.some(row => !row.error))
+  for (const row of result.items) {
+    if (row.error) {
+      assert.equal(row.error, 'read_separately')
+      assert.deepEqual(reader.read(reader.parse({ id: row.id, ...page }), read), read(row.id))
+    } else assert.deepEqual(row, read(row.id))
+  }
+})

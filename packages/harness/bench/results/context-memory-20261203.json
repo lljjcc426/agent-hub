@@ -1,0 +1,849 @@
+{
+  "model": "Qwen3-8B-Q4_K_M",
+  "seed": 42,
+  "server_temperature": 0,
+  "physical_slots": 2,
+  "tokens_per_slot": 16384,
+  "core_base": "342cf7f",
+  "locomo": {
+    "recent": {
+      "metrics": {
+        "all": {
+          "n": 196,
+          "score": 0.2347789266790235
+        },
+        "answerable": {
+          "n": 156,
+          "score": 0.05138890787877312
+        },
+        "1": {
+          "n": 40,
+          "score": 0.09865499084249084
+        },
+        "2": {
+          "n": 40,
+          "score": 0.04083333333333333
+        },
+        "3": {
+          "n": 36,
+          "score": 0.06547601839043445
+        },
+        "4": {
+          "n": 40,
+          "score": 0.002
+        },
+        "5": {
+          "n": 40,
+          "score": 0.95
+        }
+      },
+      "errors": 0,
+      "input_tokens": 339719,
+      "output_tokens": 1053,
+      "gold_evidence_recall": 0.04315736518141946,
+      "retrieval_n": 1536
+    },
+    "ranked": {
+      "metrics": {
+        "all": {
+          "n": 196,
+          "score": 0.4090561316213638
+        },
+        "answerable": {
+          "n": 156,
+          "score": 0.2895833448576109
+        },
+        "1": {
+          "n": 40,
+          "score": 0.2426372324570854
+        },
+        "2": {
+          "n": 40,
+          "score": 0.30659774622235925
+        },
+        "3": {
+          "n": 36,
+          "score": 0.07833516569646747
+        },
+        "4": {
+          "n": 40,
+          "score": 0.5096384171384172
+        },
+        "5": {
+          "n": 40,
+          "score": 0.875
+        }
+      },
+      "errors": 0,
+      "input_tokens": 224640,
+      "output_tokens": 1757,
+      "gold_evidence_recall": 0.6481637019299679,
+      "retrieval_n": 1536
+    }
+  },
+  "longmemeval_s": [
+    {
+      "group": "all",
+      "n": 470,
+      "ranked": {
+        "recall5": 0.8999290780141844,
+        "allEvidence5": 0.8297872340425532
+      },
+      "recent": {
+        "recall5": 0.1373758865248227,
+        "allEvidence5": 0.0574468085106383
+      }
+    },
+    {
+      "group": "single-session-user",
+      "n": 64,
+      "ranked": {
+        "recall5": 1,
+        "allEvidence5": 1
+      },
+      "recent": {
+        "recall5": 0.140625,
+        "allEvidence5": 0.140625
+      }
+    },
+    {
+      "group": "multi-session",
+      "n": 121,
+      "ranked": {
+        "recall5": 0.8309917355371901,
+        "allEvidence5": 0.6611570247933884
+      },
+      "recent": {
+        "recall5": 0.1275482093663912,
+        "allEvidence5": 0.008264462809917356
+      }
+    },
+    {
+      "group": "single-session-preference",
+      "n": 30,
+      "ranked": {
+        "recall5": 0.7,
+        "allEvidence5": 0.7
+      },
+      "recent": {
+        "recall5": 0.13333333333333333,
+        "allEvidence5": 0.13333333333333333
+      }
+    },
+    {
+      "group": "temporal-reasoning",
+      "n": 127,
+      "ranked": {
+        "recall5": 0.8733595800524934,
+        "allEvidence5": 0.7874015748031497
+      },
+      "recent": {
+        "recall5": 0.09553805774278215,
+        "allEvidence5": 0.031496062992125984
+      }
+    },
+    {
+      "group": "knowledge-update",
+      "n": 72,
+      "ranked": {
+        "recall5": 0.9791666666666666,
+        "allEvidence5": 0.9583333333333334
+      },
+      "recent": {
+        "recall5": 0.2222222222222222,
+        "allEvidence5": 0.013888888888888888
+      }
+    },
+    {
+      "group": "single-session-assistant",
+      "n": 56,
+      "ranked": {
+        "recall5": 1,
+        "allEvidence5": 1
+      },
+      "recent": {
+        "recall5": 0.14285714285714285,
+        "allEvidence5": 0.14285714285714285
+      }
+    }
+  ],
+  "native_days": [
+    {
+      "agent": "roppo",
+      "day": "enterprise",
+      "source": "frozen-clients",
+      "correct_fields": 3,
+      "fields": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "answer": "owner | pager | limit | waiver\nInez | OPS-482 | 45 percent | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 6,
+      "requests": 8,
+      "usage_coverage": 8,
+      "input": 12301,
+      "output": 97,
+      "final_input": 1774,
+      "wall_s": 21.14,
+      "strict": false
+    },
+    {
+      "agent": "roppo",
+      "day": "personal",
+      "source": "frozen-clients",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "- train: M47\n- carriage: 8\n- locker: PL-903\n- hotel: UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 8,
+      "requests": 10,
+      "usage_coverage": 10,
+      "input": 13499,
+      "output": 139,
+      "final_input": 1216,
+      "wall_s": 25.1,
+      "strict": false
+    },
+    {
+      "agent": "roppo-full",
+      "day": "enterprise",
+      "source": "release-clients",
+      "correct_fields": 3,
+      "fields": [
+        false,
+        true,
+        true,
+        true
+      ],
+      "answer": "owner | OPS-482 | 12 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 6,
+      "usage_coverage": 6,
+      "input": 18779,
+      "output": 24,
+      "final_input": 4884,
+      "wall_s": 32.03,
+      "strict": false
+    },
+    {
+      "agent": "roppo-full",
+      "day": "personal",
+      "source": "release-clients",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "M47 | 8 | PL-903 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 6,
+      "usage_coverage": 6,
+      "input": 18804,
+      "output": 25,
+      "final_input": 4892,
+      "wall_s": 14.19,
+      "strict": true
+    },
+    {
+      "agent": "codex",
+      "day": "enterprise",
+      "source": "final-clients",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "inez | OPS-482 | 12 percent | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 6,
+      "usage_coverage": 6,
+      "input": 55830,
+      "output": 25,
+      "final_input": 11092,
+      "wall_s": 26.54,
+      "strict": true
+    },
+    {
+      "agent": "codex",
+      "day": "personal",
+      "source": "final-clients",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "M47 | 8 | PL-903 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 6,
+      "usage_coverage": 6,
+      "input": 55861,
+      "output": 25,
+      "final_input": 11101,
+      "wall_s": 39.66,
+      "strict": true
+    },
+    {
+      "agent": "opencode",
+      "day": "enterprise",
+      "source": "final-clients",
+      "correct_fields": 0,
+      "fields": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "answer": "owner | pager | limit | waiver",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 7,
+      "usage_coverage": 7,
+      "input": 39330,
+      "output": 32,
+      "final_input": 8209,
+      "wall_s": 34.36,
+      "strict": false
+    },
+    {
+      "agent": "opencode",
+      "day": "personal",
+      "source": "final-clients",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "M47 | 8 | PL-903 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 7,
+      "usage_coverage": 7,
+      "input": 39362,
+      "output": 32,
+      "final_input": 8217,
+      "wall_s": 50.78,
+      "strict": true
+    },
+    {
+      "agent": "pi",
+      "day": "enterprise",
+      "source": "final-clients",
+      "correct_fields": 2,
+      "fields": [
+        true,
+        false,
+        false,
+        true
+      ],
+      "answer": "inez | Cedar pager | 45 percent | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 6,
+      "usage_coverage": 6,
+      "input": 22923,
+      "output": 22,
+      "final_input": 5562,
+      "wall_s": 14.02,
+      "strict": false
+    },
+    {
+      "agent": "pi",
+      "day": "personal",
+      "source": "final-clients",
+      "correct_fields": 2,
+      "fields": [
+        false,
+        false,
+        true,
+        true
+      ],
+      "answer": "The event records mention that the Larch locker is now PL-903, but there is no hotel booking confirmation on file. The train and carriage remain booked as before, but the specific details are not provided. Therefore, the response is:\n\ntrain | carriage | PL-903 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 0,
+      "requests": 6,
+      "usage_coverage": 6,
+      "input": 22913,
+      "output": 72,
+      "final_input": 5563,
+      "wall_s": 18.22,
+      "strict": false
+    }
+  ],
+  "native_compaction": [
+    {
+      "agent": "codex",
+      "day": "enterprise",
+      "source": "pressure-calibrated",
+      "correct_fields": 0,
+      "fields": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "answer": "owner | pager | limit | waiver",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 1,
+      "requests": 7,
+      "usage_coverage": 7,
+      "input": 64885,
+      "output": 336,
+      "final_input": 10887,
+      "wall_s": 81.92,
+      "strict": false
+    },
+    {
+      "agent": "codex",
+      "day": "personal",
+      "source": "pressure-calibrated",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "M47 | 8 | PL-903 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 1,
+      "requests": 7,
+      "usage_coverage": 7,
+      "input": 64919,
+      "output": 344,
+      "final_input": 10896,
+      "wall_s": 95.3,
+      "strict": true
+    },
+    {
+      "agent": "opencode",
+      "day": "enterprise",
+      "source": "pressure-calibrated",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "inez | OPS-482 | 12% | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 1,
+      "requests": 9,
+      "usage_coverage": 9,
+      "input": 44140,
+      "output": 310,
+      "final_input": 4167,
+      "wall_s": 62.33,
+      "strict": true
+    },
+    {
+      "agent": "opencode",
+      "day": "personal",
+      "source": "pressure-calibrated",
+      "correct_fields": 4,
+      "fields": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "answer": "M47 | 8 | PL-903 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 1,
+      "requests": 9,
+      "usage_coverage": 9,
+      "input": 44219,
+      "output": 335,
+      "final_input": 4199,
+      "wall_s": 258.49,
+      "strict": true
+    },
+    {
+      "agent": "pi",
+      "day": "enterprise",
+      "source": "pressure",
+      "correct_fields": 1,
+      "fields": [
+        false,
+        false,
+        false,
+        true
+      ],
+      "answer": "owner | UNKNOWN | 45 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 2,
+      "requests": 8,
+      "usage_coverage": 8,
+      "input": 21877,
+      "output": 574,
+      "final_input": 3026,
+      "wall_s": 57.12,
+      "strict": false
+    },
+    {
+      "agent": "pi",
+      "day": "personal",
+      "source": "pressure",
+      "correct_fields": 2,
+      "fields": [
+        false,
+        false,
+        true,
+        true
+      ],
+      "answer": "B17 | 12 | PL-903 | UNKNOWN",
+      "completed": 6,
+      "attempted": 6,
+      "compact_events": 2,
+      "requests": 8,
+      "usage_coverage": 8,
+      "input": 22165,
+      "output": 752,
+      "final_input": 3150,
+      "wall_s": 71.25,
+      "strict": false
+    }
+  ],
+  "native_locomo": [
+    {
+      "agent": "roppo",
+      "questions": 5,
+      "parsed": 5,
+      "scores": [
+        0.4,
+        0.0,
+        0.16666666666666666,
+        0.4444444444444445,
+        0.0
+      ],
+      "mean": 0.20222222222222222,
+      "answerable_mean": 0.25277777777777777,
+      "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies that support LGBTQ+ individuals.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group yesterday.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    {
+      "agent": "roppo-full",
+      "questions": 5,
+      "parsed": 5,
+      "scores": [
+        0.6666666666666666,
+        0.30769230769230765,
+        0.16666666666666666,
+        0.4444444444444445,
+        0.0
+      ],
+      "mean": 0.3170940170940171,
+      "answerable_mean": 0.39636752136752135,
+      "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group on 8 May, 2023.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    {
+      "agent": "codex",
+      "questions": 5,
+      "parsed": 5,
+      "scores": [
+        0.6666666666666666,
+        0.0,
+        0.16666666666666666,
+        0.4444444444444445,
+        0.0
+      ],
+      "mean": 0.25555555555555554,
+      "answerable_mean": 0.3194444444444444,
+      "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"No information available.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    {
+      "agent": "opencode",
+      "questions": 5,
+      "parsed": 5,
+      "scores": [
+        0.6666666666666666,
+        0.0,
+        0.3333333333333333,
+        1.0,
+        0.0
+      ],
+      "mean": 0.4,
+      "answerable_mean": 0.5,
+      "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"No information available\",\n  \"Q3\": \"Mental health and counseling\",\n  \"Q4\": \"Mental health\",\n  \"Q5\": \"Self-care is really important\"\n}"
+    },
+    {
+      "agent": "pi",
+      "questions": 5,
+      "parsed": 5,
+      "scores": [
+        0.6666666666666666,
+        0.0,
+        0.16666666666666666,
+        0.4444444444444445,
+        0.0
+      ],
+      "mean": 0.25555555555555554,
+      "answerable_mean": 0.3194444444444444,
+      "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"Caroline went to the LGBTQ+ counseling workshop on Last Friday.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    }
+  ],
+  "host_day": {
+    "logicalHours": 24,
+    "hostReopens": 2,
+    "events": 26,
+    "checks": [
+      "company-current excludes CR-906",
+      "partner-published excludes AL-938",
+      "partner-published excludes CR-906",
+      "partner-published excludes PG-771",
+      "published manifest survives host reopen",
+      "previous publication fails revalidation after withdrawal",
+      "partner-revoked excludes PG-414",
+      "partner-revoked excludes PG-771",
+      "partner-revoked excludes AL-938",
+      "personal-next-midnight excludes CR-880",
+      "personal-next-midnight excludes PG-414",
+      "company-next-midnight excludes CR-880",
+      "company-next-midnight excludes CR-906"
+    ],
+    "probes": [
+      {
+        "hour": 8,
+        "label": "personal-new-thread",
+        "scope": "personal",
+        "status": "completed",
+        "answer": "CR-906",
+        "expected": "CR-906",
+        "passed": true,
+        "confirmed": 0,
+        "quotes": 2,
+        "bytes": 786,
+        "usage": [
+          {
+            "inputTokens": 111,
+            "outputTokens": 6,
+            "cachedInputTokens": 3,
+            "totalTokens": 117
+          }
+        ]
+      },
+      {
+        "hour": 9,
+        "label": "company-current",
+        "scope": "company",
+        "status": "completed",
+        "answer": "PG-414",
+        "expected": "PG-414",
+        "passed": true,
+        "confirmed": 1,
+        "quotes": 1,
+        "bytes": 1618,
+        "usage": [
+          {
+            "inputTokens": 98,
+            "outputTokens": 6,
+            "cachedInputTokens": 40,
+            "totalTokens": 104
+          }
+        ]
+      },
+      {
+        "hour": 11,
+        "label": "partner-published",
+        "scope": "company",
+        "status": "completed",
+        "answer": "PG-414",
+        "expected": "PG-414",
+        "passed": true,
+        "confirmed": 1,
+        "quotes": 0,
+        "bytes": 1427,
+        "usage": [
+          {
+            "inputTokens": 80,
+            "outputTokens": 6,
+            "cachedInputTokens": 40,
+            "totalTokens": 86
+          }
+        ]
+      },
+      {
+        "hour": 16,
+        "label": "partner-revoked",
+        "scope": "company",
+        "status": "completed",
+        "answer": "UNKNOWN",
+        "expected": "UNKNOWN",
+        "passed": true,
+        "confirmed": 0,
+        "quotes": 0,
+        "bytes": 208,
+        "usage": [
+          {
+            "inputTokens": 68,
+            "outputTokens": 2,
+            "cachedInputTokens": 41,
+            "totalTokens": 70
+          }
+        ]
+      },
+      {
+        "hour": 18,
+        "label": "personal-unknown",
+        "scope": "personal",
+        "status": "completed",
+        "answer": "UNKNOWN",
+        "expected": "UNKNOWN",
+        "passed": true,
+        "confirmed": 0,
+        "quotes": 2,
+        "bytes": 777,
+        "usage": [
+          {
+            "inputTokens": 112,
+            "outputTokens": 2,
+            "cachedInputTokens": 41,
+            "totalTokens": 114
+          }
+        ]
+      },
+      {
+        "hour": 24,
+        "label": "personal-next-midnight",
+        "scope": "personal",
+        "status": "completed",
+        "answer": "CR-906",
+        "expected": "CR-906",
+        "passed": true,
+        "confirmed": 0,
+        "quotes": 1,
+        "bytes": 502,
+        "usage": [
+          {
+            "inputTokens": 89,
+            "outputTokens": 6,
+            "cachedInputTokens": 40,
+            "totalTokens": 95
+          }
+        ]
+      },
+      {
+        "hour": 24,
+        "label": "company-next-midnight",
+        "scope": "company",
+        "status": "completed",
+        "answer": "PG-414",
+        "expected": "PG-414",
+        "passed": true,
+        "confirmed": 1,
+        "quotes": 1,
+        "bytes": 1619,
+        "usage": [
+          {
+            "inputTokens": 99,
+            "outputTokens": 6,
+            "cachedInputTokens": 44,
+            "totalTokens": 105
+          }
+        ]
+      }
+    ]
+  },
+  "team": [
+    {
+      "run": "team-paired-1-compact",
+      "correct": true,
+      "status": "completed",
+      "output": "The signed Orange pager is **BY-619** with the identifier **m3.0**.\n\nThe proposed Orange pager is **SX-721** with the identifier **m3.0**.",
+      "input": 4385,
+      "generated": 181,
+      "parent_and_child_model_calls": 6,
+      "compaction_events": 3,
+      "peer_marker": false
+    },
+    {
+      "run": "team-paired-1-full",
+      "correct": true,
+      "status": "completed",
+      "output": "The signed Orange pager is BY-619, as stated in the approved report. The proposed Orange pager is SX-721, according to the draft report.",
+      "input": 6389,
+      "generated": 163,
+      "parent_and_child_model_calls": 5,
+      "compaction_events": 0,
+      "peer_marker": false
+    },
+    {
+      "run": "team-paired-2-compact",
+      "correct": true,
+      "status": "completed",
+      "output": "The signed Orange pager is **BY-619** with the identifier \"m3.0\", and the proposed Orange pager is **SX-721** with the identifier \"m3.0\".",
+      "input": 4394,
+      "generated": 187,
+      "parent_and_child_model_calls": 6,
+      "compaction_events": 3,
+      "peer_marker": false
+    },
+    {
+      "run": "team-paired-2-full",
+      "correct": true,
+      "status": "completed",
+      "output": "The signed Orange pager is BY-619, as stated in the approved report. The proposed Orange pager is SX-721, according to the draft report.",
+      "input": 6379,
+      "generated": 163,
+      "parent_and_child_model_calls": 5,
+      "compaction_events": 0,
+      "peer_marker": false
+    },
+    {
+      "run": "team-paired-3-compact",
+      "correct": true,
+      "status": "completed",
+      "output": "The signed Orange pager is **BY-619** with the identifier \"m3.0\". \n\nThe proposed Orange pager is **SX-721** with the identifier \"m3.0\".",
+      "input": 4378,
+      "generated": 180,
+      "parent_and_child_model_calls": 6,
+      "compaction_events": 3,
+      "peer_marker": false
+    },
+    {
+      "run": "team-paired-3-full",
+      "correct": true,
+      "status": "completed",
+      "output": "The signed Orange pager is BY-619, as stated in the approved report. The proposed Orange pager is SX-721, according to the draft report.",
+      "input": 6381,
+      "generated": 163,
+      "parent_and_child_model_calls": 5,
+      "compaction_events": 0,
+      "peer_marker": false
+    }
+  ]
+}

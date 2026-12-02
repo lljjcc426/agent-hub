@@ -141,3 +141,11 @@ roppo-harness run --workspace ./project --write --extended-files \
 宿主通过 SDK 的 `publicTests: { id, run(context) }` 也可接入已有的测试环境。根 Agent 用无参数的 `run_public_tests` 运行获准套件，读到失败结果后可以继续修改。最后一次可能的写入（包括应用助手提案）会使旧的通过回执失效；成功交卷需要当前运行上的新通过回执。工具遵循现有的预算、授权、审批与写入中断恢复规则。测试回执证明该次公开测试结果，独立的交付校验仍可用 `acceptOutput` 配置。宿主应为并发运行分配独立工作区，并随测试配置的变更更新绑定 ID。
 
 CLI 的测试命令在指定工作区直接执行固定 argv，默认限时 60 秒，通过 `--public-test-timeout-ms` 调整。模型无法传入命令或参数。测试可能执行项目中的代码；对外部项目可指定宿主控制的容器执行器。命令只接收 PATH、语言、临时目录和 Windows 系统目录，输出保留末尾的失败信息。SDK 可使用 `createPublicTestCommand` 构造相同的本地适配器。
+
+### Task context and session evidence
+
+`runHarness` projects each task's original messages independently. Its default working window is 64 KiB of serialized messages and tool definitions. Required instructions and user input can expand this default. Set `contextBytes` for a hard limit, or use `0` for full-history replay. The CLI accepts `run --session day --context-bytes 16384`. A role may set a narrower `contextBytes` for its model. Provider token admission and cost limits still apply to the projected request.
+
+The projection keeps task instructions, the current request, user control messages and complete call/result groups. Older material enters as ranked verbatim passages. An oversized result keeps its call ID and can be searched or paged with `context_recall`. The runtime allows two successive recall rounds before returning the decision to the model. `context.compacted` records the local input/output bytes, selected references and archived session revision. SQLite indexes earlier committed turns under the session principal and binding. Short sessions stay inline. Database schema 5 upgrades schemas 1–4 transactionally.
+
+A child can cite a local passage such as `m3.0` or a tool receipt that produced a visible passage in its final report. Its direct parent receives up to four cited originals with the child task ID, inline when they fit or through `task_result` with `section: "evidence"`. A dependent sibling receives the declared upstream report. Read the [paired local evaluations](bench/results/context-memory-20261203.md) for the measured scope and failure cases.

@@ -76,6 +76,7 @@ export function register(
       !/^[A-Za-z0-9_-]{1,64}$/.test(tool.name) ||
       [
         'delegate',
+        'context_recall',
         'apply_artifact',
         'read_artifact',
         'spawn_tasks',

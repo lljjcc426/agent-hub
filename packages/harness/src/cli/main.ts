@@ -128,6 +128,7 @@ export async function main(args: string[]): Promise<number> {
         'public-test-command': { type: 'string' },
         'public-test-timeout-ms': { type: 'string' },
         session: { type: 'string' },
+        'context-bytes': { type: 'string' },
         'async-team': { type: 'boolean' },
         'require-file': { type: 'string', multiple: true },
         'require-change': { type: 'string', multiple: true },
@@ -167,6 +168,7 @@ export async function main(args: string[]): Promise<number> {
             'max-children',
             'stream',
             'session',
+            'context-bytes',
             'async-team',
             'require-file',
             'require-change',
@@ -326,6 +328,7 @@ export async function main(args: string[]): Promise<number> {
           : undefined,
         resume: values.resume,
         sessionId: values.session,
+        contextBytes: values['context-bytes'] === undefined ? undefined : Number(values['context-bytes']),
         asyncTeam: values['async-team'],
         deliverables: [
           ...(values['require-file'] ?? []).map((path) => ({ path })),

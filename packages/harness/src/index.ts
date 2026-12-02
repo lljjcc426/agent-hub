@@ -1,4 +1,5 @@
 export type * from './contracts/index.js'
+export { EvidenceIndex, evidenceTerms, passages, type EvidencePassage, type SessionEvidence } from './context/evidence.js'
 export { ToolNotExecutedError } from './contracts/errors.js'
 export { runHarness } from './runtime/run.js'
 export { SqliteRunStore } from './storage/sqlite.js'

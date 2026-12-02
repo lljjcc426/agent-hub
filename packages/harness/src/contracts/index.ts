@@ -1,3 +1,4 @@
+import type { SessionEvidence } from '../context/evidence.js'
 import type { ModelUsage } from './usage.js'
 export type { ModelUsage } from './usage.js'
 
@@ -111,7 +112,8 @@ export interface ExecutionJournal {
 export interface RunStore {
   decideApproval?(principal: string, runId: string, decision: ApprovalDecision): void
   command?(principal: string, runId: string, command: RunCommand): void
-  attachSession?(principal: string, runId: string, sessionId: string, binding: string): Message[]
+  attachSession?(principal: string, runId: string, sessionId: string, binding: string, recentTurns?: number, historyBytes?: number): Message[]
+  sessionEvidence?(principal: string, runId: string): SessionEvidence | undefined
   journal?(principal: string, runId: string): ExecutionJournal
   takeOver?(principal: string, requestId: string, fingerprint: string): { fresh: boolean; run: RunRecord }
   claim(principal: string, requestId: string, fingerprint: string): { fresh: boolean; run: RunRecord }
@@ -130,6 +132,8 @@ export interface WorkspaceBinding {
 }
 
 export interface AgentRole {
+  /** Optional narrower input window for this role. */
+  contextBytes?: number
   /** Validate the delegated report before it can unblock a dependent task. */
   outputSchema?: JsonObject
   provider?: ModelProvider
@@ -151,6 +155,8 @@ export interface PublicTestSuite {
 }
 
 export interface RunOptions {
+  /** Serialized message and tool budget. Zero retains full history. */
+  contextBytes?: number
   publicTests?: PublicTestSuite
   /** Take over a local journal only after its prior writer has exited. */
   resume?: boolean

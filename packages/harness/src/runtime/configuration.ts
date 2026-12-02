@@ -62,21 +62,25 @@ export function configure(options: RunOptions) {
   }
   const childProvider = allowDelegation ? (options.childProvider ?? provider) : provider
   if (allowDelegation) requiredText('child provider ID', childProvider.id, 8192)
+  const maxContextBytes = options.contextBytes === 0 ? 64 * 1024 * 1024 : options.contextBytes ?? 64 * 1024
   const roles = new Map(Object.entries(options.roles ?? {}))
   const roleBindings: JsonObject = Object.create(null)
   for (const [name, role] of roles) {
     requiredText('role', name, 64)
     if (role.maxSteps !== undefined) integer('role maxSteps', role.maxSteps, 1, maxSteps)
     if (role.outputSchema) compile(role.outputSchema)
+    if (role.contextBytes !== undefined) integer('role contextBytes', role.contextBytes, 1, maxContextBytes)
     roleBindings[name] = {
       ...(role.outputSchema && { outputSchema: role.outputSchema }),
       provider: role.provider?.id ?? childProvider.id,
+      ...(role.contextBytes !== undefined && {contextBytes:role.contextBytes}),
       instructions: role.instructions ?? '',
       tools: role.tools ? [...role.tools] : null,
       maxSteps: role.maxSteps ?? maxSteps,
     }
   }
   const extra: JsonObject = {}
+  if (options.contextBytes !== undefined) extra.contextBytes = integer('contextBytes', options.contextBytes, 0, 64 * 1024 * 1024)
   if (maxDepth !== 1) extra.maxDepth = maxDepth
   if (maxInput !== 128 * 1024) extra.maxInputBytes = maxInput
   if (maxTokens !== undefined) extra.maxTokens = maxTokens

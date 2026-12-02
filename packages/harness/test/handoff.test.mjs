@@ -57,7 +57,8 @@ test('long handoffs are lossless on demand for direct parents and explicit depen
       assert.equal(unrelated, reports[1].taskId)
       assert.equal(reports[2].output, 'verified', JSON.stringify(reports))
       assert.ok(names.includes('task_result'))
-      return invoke('tail', 'task_result', { id: authorized, offset: Array.from(long).length - 14 })
+      assert.equal(reports[0].characters, Array.from(long).length)
+      return invoke('tail', 'task_result', { id: authorized, offset: reports[0].characters - 14 })
     }
     assert.notEqual(authorized, unrelated)
     assert.equal(JSON.parse(last.content).output, 'final evidence')

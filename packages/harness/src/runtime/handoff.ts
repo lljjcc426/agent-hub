@@ -3,7 +3,7 @@ import { excerpt, maxResultBytes } from './registry.js'
 
 export const reportReader: ToolDefinition = {
   name: 'task_result',
-  description: 'Read a child or assigned upstream report. Continue text at nextOffset (Unicode characters), or request its artifacts.',
+  description: 'Read a child or assigned upstream report. Offset counts Unicode characters; use the reported length to seek, or nextOffset to continue.',
   inputSchema: {
     type: 'object', required: ['id'], additionalProperties: false,
     properties: {
@@ -26,7 +26,7 @@ export function handoffs(reports: JsonObject[], batchBytes = maxResultBytes): Js
     if (jsonBytes(report) <= perReport) return report
     const chars = Array.from(String(report.output ?? report.error ?? ''))
     const receipt: JsonObject = { taskId: report.taskId!, status: report.status!, truncated: true,
-      receipt: 'task.' + report.status, preview: '', nextOffset: 0 }
+      receipt: 'task.' + report.status, preview: '', characters: chars.length, nextOffset: 0 }
     if (Array.isArray(report.artifacts)) receipt.artifactCount = report.artifacts.length
     let lo = 0, hi = Math.min(320, chars.length)
     while (lo < hi) {

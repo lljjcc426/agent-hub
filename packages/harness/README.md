@@ -71,7 +71,7 @@ try {
 ## 多 Agent 协作
 
 - `delegate` 提交一组任务后等待全部报告。每项含 `prompt` 和 `files`，可指定 `key`、`after`、`role`、`writeFiles`。依赖图先验证未知节点和环。下游收到成功的上游报告，上游失败会阻止依赖它的任务继续执行。
-- 新运行默认保留合计不超过 3 KiB 的一批报告原文。长报告返回 `taskId`、`preview`、`nextOffset`，有省略时才向同步调用方展示 `task_result`。父任务和显式声明了该上游依赖的助手可在本次运行中调用 `task_result({id, offset, limit})` 继续读取，偏移按 Unicode 码点计；`section: "artifacts"` 分页取提案元数据。宿主日志保留完整报告。有连续会话时，根会话历史按原内联上限保留本轮已交付的报告，下一轮可以据此继续提问。SDK 的 `reportDelivery: "inline"` 可使用原交接方式进行对照。
+- 新运行默认保留合计不超过 3 KiB 的一批报告原文。长报告返回 `taskId`、`preview`、`characters` 和 `nextOffset`。只需结尾时，可按总字符数直接定位最后一页。有省略时才向同步调用方展示 `task_result`。父任务和显式声明了该上游依赖的助手可在本次运行中调用 `task_result({id, offset, limit})` 继续读取，偏移按 Unicode 码点计；`section: "artifacts"` 分页取提案元数据。宿主日志保留完整报告。有连续会话时，根会话历史按原内联上限保留本轮已交付的报告，下一轮可以据此继续提问。SDK 的 `reportDelivery: "inline"` 可使用原交接方式进行对照。
 - `--async-team` 或 SDK 的 `asyncTeam: true, allowDelegation: true` 开放 `spawn_tasks`、`wait_tasks`（任一或全部）、`task_result`、`message_task` 和 `stop_task`。父任务仅能控制自己的直接子任务。取消会沿子树传播。父任务准备结束时会等待尚未领取的结果并进行汇总。
 - 默认最多委派一层。`--depth N` 可开启嵌套。各助手拥有独立消息、任务 ID 和工具授权，可读取指定版本的快照。`writeFiles` 必须是其输入文件的子集。私有文件提案保留原始版本、修改内容和摘要。父任务用 `apply_artifact` 在原始版本仍匹配时提交到工作区，冲突会生成可读回执。多文件提案逐文件应用。
 - 开启扩展文件工具后，有写权限的助手可从搜索命中取得版本，直接用 `file_patch` 提出局部更改。父任务收到候选后，可用 `read_artifact({id, view: "change"})` 检查首尾实际差异之间的范围和邻近文本。同一文件有多处分散改动时，该范围可能包含中间的未改文本。`view: "file"` 支持 `offset`、`limit`，返回完整候选的指定页。省略选项时，小候选沿用完整结果，大到超过单次回执上限的候选自动展示变更范围。

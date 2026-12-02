@@ -15,11 +15,13 @@ import type {
   WorkspaceFiles,
 } from '../contracts/index.js'
 import { createProposalWorkspace } from '../environments/proposals.js'
+import { reviewProposal } from './proposal-review.js'
 import { ToolDispatch } from '../tools/dispatch.js'
 import { configure } from './configuration.js'
 import { outputAcceptance } from './acceptance.js'
 import { awaitApproval } from './approval.js'
 import { budget } from './budget.js'
+import { handoffs, inlineDelegation, reportPage, reportReader } from './handoff.js'
 import { Team, teamTools } from './team.js'
 import { TaskControls } from './control.js'
 import { delegateSchema, parseDelegation, schedule } from './delegate.js'
@@ -48,8 +50,12 @@ const artifactInput: JsonObject = {
 }
 const readArtifact = {
   name: 'read_artifact',
-  description: 'Read one file proposal produced by this team.',
-  inputSchema: artifactInput,
+  description: 'Inspect a file proposal. Use view=change for its changed span, or view=file to page its text by Unicode character.',
+  inputSchema: {
+    ...artifactInput, properties: { id: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+      view: { enum: ['change', 'file'] }, offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+      limit: { type: 'integer', minimum: 1, maximum: 2048 } }
+  } as JsonObject,
 }
 const applyArtifact = {
   name: 'apply_artifact',
@@ -68,6 +74,8 @@ interface Task {
   depth: number
   signal: AbortSignal
   maxSteps: number
+  canPageReports?: boolean
+  dependencies?: ReadonlySet<string>
   roleLimit?: number
   validate?: ReturnType<ReturnType<typeof configure>['compile']>
   workspace?: ReturnType<typeof createProposalWorkspace>
@@ -136,6 +144,9 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     roleBindings,
     fingerprint,
   } = configure(options)
+  const approvalTools = options.approvals?.tools ?? []
+  const protectedFileOps = new Set(approvalTools.map(name => rootTools.get(name)?.fileOperation))
+  const protectWholeFile = approvalTools.includes('file_edit') || protectedFileOps.has('whole-file-edit')
   const validateDelegate = compile(delegateSchema)
   if (options.resume && !store.takeOver) throw new Error('This store does not support recovery')
   const claim = options.resume
@@ -149,7 +160,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   const grantDigest = stableId(scopeKey, canonical(grants))
   const ledgerFailure = new AbortController()
   const log = executionLog(store, principal, runId, (error) => ledgerFailure.abort(error))
-  if (!log.read('format')) log.commit('format', { version: 1, retryVersion: 1, startedAt: Date.now() })
+  const format = log.read('format')
+  const compactReports = format?.compactReports === true || (!options.resume && options.reportDelivery !== 'inline')
+  // SQLite seeds format at claim time. Preserve the start time and the delivery contract on takeover.
+  if (!format || (!options.resume && format.compactReports === undefined))
+    log.commit('format', { version: 1, retryVersion: 1, startedAt: Date.now(), ...format, compactReports })
   const attemptId = (taskId: string) => taskId + '/' + (log.read('attempt/' + taskId)?.number ?? 1)
   const lifecycle = new AbortController()
   const signals = [ledgerFailure.signal, lifecycle.signal]
@@ -166,8 +181,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   if (deadline) signals.push(deadline)
   const runSignal = AbortSignal.any(signals)
   const team = new Team(log)
+  // A recovered parent can already hold a proposal ID in its saved transcript.
+  let hasProposals = options.resume === true
   const controls = new TaskControls(log.commands, (error) => ledgerFailure.abort(error))
   let history: Message[] = []
+  // Paged references are run-local. Persist the original visible report in a bound session so
+  // a later turn can answer a follow-up without granting cross-run tool access.
+  const sessionToolText = new Map<string, string>()
+  const sessionJoinText = new WeakMap<Message, string>()
   const acceptance = outputAcceptance(options, log, runId)
   const rootSignal = controls.attach(runId, runSignal)
   const io = new ToolDispatch(runSignal, concurrency),
@@ -191,7 +212,13 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return rootTools.get('file_edit')?.effect === 'write' ? [readArtifact, applyArtifact] : []
   }
 
-  async function dispatchChildren(args: JsonObject, parent: Task, owner: ToolContext): Promise<Json> {
+  function presentReports(task: Task, reports: JsonObject[], limit?: number) {
+    const views = handoffs(reports, limit)
+    if (views.some(view => view.truncated === true)) task.canPageReports = true
+    return views
+  }
+
+  async function dispatchChildren(args: JsonObject, parent: Task, owner: ToolContext): Promise<JsonObject[]> {
     const plans = parseDelegation(args)
     meter.children(plans.length, 'batch/' + owner.operationId)
     const reports = await schedule(plans, concurrency, parent.signal, async (plan, index, deps) => {
@@ -247,7 +274,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             throw new Error('Write outside the parent proposal grant')
           if (plan.writeFiles.length && parent.tools.get('file_edit')?.effect !== 'write')
             throw new Error('Parent has no file write grant')
-          workspace = createProposalWorkspace(inputs, plan.writeFiles)
+          workspace = createProposalWorkspace(inputs, plan.writeFiles, {
+            search: parent.tools.has('file_search'),
+            patch: parent.tools.has('file_patch'),
+          })
         } else if (plan.writeFiles.length || (plan.files.length && !options.childTools))
           throw new Error('This host cannot supply the requested workspace')
         // Custom scoped readers are a root-only extension. A nested task can capture only its parent materials.
@@ -258,11 +288,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         const inherited = offered.filter(
           (t) =>
             parent.tools.get(t.name)?.effect === t.effect &&
-            (t.effect === 'read' || (workspace && t.name === 'file_edit')) &&
+            (t.effect === 'read' || (workspace && (t.name === 'file_edit' || t.name === 'file_patch'))) &&
             (!role?.tools || role.tools.includes(t.name)),
         )
+        const upstream = compactReports ? handoffs(deps, 8192) : deps
         const task: Task = {
           fileReads: new FileReadCoverage(),
+          canPageReports: compactReports && upstream.some(view => view.truncated === true),
+          dependencies: new Set(metadata.dependencies),
           id,
           allowDelegation: parent.allowDelegation && (!role?.tools || role.tools.includes('delegate')),
           depth: parent.depth + 1,
@@ -279,7 +312,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
               JSON.stringify(plan.files),
             plan.writeFiles.length ? 'Edits are proposals for parent review.' : 'Your inputs are read-only.',
             role?.instructions,
-            deps.length ? 'Upstream task reports: ' + excerpt(JSON.stringify(deps), 8192) : '',
+            deps.length ? 'Upstream task reports: ' + excerpt(JSON.stringify(upstream), 8192) : '',
           ]
             .filter(Boolean)
             .join('\n'),
@@ -299,6 +332,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             { ...change, ...summary },
             { taskId: id, type: 'artifact.proposed', data: summary },
           )
+          hasProposals = true
           return summary
         })
         report = { taskId: id, status: 'completed', output, ...(artifacts.length && { artifacts }) }
@@ -316,18 +350,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       )
       return report
     })
-    const size = Math.floor((maxResultBytes - reports.length - 2) / reports.length)
-    return reports.map((r) =>
-      Buffer.byteLength(JSON.stringify(r)) <= size
-        ? r
-        : {
-            taskId: r.taskId!,
-            status: r.status!,
-            truncated: true,
-            preview: excerpt(String(r.output ?? r.error), Math.floor(size / 6) - 64),
-            receipt: 'task.' + r.status,
-          },
-    )
+    return reports
   }
 
   async function callTool(task: Task, call: ToolCall): Promise<string> {
@@ -336,8 +359,9 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
     const tool = task.tools.get(call.name)
     const delegating = canDelegate(task) && call.name === 'delegate'
-    const coordination =
-      options.asyncTeam && canDelegate(task) ? teamTools.find((t) => t.name === call.name) : undefined
+    const coordination = call.name === reportReader.name && task.canPageReports
+      ? reportReader
+      : options.asyncTeam && canDelegate(task) ? teamTools.find((t) => t.name === call.name) : undefined
     const spawn = () => {
       const raw = parseArgs(call)
       const plans = parseDelegation(raw)
@@ -365,7 +389,9 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (task.workspace && Array.isArray(previous.changes))
         task.workspace.restore(previous.changes as JsonObject[])
       if (coordination?.name === 'spawn_tasks') spawn()
-      if (coordination?.name === 'wait_tasks' && Array.isArray(previous.observed))
+      if (!task.depth && typeof previous.sessionContent === 'string') sessionToolText.set(call.id, previous.sessionContent)
+      if (previous.canPageReports === true) task.canPageReports = true
+      if (coordination && Array.isArray(previous.observed))
         team.observed(
           task.id,
           previous.observed.map((taskId) => ({ taskId })),
@@ -373,6 +399,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (tool?.fileOperation === 'page-read') task.fileReads.observe(call.arguments, String(previous.content))
       return String(previous.content)
     }
+    const sessionReport = !!options.sessionId && !task.depth && compactReports
+    let sessionContent: string | undefined
     const intent = { ...details, effect, inputDigest: digest, taskId: task.id }
     const done = (content: string, type: string, data: JsonObject, observed?: JsonObject[]) => {
       const changes = task.workspace && effect === 'write' ? task.workspace.changes() : undefined
@@ -383,11 +411,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           phase: 'done',
           content,
           ...(changes && { changes }),
+          ...(sessionContent !== undefined && { sessionContent }),
+          ...(coordination || delegating ? { canPageReports: !!task.canPageReports } : {}),
           ...(observed && { observed: observed.map((r) => r.taskId!) }),
         },
         { taskId: task.id, type, data: { ...details, ...data } },
       )
       if (type === 'tool.completed' && tool?.fileOperation === 'page-read') task.fileReads.observe(call.arguments, content)
+      if (sessionContent !== undefined) sessionToolText.set(call.id, sessionContent)
       if (observed) team.observed(task.id, observed)
       return content
     }
@@ -418,7 +449,9 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (tool?.fileOperation === 'whole-file-edit') task.fileReads.requireWholeFile(args)
       if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args)
       if (artifact) {
-        if (!compile(artifactInput)(args)) throw new Error('Invalid artifact ID')
+        if (!compile(call.name === 'read_artifact' ? readArtifact.inputSchema : artifactInput)(args)) throw new Error('Invalid artifact arguments')
+        if (args.view === 'change' && (args.offset !== undefined || args.limit !== undefined))
+          throw new Error('Use view=file for proposal text pages')
         proposedFile = log.read('artifact/' + args.id)
         if (!proposedFile) throw new Error('Unknown artifact in this run')
         if (call.name === 'apply_artifact') {
@@ -436,9 +469,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', { error: message })
     }
     task.signal.throwIfAborted()
+    const filePatch = call.name === 'file_patch' || tool?.fileOperation === 'file-patch'
     const requiresApproval =
-      options.approvals?.tools.includes(call.name) ||
-      (['apply_artifact', 'file_patch'].includes(call.name) && options.approvals?.tools.includes('file_edit'))
+      approvalTools.includes(call.name) ||
+      (protectWholeFile && (call.name === 'apply_artifact' || tool?.fileOperation === 'whole-file-edit' || filePatch)) ||
+      (filePatch && protectedFileOps.has('file-patch'))
     const approval =
       requiresApproval && options.approvals
         ? await awaitApproval(
@@ -480,17 +515,39 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       let result: ReturnType<typeof boundedResult>
       try {
         let value: Json
-        if (delegating) value = await dispatchChildren(args, task, context)
-        else if (coordination) {
+        if (delegating) {
+          const reports = await dispatchChildren(args, task, context)
+          const views = compactReports ? presentReports(task, reports) : inlineDelegation(reports)
+          value = views
+          if (sessionReport && views.some(report => report.truncated))
+            sessionContent = boundedResult(inlineDelegation(reports)).output
+        } else if (coordination) {
           if (call.name === 'spawn_tasks') value = spawn()
           else if (call.name === 'wait_tasks') {
             observed = await team.wait(task.id, args.ids as string[], args.mode === 'any', task.signal)
-            value = observed
+            const views: JsonObject[] = compactReports ? presentReports(task, observed).map((report) => {
+              if (!team.wasObserved(task.id, String(report.taskId))) return report
+              const pointer = { taskId: report.taskId!, status: report.status!, previouslyReturned: true }
+              return JSON.stringify(pointer).length < JSON.stringify(report).length ? pointer : report
+            }) : observed
+            value = views
+            if (sessionReport && views.some(report => report.truncated || report.previouslyReturned))
+              sessionContent = boundedResult(observed).output
           } else {
             const child = String(args.id)
-            const report = team.result(task.id, child)
-            if (call.name === 'task_result') value = report
-            else {
+            const saved = call.name === 'task_result' && compactReports ? log.read('task/' + child) : undefined
+            const isRelated = saved && ((saved.plan as JsonObject)?.parentId === task.id || task.dependencies?.has(child))
+            const report = isRelated && saved.phase === 'done' ? saved.report as JsonObject : team.result(task.id, child)
+            if (call.name === 'task_result') {
+              if (!compactReports || ['running', 'queued'].includes(String(report.status))) value = report
+              else {
+                const pageRequested = args.offset !== undefined || args.limit !== undefined || args.section !== undefined
+                value = pageRequested ? reportPage(report, args) : presentReports(task, [report])[0]!
+                if (!pageRequested && sessionReport && value.truncated) sessionContent = boundedResult(report).output
+                if (!pageRequested && options.asyncTeam && (saved?.plan as JsonObject)?.parentId === task.id)
+                  observed = [report]
+              }
+            } else {
               if (!store.command) throw new ToolNotExecutedError('Store has no task command channel')
               store.command(principal, runId, {
                 id: op,
@@ -504,7 +561,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         } else if (artifact) {
           value =
             call.name === 'read_artifact'
-              ? proposedFile!
+              ? reviewProposal(proposedFile!, args, () => {
+                  const inputs = log.read('inputs/' + proposedFile!.taskId)?.files as WorkspaceFiles | undefined
+                  return inputs?.[String(proposedFile!.path)]
+                })
               : await rootTools.get('file_edit')!.execute(reviewedEdit!, context)
         } else value = await tool!.execute(args, context)
         result = boundedResult(value)
@@ -555,7 +615,6 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       tools.push(delegate)
       if (options.asyncTeam) tools.push(...teamTools)
     }
-    tools.push(...proposalTools(task))
     const seen = new Set<string>(),
       consumed = new Set<string>()
     let repairs = 0
@@ -570,6 +629,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         consumed.add(note.id)
         messages.push({ role: 'user', content: note.text })
       }
+      const roundTools = task.canPageReports
+        ? [...tools.filter(t => t.name !== reportReader.name), reportReader]
+        : tools
+      const visibleTools = hasProposals && !task.depth ? [...roundTools, ...proposalTools(task)] : roundTools
       const reply = await infer({
         taskId: task.id,
         turn,
@@ -577,7 +640,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         signal: task.signal,
         reserveParent: task.depth > 0,
         taskLimit: task.roleLimit,
-        tools,
+        tools: visibleTools,
         messages,
         notes,
         seen,
@@ -604,12 +667,12 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         // Persist the parent transition before hiding any finished child from pending().
         if (!recordedJoin) log.commit(joinKey, { reports })
         team.observed(task.id, reports)
-        messages.push({
-          role: 'user',
-          content:
-            'Your remaining children have finished. Give the final result using these reports: ' +
-            excerpt(JSON.stringify(reports), 8192),
-        })
+        const views = compactReports ? presentReports(task, reports, 8192) : reports
+        const prefix = 'Your remaining children have finished. Give the final result using these reports: '
+        const message: Message = { role: 'user', content: prefix + excerpt(JSON.stringify(views), 8192) }
+        if (options.sessionId && !task.depth && compactReports && views.some(view => view.truncated))
+          sessionJoinText.set(message, prefix + excerpt(JSON.stringify(reports), 8192))
+        messages.push(message)
         continue
       }
       const feedback = await acceptance.check(
@@ -625,8 +688,13 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (controls.messages(task.id, consumed).length) continue
       task.signal.throwIfAborted()
       if (!log.sealTask(task.id, consumed)) continue
-      if (!task.depth && options.sessionId)
-        log.commit('transcript', { messages: messages.slice(historyStart) as unknown as Json })
+      if (!task.depth && options.sessionId) {
+        const transcript = messages.slice(historyStart).map(message => {
+          const content = message.role === 'tool' ? sessionToolText.get(message.callId) : sessionJoinText.get(message)
+          return content === undefined ? message : { ...message, content }
+        })
+        log.commit('transcript', { messages: transcript as unknown as Json })
+      }
       return reply.text
     }
     throw new Error('Task model step budget exhausted')

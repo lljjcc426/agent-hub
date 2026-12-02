@@ -77,6 +77,72 @@ test('private edits flow through dependency reports and an explicit parent CAS b
   )
 })
 
+test('a scoped assistant finds a line and patches it without exchanging the full file', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'harness-patch-handoff-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const original = 'large fixture, omitted from handoff\n'.repeat(1500) + 'timeout = 30\n'
+  await writeFile(join(dir, 'config'), original)
+  await writeFile(join(dir, 'notes'), 'review only')
+  const workspace = await createWorkspace(dir, { writable: true, extendedTools: true })
+  let checked = false, proposal
+  const opts = options(t, async ({ messages, tools }) => {
+    const prompt = messages.find(m => m.role === 'user').content, last = messages.at(-1)
+    if (prompt === 'edit timeout') {
+      if (last.role === 'user') return call('file_search', { query: 'timeout =' })
+      if (last.callId === 'file_search') {
+        const { matches } = JSON.parse(last.content)
+        assert.equal(matches.length, 1)
+        assert.deepEqual(matches[0].hits, [{ line: 1501, snippet: 'timeout = 30' }])
+        assert.ok(!last.content.includes('large fixture'))
+        return call('file_patch', {
+          path: matches[0].path, revision: matches[0].revision,
+          edits: [{ oldText: matches[0].hits[0].snippet, newText: 'timeout = 60' }],
+        })
+      }
+      assert.equal(JSON.parse(last.content).path, 'config')
+      return response('Updated timeout to 60')
+    }
+    if (prompt === 'review') {
+      assert.ok(!tools.some(t => t.name === 'file_patch' || t.name === 'file_edit'))
+      if (last.role === 'user') return call('file_search', { paths: ['config'], query: 'timeout' })
+      assert.match(JSON.parse(last.content).error, /outside/)
+      checked = true
+      return response('Ready')
+    }
+    if (last.role === 'user') {
+      assert.ok(!tools.some(t => t.name === 'read_artifact'))
+      return call('delegate', { tasks: [
+        { prompt: 'edit timeout', files: ['config'], writeFiles: ['config'] },
+        { prompt: 'review', files: ['notes'] },
+      ] })
+    }
+    if (last.callId === 'delegate') {
+      assert.equal(await readFile(join(dir, 'config'), 'utf8'), original)
+      const [author] = JSON.parse(last.content)
+      proposal = author.artifacts[0].id
+      assert.ok(tools.some(t => t.name === 'read_artifact'))
+      return call('read_artifact', { id: proposal })
+    }
+    if (last.callId === 'read_artifact') {
+      const review = JSON.parse(last.content)
+      const offset = original.lastIndexOf('30')
+      assert.deepEqual(review.change, { start: offset, oldLength: 1, newLength: 1, before: '3', after: '6',
+        leadingContext: original.slice(offset - 60, offset), trailingContext: '0\n' })
+      assert.equal(review.previewTruncated, false)
+      return call('read_artifact', { id: proposal, view: 'file', offset: original.lastIndexOf('timeout') }, 'read-tail')
+    }
+    if (last.callId === 'read-tail') {
+      assert.equal(JSON.parse(last.content).text, 'timeout = 60\n')
+      return call('apply_artifact', { id: proposal })
+    }
+    return response('accepted')
+  }, { ...workspace, allowDelegation: true })
+  const result = await runHarness(opts)
+  assert.equal(result.output, 'accepted', result.output)
+  assert.equal(checked, true)
+  assert.equal(await readFile(join(dir, 'config'), 'utf8'), original.replace('timeout = 30', 'timeout = 60'))
+})
+
 test('terminal output contracts allow bounded corrections without repeating a write', async (t) => {
   let wrote = 0,
     seen = 0

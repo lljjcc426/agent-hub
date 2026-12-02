@@ -1,6 +1,8 @@
 import type { ModelUsage } from './usage.js'
 export type { ModelUsage } from './usage.js'
 
+/** Maximum serialized tool-result bytes delivered intact to the model. */
+export const maxResultBytes = 32 * 1024
 /** Values that can be durably recorded or sent to another process. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type JsonObject = { [key: string]: Json }
@@ -146,6 +148,8 @@ export interface RunOptions {
   /** Take over a local journal only after its prior writer has exited. */
   resume?: boolean
   asyncTeam?: boolean
+  /** Default to short previews of large team reports, with authorized lossless paging. */
+  reportDelivery?: 'compact' | 'inline'
   sessionId?: string
   roles?: Readonly<Record<string, AgentRole>>
   /** Ask the principal to approve individual tool operations before admission. */

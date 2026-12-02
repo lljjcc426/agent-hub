@@ -1,8 +1,8 @@
 import { fileOperation, type FileOperation } from '../contracts/file-operation.js'
 import { Ajv, type ValidateFunction } from 'ajv'
 import { Ajv2020 } from 'ajv/dist/2020.js'
-import type { HarnessTool, Json, JsonObject, ToolCall, ToolDefinition } from '../contracts/index.js'
-export const maxResultBytes = 32 * 1024
+import { maxResultBytes, type HarnessTool, type Json, type JsonObject, type ToolCall, type ToolDefinition } from '../contracts/index.js'
+export { maxResultBytes }
 export function requiredText(name: string, value: string, limit: number): void {
   if (typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > limit) {
     throw new Error(`Invalid ${name}`)

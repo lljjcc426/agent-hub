@@ -123,6 +123,7 @@ it('runs independent of the Router and Worker pool, preserves its model session,
   ])
   expect(view.run?.state).toBe('completed')
   expect(view.workers).toHaveLength(0)
+  expect(f.h.store.tickets.list()).toHaveLength(0)
   f.h.chat.react(f.c.id, 'owner', { messageId: view.messages.at(-1)!.id, emoji: '👍', active: true })
   expect(f.h.store.list('chat-pending-reactions')).toHaveLength(0)
   expect(f.h.store.list('worker-assignment')).toHaveLength(0)
@@ -171,6 +172,41 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
   expect(f.calls.filter((r) => r.role === 'subagent')).toHaveLength(2)
   expect(f.h.work.list()).toHaveLength(2)
   expect(readFileSync(join(f.cwd, 'dirty.txt'), 'utf8')).toBe('newer version')
+})
+it('searches only the assigned snapshot and pages a long assistant report through its original job', async () => {
+  const report = 'Finding: timeout is configured here. ' + '观察🍊'.repeat(800) + ' END'
+  const f = fixture(async (r) => {
+    if (r.role === 'subagent') {
+      const hit = await use(r, 'direct_search', { path: 'config', query: 'timeout', limit: 1 })
+      expect(hit.matches).toEqual([{ line: 2, text: 'timeout = 2' }])
+      expect(hit.revision).toBe(fileDigest('first\ntimeout = 2\ntimeout = 3'))
+      const tail = await use(r, 'direct_search', { path: 'config', query: 'timeout', lineOffset: hit.nextLineOffset })
+      expect(tail.matches).toEqual([{ line: 3, text: 'timeout = 3' }])
+      const refused = await r.onTool!('direct_search', { path: 'secret', query: 'owner' }, randomUUID())
+      expect(refused.success).toBe(false)
+      return report
+    }
+    const [job] = await use(r, 'direct_delegate', { tasks: [{ task: 'review', files: ['config'] }] })
+    expect(job.result.partial).toBe(true)
+    expect(job.result.report).toMatch(/^Finding:/)
+    expect(JSON.stringify(job)).not.toContain(' END')
+    let json = '', offset = 0
+    for (;;) {
+      const next = await use(r, job.result.readResult.tool, { ...job.result.readResult.arguments, offset, limit: 377 })
+      expect(next.result.format).toBe('json')
+      json += next.result.text
+      if (next.result.nextOffset === null) break
+      expect(next.result.nextOffset).toBeGreaterThan(offset)
+      offset = next.result.nextOffset
+    }
+    expect(JSON.parse(json)).toEqual({ report, proposedEdits: [] })
+    return 'review complete'
+  })
+  writeFileSync(join(f.cwd, 'config'), 'first\ntimeout = 2\ntimeout = 3')
+  writeFileSync(join(f.cwd, 'secret'), 'owner')
+  await f.settle(f.send('review the timeout', true))
+  expect(f.calls.filter(request => request.role === 'subagent')).toHaveLength(1)
+  expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('review complete')
 })
 it.runIf(process.platform === 'darwin')(
   'holds a real sandbox mutation for approval, delivers immutable bytes and cancels a pending approval',

@@ -70,6 +70,9 @@ export class Team {
   private done(report: JsonObject) {
     return ['completed', 'cancelled', 'failed'].includes(String(report.status))
   }
+  wasObserved(owner: string, id: string) {
+    return !!this.log.read('observed/' + owner + '/' + id)
+  }
   observed(owner: string, reports: readonly JsonObject[]) {
     for (const report of reports) {
       const key = 'observed/' + owner + '/' + report.taskId

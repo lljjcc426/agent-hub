@@ -127,6 +127,42 @@ test('pinning file_edit approval covers file_patch even if the caller mutates th
   assert.equal(await readFile(join(dir, 'note'), 'utf8'), 'old')
 })
 
+test('an aliased whole-file policy covers an aliased root patch, private child patch and parent apply', async t => {
+  const patch = revision => ({ path: 'note', revision, edits: [{ oldText: 'old', newText: 'new' }] })
+  let runId, revision
+  const { store, dir, opts } = await setup(t, ({ messages }) => {
+    const prompt = messages.find(m => m.role === 'user').content, last = messages.at(-1)
+    if (prompt === 'child') {
+      if (last.role === 'user') return ask('file_read', { path: 'note' })
+      if (last.callId === 'file_read') {
+        revision = JSON.parse(last.content).revision
+        return ask('file_patch', patch(revision))
+      }
+      assert.equal(JSON.parse(last.content).path, 'note')
+      return say('staged')
+    }
+    if (last.role === 'user') return ask('delegate', { tasks: [{ prompt: 'child', files: ['note'], writeFiles: ['note'] }] })
+    if (last.callId === 'delegate') return ask('apply_artifact', { id: JSON.parse(last.content)[0].artifacts[0].id })
+    assert.equal(JSON.parse(last.content).executed, false)
+    return last.callId === 'apply_artifact' ? ask('patch_text', patch(revision)) : say('done')
+  })
+  await writeFile(join(dir, 'note'), 'old')
+  const ws = await createWorkspace(dir, { writable: true, extendedTools: true })
+  const alias = (original, name) => ({ ...ws.tools.find(tool => tool.name === original), name })
+  const running = runHarness({ ...opts, ...ws, allowDelegation: true,
+    tools: [...ws.tools, alias('file_edit', 'replace_text'), alias('file_patch', 'patch_text')],
+    approvals: { tools: ['replace_text'], timeoutMs: 4000 }, onClaimed: run => { runId = run.runId } })
+  const requests = []
+  await approve(store, runId, async req => {
+    requests.push(req.name)
+    assert.equal(await readFile(join(dir, 'note'), 'utf8'), 'old')
+    return req.name === 'file_patch' ? 'allow' : 'deny'
+  })
+  assert.equal((await running).output, 'done')
+  assert.deepEqual(requests, ['file_patch', 'apply_artifact', 'patch_text'])
+  assert.equal(await readFile(join(dir, 'note'), 'utf8'), 'old')
+})
+
 for (const restricted of [false, true]) {
   test(
     restricted
@@ -311,3 +347,31 @@ for (const kind of ['implicit', 'explicit']) {
     },
   )
 }
+
+test('a resumed synchronous delegate can read a full page after its compact receipt was committed', async t => {
+  const { dir, store, opts } = await setup(t, ({ messages, tools }) => {
+    const last = messages.at(-1)
+    if (last.callId === 'delegate') {
+      assert.ok(tools.some(tool => tool.name === 'task_result'))
+      const [report] = JSON.parse(last.content)
+      return ask('task_result', { id: report.taskId, offset: report.nextOffset })
+    }
+    assert.equal(last.callId, 'task_result')
+    return say(JSON.parse(last.content).output.endsWith('exact tail') ? 'recovered' : 'bad page')
+  }, { allowDelegation: true })
+  const url = new URL('../dist/index.js', import.meta.url).href
+  const script = `import {SqliteRunStore,runHarness} from ${JSON.stringify(url)};
+    const store=new SqliteRunStore(process.argv[1]), journal=store.journal.bind(store);
+    store.journal=(...args)=>{const j=journal(...args);return {...j,put:(k,v,e)=>{
+      j.put(k,v,e); if(e?.type==='tool.completed' && e.data.name==='delegate') process.exit(73)
+    }}};
+    const step=({messages})=>messages[0].role==='system'?{text:'汉'.repeat(1200)+'exact tail',calls:[]}:
+      {text:'',calls:[{id:'delegate',name:'delegate',arguments:JSON.stringify({tasks:[{prompt:'child',files:[]}]})}]};
+    await runHarness({provider:{id:'fixture',step},store,principal:'p',scopeKey:'scope',requestId:'original',
+      prompt:'root',allowDelegation:true});`
+  const crash = spawnSync(process.execPath, ['--input-type=module', '-e', script, join(dir, 'state.sqlite')], { encoding: 'utf8' })
+  assert.equal(crash.status, 73, crash.stderr)
+  const run = await runHarness({ ...opts, resume: true })
+  assert.equal(run.output, 'recovered')
+  assert.equal(store.events('p', run.runId).filter(e => e.taskId !== run.runId && e.type === 'model.completed').length, 1)
+})

@@ -60,7 +60,7 @@ export async function linePage(
 }
 
 export async function searchText(
-  chunks: AsyncIterable<string>,
+  chunks: AsyncIterable<string> | Iterable<string>,
   query: string,
   skipLines: number,
   count: number

@@ -197,7 +197,8 @@ export function planRetry(
   for (const [key, value] of records) {
     const [prefix, id] = key.split('/')
     const call = prefix === 'tool' ? calls.get(id!) : undefined
-    if (prefix !== 'join' && call?.call.name !== 'wait_tasks') continue
+    if (prefix !== 'join' && call?.call.name !== 'wait_tasks' &&
+        !(call?.call.name === 'task_result' && Array.isArray(value.observed))) continue
     const parent = call?.task ?? id!
     if (!cuts.has(parent)) continue
     const flags = remove.has(key) ? lost : retained

@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import { builtinFileTool } from '../contracts/file-operation.js'
 import type { HarnessTool, WorkspaceBinding, WorkspaceFiles } from '../contracts/index.js'
 import { patchTool, searchTool } from './text-operations.js'
+import { shareLocalSnapshots } from './snapshot-capture.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import { directoryValue, digest, fields, integer, integerSchema, maxFileBytes, maxSnapshotBytes, pathSchema, pathValue, readTool, schema, validSegment } from './file-tools.js'
 
@@ -174,14 +175,12 @@ export async function createWorkspace(directory: string, options: { writable?: b
     }
   }
 
-  const captureFiles: NonNullable<WorkspaceBinding['captureFiles']> = async (files, { signal }) => {
-    if (files.length > 24) throw new Error('Too many files for one assistant snapshot')
+  const captureFiles = shareLocalSnapshots(async (paths, signal) => {
     const snapshot: WorkspaceFiles = Object.create(null)
     const versions = new Map<string, BigIntStats | null>()
     let bytes = 0
-    for (const file of new Set(files)) {
+    for (const path of paths) {
       signal.throwIfAborted()
-      const path = pathValue(file)
       try {
         const captured = await currentFile(path)
         if ((bytes += captured.bytes) > maxSnapshotBytes) throw new Error('Assistant snapshot exceeds 1 MiB')
@@ -208,7 +207,7 @@ export async function createWorkspace(directory: string, options: { writable?: b
     }
     signal.throwIfAborted()
     return snapshot
-  }
+  })
   const childTools: WorkspaceBinding['childTools'] = async (files, owner) => {
     const snapshot = await captureFiles(files, owner)
     if (Object.values(snapshot).some(value => value === null)) throw new Error('Assistant input file is missing')
@@ -222,7 +221,7 @@ export async function createWorkspace(directory: string, options: { writable?: b
   const tools = [list, readTool(currentFile)]
   if (options.writable) tools.push(builtinFileTool('whole-file-edit', edit))
   if (options.extendedTools) {
-    tools.push(searchTool(currentFile))
+    tools.push(searchTool(currentFile, { list }))
     if (options.writable) tools.push(patchTool(currentFile, edit))
   }
   return {

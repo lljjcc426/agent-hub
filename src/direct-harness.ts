@@ -12,6 +12,7 @@ import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
 import { abortable } from './abortable.ts'
 import { textPage } from './context-budget.ts'
+import { searchText } from './workspace-text.ts'
 import { prepareWorkspace, retainedWorkspace } from './workspace.ts'
 import type { ContextManifest } from './router-memory.ts'
 import { memoryToolSpecs } from './router-memory.ts'
@@ -126,6 +127,14 @@ const proposeTool = spec(
   'Stage a suggested edit to a supplied snapshot. The main agent reviews the proposal.',
   editInput
 )
+const snapshotSearchInput = z.object({
+  path: pathInput, query: z.string().min(1).max(200),
+  lineOffset: z.number().int().nonnegative().default(0),
+  limit: z.number().int().min(1).max(60).default(12)
+}).strict()
+const snapshotSearchTool = spec('direct_search',
+  'Find literal text in one granted snapshot. Returns matching lines, the file revision and nextLineOffset.',
+  snapshotSearchInput)
 const shellTool = spec(
   'superagent_shell',
   'Run a workspace command. Set yieldMs to return while it runs (default 5000 ms). Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
@@ -148,6 +157,9 @@ const jobTool = spec(
   'Read, wait for or stop a job started in this turn. Use offset and limit to page through command output.',
   directJobInput
 )
+const assistantJobTool = {
+  ...jobTool, description: 'Read, wait for or stop a job in this turn. Use offset and limit to page through command output or a retained assistant result.'
+}
 const deliverTool = spec(
   'direct_deliver',
   'Publish this workspace file as a downloadable version in this conversation.',
@@ -206,6 +218,20 @@ type ChildInput = {
   materials: Materials
   proposeEdits: boolean
   template?: { id: string; digest: string; instructions: string }
+}
+
+function assistantResultPage(result: unknown, id: string, full: boolean, offset: number, limit: number) {
+  if (!result || typeof result !== 'object' || !('report' in result) || typeof result.report !== 'string'
+      || !('proposedEdits' in result) || !Array.isArray(result.proposedEdits)) return result
+  const json = JSON.stringify(result)
+  // Short results keep their existing contract. Full pages reconstruct the exact stored result.
+  if (json.length <= 1200) return result
+  if (full) return { format: 'json', ...textPage(json, offset, limit) }
+  const head = textPage(result.report, 0, 400)
+  return {
+    report: head.text, partial: true, proposedEditCount: result.proposedEdits.length,
+    readResult: { tool: 'superagent_job', arguments: { action: 'read', id, offset: 0, limit: 1200 } }
+  }
 }
 type Active = {
   conversationId: string
@@ -519,7 +545,7 @@ export class DirectHarness {
     }
     return response({ ...textPage(JSON.stringify(row.result), offset, limit), resource })
   }
-  private receipt(owner: WorkOwner, job: ReturnType<Runtime['work']['read']>, mode?: CommandOutputMode) {
+  private receipt(owner: WorkOwner, job: ReturnType<Runtime['work']['read']>, mode?: CommandOutputMode, offset = 0, limit = 1200) {
     const view = job.kind === 'shell' ? ownedCommandReceipt(this.host.work, owner, job, mode) : job
     return {
       id: view.id,
@@ -532,7 +558,7 @@ export class DirectHarness {
       ...('outputTail' in view ? { outputTail: view.outputTail } : {}),
       ...('reportedTests' in view ? { reportedTests: view.reportedTests } : {}),
       ...('reportedFailures' in view ? { reportedFailures: view.reportedFailures } : {}),
-      result: view.result,
+      result: job.kind === 'agent' ? assistantResultPage(view.result, job.id, mode === 'full', offset, limit) : view.result,
       error: view.error
     }
   }
@@ -553,12 +579,14 @@ export class DirectHarness {
       throw Error('Too many concurrent assistants for this host')
     // Capture all material before starting any child, including uncommitted workspace edits.
     const captured: ChildInput[] = []
+    const sources = new Map<string, Materials[number]>()
     for (const task of tasks) {
       const materials: Materials = []
       let bytes = 0
       for (const path of new Set(task.files)) {
         this.assert(owner, signal)
-        const file = await sourceText(owner.cwd, path)
+        const file = sources.get(path) ?? await sourceText(owner.cwd, path)
+        sources.set(path, file)
         bytes += Buffer.byteLength(file.text)
         if (bytes > 512 * 1024)
           throw Error('Selected material exceeds 512 KiB; narrow the files for this assistant')
@@ -639,7 +667,8 @@ export class DirectHarness {
         roleGuidance: input.template?.instructions,
         files: input.materials.map(({ path, revision }) => ({ path, revision }))
       }),
-      tools: [readTool, receiptTool, ...(input.proposeEdits ? [proposeTool] : [])],
+      tools: [readTool, receiptTool, ...(input.materials.length ? [snapshotSearchTool] : []),
+        ...(input.proposeEdits ? [proposeTool] : [])],
       onTool: async (name, args) => {
         this.assert(owner, signal)
         try {
@@ -647,6 +676,12 @@ export class DirectHarness {
           if (name === 'direct_read') {
             const page = readInput.parse(args)
             return response(await readSnapshot(get(page.path),page))
+          }
+          if (name === 'direct_search') {
+            const page = snapshotSearchInput.parse(args), file = get(page.path)
+            const { matches, nextLine } = await searchText([file.text], page.query, page.lineOffset, page.limit)
+            this.assert(owner, signal)
+            return response({ path: file.path, revision: file.revision, matches, nextLineOffset: nextLine || null })
           }
           if (name === 'direct_propose' && input.proposeEdits) {
             const edit = editInput.parse(args)
@@ -776,7 +811,7 @@ export class DirectHarness {
           if (view.state !== 'starting' && view.state !== 'running')
             (view.kind === 'shell' ? active.commands : active.outstanding).delete(input.id)
           const explicitPage = Object.hasOwn(args as object, 'offset') || Object.hasOwn(args as object, 'limit')
-          return response(this.receipt(owner, view, explicitPage ? 'full' : input.outputMode))
+          return response(this.receipt(owner, view, explicitPage ? 'full' : input.outputMode, input.offset, input.limit))
         }
         case 'direct_delegate':
           return await this.delegate(owner, args, signal)
@@ -930,7 +965,7 @@ export class DirectHarness {
       for (const file of message.attachments ?? []) active.attachments.add(file.id)
       const trigger = store.triggers.get(id)!,
         scoped = this.host.scopes.context(trigger, conversation.discussion)
-      let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, jobTool]
+      let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, run.allowSubagents ? assistantJobTool : jobTool]
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       if (this.connections(owner).length) tools.push(...mcpSpecs)
       if (

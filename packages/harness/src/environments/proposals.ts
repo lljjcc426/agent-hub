@@ -1,6 +1,7 @@
 import { builtinFileTool } from '../contracts/file-operation.js'
 import type { HarnessTool, JsonObject, WorkspaceFiles, WorkspaceFile } from '../contracts/index.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
+import { patchTool, searchTool } from './text-operations.js'
 import {
   textVersion,
   fields,
@@ -12,7 +13,11 @@ import {
 } from './file-tools.js'
 
 /** An assistant may edit its private copy of the named inputs, never the parent workspace. */
-export function createProposalWorkspace(base: WorkspaceFiles, writable: readonly string[]) {
+export function createProposalWorkspace(
+  base: WorkspaceFiles,
+  writable: readonly string[],
+  extensions: { search: boolean; patch: boolean } = { search: false, patch: false },
+) {
   const origin = new Map<string, WorkspaceFile | null>()
   let originalBytes = 0
   for (const [name, file] of Object.entries(base)) {
@@ -45,12 +50,13 @@ export function createProposalWorkspace(base: WorkspaceFiles, writable: readonly
     if (total > maxSnapshotBytes) throw new Error('Assistant workspace exceeds 1 MiB')
   }
 
-  const read = readTool(async (path) => {
+  async function load(path: string) {
     if (!current.has(path)) throw new Error('File outside the assistant snapshot')
     const file = current.get(path)
     if (!file) throw new Error('File does not exist in the snapshot')
     return file
-  })
+  }
+  const read = readTool(load)
   const edit: HarnessTool = {
     name: 'file_edit',
     effect: 'write',
@@ -116,8 +122,17 @@ export function createProposalWorkspace(base: WorkspaceFiles, writable: readonly
     checkSize(draft)
     current = draft
   }
+  const tools = [read]
+  if (extensions.search && origin.size)
+    tools.push(searchTool(load, {
+      snapshotPaths: () => [...current].filter(([, file]) => file !== null).map(([path]) => path),
+    }))
+  if (grants.size) {
+    tools.push(builtinFileTool('whole-file-edit', edit))
+    if (extensions.patch) tools.push(patchTool(load, edit))
+  }
   return {
-    tools: grants.size ? [read,builtinFileTool('whole-file-edit', edit)] : [read],
+    tools,
     readFiles,
     changes,
     restore,

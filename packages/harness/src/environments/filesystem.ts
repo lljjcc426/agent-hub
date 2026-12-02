@@ -115,7 +115,7 @@ export function createFileSystemWorkspace(
       },
     })
   tools.push(readTool(load))
-  if (options.extendedTools) tools.push(searchTool(load))
+  if (options.extendedTools) tools.push(searchTool(load, { list: tools.find((tool) => tool.name === 'file_list') }))
   if (options.writable) {
     const write: HarnessTool = {
       name: 'file_edit',

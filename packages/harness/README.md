@@ -16,7 +16,7 @@ node dist/cli/bin.js run --workspace ./project --write --delegate \
   '用两个助手审阅两个文件。助手若有修改建议，在自己的 writeFiles 中编辑，父任务核查后调用 apply_artifact。'
 ```
 
-工作区目录须已存在。省略 `--workspace` 可进行纯问答。`--write` 启用按版本的写入，`--extended-files` 增加指定文件的文本搜索和批量局部替换。`--output-schema FILE` 验证根任务的 JSON 输出，`--require-file PATH` 可重复使用，收尾时重新读取交付文件并记录内容摘要。`--require-change PATH` 在首次推理前固定该文件的内容摘要，收尾时检查新建或改动已经落盘。要求程序语义正确时，宿主可用 `acceptOutput` 运行独立验收程序并返回修正意见。
+工作区目录须已存在。省略 `--workspace` 可进行纯问答。`--write` 启用按版本的写入，`--extended-files` 增加字面量搜索和批量局部替换。支持目录列举的挂载可搜索授权目录树；助手在自己的快照中搜索，命中按文件分组，共用一份路径和版本。`--output-schema FILE` 验证根任务的 JSON 输出，`--require-file PATH` 可重复使用，收尾时重新读取交付文件并记录内容摘要。`--require-change PATH` 在首次推理前固定该文件的内容摘要，收尾时检查新建或改动已经落盘。要求程序语义正确时，宿主可用 `acceptOutput` 运行独立验收程序并返回修正意见。
 
 通过模型调用内置 `file_edit` 整体替换已有文件时，同一任务须先用 `file_read` 完整读取该路径的当前版本。读取可分页、乱序或并行，偏移量按 Unicode 码点计算。若有缺页，工具回执给出下一处待补读的偏移量。局部修改可直接用 `file_patch` 在指定版本上匹配原文。创建文件使用 `revision: "new"`。助手与父任务各自记录读取范围，父任务仍可按基线版本应用助手已提交的完整提案。
 
@@ -71,8 +71,10 @@ try {
 ## 多 Agent 协作
 
 - `delegate` 提交一组任务后等待全部报告。每项含 `prompt` 和 `files`，可指定 `key`、`after`、`role`、`writeFiles`。依赖图先验证未知节点和环。下游收到成功的上游报告，上游失败会阻止依赖它的任务继续执行。
+- 新运行默认保留合计不超过 3 KiB 的一批报告原文。长报告返回 `taskId`、`preview`、`nextOffset`，有省略时才向同步调用方展示 `task_result`。父任务和显式声明了该上游依赖的助手可在本次运行中调用 `task_result({id, offset, limit})` 继续读取，偏移按 Unicode 码点计；`section: "artifacts"` 分页取提案元数据。宿主日志保留完整报告。有连续会话时，根会话历史按原内联上限保留本轮已交付的报告，下一轮可以据此继续提问。SDK 的 `reportDelivery: "inline"` 可使用原交接方式进行对照。
 - `--async-team` 或 SDK 的 `asyncTeam: true, allowDelegation: true` 开放 `spawn_tasks`、`wait_tasks`（任一或全部）、`task_result`、`message_task` 和 `stop_task`。父任务仅能控制自己的直接子任务。取消会沿子树传播。父任务准备结束时会等待尚未领取的结果并进行汇总。
 - 默认最多委派一层。`--depth N` 可开启嵌套。各助手拥有独立消息、任务 ID 和工具授权，可读取指定版本的快照。`writeFiles` 必须是其输入文件的子集。私有文件提案保留原始版本、修改内容和摘要。父任务用 `apply_artifact` 在原始版本仍匹配时提交到工作区，冲突会生成可读回执。多文件提案逐文件应用。
+- 开启扩展文件工具后，有写权限的助手可从搜索命中取得版本，直接用 `file_patch` 提出局部更改。父任务收到候选后，可用 `read_artifact({id, view: "change"})` 检查首尾实际差异之间的范围和邻近文本。同一文件有多处分散改动时，该范围可能包含中间的未改文本。`view: "file"` 支持 `offset`、`limit`，返回完整候选的指定页。省略选项时，小候选沿用完整结果，大到超过单次回执上限的候选自动展示变更范围。
 - `--steps`、`--max-children`、`--concurrency`、`--timeout-ms` 管理整次运行的资源。SDK 可限制工具调用数和角色模型轮数。模型步骤、工具调用和失败尝试均有记录。跨层等待会释放推理槽。角色还可指定 `outputSchema`，上游报告通过校验后才会交给依赖任务。
 - 需要严格 token 或金额上限时，模型适配器须提供每次推理的保证上界。已知部署上限可用 `meteredProvider` 或 CLI 的 `HARNESS_CONTEXT_TOKENS`、`HARNESS_MAX_OUTPUT_TOKENS` 绑定。金额还须配置输入和输出每百万 token 的价格，单位为货币最小计量的百万分之一（例如美元的 microdollar），用 `HARNESS_INPUT_MICROS_PER_MILLION`、`HARNESS_OUTPUT_MICROS_PER_MILLION` 指定。`--max-tokens` 与 `--max-cost-micros` 在并发推理前预留额度。缺失用量的请求消耗预留额。模型端的上下文和输出上限须与宿主声明相符。
 

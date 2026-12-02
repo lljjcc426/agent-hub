@@ -80,6 +80,9 @@ export function configure(options: RunOptions) {
   if (maxTokens !== undefined) extra.maxTokens = maxTokens
   if (maxCostMicros !== undefined) extra.maxCostMicros = maxCostMicros
   if (roles.size) extra.roles = roleBindings
+  if (options.reportDelivery !== undefined && !['compact', 'inline'].includes(options.reportDelivery))
+    throw new Error('Unknown report delivery mode')
+  if (allowDelegation && options.reportDelivery === 'inline') extra.reportDelivery = 'inline'
   if (options.asyncTeam) extra.asyncTeam = true
   if (options.approvals)
     extra.approvals = {

@@ -17,6 +17,7 @@ with sync_playwright() as playwright:
     for width, motion in [(1365, 'no-preference'), (390, 'reduce')]:
         context = browser.new_context(viewport={'width': width, 'height': 850}, reduced_motion=motion,
                                       has_touch=width==390, is_mobile=width==390)
+        context.grant_permissions(['clipboard-read','clipboard-write'],origin=base)
         name, value = fixture['cookie'].split('=', 1)
         context.add_cookies([{'name': name, 'value': value, 'url': base}])
         context.add_init_script("""
@@ -48,7 +49,16 @@ with sync_playwright() as playwright:
 
             expect(page.locator('.assistant-message').last).to_contain_text(answer, timeout=20000)
             expect(page.locator('.assistant-identity, .transcript .agent-portrait, .planning-status, '
-                                '.transcript .run-status, .message-status, .lum-companion-center')).to_have_count(0)
+                                '.transcript .run-status, .message-status')).to_have_count(0)
+            mascot = page.locator('.chat-float-center .chat-companion')
+            if mode == 'chat':
+                expect(mascot.locator('.roppo-character')).to_be_visible()
+                if width == 390:
+                    mascot.tap()
+                    expect(page.locator('#session-panel')).to_be_visible()
+                    page.keyboard.press('Escape')
+            else:
+                expect(mascot).to_have_count(0)
             assert page.locator('.transcript .message').evaluate_all("""messages => messages.every(message =>
                 message.querySelector('.message-time-trigger').getBoundingClientRect().top >=
                 message.querySelector('.message-surface').getBoundingClientRect().bottom - 1
@@ -73,10 +83,27 @@ with sync_playwright() as playwright:
                 before = card.evaluate(style)
                 card.hover()
                 assert card.evaluate(style) == before and before[1] == 'none'
-                card.get_by_role('button').click()
-                expect(card.locator('li')).to_have_text('列出项目文件')
-                expect(card).not_to_contain_text('direct_list')
-                card.get_by_role('button').click()
+                row = card.locator('.rp-disclosure').filter(has_text='列出项目文件')
+                expect(row.locator('summary')).to_be_visible()
+                row.locator('summary').click()
+                expect(row.locator('pre').first).to_have_text('direct_list')
+                expect(row.locator('pre').last).to_contain_text('个文件路径')
+                row.get_by_role('button',name='复制调用回执').click()
+                expect(row.get_by_role('button',name='已复制')).to_be_visible()
+                assert '个文件路径' in page.evaluate('navigator.clipboard.readText()')
+                row.locator('summary').click()
+                read = card.locator('.rp-disclosure').filter(has=page.locator('summary',has_text='读取 checklist.md'))
+                read.locator('summary').click()
+                expect(read.locator('pre').last).to_have_text('读取了 57 字节。')
+                if width == 390:
+                    read.get_by_role('button',name='复制调用回执').tap()
+                    expect(read.get_by_role('button',name='已复制')).to_be_visible()
+                    assert page.locator('.conversation-body').evaluate('node => node.scrollLeft === 0')
+                    assert card.bounding_box()['x'] >= 0
+                search = card.locator('.rp-disclosure').filter(has=page.locator('summary',has_text='搜索工作区'))
+                search.locator('summary').click()
+                expect(search.locator('pre').last).to_have_text('本页找到 1 个匹配位置。')
+                card.locator('.tool-record-summary').click()
                 expect(card.locator('.ah-fold')).to_have_attribute('inert', '')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if width==390:

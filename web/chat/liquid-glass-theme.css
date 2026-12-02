@@ -530,7 +530,7 @@ select.rp-select-field:not([multiple]) {
 
 /* Top-Center Roppo Companion Capsule */
 .floating-chat .chat-float-center {
-  min-width: 92px;
+  min-width: 0;
   padding: 0 !important;
   background: transparent !important;
   backdrop-filter: none !important;
@@ -2226,15 +2226,6 @@ input::-webkit-calendar-picker-indicator {
   animation: lg-spring-in 260ms var(--lg-spring) both;
 }
 
-/* ChatCompanionPill subtle kinetic float */
-.floating-chat .chat-float-center .chat-companion {
-  animation: ah-float-idle 4.6s ease-in-out infinite;
-}
-
-.floating-chat .chat-float-center .chat-companion:hover {
-  animation-play-state: paused;
-}
-
 /* StarterActionsBar micro-bounce */
 .floating-chat .starter-actions button:hover svg {
   transform: scale(1.12);
@@ -3066,6 +3057,11 @@ input::-webkit-calendar-picker-indicator {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.da-task[data-open] {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .da-chevron {

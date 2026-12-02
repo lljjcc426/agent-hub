@@ -2212,7 +2212,14 @@ export class ChatSessions {
     const sessionRouterPlans=workerView?visiblePlans.filter(plan=>!plan.workerId&&!plan.ticketId):undefined
     const pendingCards=withPending?this.pendingCards(c,closedRuns,requests,managedRequests):[]
     const handoffs=withPending?this.handoffs(id):[]
-    const result={pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:messages.slice(-100).map(m=>({...m,text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
+    const page = messages.slice(-100)
+    const assistantRuns = new Set<string>()
+    if (c.executionMode === 'direct' && !workerView) {
+      for (const message of page) if (message.role === 'user') assistantRuns.add(message.runId)
+      if (last) assistantRuns.add(last.id)
+    }
+    const assistantsByRun = this.host.direct.assistantsByRun(assistantRuns)
+    const result={pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
     // Older captures had no publication event. Keep their historical presentation.
     const screenshots=this.host.browser.screenshots(id,true)
     for(const message of [...result.messages].reverse()){
@@ -2243,7 +2250,7 @@ export class ChatSessions {
       }
     }
     const decisions = this.businessDecisions(id,owner,{runIds,workerId:participant===router.id?undefined:participant})
-    return {...result,assistants:last?.executionMode==='direct'?this.host.direct.assistants(last.id):[],planning,decisions,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled()||canBootstrapPersonalChat(this.host),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
+    return {...result,assistants:last ? assistantsByRun.get(last.id) ?? [] : [],planning,decisions,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled()||canBootstrapPersonalChat(this.host),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
   }
   private handoffs(id:string){
     const rows=this.host.store.db.prepare(`SELECT body FROM records WHERE kind='chat-message'

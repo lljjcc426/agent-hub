@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {ChevronDown,ChevronLeft,ChevronRight,FileCode2,FileText,Folder,FolderOpen,RefreshCw,Search,TerminalSquare} from 'lucide-react'
+import {ChevronDown,ChevronLeft,ChevronRight,FileCode2,FileText,Folder,FolderOpen,Play,RefreshCw,Search,TerminalSquare,Trash2} from 'lucide-react'
 import type {Localize} from './composer-commands.tsx'
 import {FilePath} from './worker-file-diff.tsx'
 
@@ -80,15 +80,14 @@ export function WorkTerminal({files,conversation,truncated=false,L}:{files:WorkF
   useEffect(()=>{bottom.current?.scrollIntoView({block:'nearest'})},[history])
   const prompt=(dir:string)=>'~'+(dir?'/'+dir:'')
   const [running,setRunning]=useState(false)
-  async function execute(e:React.FormEvent){
-    e.preventDefault()
-    const command=value.trim()
+  async function execute(input:string){
+    const command=input.trim()
     if(!command||running)return
     const words=(command.match(/"[^"]*"|'[^']*'|\S+/g)??[]).map(w=>w.replace(/^(['"])(.*)\1$/,'$2'))
     const [verb,...args]=words,arg=args.join(' '),target=resolvePath(cwd,arg),file=files.find(f=>f.path===target)
     const isDir=!target||files.some(f=>f.path.startsWith(target+'/'))
     let output=''
-    if(verb==='clear'){setHistory([]);setValue('');setPosition(0);return}
+    if(verb==='clear'){setHistory([]);setPosition(0);return}
     if(verb==='pwd')output='/workspace'+(cwd?'/'+cwd:'')
     else if(verb==='help')output='pwd     ls [path]     cd [path]     cat <file>     clear'
     else if(verb==='ls')output=file?baseName(target):isDir?entries(files,target).map(([n,d])=>n+(d?'/':'')).join('    '):L('Path unavailable in this listing','当前目录列表中没有此路径')
@@ -103,13 +102,20 @@ export function WorkTerminal({files,conversation,truncated=false,L}:{files:WorkF
       finally{setRunning(false)}
     }
     else output=L('This command is unavailable in the read-only terminal. Type help to list supported commands.','只读终端不支持此命令。输入 help 查看可用命令。')
-    setHistory([...history,{command,output,dir:cwd}]);setPosition(history.length+1);setValue('')
+    setHistory([...history,{command,output,dir:cwd}]);setPosition(history.length+1)
   }
   return <div className="bench-terminal"><div className="bench-terminal-heading"><TerminalSquare size={15}/><span>{'/workspace'+(cwd?'/'+cwd:'')}</span><small>{L('Read-only','只读')}</small></div>
-    <div className="bench-terminal-scroll"><p className="bench-terminal-help">{L('Type help for available commands.','输入 help 查看可用命令。')}</p>
+    <div className="bench-terminal-shortcuts">
+      {['ls','pwd','help'].map(command=><button key={command} type="button" disabled={running}
+        onClick={()=>void execute(command)}><Play size={11} aria-hidden="true"/>{command}</button>)}
+      <button type="button" className="bench-terminal-clear" aria-label={L('Clear terminal','清空终端')}
+        title={L('Clear terminal','清空终端')} disabled={running||!history.length}
+        onClick={()=>void execute('clear')}><Trash2 size={14} aria-hidden="true"/></button>
+    </div>
+    <div className="bench-terminal-scroll">
       {truncated&&<p className="bench-terminal-help">{L('Only part of the workspace is indexed.','当前只列出部分工作区文件。')}</p>}
       <div role="log">{history.map((h,i)=><div className="bench-terminal-record" key={i}><div><b>{prompt(h.dir)} ❯</b> {h.command}</div>{h.output&&<pre>{h.output}</pre>}</div>)}</div>
-      <form onSubmit={execute}><label htmlFor="bench-terminal-command">{prompt(cwd)} ❯</label><input id="bench-terminal-command" readOnly={running} aria-busy={running} aria-label={L('Terminal command','终端命令')} autoCapitalize="off" autoComplete="off" spellCheck={false} value={value} onChange={e=>setValue(e.target.value)} onKeyDown={e=>{
+      <form onSubmit={event=>{event.preventDefault();if(!running&&value.trim()){void execute(value);setValue('')}}}><label htmlFor="bench-terminal-command">{prompt(cwd)} ❯</label><input id="bench-terminal-command" readOnly={running} aria-busy={running} aria-label={L('Terminal command','终端命令')} autoCapitalize="off" autoComplete="off" spellCheck={false} value={value} onChange={e=>setValue(e.target.value)} onKeyDown={e=>{
         if(!['ArrowUp','ArrowDown'].includes(e.key))return
         e.preventDefault()
         const index=Math.max(0,Math.min(history.length,position+(e.key==='ArrowUp'?-1:1)))

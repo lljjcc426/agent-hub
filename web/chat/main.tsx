@@ -70,7 +70,6 @@ import './appearance-theme.css';
 import {ComposerControls} from './composer-actions.tsx';
 import type { ComposerMenuAction } from '../ui/chat-composer.tsx';
 import {ChatTray} from '../ui/pending-requests.tsx';
-import {ThinkingActivity} from './run-thinking.tsx';
 import type {GetCommitHistory} from './commit-trail-panel.tsx';
 import './run-components.css';
 import {ContextCard, useCurrentContext} from './context-card.tsx';
@@ -83,13 +82,11 @@ import { StudioRail, General } from "./studio-navigation.tsx";
 import { ChatFloatEndToolbar, ChatFloatStartToolbar } from "./chat-float-toolbar.tsx";
 import { WorkspaceRail, type WorkspaceThreadItem } from "./workspace-rail.tsx";
 import { DirectModelPicker } from "./direct-model.tsx";
-import { DirectAssistantsStrip } from "./direct-assistants.tsx";
 import "./lumina/lumina-kit.css";
 import { ThinkingActivityCard } from "./lumina/ThinkingActivityCard.tsx";
 import { WorkerFileDiffCard } from "./lumina/WorkerFileDiffCard.tsx";
 import { DeliveryFileCardItem } from "./lumina/DeliveryFileCardItem.tsx";
 import { ActivityCommitTrail } from "./lumina/ActivityCommitTrail.tsx";
-import { ChatCompanionPill } from "./lumina/ChatCompanionPill.tsx";
 import { StarterActionsBar } from "./lumina/StarterActionsBar.tsx";
 import { WorkspaceWorkbenchCard } from "./lumina/WorkspaceWorkbenchCard.tsx";
 import { SwitchView, switchView } from "../ui";
@@ -119,7 +116,7 @@ import {chatPersonalizationCopy} from './personalization-copy.ts';
 
 import {useHandoffPlayer,type HandoffCursor} from './use-handoff.ts';
 import {ChatCompanion} from "./companion.tsx";
-import {companionOffer} from "./companion-state.ts";
+import {companionOffer, companionStatus} from "./companion-state.ts";
 import {InteractionProvider,MessageActions,MessageTimestamp,Reactions,QuotePreview,QuotedMessage,type DraftQuote} from './message-interactions.tsx';
 import {useChatMotion} from './chat-motion.ts';
 import type {ChatQuote,ChatQuoteView} from '../../src/chat-interactions.ts';
@@ -421,9 +418,10 @@ function AssistantMessage() {
   );
 }
 function ThinkingCalls({item}:{item:ThinkingItem}){
-  const {L}=useUI();
+  const {L,lang,workers}=useUI();
   const arrival=useArrival('thinking:'+item.runId,item.at);
-  return <ThinkingActivityCard calls={item.calls} L={L} arrival={arrival}/>;
+  return <ThinkingActivityCard calls={item.calls} L={L} lang={lang} arrival={arrival}
+    actor={id=>workers.find(worker=>worker.id===id)?.label??id}/>;
 }
 function Readiness({ ready }: { ready: Ready | null }) {
   const { L } = useUI();
@@ -1181,6 +1179,7 @@ function Chat(p: ChatProps) {
   const offer=companionReady&&snapshot&&snapshot.conversation.id===id
     ?companionOffer(snapshot):undefined;
   const handoff=useHandoffPlayer(p.handoffCursor,id,snapshot,!configuring&&!around&&!offer,participantFilter);
+  const companionActor = handoff.event?.to ?? handoff.holder ?? selected;
   const viewKey=JSON.stringify([id,participantFilter,around]),viewRef=useRef(viewKey);viewRef.current=viewKey;
   const ready = snapshot?.readiness ?? boot,
     run = snapshot?.run,
@@ -1816,6 +1815,12 @@ function Chat(p: ChatProps) {
       }}
     >
       <WorkflowProvider value={{L,blocks,readonly:readonly||!!snapshot?.conversation.archived,conversation:id??'',pendingIds:new Set(pendingCards.map(c=>c.id)),actor:id=>participants.find(p=>p.id===id)?.label??id,thinking:item=><ThinkingCalls item={item}/>,
+        currentRunId:run?.id,
+        stopAssistant:async (runId,jobId)=>{
+          if (!id || run?.id!==runId) return;
+          try { await api('/conversations/'+id+'/assistants',{runId,jobId}); await refresh(); }
+          catch (e) { fail(e); }
+        },
         planning,
         confirmPlan:async messageId=>{try{await api('/conversations/'+id+'/planning',{action:'confirm',messageId});motion.latest()}finally{await refresh()}},
         revisePlan:()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus(),
@@ -1987,15 +1992,23 @@ function Chat(p: ChatProps) {
                       showRailExpand={!railOpen}
                       onExpandRail={() => setRailOpen(true)}
                     />
-                    <ChatCompanionPill
+                    <ChatCompanion
+                      actor={companionActor}
+                      status={companionStatus(snapshot, L, {
+                        participantId: companionActor.kind === 'worker' ? companionActor.id : undefined,
+                        connected, sending, loading: loading && !localMessages.length,
+                      })}
+                      offer={offer}
+                      openFile={item=>setFile(deliveryFile(item))}
+                      dropDisabled={!companionReady || disabled}
+                      panelOpen={panel}
                       visible={!configuring}
                       event={handoff.event}
                       onFinish={handoff.finish}
                       L={L}
-                      onOpen={() => showPanel(true)}
+                      onOpen={() => showPanel(!panel)}
                     />
                     <ChatFloatEndToolbar
-                      teamOpen={panel} onToggleTeam={() => showPanel(!panel)}
                       L={L}
                       trayButtonRef={trayButton}
                       activityButtonRef={activityButton}
@@ -2106,22 +2119,6 @@ function Chat(p: ChatProps) {
                       {localMessages.map(message=><OutgoingBubble key={message.id} message={message} draftHasContext={!!quote||!!skill}
                         retry={()=>p.sends.retry(message.id)} edit={()=>void editOutgoing(message.id).catch(fail)}/>)}
                       <WorkflowCards anchor="pending"/>
-                      {!readonly && snapshot?.assistants && snapshot.assistants.length > 0 && (
-                        <DirectAssistantsStrip
-                          assistants={snapshot.assistants}
-                          canStop={!!run && !!id}
-                          L={L}
-                          onStop={async (jobId) => {
-                            if (!run || !id) return;
-                            try {
-                              await api('/conversations/' + id + '/assistants', { runId: run.id, jobId });
-                              await refresh();
-                            } catch (e) {
-                              fail(e);
-                            }
-                          }}
-                        />
-                      )}
                       {unansweredFailure && <p className="turn-error-notice" role="alert">
                         {L('This request could not be completed. You can continue the conversation here.', '这次请求未能完成，你可以在这里继续对话。')}
                       </p>}

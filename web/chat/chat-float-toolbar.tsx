@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { GitCommitHorizontal, Inbox, PanelLeftOpen, PanelRight, Settings, UsersRound } from 'lucide-react';
+import { GitCommitHorizontal, Inbox, PanelLeftOpen, PanelRight, Settings } from 'lucide-react';
 import { ChatMemberPicker } from './studio-navigation.tsx';
 
 type Localize = (en: string, zh: string) => string;
@@ -69,7 +69,6 @@ export function ChatFloatEndToolbar({
   onToggleActivity,
   onToggleWorkbench,
   inline = false,
-  teamOpen, onToggleTeam,
 }: {
   L: Localize;
   trayButtonRef: RefObject<HTMLButtonElement | null>;
@@ -83,16 +82,9 @@ export function ChatFloatEndToolbar({
   onToggleActivity: () => void;
   onToggleWorkbench: () => void;
   inline?: boolean;
-  teamOpen?: boolean;
-  onToggleTeam?: () => void;
 }) {
   return (
     <div className={inline ? 'dh-topbar-actions' : 'chat-float chat-float-end ah-chat-float'}>
-      {onToggleTeam && <button type="button" className="icon-button ah-chat-float-btn"
-        aria-label={L('Team overview','团队概览')} title={L('Team overview','团队概览')}
-        aria-controls="session-panel" aria-expanded={!!teamOpen} onClick={onToggleTeam}>
-        <UsersRound size={18} aria-hidden="true"/>
-      </button>}
       <button
         ref={trayButtonRef}
         type="button"

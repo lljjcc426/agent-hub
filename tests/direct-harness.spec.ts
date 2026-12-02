@@ -310,6 +310,7 @@ it('lets the parent work during a background review and joins the exact snapshot
       return (await use(r, 'direct_read', { path: 'file.txt' })).text
     }
     const input = JSON.parse(r.input)
+    if (!input.allowSubagents && !input.completed) return 'Independent follow-up'
     if (input.completed) {
       expect(input.completed[0].result.report).toBe('before')
       return 'review incorporated'
@@ -338,11 +339,29 @@ it('lets the parent work during a background review and joins the exact snapshot
     }
   })
   writeFileSync(join(f.cwd, 'file.txt'), 'before')
-  await f.settle(f.send('check background', true))
+  const firstRun = f.send('check background', true)
+  await f.settle(firstRun)
   const view = f.h.chat.view(f.c.id, 'owner')
   expect(view.messages.at(-1)?.text).toBe('review incorporated')
   expect(view.assistants[0]).toMatchObject({ state: 'completed', report: 'before' })
   expect(f.calls.filter((r) => r.role === 'subagent')).toHaveLength(1)
+  const followUp = f.send('Independent follow-up')
+  await f.settle(followUp)
+  const next = f.h.chat.view(f.c.id, 'owner')
+  expect(next.assistants).toHaveLength(0)
+  const assistantReports = (page: typeof next) => page.messages.filter(m => m.assistants?.length)
+  const firstUser = next.messages.find(m => m.id === 'user:' + firstRun)!
+  expect(assistantReports(next)).toMatchObject([
+    {id: firstUser.id, assistants: [{ task: 'Check original', report: 'before' }]}
+  ])
+  const nextUser = next.messages.find(m => m.id === 'user:' + followUp)!
+  expect(assistantReports(f.h.chat.view(f.c.id, 'owner', nextUser.sequence))).toEqual([firstUser])
+  expect(assistantReports(f.h.chat.view(f.c.id, 'owner', firstUser.sequence))).toEqual([])
+  expect(assistantReports(f.h.chat.view(f.c.id, 'owner', undefined, undefined, undefined, followUp))).toEqual([])
+  const other = f.h.chat.create('owner', undefined, 'direct')
+  expect(assistantReports(f.h.chat.view(other.id, 'owner'))).toEqual([])
+  expect(() => f.h.chat.view(other.id, 'owner', undefined, undefined, undefined, firstRun)).toThrow('Run not found')
+  expect(() => f.h.chat.view(f.c.id, 'other')).toThrow('Conversation not found')
 })
 it('stops a selected assistant, enforces turn ownership and allows the parent to finish', async () => {
   const f = fixture(async (r) => {

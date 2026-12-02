@@ -1,0 +1,31 @@
+.tool-record-summary .tool-record-meta {
+  font-weight: 400;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lum-ink-tertiary);
+}
+.tool-record-steps {
+  margin: 0;
+  padding: 0 14px 4px;
+  list-style: none;
+  max-height: min(58dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tool-record-steps .rp-disclosure { border-block-end-color: var(--lum-rim); }
+.tool-record-steps li:last-child .rp-disclosure { border-block-end: 0; }
+.tool-record-steps .rp-disclosure summary { padding-block: 10px; }
+.tool-record-steps .rp-call-heading { gap: 10px; }
+.tool-record-steps .rp-call-heading > svg, .tool-record-note > svg { flex: none; color: var(--lum-ink-secondary); }
+.tool-record-steps .rp-call-heading b { font: inherit; color: var(--lum-ink); }
+.tool-record-steps .rp-call-heading small, .tool-record-steps .rp-call-heading time { color: var(--lum-ink-tertiary); }
+.tool-record-steps .rp-call-data { margin-inline-start: 24px; }
+.tool-record-note {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-block: 9px;
+  font-size: 12px;
+  color: var(--lum-ink-secondary);
+}
+.tool-record-note > svg { align-self: center; }

@@ -2,14 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, GitFork, Square } from 'lucide-react';
 import type { Localize } from './composer-commands.tsx';
 
-export type DirectAssistantRecord = {
-  id: string;
-  task: string;
-  template?: string;
-  state: string;
-  report?: string;
-  error?: string;
-};
+import type { DirectAssistant } from '../../src/direct-harness.ts';
 
 function AssistantRow({
   assistant,
@@ -17,7 +10,7 @@ function AssistantRow({
   onStop,
   L,
 }: {
-  assistant: DirectAssistantRecord;
+  assistant: DirectAssistant;
   canStop: boolean;
   onStop: () => Promise<void>;
   L: Localize;
@@ -25,7 +18,7 @@ function AssistantRow({
   const [open, setOpen] = useState(assistant.state === 'running' || assistant.state === 'failed');
   const [stopping, setStopping] = useState(false);
   const isRunning = assistant.state === 'running' || assistant.state === 'starting';
-  const hasDetails = !!(assistant.report || assistant.error);
+  const hasDetails = !!(assistant.task || assistant.report || assistant.error);
 
   return (
     <article className="da-card transcript-card">
@@ -44,7 +37,7 @@ function AssistantRow({
             <span className="da-title-row">
               <strong>{assistant.template || L('Sub-agent', '临时助手')}</strong>
             </span>
-            <span className="da-task">{assistant.task}</span>
+            <span className="da-task" data-open={open || undefined}>{assistant.task}</span>
           </span>
           {hasDetails && <ChevronDown size={15} className="da-chevron" data-open={open || undefined} aria-hidden="true" />}
         </button>
@@ -69,7 +62,7 @@ function AssistantRow({
         )}
       </div>
 
-      {hasDetails && (
+      {(assistant.report || assistant.error) && (
         <div className="da-fold" data-open={open || undefined} inert={!open} aria-hidden={!open}>
           <div>
             <div className="da-body">
@@ -93,7 +86,7 @@ export function DirectAssistantsStrip({
   onStop,
   L,
 }: {
-  assistants: DirectAssistantRecord[];
+  assistants: DirectAssistant[];
   canStop: boolean;
   onStop: (jobId: string) => Promise<void>;
   L: Localize;

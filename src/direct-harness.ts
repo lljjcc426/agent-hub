@@ -189,6 +189,16 @@ type Active = {
   finished: Promise<void>
 }
 type OwnerKey = Pick<WorkOwner, 'ticketId' | 'assignmentId' | 'agentId'>
+export interface DirectAssistant {
+  id: string
+  state: string
+  createdAt: number
+  task: string
+  template?: string
+  report?: string
+  error?: string
+}
+
 const ticket = (id: string) => 'direct:' + id
 
 export class DirectHarness {
@@ -332,24 +342,28 @@ export class DirectHarness {
         if (action.actor.runId === row.id) this.host.permissions.cancel(action.id)
     }
   }
-  assistants(runId: string) {
-    const rows = this.host.store.db
-      .prepare(
-        `SELECT id,json_extract(body,'$.state') AS state,
-      json_extract(body,'$.prompt') ->> '$.task' AS task,json_extract(body,'$.prompt') ->> '$.template.id' AS template,
-      json_extract(body,'$.result.report') AS report,json_extract(body,'$.error') AS error
-      FROM records WHERE kind='work' AND json_extract(body,'$.ticketId')=?
-      AND json_extract(body,'$.kind')='agent' AND json_valid(json_extract(body,'$.prompt')) ORDER BY rowid`
-      )
-      .all(ticket(runId))
-    return rows.map((row) => ({
-      id: String(row.id),
-      state: String(row.state),
-      task: String(row.task ?? ''),
-      template: row.template ? String(row.template) : undefined,
-      report: row.report ? String(row.report) : undefined,
-      error: row.error ? String(row.error) : undefined
-    }))
+  assistantsByRun(runIds: ReadonlySet<string>) {
+    const groups = new Map<string, DirectAssistant[]>()
+    if (!runIds.size) return groups
+    const rows = this.host.store.db.prepare(`
+      SELECT id, json_extract(body,'$.ticketId') AS ticketId, json_extract(body,'$.state') AS state,
+        json_extract(body,'$.createdAt') AS createdAt,
+        json_extract(body,'$.prompt') ->> '$.task' AS task, json_extract(body,'$.prompt') ->> '$.template.id' AS template,
+        json_extract(body,'$.result.report') AS report, json_extract(body,'$.error') AS error
+      FROM records WHERE kind='work' AND json_extract(body,'$.ticketId') IN (SELECT value FROM json_each(?))
+        AND json_extract(body,'$.kind')='agent' AND json_valid(json_extract(body,'$.prompt')) ORDER BY rowid
+    `).all(JSON.stringify([...runIds].map(ticket)))
+    for (const row of rows) {
+      const runId = String(row.ticketId).slice('direct:'.length)
+      const group = groups.get(runId) ?? []
+      group.push({
+        id: String(row.id), state: String(row.state), createdAt: Number(row.createdAt),
+        task: String(row.task ?? ''), template: row.template ? String(row.template) : undefined,
+        report: row.report ? String(row.report) : undefined, error: row.error ? String(row.error) : undefined
+      })
+      groups.set(runId, group)
+    }
+    return groups
   }
   async stopAssistant(runId: string, jobId: string) {
     const owner = this.active.get(runId)?.owner,

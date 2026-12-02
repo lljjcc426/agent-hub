@@ -4,6 +4,7 @@ import { DisclosureRoot, DisclosureSummary } from '../ui/overlays.tsx'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatSessions, FileReview } from '../../src/chat.ts'
 import type { ChatDecision, PublicPlan } from '../../src/chat-workflow.ts'
+import { DirectAssistantsStrip } from './direct-assistants.tsx'
 import { AgentPlan } from '../ui/agent-run.tsx'
 import { Button } from '../ui/controls.tsx'
 import {AnswerFields, ApprovalFrame, ApprovalStatus, editApprovalTitle, QuestionCard, type ApprovalResult} from './approval-card.tsx'
@@ -27,6 +28,7 @@ export type ThinkingItem = {kind:'thinking'; at:number; runId:string; calls:Chat
 type FlowItem =
   | {kind:'plan'; at:number; plan:Plan}
   | ThinkingItem
+  | {kind:'assistants'; at:number; runId:string; assistants:Snapshot['assistants']}
   | {kind:'question'; at:number; question:Snapshot['decisions'][number]}
   | {kind:'approval'; at:number; approval:Request}
 type Block=FlowItem[]
@@ -65,6 +67,17 @@ export function groupWorkflow(
     block.push(item);blocks.set(anchor,block)
     return true
   }
+  const assistantsByRun = new Map<string, Snapshot['assistants']>()
+  for (const message of messages) {
+    if (message.assistants?.length) assistantsByRun.set(message.runId,message.assistants)
+  }
+  // A long active turn can span a page. Keep its live reports available even before the opening message is loaded.
+  if (snapshot.run && byRun.has(snapshot.run.id) && snapshot.assistants?.length) {
+    assistantsByRun.set(snapshot.run.id,snapshot.assistants)
+  }
+  for (const [runId,assistants] of assistantsByRun) {
+    add(runId,undefined,{kind:'assistants',runId,at:assistants[0]!.createdAt,assistants},false)
+  }
   if(showDetails){
     const graphs=new Set<string>()
     for(const goal of snapshot.plans){
@@ -80,17 +93,18 @@ export function groupWorkflow(
     const activities=new Map<string,ChatCall[]>()
     for(const call of snapshot.calls){
       if(workerId&&workerId!==call.workerId)continue
-      if(call.kind!=='tool' || internalTools.has(call.name))continue
+      if(call.kind==='tool' ? internalTools.has(call.name) : !call.status)continue
       if(call.permission==='pending' && snapshot.approvals.some(a=>a.runId===call.runId && a.workerId===call.workerId))continue
       const calls=activities.get(call.runId)??[]
       calls.push(call)
       activities.set(call.runId,calls)
     }
+    const recordedAt=(call:ChatCall)=>call.kind==='tool'?call.startedAt:call.status?.updatedAt??call.startedAt
     for(const [runId,calls] of activities){
-      calls.sort((a,b)=>a.startedAt-b.startedAt)
+      calls.sort((a,b)=>recordedAt(a)-recordedAt(b))
       const first=calls[0]
       if(!first)continue
-      add(runId,first.ticketId,{kind:'thinking',at:first.startedAt,runId,calls},calls.some(call=>call.state==='running'))
+      add(runId,first.ticketId,{kind:'thinking',at:recordedAt(first),runId,calls},calls.some(call=>call.state==='running'))
     }
   }
   for(const approval of snapshot.approvals){
@@ -111,6 +125,8 @@ type FlowProps = {
   L: Localize
   blocks: Map<string, Block>
   readonly: boolean
+  currentRunId?: string
+  stopAssistant: (runId:string, jobId:string) => Promise<void>
   actor:(id:string)=>string
   decide: (id: string, answer: string) => Promise<void>
   planning: Snapshot['planning']
@@ -361,11 +377,16 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
 }
 
 export function WorkflowCards({ anchor }: { anchor: string }) {
-  const { L, blocks, thinking, readonly, answerWorker, refresh } = useContext(Flow)!,
+  const { L, blocks, thinking, readonly, answerWorker, refresh, actor, currentRunId, stopAssistant } = useContext(Flow)!,
     b = blocks.get(anchor)
   if (!b) return null
   const rows:ReactNode[]=[]
   for(const item of b){
+    if(item.kind==='assistants'){
+      rows.push(<DirectAssistantsStrip key={'assistants:'+item.runId} assistants={item.assistants}
+        canStop={!readonly && currentRunId===item.runId} onStop={jobId=>stopAssistant(item.runId,jobId)} L={L}/>)
+      continue
+    }
     if(item.kind==='thinking'){
       rows.push(<div key={'thinking:'+item.runId}>{thinking(item)}</div>)
       continue
@@ -381,7 +402,7 @@ export function WorkflowCards({ anchor }: { anchor: string }) {
     else {
       const p=item.plan
       rows.push(<div className="workflow-plan transcript-card" key={p.id}>
-        <AgentPlan L={L} title={<><ListChecks size={16} aria-hidden="true"/>{p.title}</>} live={p.live} steps={p.steps.map(s=>({id:s.id,title:s.title,tool:s.workerId??''}))}/>
+        <AgentPlan L={L} title={<><ListChecks size={16} aria-hidden="true"/>{p.title}</>} live={p.live} steps={p.steps.map(s=>({...s,tool:s.workerId ? actor(s.workerId) : ''}))}/>
       </div>)
     }
   }

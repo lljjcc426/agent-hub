@@ -7,13 +7,19 @@ import {configSchema} from '../src/config.ts'
 const root=process.env.CHAT_BROWSER_DIR!;mkdirSync(root,{recursive:true})
 const presentation=process.env.CHAT_PRESENTATION_FIXTURE==='1'
 const workspace=presentation?join(root,'workspace'):root
-if(presentation)mkdirSync(workspace,{recursive:true})
+if(presentation){
+ mkdirSync(workspace,{recursive:true})
+ writeFileSync(join(workspace,'checklist.md'),'# Release checklist\nVerify navigation and tool receipts.\n')
+}
 const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
 const h=new Runtime(config,{model:desktopChatFixture({async run(r){const threadId=r.threadId??crypto.randomUUID();r.onThread?.(threadId);r.onTurn?.(crypto.randomUUID());let result;
  if(presentation && r.role==='router' && JSON.parse(r.input).trigger?.text==='模拟连接中断')throw Error('Fixture model disconnected')
  if(presentation && r.tools?.some(tool=>tool.name==='direct_list')){
    const listed=await r.onTool!('direct_list',{},crypto.randomUUID())
    if(!listed.success)throw Error('Fixture could not list the project')
+   const read=await r.onTool!('direct_read',{path:'checklist.md'},crypto.randomUUID())
+   const matches=await r.onTool!('direct_search',{query:'receipts'},crypto.randomUUID())
+   if(!read.success||!matches.success)throw Error('Fixture could not read or search the checklist')
    return {threadId,turnId:crypto.randomUUID(),text:'普通模式已列出目录。'}
  }
  if(r.role==='worker'){

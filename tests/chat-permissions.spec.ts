@@ -9,7 +9,7 @@ import {
   permissionCard,
   type PermissionActor,
 } from '../src/chat-permissions.ts'
-import { toolTrace } from '../src/tool-trace.ts'
+import { toolReceipt, toolTrace } from '../src/tool-trace.ts'
 
 const databases: { root: string; store: Store }[] = []
 function fixture() {
@@ -161,6 +161,9 @@ it('invalidates consent when a bound destination revision changes', async () => 
 })
 
 it('keeps file and command labels useful without persisting queries, shell arguments or tool output', () => {
+  expect(toolTrace('direct_read', {path:'src/readme.md'})).toEqual({kind:'read',label:'readme.md'})
+  expect(toolTrace('direct_edit', {path:'src/input.ts',newText:'secret contents'})).toEqual({kind:'resource',label:'input.ts'})
+  expect(toolTrace('direct_search', {directory:'src/views',query:'private query'})).toEqual({kind:'search',label:'views'})
   expect(toolTrace('superagent_read', { resource: 'files/src/test.ts' })).toEqual({
     kind: 'read',
     label: 'test.ts',
@@ -184,6 +187,15 @@ it('keeps file and command labels useful without persisting queries, shell argum
     ['router_read', { resource: 'model-tool-receipt/private-value' }],
   ] as const)
     expect(JSON.stringify(toolTrace(name, args))).not.toContain('private-value')
+})
+
+it('summarizes direct tool pages without recording their contents', () => {
+  const page = (value: unknown) => [{type:'inputText',text:JSON.stringify(value)}]
+  expect(toolReceipt('direct_list',page({files:['private.txt','other.txt']}))).toEqual({kind:'files',count:2})
+  expect(toolReceipt('direct_search',page({matches:[{text:'secret'}]}))).toEqual({kind:'matches',count:1})
+  expect(toolReceipt('direct_read',page({text:'测试'}))).toEqual({kind:'bytes',count:6})
+  expect(toolReceipt('direct_read',[{type:'inputText',text:'Private error'}])).toBeUndefined()
+  expect(toolReceipt('external_tool',page({files:['private.txt']}))).toBeUndefined()
 })
 
 it('shows the classified clone result and keeps legacy approvals readable', async()=>{

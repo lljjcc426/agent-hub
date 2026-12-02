@@ -87,10 +87,10 @@ export function ChatCompanion({status:current,onOpen,L,actor,event,onFinish,visi
    (offer?.kind==='files'?L('Open '+offer.files.length+' files','查看 '+offer.files.length+' 份文件'):undefined)
  const actionLabel=offer?.kind==='question'?L('Answer: ','回答问题 · ')+offer.title:
    single?L('Open ','打开 ')+single.name:offerLabel
- const activity=L('View current activity','查看当前任务进展')
+ const activity=L('Team overview','团队概览')
  const resting=receipt==='received'?L('Added to your draft','已放入草稿'):
    receipt==='failed'?L('Check the upload','请查看上传结果'):
-   receipt==='uploading'?L('Taking the file','正在接文件'):offerLabel??status.label
+   receipt==='uploading'?L('Taking the file','正在接文件'):offerLabel??(actor.kind==='worker'?actor.label:'')
  const caption=event&&!receipt?name(event.from)+L(' hands off to ',' 交给 ')+name(event.to):resting
  const dropLabel=L('Drop to attach','松手放入草稿')
  const capsule = useRef<HTMLDivElement>(null)
@@ -131,7 +131,7 @@ export function ChatCompanion({status:current,onOpen,L,actor,event,onFinish,visi
    const label = measure.current!
    const resize = () => {
      const width = Math.ceil(label.getBoundingClientRect().width)
-     if (width > 0) shell.style.setProperty('--resting-caption', width + 'px')
+     shell.style.setProperty('--resting-caption', width + 'px')
    }
    // Settle the width before the incoming Chat is painted.
    shell.style.transitionProperty = 'none'

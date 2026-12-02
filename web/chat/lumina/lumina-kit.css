@@ -686,19 +686,6 @@
   overflow-y: auto;
 }
 
-.lum-companion-center {
-  position: absolute;
-  top: var(--float-top, 12px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 14;
-  width: auto;
-  max-width: calc(100% - 220px);
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
 .composer-choice,
 .model-link {
   white-space: nowrap !important;
@@ -730,95 +717,6 @@
 .lum-badge--danger {
   background: var(--lum-rose-soft);
   color: var(--lum-rose);
-}
-
-/* ---------- 7. ChatCompanionPill ---------- */
-.ah-companion-capsule {
-  position: relative;
-  z-index: 1;
-  border: 0;
-  border-radius: 20px;
-  padding: 6px 18px 8px;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  cursor: pointer;
-  min-width: 154px;
-  text-align: center;
-  transition: min-width 0.45s var(--lum-spring), transform 0.26s var(--lum-spring), box-shadow 0.3s var(--lum-spring);
-}
-
-.ah-companion-capsule:hover {
-  transform: translateY(-1.5px);
-}
-
-.ah-companion-capsule.is-handoff {
-  min-width: 240px;
-}
-
-.ah-companion-scene {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-}
-
-.ah-companion-scene .roppo-character {
-  width: 46px !important;
-  height: 42px !important;
-}
-
-.ah-companion-scene .roppo-body {
-  width: 42px !important;
-  height: 42px !important;
-  inset: 0 2px !important;
-}
-
-.ah-companion-scene .roppo-laptop {
-  width: 26px !important;
-  height: 18px !important;
-}
-
-.ah-handoff-paper {
-  width: 13px;
-  height: 16px;
-  border-radius: 3px;
-  background: var(--lum-surface-elevated);
-  box-shadow: 0 0 0 1px var(--lum-rim-strong), 0 3px 10px rgba(0, 122, 255, 0.28);
-  position: relative;
-  animation: ah-paper-arc 1.45s var(--lum-spring) infinite;
-}
-
-.ah-handoff-paper::before,
-.ah-handoff-paper::after {
-  content: '';
-  position: absolute;
-  left: 3px;
-  right: 3px;
-  height: 1.5px;
-  border-radius: 1px;
-  background: var(--lum-ink-tertiary);
-}
-.ah-handoff-paper::before { top: 4px; }
-.ah-handoff-paper::after { top: 8px; right: 5px; }
-
-@keyframes ah-paper-arc {
-  0% { transform: translate(-10px, 2px) rotate(-10deg) scale(0.92); opacity: 0.5; }
-  50% { transform: translate(0, -6px) rotate(0deg) scale(1.06); opacity: 1; }
-  100% { transform: translate(10px, 2px) rotate(10deg) scale(0.92); opacity: 0.5; }
-}
-
-.ah-companion-caption {
-  position: relative;
-  z-index: 2;
-  font-size: 12px;
-  font-weight: 560;
-  color: var(--lum-ink-secondary);
-  white-space: nowrap;
 }
 
 /* ---------- 8. StarterActionsBar ---------- */
@@ -1010,8 +908,7 @@
 @media (prefers-reduced-motion: reduce) {
   .km-sheen-beam,
   .km-shockwave-pop,
-  .rv-thought-pulse.is-running i,
-  .ah-handoff-paper {
+  .rv-thought-pulse.is-running i {
     animation: none !important;
   }
 }
@@ -1024,7 +921,7 @@
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-appearance-motion='on']) :where(
     .ah-transcript-card:not(.km-shockwave-pop), .ah-diff-card, .ah-delivery-card, .af-card,
-    .transcript-card, .rt-shell, .ah-companion-capsule, .lg-dir-card, .lg-settings-card,
+    .transcript-card, .rt-shell, .chat-companion, .lg-dir-card, .lg-settings-card,
     .connector-card, .market-card, .template-card, .rp-schedule-card
   ) {
     animation: chat-card-arrive 180ms cubic-bezier(.2,.75,.3,1);
@@ -1034,7 +931,6 @@
   :is(.ah-fold, .da-fold) { transition: none; }
 }
 :root[data-appearance-motion='on'] :is(.ah-fold, .da-fold) { transition: none; }
-.ah-companion-capsule { pointer-events: auto; }
 .tool-record-summary {
   display: flex;
   width: 100%;
@@ -1050,10 +946,3 @@
   cursor: pointer;
 }
 .tool-record-summary .trace-chevron { margin-inline-start: auto; }
-.tool-record-list {
-  margin: 0;
-  padding: 1px 14px 12px 42px;
-  color: var(--lum-ink-secondary);
-  font-size: 13px;
-  line-height: 1.65;
-}

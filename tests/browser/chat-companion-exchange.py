@@ -18,7 +18,7 @@ with sync_playwright() as pw:
                                   reduced_motion='reduce' if width == 320 else 'no-preference')
         name, value = info['cookie'].split('=', 1)
         ctx.add_cookies([{'name': name, 'value': value, 'url': info['base']}])
-        ctx.add_init_script("localStorage.setItem('agenthub.configuration.language','zh-CN')")
+        ctx.add_init_script("localStorage.setItem('agenthub.configuration.language','zh-CN');localStorage.setItem('roppo.chat.surface','team')")
         page = ctx.new_page()
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
@@ -39,7 +39,7 @@ with sync_playwright() as pw:
           return dt;
         }""", draft)
         if width == 1120:
-            expect(page.locator('.composer-toolbar').get_by_text('gpt-6.1-terra', exact=True)).to_be_visible()
+            expect(companion).to_be_visible()
             assert held_space, 'The workspace response should be held while model readiness is available'
             expect(companion).not_to_have_attribute('title', re.compile('可把文件拖给我'))
             companion.dispatch_event('dragenter', {'dataTransfer': data})
@@ -94,7 +94,7 @@ with sync_playwright() as pw:
         pocket.get_by_role('button', name='确认选择').click()
         expect(pocket).to_have_count(0)
         expect(companion).to_have_accessible_name('打开 活动通知.md', timeout=25000)
-        capsule.get_by_role('button', name='查看当前任务进展').click()
+        capsule.get_by_role('button', name='团队概览').click()
         expect(page.locator('#session-panel')).to_be_visible()
         page.keyboard.press('Escape')
         expect(page.locator('#session-panel')).not_to_be_visible()

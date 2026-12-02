@@ -297,9 +297,10 @@ function SingleDiffReportCard({
       <header className="ah-card-kicker-head">
         <GitCompareArrows size={15} style={{ color: 'var(--lum-blue)' }} />
         <span>{L(`${report.files.length} file${report.files.length > 1 ? 's' : ''} changed`, `改动了 ${report.files.length} 个文件`)}</span>
-        {openAgent && report.workerId!=='direct' && <button type="button" className="text-button" onClick={() => openAgent(report.workerId)}>
-          {L('View agent','查看成员')}
-        </button>}
+        {report.workerId !== 'direct' && (openAgent
+          ? <button type="button" className="text-button" aria-label={L('View ' + report.label, '查看成员 ' + report.label)}
+              onClick={() => openAgent(report.workerId)}>{report.label}</button>
+          : <span>{report.label}</span>)}
         <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 480, color: 'var(--lum-ink-tertiary)' }}>
           {L(`${totalVersions} revision${totalVersions > 1 ? 's' : ''}`, `${totalVersions} 个版本`)}
         </span>

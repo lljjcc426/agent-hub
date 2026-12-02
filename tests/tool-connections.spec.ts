@@ -186,3 +186,18 @@ it('reads the configured operator catalog without invoking a tool or widening th
   expect(calls()).toEqual([])
   await expect(host.toolConnections.inspect('missing')).rejects.toThrow('unavailable')
 })
+import {sealFlowDocument} from '../src/flow-contract.ts'
+import {runtimeFlowPortability} from '../src/flow-portability.ts'
+it('runs an imported flow through a bound stdio MCP connection after approval',async()=>{
+ const f=await fixture(),library=runtimeFlowPortability(f.host)
+ const doc=sealFlowDocument({format:'roppo-workflow',apiVersion:1,id:'notify',version:'1.0.0',name:'Notify',description:'',
+  inputs:{type:'object'},outputs:{type:'object'},requirements:{modelSlots:{},connectorSlots:{},toolSlots:{sink:{kind:'mcp',tools:['write'],mode:'write'}}},
+  execution:{limits:{maxWallMs:2000,maxTotalIterations:1,maxToolCalls:1},root:{type:'tool',id:'send',toolSlot:'sink',toolName:'write',inputBindings:{text:'hello'},outputSchema:{type:'object'}}},fixtures:{samples:[]}},false)
+ await library.importFlow(JSON.stringify(doc),'import-notify')
+ await library.bindFlow(doc.id,{modelBindings:{},connectorBindings:{},toolBindings:{sink:{connection:'docs'}}},'bind-notify')
+ const pending=await f.host.flows.startRun(doc.id,{})
+ expect(pending.state).toBe('waiting_approval')
+ expect(f.calls()).toHaveLength(0)
+ expect((await f.host.flows.approveStep(pending.approvalId!,true)).state).toBe('passed')
+ expect(f.calls().map(c=>c.name)).toEqual(['write'])
+})

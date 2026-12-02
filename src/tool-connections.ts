@@ -165,6 +165,38 @@ export class ToolConnections {
     return {readOnly:config.transport.kind==='plugin'||tool.annotations?.readOnlyHint===true&&tool.annotations.destructiveHint!==true,
       version:stableDigest(app?[config,tool.inputSchema,app.id]:[config,tool.inputSchema])}
   }
+  async flowTool(id:string,name:string,assertBinding:()=>void,signal:AbortSignal){
+    const config=this.host.config.toolConnections[id]
+    if(!config||config.transport.kind!=='stdio'&&config.transport.kind!=='http')throw Error('Tool transport requires an assigned Worker')
+    const current=()=>{
+      assertBinding()
+      if(this.closing||!config.enabled||this.host.config.toolConnections[id]!==config||!config.allowedTools.includes(name))throw Error('Flow connection unavailable')
+    }
+    current()
+    const timeout=AbortSignal.any([signal,this.shutdown.signal,AbortSignal.timeout(config.timeoutMs)])
+    const tool=(await this.listDeclared(id,config,current,timeout)).find(t=>t.name===name)
+    if(!tool)throw Error('Bound tool unavailable')
+    return {readOnly:tool.annotations?.readOnlyHint===true&&tool.annotations.destructiveHint!==true,
+      call:async(args:Record<string,unknown>,requestId:string,runId:string)=>{
+        const check=schemas.getValidator(tool.inputSchema)(args)
+        if(!check.valid)throw Error('Invalid flow tool arguments: '+check.errorMessage)
+        const client=await this.connect(id,config)
+        current();timeout.throwIfAborted()
+        const fingerprint=stableDigest([id,config,name,args]),key=stableDigest(['flow',runId,requestId])
+        const old=this.host.store.get<Receipt>('tool-receipt',key)
+        if(old){if(old.fingerprint!==fingerprint)throw Error('Tool request conflict');return this.result(old)}
+        const receipt:Receipt={id:key,ticketId:runId,connection:id,tool:name,fingerprint,state:'running'}
+        this.host.store.put('tool-receipt',key,receipt)
+        try{
+          const result=await client.callTool({name,arguments:args},undefined,{signal:timeout,timeout:config.timeoutMs})
+          if(Buffer.byteLength(JSON.stringify(result))>maxMcpResultBytes)throw Error('Tool result exceeds receipt limit')
+          receipt.result=result;receipt.state='complete'
+        }catch{receipt.state='uncertain'}
+        this.host.store.put('tool-receipt',key,receipt)
+        current()
+        return this.result(receipt)
+      }}
+  }
   async catalog(owner:WorkOwner,selection:{connection?:string;tool?:string}={}){
     const ids:string[]=this.host.store.get<any>('run',owner.ticketId)?.agentOptions?.toolConnections??[]
     const result=[]

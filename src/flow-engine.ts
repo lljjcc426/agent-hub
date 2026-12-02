@@ -206,8 +206,11 @@ export class FlowEngine {
             }
             const bindings=this.bindings(doc),connection=bindings.toolBindings[slot]?.connection
             const owner=options.owner,tools=this.host.toolConnections
-            if(!owner||!tools||!connection)throw Error('Missing scoped tool connection')
-            const permission=await tools.permission(owner,connection,name)
+            if(!tools||!connection)throw Error('Missing scoped tool connection')
+            const scopedTool=owner?undefined:await tools.flowTool(connection,name,()=>{
+              if(this.getRun(runId).state!=='running'||this.bindings(doc).toolBindings[slot]?.connection!==connection)throw Error('Flow binding changed')
+            },signal)
+            const permission=scopedTool??await tools.permission(owner!,connection,name)
             if(spec.mode==='read'&&!permission.readOnly)throw Error('Binding exceeds declared permission')
             const write=spec.mode==='write'||!permission.readOnly
             if(write && options.mode==='shadow'){
@@ -220,7 +223,7 @@ export class FlowEngine {
             const record={runId,nodeId:b.id,requestDigest,state:'unknown'}
             store.atomic(()=>{this.saveRun(run);if(write)store.put('flow-command',callId,record)})
             let result
-            try{result=await tools.call(owner,{connection,tool:name,arguments:args,requestId:callId})}
+            try{result=scopedTool?await scopedTool.call(args,callId,runId):await tools.call(owner!,{connection,tool:name,arguments:args,requestId:callId})}
             catch(error){if(write)throw new Pause('uncertain');throw error}
             if(!result.success){if(write)throw new Pause('uncertain');throw Error('Tool failed')}
             store.put('flow-command',callId,{...record,state:'confirmed',output:result})

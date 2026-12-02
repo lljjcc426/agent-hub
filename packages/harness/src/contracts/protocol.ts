@@ -44,7 +44,7 @@ export function capabilities(): JsonObject {
       'sessions',
       'bound-approvals',
     ],
-    environment: ['file-snapshots', 'private-proposals', 'artifact-acceptance'],
+    environment: ['file-snapshots', 'private-proposals', 'artifact-acceptance', 'public-tests'],
     mcp: ['stdio', 'streamable-http'],
   }
 }

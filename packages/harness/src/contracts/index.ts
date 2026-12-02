@@ -144,7 +144,14 @@ export interface WorkspaceFile {
 }
 export type WorkspaceFiles = Record<string, WorkspaceFile | null>
 
+export interface PublicTestSuite {
+  /** Host binding for the command, environment and public suite version. */
+  readonly id: string
+  run(context: ToolContext): Promise<{ passed: boolean; output: string }>
+}
+
 export interface RunOptions {
+  publicTests?: PublicTestSuite
   /** Take over a local journal only after its prior writer has exited. */
   resume?: boolean
   asyncTeam?: boolean

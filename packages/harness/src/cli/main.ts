@@ -3,6 +3,7 @@ import { lstat, realpath, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
+import { createPublicTestCommand } from '../executors/public-test-command.js'
 import { createWorkspace } from '../environments/workspace.js'
 import { createModelProvider, defaultModelBaseUrl, parseModelProtocol } from '../providers/model-provider.js'
 import { capabilities, wireEvent } from '../contracts/protocol.js'
@@ -34,6 +35,7 @@ chat-completions, responses, anthropic or gemini. HARNESS_STREAM=1 enables strea
 HARNESS_API_KEY is optional. HARNESS_CHILD_MODEL can select another model on that endpoint for delegates.
 Results and events are JSON. Ctrl-C cancels the run.
 Files are exposed only with --workspace. --write enables version-checked edits.
+--public-test-command JSON configures a fixed argv to run public tests in a trusted workspace; --public-test-timeout-ms defaults to 60000.
 --delegate enables assistants on selected snapshots. With --write they can propose file changes.`
 
 // An embedded host supplies its own instructions. The interactive and batch CLI share this workspace contract.
@@ -123,6 +125,8 @@ export async function main(args: string[]): Promise<number> {
         resume: { type: 'boolean' },
         'output-schema': { type: 'string' },
         'extended-files': { type: 'boolean' },
+        'public-test-command': { type: 'string' },
+        'public-test-timeout-ms': { type: 'string' },
         session: { type: 'string' },
         'async-team': { type: 'boolean' },
         'require-file': { type: 'string', multiple: true },
@@ -155,6 +159,8 @@ export async function main(args: string[]): Promise<number> {
             'resume',
             'output-schema',
             'extended-files',
+            'public-test-command',
+            'public-test-timeout-ms',
             'depth',
             'steps',
             'concurrency',
@@ -294,6 +300,12 @@ export async function main(args: string[]): Promise<number> {
           extendedTools: values['extended-files'],
         })
       : undefined
+    if (values['public-test-timeout-ms'] !== undefined && !values['public-test-command'])
+      throw new Error('Public test timeout requires a public test command')
+    if (values['public-test-command'] !== undefined && !values.workspace) throw new Error('Public tests require a workspace')
+    const publicTests = values['public-test-command'] === undefined ? undefined : await createPublicTestCommand(
+      values.workspace!, JSON.parse(values['public-test-command']), Number(values['public-test-timeout-ms'] ?? 60_000),
+    )
     const outputSchema = values['output-schema']
       ? JSON.parse(await readFile(values['output-schema'], 'utf8'))
       : undefined
@@ -305,6 +317,7 @@ export async function main(args: string[]): Promise<number> {
       const run = await runHarness({
         provider,
         childProvider,
+        publicTests,
         store,
         principal,
         outputSchema,
@@ -336,7 +349,11 @@ export async function main(args: string[]): Promise<number> {
           : undefined,
         requestId: values['request-id'] ?? randomUUID(),
         prompt: argument,
-        instructions: workspace ? workspaceInstructions : undefined,
+        instructions: workspace ? [
+          workspaceInstructions,
+          values['extended-files'] && 'For local changes use file_search and file_patch. Use a short unique piece of existing source as oldText. After a mismatch, use the returned real source excerpt to rebuild both sides of the edit.',
+          publicTests && 'After editing, call run_public_tests. Use its failing assertions to correct the implementation and retest before submitting.',
+        ].filter(Boolean).join(' ') : undefined,
         scopeKey: workspace?.scopeKey ?? 'no-environment',
         tools: workspace?.tools,
         childTools: workspace?.childTools,

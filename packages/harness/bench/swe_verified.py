@@ -13,11 +13,15 @@ BASE = "7ee9ceb71e868944a46e1ff00b506772a53a4f1d"
 ARCHIVE_HASH = "b1a4c83b7d12981b81e5f8d2028a73eacfbd153f4e425504c254a6f177b99997"
 
 
-def instance(file):
+def instance(file, instance_id=INSTANCE):
     raw = json.loads(file.read_text())
-    row = raw["rows"][0]["row"] if isinstance(raw, dict) else raw[0]
-    if row["instance_id"] != INSTANCE or row["base_commit"] != BASE:
-        raise ValueError("Expected the pinned Flask-5014 instance")
+    rows = [item["row"] for item in raw["rows"]] if isinstance(raw, dict) else raw
+    matches = [row for row in rows if row["instance_id"] == instance_id]
+    if len(matches) != 1:
+        raise ValueError("Expected one row for " + instance_id)
+    row = matches[0]
+    if instance_id == INSTANCE and row["base_commit"] != BASE:
+        raise ValueError("Unexpected Flask base revision")
     return row
 
 
@@ -31,6 +35,8 @@ def main():
     cli = arguments(__doc__)
     cli.add_argument("--instance", type=Path, required=True)
     cli.add_argument("--archive", type=Path, required=True)
+    cli.add_argument("--harness-extended-files", action="store_true",
+                     help="enable the Harness CLI's optional search and patch tools for this variant")
     opt = cli.parse_args()
     opt.output = opt.output.resolve()
     opt.cli = opt.cli.resolve()

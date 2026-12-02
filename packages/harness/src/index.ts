@@ -50,3 +50,5 @@ export { createFileSystemWorkspace, type FileSystemDriver, type FilePage } from 
 export { createMemoryWorkspace } from './environments/memory-files.js'
 export { createGitWorkspace } from './environments/git-files.js'
 export { runMetrics } from './runtime/metrics.js'
+
+export { createPublicTestCommand } from './executors/public-test-command.js'

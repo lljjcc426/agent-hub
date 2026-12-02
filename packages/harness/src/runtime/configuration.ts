@@ -1,3 +1,4 @@
+import { publicTestTool } from './public-tests.js'
 import { createHash } from 'node:crypto'
 import type { RunOptions, JsonObject } from '../contracts/index.js'
 import { integer } from './budget.js'
@@ -36,7 +37,8 @@ export function configure(options: RunOptions) {
     options.tools?.some((tool) => tool.unmeteredInference)
   )
     throw new Error('A granted external executor cannot guarantee this run budget')
-  const rootTools = register(options.tools ?? [], compile)
+  const tools = options.tools ?? []
+  const rootTools = register(options.publicTests ? [...tools, publicTestTool(options.publicTests)] : tools, compile)
   const grants = [...rootTools.values()].map(({ spec, effect }) => ({ ...spec, effect }))
   const allowDelegation = options.allowDelegation === true && maxChildren > 0 && maxDepth > 0
   if (options.approvals) {
@@ -98,6 +100,7 @@ export function configure(options: RunOptions) {
     extra.maxWallMs = integer('maxWallMs', options.limits.maxWallMs, 1, 2_147_483_647)
   if (options.outputSchema) extra.outputSchema = options.outputSchema
   if (options.acceptOutput) extra.accept = true
+  if (options.publicTests) extra.publicTests = options.publicTests.id
   if (maxRepairs !== 2) extra.maxRepairs = maxRepairs
   const fingerprint = createHash('sha256')
     .update(

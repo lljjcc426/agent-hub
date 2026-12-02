@@ -12,7 +12,7 @@ import type {jsonSchemaValidator,JsonSchemaType} from '@modelcontextprotocol/sdk
 import type {Tool} from '@modelcontextprotocol/sdk/types.js'
 import {bodyDigest,stableDigest} from './sources.ts'
 import type {Runtime} from './runtime.ts'
-import type {WorkOwner} from './work.ts'
+import {isDirectWork,type WorkOwner} from './work.ts'
 import type {ToolContent} from './model.ts'
 import type {ToolConnection} from './connector-config.ts'
 import {officeAppKinds,type AppToolGrant,type OfficeMcp} from './office-mcp.ts'
@@ -59,6 +59,9 @@ export class ToolConnections {
     const trigger=this.host.taskAuthority(owner.ticketId)?.parentTrigger??this.host.store.tickets.get(owner.ticketId)?.origin.triggerId
     return !!trigger&&!!this.host.chat.permissionActor(trigger,owner.ticketId)
   }
+  private grants(owner:WorkOwner):string[]{
+    return isDirectWork(owner.ticketId)?this.host.direct.connections(owner):this.host.store.get<any>('run',owner.ticketId)?.agentOptions?.toolConnections??[]
+  }
   private allowed(owner:WorkOwner,id:string,expected?:AuthorizedConnection):AuthorizedConnection{
     if(this.closing||!this.host.validWork(owner))throw Error('Assignment capability has ended')
     const kind=officeAppKinds.find(kind=>'@'+kind===id)
@@ -67,7 +70,7 @@ export class ToolConnections {
       if(!app||expected&&expected.app?.id!==app.id)throw Error('App connection is unavailable for this Chat task')
       return {config:app.config,app}
     }
-    const grant=this.host.store.get<any>('run',owner.ticketId)?.agentOptions?.toolConnections??[]
+    const grant=this.grants(owner)
     const connection=this.host.config.toolConnections[id]
     if(!grant.includes(id)||!connection?.enabled)throw Error('Tool connection is not enabled for this Worker')
     if(connection.transport.kind==='cli-mcp'){
@@ -165,7 +168,7 @@ export class ToolConnections {
       version:stableDigest(app?[config,tool.inputSchema,app.id]:[config,tool.inputSchema])}
   }
   async catalog(owner:WorkOwner,selection:{connection?:string;tool?:string}={}){
-    const ids:string[]=this.host.store.get<any>('run',owner.ticketId)?.agentOptions?.toolConnections??[]
+    const ids=this.grants(owner)
     const result=[]
     if(!selection.connection&&this.officeMcp&&this.personalOfficeTools(owner)){
       for(const kind of officeAppKinds){

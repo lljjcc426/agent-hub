@@ -9,7 +9,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {readRevocations} from './router-memory.ts'
 import {configSchema,type Config} from './config.ts'
 import {managedFiles,recoverManagedFiles,prepareManagedFiles,validateManagedSnapshot,atomicPrivateFile} from './managed-config.ts'
-import {MAX_DB_SCHEMA,GOAL_UPDATE_SOURCES_DB_SCHEMA,WORKFLOW_COMMITMENTS_DB_SCHEMA,WEBHOOK_REHEARSAL_DB_SCHEMA,GOAL_REPLACEMENT_DB_SCHEMA,ASYNC_WORKER_DB_SCHEMA,WORKER_INQUIRY_DB_SCHEMA,CHAT_RESULT_REVIEW_DB_SCHEMA,CHAT_INTERJECTION_DB_SCHEMA} from './store.ts'
+import {DIRECT_CHAT_DB_SCHEMA,MAX_DB_SCHEMA,GOAL_UPDATE_SOURCES_DB_SCHEMA,WORKFLOW_COMMITMENTS_DB_SCHEMA,WEBHOOK_REHEARSAL_DB_SCHEMA,GOAL_REPLACEMENT_DB_SCHEMA,ASYNC_WORKER_DB_SCHEMA,WORKER_INQUIRY_DB_SCHEMA,CHAT_RESULT_REVIEW_DB_SCHEMA,CHAT_INTERJECTION_DB_SCHEMA} from './store.ts'
 const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex')
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex')
 function captureManaged(state:string){const files=managedFiles(state);if(existsSync(files.journal))throw Error('Setup is changing; retry backup after configuration recovery');return {connections:existsSync(files.connections)?readFileSync(files.connections,'utf8'):undefined,secrets:existsSync(files.secrets)?readFileSync(files.secrets,'utf8'):undefined}}
@@ -99,6 +99,18 @@ export async function restoreState(config:Config,directory:string){
    const live=new DatabaseSync(currentPath,{readOnly:true}),old=new DatabaseSync(join(directory,'state.sqlite'),{readOnly:true})
    try{
     const liveSchema=Number(live.prepare('PRAGMA user_version').get()!.user_version)
+    if(liveSchema>=DIRECT_CHAT_DB_SCHEMA){
+     if(verified.schema<DIRECT_CHAT_DB_SCHEMA)throw Error('Downgrade cannot preserve direct Chat sessions and grants')
+     const directState=(db:DatabaseSync)=>db.prepare(`WITH directRuns AS
+       (SELECT id FROM records WHERE kind='chat-run' AND json_extract(body,'$.executionMode')='direct')
+       SELECT kind,id,body FROM records WHERE
+       (kind='chat-conversation' AND json_extract(body,'$.executionMode')='direct') OR
+       (kind='chat-run' AND id IN directRuns) OR (kind='chat-delivery' AND json_extract(body,'$.runId') IN directRuns) OR
+       (kind='chat-permission' AND json_extract(body,'$.actor.runId') IN directRuns) OR
+       (kind='work' AND json_extract(body,'$.assignmentId') IN directRuns)
+       UNION ALL SELECT 'direct-job',id,state FROM jobs WHERE kind='direct' ORDER BY 1,2`).all()
+     if(JSON.stringify(directState(live))!==JSON.stringify(directState(old)))throw Error('Direct Chat sessions, grants or execution receipts advanced after backup; reconcile before restore')
+    }
     const hasEffectReceipt=(db:DatabaseSync)=>!!db.prepare("SELECT 1 AS found FROM records WHERE kind='workflow-action' AND json_type(body,'$.effectReceipt')='object' LIMIT 1").get()
     if(liveSchema>=GOAL_UPDATE_SOURCES_DB_SCHEMA){
      const updates=(db:DatabaseSync)=>db.prepare(`WITH goals AS (

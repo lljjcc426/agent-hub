@@ -1,4 +1,4 @@
-import {managedBase} from '../../src/managed-instructions.ts'
+import {managedBase,managedDirectBase} from '../../src/managed-instructions.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import {createHash} from 'node:crypto'
@@ -118,7 +118,7 @@ export class CodexModel implements Model {
     // Disable configured servers in the per-thread managed config below. A
     // startup override for a missing server creates an invalid partial entry.
     let protocolPath:string|undefined,budgetError:ContextBudgetExceeded|undefined
-    const context=new NativeContext({instructions:request.instructions,input:request.input,schema:request.schema,tools:request.tools,parameters:request.options?.parameters,...(request.managed?{baseInstructions:managedBase}:{})})
+    const context=new NativeContext({instructions:request.instructions,input:request.input,schema:request.schema,tools:request.tools,parameters:request.options?.parameters,...(request.managed?{baseInstructions:request.directTurn?managedDirectBase:managedBase}:{})})
     const check=(phase:string,reserve=false)=>{if(request.contextBudget)checkBudget(context.envelope(),request.contextBudget,'native-protocol',phase,request.onBudget,reserve)}
     const exceeded=(error:unknown)=>{if(!(error instanceof ContextBudgetExceeded))throw error;budgetError??=error;setTimeout(()=>{void client.interrupt()},0)}
     const guardedTool:ModelRequest['onTool']=request.onTool?async(name,args,callId)=>{
@@ -212,7 +212,7 @@ export class CodexModel implements Model {
       const params = {
         ...threadOptions,
         ...(request.contextBudget&&!request.threadId?{experimentalRawEvents:true,historyMode:'legacy'}:{}),
-        ...(request.managed?{baseInstructions:managedBase}:{}),
+        ...(request.managed?{baseInstructions:request.directTurn?managedDirectBase:managedBase}:{}),
         cwd: request.cwd, approvalPolicy: request.onHumanRequest||request.operator?'on-request':'never', ...(request.managed?{permissions:'superagent-managed'}:{sandbox:request.sandbox??'read-only'}),
         ...((request.model||(!request.threadId?this.config.model:undefined))?{model:request.model||this.config.model}:{}),
         developerInstructions,
@@ -238,6 +238,13 @@ export class CodexModel implements Model {
       if (request.title) await client.call('thread/name/set', { threadId, name: request.title })
       if(request.managed&&request.threadId&&request.compactBeforeTurn)await client.compact(request.signal)
       request.signal?.throwIfAborted()
+      if(request.managed&&request.directTurn&&request.threadId){
+        const names=request.tools?.map(tool=>tool.name)??[]
+        const text='Current direct turn tools: '+names.join(', ')+'. '+(names.includes('direct_delegate')?'The user authorized temporary assistants this turn. Use the current MCP bridge when a temporary assistant is requested.':'Complete this turn without temporary assistants.')
+        if(request.contextBudget)context.message('developer',text)
+        check('refresh')
+        await client.call('thread/inject_items',{threadId,items:[{type:'message',role:'developer',content:[{type:'input_text',text}]}]})
+      }
       if(request.managed)request.onContextReady?.()
       // Arm completion before starting: notifications may arrive before the RPC reply.
       const completed = client.completion()

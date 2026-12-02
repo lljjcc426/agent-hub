@@ -29,14 +29,18 @@ import {
 import {
   ArrowDown,
   Box,
+  FolderCode,
+  GitFork,
   ListChecks,
   UsersRound,
   FileText,
+  PanelLeftOpen,
   PanelRight,
   Inbox,
   GitCommitHorizontal,
   Menu,
   Settings,
+  Terminal,
   X,
   ChevronRight,
   LoaderCircle,
@@ -46,11 +50,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { ChatSessions } from "../../src/chat.ts";
-import {DeliveryFileCard,DeliveryFileViewer,type DeliveryFile} from "../ui/delivery-files.tsx";
+import {DeliveryFileViewer,type DeliveryFile} from "../ui/delivery-files.tsx";
 import {useWorkerDiffPreference} from './worker-diff-preference.ts';
-import {WorkerFileDiff} from './worker-file-diff.tsx';
 import {reportsForTranscript,type DiffTarget,type WorkerReports} from './worker-report-groups.ts';
-import {ChatWorkbench,type BenchRequest} from './chat-workbench.tsx';
+import type {BenchRequest} from './chat-workbench.tsx';
 import {WorkbenchDemo} from './workbench-demo.tsx';
 import {Dialog,Disclosure} from '../ui/overlays.tsx';
 import {deliveryFile} from "./delivery-links.ts";
@@ -80,6 +83,17 @@ import '../ui/transitions.css';
 import './workflow.css';
 import { StudioRail, General } from "./studio-navigation.tsx";
 import { ChatFloatEndToolbar, ChatFloatStartToolbar } from "./chat-float-toolbar.tsx";
+import { WorkspaceRail, type WorkspaceThreadItem } from "./workspace-rail.tsx";
+import { DirectModelPicker } from "./direct-model.tsx";
+import { DirectAssistantsStrip } from "./direct-assistants.tsx";
+import "./lumina/lumina-kit.css";
+import { ThinkingActivityCard } from "./lumina/ThinkingActivityCard.tsx";
+import { WorkerFileDiffCard } from "./lumina/WorkerFileDiffCard.tsx";
+import { DeliveryFileCardItem } from "./lumina/DeliveryFileCardItem.tsx";
+import { ActivityCommitTrail } from "./lumina/ActivityCommitTrail.tsx";
+import { ChatCompanionPill } from "./lumina/ChatCompanionPill.tsx";
+import { StarterActionsBar } from "./lumina/StarterActionsBar.tsx";
+import { WorkspaceWorkbenchCard } from "./lumina/WorkspaceWorkbenchCard.tsx";
 import { SwitchView, switchView } from "../ui";
 import { SidebarSeparator } from "./sidebar-separator.tsx";
 import { usePanelPresence } from './panel-presence.ts';
@@ -377,13 +391,13 @@ function AssistantMessage() {
   const hasCard=!!(deliveries?.length||fileReview||decision||proposal);
   const patchReceipt=useAuiState(s=>s.message.metadata.custom?.workerPatchReceipt===true);
   if(patchReceipt && workerReports?.length)return <><div className="workflow-block worker-diff-standalone" data-message-id={id}>
-    <WorkerFileDiff reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/></div><WorkflowCards anchor={id}/></>;
+    <WorkerFileDiffCard reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/></div><WorkflowCards anchor={id}/></>;
   if ((streaming || commentary) && !hasText) return <WorkflowCards anchor={id}/>;
   let body: ReactNode;
   if (sharedImages) {
     body = hasText ? <div data-message-body><MessagePrimitive.Parts components={{ Text: Markdown }}/></div> : null;
   } else if (deliveries?.length) {
-    body = <>{fileReview && <FileReviewCard id={id} name={fileReview.name} review={fileReview}/>} {deliveries.map(file => <DeliveryFileCard key={file.id} L={L} file={deliveryFile(file)} compactImage onOpen={()=>openFile(file)}/>)}</>;
+    body = <>{fileReview && <FileReviewCard id={id} name={fileReview.name} review={fileReview}/>} <DeliveryFileCardItem L={L} files={deliveries} onOpen={openFile}/></>;
   } else if (fileReview) {
     body = <FileReviewCard id={id} name={fileReview.name} review={fileReview}/>;
   } else if (decision) {
@@ -426,7 +440,7 @@ function AssistantMessage() {
           </div>
           <MessageActions id={id}/>
         </div>
-        {!!workerReports?.length && <WorkerFileDiff reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/>}
+        {!!workerReports?.length && <WorkerFileDiffCard reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/>}
         <Reactions id={id}/>
         {run && footerStatus && !(run.state==='waiting' && waitingLabel) ? <span className={'message-status ' + run.state} role="status"><StatusIcon state={run.state} />{footerStatus}</span> : status?.type === 'incomplete' ? <span className="message-status">{status.reason === 'cancelled' ? L('Output stopped','输出已停止') : L('Progress saved','进度已保留')}</span> : null}
       </div>
@@ -445,7 +459,7 @@ function StatusIcon({ state }: { state: string }) {
 function ThinkingCalls({item,workers,live}:{item:ThinkingItem;workers:Worker[];live:boolean}){
   const {L,lang,routerLabel}=useUI();
   const arrival=useArrival('thinking:'+item.runId,item.at);
-  return <ThinkingActivity calls={item.calls} runState={item.state} L={L} locale={lang} arrival={arrival} live={live}
+  return <ThinkingActivityCard calls={item.calls} runState={item.state} L={L} locale={lang} arrival={arrival} live={live}
     actor={id=>workers.find(w=>w.id===id)?.label??id??routerLabel}/>;
 }
 function Readiness({ ready }: { ready: Ready | null }) {
@@ -502,12 +516,21 @@ function App() {
     location.pathname + location.search + location.hash,
   );
   const [id, setId] = useState<string | null>(null),
+    [threads, setThreads] = useState<WorkspaceThreadItem[]>([]),
+    [surface, setSurfaceState] = useState<'direct' | 'team'>(() => read('roppo.chat.surface') === 'team' ? 'team' : 'direct'),
     [spaceLoaded,setSpaceLoaded] = useState(false),
     [display, setDisplay] = useState<ChatSpace["display"]>("group"),
     [detailMode, setDetailMode] = useState<ChatSpace["detailMode"]>("detailed"),
     [progressMode, setProgressMode] = useState<ChatSpace["progressMode"]>("completion"),
     [approvalMode,setApprovalMode] = useState<ChatSpace["approvalMode"]>(),
     [ready, setReady] = useState<Ready | null>(null);
+  const surfaceRef = useRef(surface);
+  surfaceRef.current = surface;
+  const setSurface = useCallback((next: 'direct' | 'team') => {
+    surfaceRef.current = next;
+    setSurfaceState(next);
+    write('roppo.chat.surface', next);
+  }, []);
   const [personalization,setPersonalization] = useState<ChatPersonalization>();
   const receivePersonalization=useCallback((next:ChatPersonalization)=>{
     setPersonalization(current=>!current||next.revision>=current.revision?next:current);
@@ -519,7 +542,8 @@ function App() {
   const currentId=useRef(id);currentId.current=id;
   const sendTransport=useMemo<Parameters<typeof useMessageSend>[0]>(()=>({
     open:async signal=>{
-      const {conversation}=await api<ChatSpace>('/space',{},'POST',signal);
+      const mode = surfaceRef.current;
+      const {conversation}=await api<ChatSpace>('/space?mode='+mode,{},'POST',signal);
       if(!conversation)throw new ApiError('conversation_missing');
       if(!signal.aborted)handoffCursor.current={id:conversation.id,sequence:conversation.sequence};
       return conversation.id;
@@ -567,22 +591,47 @@ function App() {
     setProgressMode(saved.progressMode);
   };
   const refreshList = useCallback(async () => {
-    const version=++spaceVersion.current,space=await spaceRequest();if(version!==spaceVersion.current)return;
+    const version=++spaceVersion.current;
+    const [space, listRes] = await Promise.all([
+      spaceRequest(),
+      api<{ conversations: WorkspaceThreadItem[] }>('/conversations').catch(() => ({ conversations: [] as WorkspaceThreadItem[] })),
+    ]);
+    if(version!==spaceVersion.current)return;
+    const allThreads = listRes.conversations ?? [];
+    setThreads(allThreads);
     if(space.cleanup && lastReset.current!==space.cleanup.id){
       lastReset.current=space.cleanup.id;resetSends();
       if(read('roppo.chat.reset')!==space.cleanup.id){clearChatDrafts();write('roppo.chat.reset',space.cleanup.id)}
     }
     const linked=location.pathname==="/chat" ? chatLocation(location.hash) : undefined;
-    if(!linked?.conversation&&space.conversation){
-      recoverInitial(space.conversation.id);
-      if(!currentId.current)carryInitialDraft(space.conversation.id);
+    if (linked?.conversation) {
+      const matched = allThreads.find(t => t.id === linked.conversation);
+      if (matched?.executionMode) setSurface(matched.executionMode);
+      setId(linked.conversation);
+    } else if (surfaceRef.current === 'direct') {
+      const latestDirect = allThreads.find(t => t.executionMode === 'direct' && !t.archived);
+      const targetId = latestDirect?.id ?? null;
+      if (targetId) {
+        recoverInitial(targetId);
+        if (!currentId.current) carryInitialDraft(targetId);
+      }
+      setId(targetId);
+    } else {
+      const teamThread = allThreads.find(t => t.executionMode !== 'direct' && !t.archived);
+      const spaceTeamId = space.conversation?.executionMode !== 'direct' ? space.conversation?.id : undefined;
+      const targetId = spaceTeamId ?? teamThread?.id ?? null;
+      if (targetId) {
+        recoverInitial(targetId);
+        if (!currentId.current) carryInitialDraft(targetId);
+      }
+      setId(targetId);
     }
-    setId(linked?.conversation || space.conversation?.id || null);setDisplay(space.display);setApprovalMode(space.approvalMode);
+    setDisplay(space.display);setApprovalMode(space.approvalMode);
     setSpaceLoaded(true);
     setDetailMode(space.detailMode);
     setProgressMode(space.progressMode);
     receivePersonalization(space.personalization);
-  }, [recoverInitial,resetSends,receivePersonalization]);
+  }, [recoverInitial,resetSends,receivePersonalization,setSurface]);
   function focusComposer() {
     if(location.pathname==='/chat')document.querySelector<HTMLTextAreaElement>('.composer-input')?.focus({preventScroll:true});
   }
@@ -741,6 +790,9 @@ function App() {
         key={id ?? "new"}
         {...{
           id,
+          threads,
+          surface,
+          setSurface,
           spaceLoaded,
           display,
           setDisplay,
@@ -800,6 +852,9 @@ type ChatProps = {
   skipPersonalization: ()=>void;
   route: string;
   id: string | null;
+  threads: WorkspaceThreadItem[];
+  surface: 'direct' | 'team';
+  setSurface: (next: 'direct' | 'team') => void;
   spaceLoaded: boolean;
   ready: Ready | null;
   lang: Language;
@@ -816,6 +871,9 @@ type ChatProps = {
 function Chat(p: ChatProps) {
   const {
     id,
+    threads,
+    surface,
+    setSurface,
     display,
     ready: boot,
     lang,
@@ -828,6 +886,23 @@ function Chat(p: ChatProps) {
     navExpanded,
     setNavExpanded,
   } = p;
+  const [railOpen, setRailOpenState] = useState(() => read('roppo.workspace.railOpen') !== 'false' && !matchMedia('(max-width: 900px)').matches);
+  const setRailOpen = useCallback((next: boolean) => {
+    setRailOpenState(next);
+    write('roppo.workspace.railOpen', String(next));
+  }, []);
+  const [allowSubagents, setAllowSubagents] = useState(() => savedPending(id)?.allowSubagents === true);
+  const [switchingMode, setSwitchingMode] = useState(false);
+  const loadDirectModels = useCallback(
+    (signal: AbortSignal) => api<ReturnType<ChatSessions['directModels']>>('/conversations/' + id + '/model', undefined, 'GET', signal),
+    [id],
+  );
+  const openConversation = useCallback(async (target: string, mode: 'direct' | 'team') => {
+    setSurface(mode);
+    navigate(target);
+    history.replaceState(null, '', '/chat#conversation/' + target);
+    await refreshList();
+  }, [navigate, refreshList, setSurface]);
   const showTranscriptDetails = p.detailMode !== "simple";
   const configuring = !route.startsWith("/chat");
   const [trayOpen,setTrayOpen]=useState(()=>read('roppo.chat.pendingTray')==='open');
@@ -1074,7 +1149,7 @@ function Chat(p: ChatProps) {
     if (!node) return;
     const observer = new ResizeObserver(([entry]) => {
       if (entry && entry.contentRect.width > 0)
-        setPanelOverlay(innerWidth <= 800 || entry.contentRect.width < 720);
+        setPanelOverlay(innerWidth <= 900 || entry.contentRect.width < 920);
     });
     observer.observe(node);
     return () => observer.disconnect();
@@ -1422,10 +1497,11 @@ function Chat(p: ChatProps) {
       if ((!text&&!attachments.length) || sending || readonly) return;
       if(!p.sends.begin({
         conversationId:id??uploadConversationId.current,files,quote:sentQuote,skill:sentSkill,
-        input:{text,attachments,quote:quoteReference(sentQuote),skillId:sentSkill?.id,startPlan,planningId,locale:navigator.language||lang,
+        input:{text,attachments,allowSubagents:allowSubagents&&(snapshot?.conversation.executionMode==='direct'||(!snapshot&&surface==='direct'))?true:undefined,quote:quoteReference(sentQuote),skillId:sentSkill?.id,startPlan,planningId,locale:navigator.language||lang,
           timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,openingLocale:lang},
       }))return;
       setError("");
+      setAllowSubagents(false);
       if(sentQuote)saveQuote(null);
       if(sentSkill)saveSkill(null);
       if(planDraftCurrent.current)savePlanDraft(false);
@@ -1461,6 +1537,7 @@ function Chat(p: ChatProps) {
     composer.setText(message.input.text);
     saveQuote(message.quote);
     saveSkill(message.skill??null);
+    setAllowSubagents(message.input.allowSubagents===true);
     savePlanDraft(message.input.startPlan===true);
     planningDraftId.current=message.input.planningId??'';write(planBindingKey(id),planningDraftId.current);
     for(const file of message.files)await composer.addAttachment(file);
@@ -1669,6 +1746,67 @@ function Chat(p: ChatProps) {
     try{await api('/conversations/'+id+'/schedules',{id:planId,expectedRevision,operationId:crypto.randomUUID(),...patch},'PATCH')}finally{await refresh()}
   };
   const latestMessages=()=>{locateRequest.current++;locateAfterLoad.current=null;if(around)setAround(undefined);motion.latest()};
+  const isDirect = snapshot?.conversation.executionMode
+    ? snapshot.conversation.executionMode === 'direct'
+    : surface === 'direct';
+  const companionLiveStatus = companionStatus(snapshot, L, {
+    participantId: companionWorker,
+    connected,
+    sending,
+    loading: loading && !localMessages.length,
+  });
+  const startNewDirectThread = async () => {
+    if (switchingMode || sending) return;
+    setSwitchingMode(true);
+    setError('');
+    try {
+      const endpoint = snapshot?.conversation.project && id
+        ? '/conversations?mode=direct&from=' + id
+        : '/conversations?mode=direct';
+      const next = await api<Snapshot['conversation']>(endpoint, {}, 'POST');
+      if (next?.id) {
+        await openConversation(next.id, 'direct');
+        requestAnimationFrame(() => threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus());
+      }
+    } catch (e) {
+      setError(e instanceof ApiError ? e.code : 'conversation_missing');
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
+  const openRoppoHub = async () => {
+    if (switchingMode || sending) return;
+    setSwitchingMode(true);
+    setError('');
+    try {
+      const existingTeam = threads.find((t) => t.executionMode !== 'direct' && !t.archived);
+      if (existingTeam) {
+        await openConversation(existingTeam.id, 'team');
+      } else {
+        setSurface('team');
+        try {
+          const nextSpace = await api<ChatSpace>('/space?mode=team', {}, 'POST');
+          if (nextSpace.conversation?.id) {
+            await openConversation(nextSpace.conversation.id, 'team');
+            return;
+          }
+        } catch {
+          // Host Router may not be started yet; still transition into the Roppo 24h Hub surface cleanly.
+        }
+        setSnapshot(null);
+        messagesRef.current = [];
+        navigate(null);
+        history.replaceState(null, '', '/chat');
+        await refreshList().catch(() => {});
+      }
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
+  const selectDirectThread = (targetId: string) => {
+    if (targetId === id && isDirect) return;
+    void openConversation(targetId, 'direct');
+  };
   return (
     <Context.Provider
       value={{
@@ -1701,6 +1839,8 @@ function Chat(p: ChatProps) {
             (displayedSession ? " team-open" : "") +
             (configuring && navExpanded ? " functions-expanded" : "") +
             (configuring ? " management-mode" : " floating-chat") +
+            (!configuring && railOpen ? " workspace-rail-open" : "") +
+            (!configuring && isDirect ? " direct-harness-mode" : "") +
             (display === "group" ? " conversation-list-hidden" : "")
           }
         >
@@ -1709,6 +1849,32 @@ function Chat(p: ChatProps) {
               ? L("Skip to content", "跳转到内容")
               : L("Skip to conversation", "跳转到对话")}
           </a>
+          {!configuring && (
+            <WorkspaceRail
+              L={L}
+              open={railOpen}
+              mobile={narrow}
+              onCollapse={() => setRailOpen(false)}
+              activeMode={isDirect ? 'direct' : 'team'}
+              activeId={id}
+              threads={threads}
+              hubPendingCount={!isDirect ? pendingCards.length : 0}
+              hubBusy={!isDirect && !!run && run.state === 'running'}
+              hubPhase={!isDirect ? companionLiveStatus.phase : 'idle'}
+              switching={switchingMode}
+              user={boot?.user?.displayName || L('Local account', '本地账户')}
+              onNewDirectThread={() => void startNewDirectThread()}
+              onOpenRoppoHub={() => void openRoppoHub()}
+              onSelectThread={selectDirectThread}
+            />
+          )}
+          {!configuring && narrow && railOpen ? (
+            <button
+              className="nav-scrim"
+              aria-label={L("Close sidebar", "关闭边栏")}
+              onClick={() => setRailOpen(false)}
+            />
+          ) : null}
           {configuring && <StudioRail L={L} hash={hash} expanded={navExpanded} expand={setNavExpanded}
             mobile={narrow} open={menu} close={closeNavigation}
             views={views.map(v=>({id:v.id,label:v.label[lang]}))}
@@ -1778,31 +1944,85 @@ function Chat(p: ChatProps) {
               hidden={configuring}
             >
               <div className="conversation-lane" inert={!!bench && (panelOverlay||benchExpanded)}>
-                <ChatFloatStartToolbar
-                  L={L}
-                  display={display}
-                  participants={participants}
-                  selectedId={selected.id}
-                  onSelectAgent={readAgent}
-                />
-                <ChatCompanion visible={!configuring} actor={companionActor} event={handoff.event} onFinish={handoff.finish}
-                  status={companionStatus(snapshot,L,{participantId:companionWorker,connected,sending,loading:loading&&!localMessages.length})} L={L}
-                  offer={offer} openFile={item=>setFile(deliveryFile(item))}
-                  dropDisabled={!companionReady||loadingAttachments||!ready?.ready||!!snapshot?.conversation.archived}
-                  panelOpen={panel} onOpen={()=>showPanel(!panel)}/>
-                <ChatFloatEndToolbar
-                  L={L}
-                  trayButtonRef={trayButton}
-                  activityButtonRef={activityButton}
-                  workbenchButtonRef={teamButton}
-                  trayVisible={trayVisible}
-                  activityTrayVisible={activityTrayVisible}
-                  workbenchOpen={!!bench}
-                  pendingCount={pendingCards.length}
-                  onToggleTray={toggleTray}
-                  onToggleActivity={()=>activityTrayVisible?closeActivityTray():openActivityTray(activityButton.current)}
-                  onToggleWorkbench={() => bench?closeBench():openBench()}
-                />
+                {isDirect ? (
+                  <header className="dh-topbar">
+                    <div className="dh-topbar-start">
+                      {!railOpen && (
+                        <button
+                          type="button"
+                          className="icon-button ah-chat-float-btn"
+                          aria-label={L('Open workspace sidebar', '展开工作台边栏')}
+                          title={L('Open workspace sidebar', '展开工作台边栏')}
+                          onClick={() => setRailOpen(true)}
+                        >
+                          <PanelLeftOpen size={18} />
+                        </button>
+                      )}
+                      <strong className="dh-topbar-title">
+                        {snapshot?.conversation.title?.trim() || L('New thread', '新线程')}
+                      </strong>
+                      <span className="dh-mode-badge">
+                        <Terminal size={12} aria-hidden="true" />
+                        <span>Harness</span>
+                      </span>
+                      {snapshot?.conversation.project && (
+                        <span className="dh-project-pill">
+                          <FolderCode size={12} aria-hidden="true" />
+                          <span>{snapshot.conversation.project}</span>
+                        </span>
+                      )}
+                    </div>
+                    <ChatFloatEndToolbar
+                      inline
+                      L={L}
+                      trayButtonRef={trayButton}
+                      activityButtonRef={activityButton}
+                      workbenchButtonRef={teamButton}
+                      trayVisible={trayVisible}
+                      activityTrayVisible={activityTrayVisible}
+                      workbenchOpen={!!bench}
+                      pendingCount={pendingCards.length}
+                      onToggleTray={toggleTray}
+                      onToggleActivity={() => (activityTrayVisible ? closeActivityTray() : openActivityTray(activityButton.current))}
+                      onToggleWorkbench={() => (bench ? closeBench() : openBench())}
+                    />
+                  </header>
+                ) : (
+                  <>
+                    <ChatFloatStartToolbar
+                      L={L}
+                      display={display}
+                      participants={participants}
+                      selectedId={selected.id}
+                      onSelectAgent={readAgent}
+                      showRailExpand={!railOpen}
+                      onExpandRail={() => setRailOpen(true)}
+                    />
+                    <ChatCompanionPill
+                      visible={!configuring}
+                      actor={companionActor}
+                      event={handoff.event}
+                      onFinish={handoff.finish}
+                      status={companionLiveStatus}
+                      L={L}
+                      panelOpen={panel}
+                      onOpen={() => showPanel(!panel)}
+                    />
+                    <ChatFloatEndToolbar
+                      L={L}
+                      trayButtonRef={trayButton}
+                      activityButtonRef={activityButton}
+                      workbenchButtonRef={teamButton}
+                      trayVisible={trayVisible}
+                      activityTrayVisible={activityTrayVisible}
+                      workbenchOpen={!!bench}
+                      pendingCount={pendingCards.length}
+                      onToggleTray={toggleTray}
+                      onToggleActivity={() => (activityTrayVisible ? closeActivityTray() : openActivityTray(activityButton.current))}
+                      onToggleWorkbench={() => (bench ? closeBench() : openBench())}
+                    />
+                  </>
+                )}
                 {displayedTray&&<div ref={trayPresence.ref} className="tray-presence" data-closing={trayPresence.closing||undefined}
                   inert={trayPresence.closing} aria-hidden={trayPresence.closing||undefined}>
                   <button type="button" className="pending-backdrop" tabIndex={-1} aria-label={L('Close pending panel','关闭待处理面板')} onClick={closeTray}/>
@@ -1813,9 +2033,18 @@ function Chat(p: ChatProps) {
                   <button type="button" className="pending-backdrop" tabIndex={-1} aria-label={L('Close work activity','关闭工作动态')} onClick={()=>closeActivityTray()}/>
                   <ChatTray id="activity-tray" heading={L('Work activity','工作动态')} icon={<GitCommitHorizontal size={17} aria-hidden="true"/>}
                     closeLabel={L('Hide work activity','隐藏工作动态')} close={()=>closeActivityTray()}>
-                    <Suspense fallback={<p className="pending-empty" role="status">{L('Loading commits…','正在读取提交记录…')}</p>}>
-                      <CommitTrailPanel key={activityPresence.view} load={loadCommitHistory} active={!activityPresence.closing} locale={lang} L={L}/>
-                    </Suspense>
+                    <ActivityCommitTrail
+                      key={activityPresence.view}
+                      conversationId={id ?? undefined}
+                      load={loadCommitHistory}
+                      active={!activityPresence.closing}
+                      pendingCards={pendingCards}
+                      onOpenPending={() => {
+                        closeActivityTray(false);
+                        changeTray(true);
+                      }}
+                      L={L}
+                    />
                   </ChatTray>
                 </div>}
                 <ThreadPrimitive.Root
@@ -1842,16 +2071,48 @@ function Chat(p: ChatProps) {
                         </div>
                       ) : null}
                       {!localMessages.length&&<ThreadPrimitive.Empty>
-                        {firstChat?<Suspense fallback={null}>
+                        {firstChat && !isDirect ? <Suspense fallback={null}>
                           <FirstChatWelcome L={L} start={()=>p.openPersonalization?.('first')} skip={p.skipPersonalization}/>
-                        </Suspense>:<div className="empty-state">
-                          {readonly?<AgentAvatar id={selected.id} kind="worker" size={64}/>:null}
-                          <h1>
-                            {readonly ? L("No collaboration messages yet", "暂无协作消息")
-                              : p.preferences?.name ? L("What shall we work on, "+p.preferences.name+"?",p.preferences.name+"，今天想做什么？")
-                              : L("What shall we work on?", "今天想做什么？")}
-                          </h1>
-                        </div>}
+                        </Suspense> : readonly ? (
+                          <div className="empty-state">
+                            <AgentAvatar id={selected.id} kind="worker" size={64}/>
+                            <h1>{L("No collaboration messages yet", "暂无协作消息")}</h1>
+                          </div>
+                        ) : (
+                          <div className={'empty-state' + (isDirect ? ' dh-empty-state' : '')}>
+                            <StarterActionsBar
+                              mode={isDirect ? 'direct' : 'team'}
+                              greeting={
+                                isDirect
+                                  ? p.preferences?.name
+                                    ? L("Let's build, " + p.preferences.name, p.preferences.name + "，开始今天的任务吧")
+                                    : L("Let's build", "今天想构建什么？")
+                                  : p.preferences?.name
+                                    ? L("What shall we work on, " + p.preferences.name + "?", p.preferences.name + "，今天想做什么？")
+                                    : L("What shall we work on?", "今天想做什么？")
+                              }
+                              items={
+                                isDirect
+                                  ? [
+                                      { Icon: FolderCode, label: L("Explore project", "了解项目结构"), text: L("Read this project and explain its architecture and where to start.", "阅读当前项目代码，帮我梳理目录结构与核心入口。") },
+                                      { Icon: Terminal, label: L("Fix & verify", "定位并修复问题"), text: L("Run tests, diagnose any failures, and apply a verified fix.", "运行项目测试，定位问题并给出已验证的修复方案。") },
+                                      { Icon: FileText, label: L("Review changes", "审查未提交改动"), text: L("Review my uncommitted git changes and highlight any risks.", "审查当前未提交的改动，指出潜在风险与优化建议。") },
+                                    ]
+                                  : [
+                                      preferenceStarter
+                                        ? { Icon: ListChecks, label: preferenceStarter.starter, text: preferenceStarter.prompt }
+                                        : { Icon: ListChecks, label: L("Make a checklist", "整理清单"), text: L("Prepare a launch checklist grouped by owner.", "把发布前的检查项按负责人整理成一份清单。") },
+                                      { Icon: UsersRound, label: L("Meet the team", "查看分工"), text: L("Which Agents are in this workspace and what can they do?", "我的团队里有哪些 Agent？各自负责什么？") },
+                                      { Icon: FileText, label: L("Draft a brief", "起草简报"), text: L("Draft a short progress brief for this release.", "帮我起草一份发布进度简报。") },
+                                    ]
+                              }
+                              onSelect={(text) => {
+                                runtime.thread.composer.setText(text);
+                                threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus();
+                              }}
+                            />
+                          </div>
+                        )}
                       </ThreadPrimitive.Empty>}
                       <ThreadPrimitive.Messages
                         components={{ UserMessage, AssistantMessage }}
@@ -1859,6 +2120,22 @@ function Chat(p: ChatProps) {
                       {localMessages.map(message=><OutgoingBubble key={message.id} message={message} draftHasContext={!!quote||!!skill}
                         retry={()=>p.sends.retry(message.id)} edit={()=>void editOutgoing(message.id).catch(fail)}/>)}
                       <WorkflowCards anchor="pending"/>
+                      {!readonly && snapshot?.assistants && snapshot.assistants.length > 0 && (
+                        <DirectAssistantsStrip
+                          assistants={snapshot.assistants}
+                          canStop={!!run && !!id}
+                          L={L}
+                          onStop={async (jobId) => {
+                            if (!run || !id) return;
+                            try {
+                              await api('/conversations/' + id + '/assistants', { runId: run.id, jobId });
+                              await refresh();
+                            } catch (e) {
+                              fail(e);
+                            }
+                          }}
+                        />
+                      )}
                       {showTranscriptDetails&&run&&standaloneStatus?<div className="run-activity" aria-live="polite">
                         <div className={"run-status "+run.state}><StatusIcon state={run.state}/><span>{standaloneStatus}</span></div>
                       </div>:null}
@@ -1910,7 +2187,35 @@ function Chat(p: ChatProps) {
                     {readonly ? <div className="composer worker-readonly"><textarea disabled rows={1} aria-label={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")} placeholder={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")}/><button onClick={()=>selectAgent(currentRouter.id)}>{L("Message "+currentRouter.label, "前往 "+currentRouter.label)}</button></div> : <ComposerPrimitive.AttachmentDropzone asChild disabled={sending||loadingAttachments||!ready?.ready}><ComposerPrimitive.Root className="composer">
                       <QuotePreview quote={quote} L={L} onClear={()=>saveQuote(null)}/>
                       <div className="composer-attachments"><ComposerPrimitive.Attachments components={{Attachment:ComposerAttachment}}/></div>
-                      <ComposerControls visible={!configuring} L={L} sendShortcut={p.sendShortcut} sending={outstanding?.stage==='sending'} router={currentRouter.label}
+                      <ComposerControls visible={!configuring} L={L} sendShortcut={p.sendShortcut} sending={outstanding?.stage==='sending'} router={isDirect ? L('Direct agent', 'Roppo') : currentRouter.label}
+                        directModelPicker={id && isDirect ? (close) => (
+                          <DirectModelPicker
+                            L={L}
+                            backend={ready?.backend}
+                            model={ready?.model}
+                            started={!!snapshot?.run}
+                            load={loadDirectModels}
+                            onClose={close}
+                            save={async (backendId, model) => {
+                              const next = await api<Snapshot['conversation']>('/conversations/' + id + '/model', { backendId, model }, 'POST');
+                              if (next.id === id) await refresh();
+                              else await openConversation(next.id, 'direct');
+                            }}
+                          />
+                        ) : undefined}
+                        toolbarExtra={isDirect ? (
+                          <button
+                            type="button"
+                            className="composer-choice dh-subagent-pill"
+                            aria-pressed={allowSubagents}
+                            title={L('Allow temporary sub-agents for this message only', '仅本条消息允许派生临时助手并行协助')}
+                            onClick={() => setAllowSubagents((v) => !v)}
+                          >
+                            <GitFork size={14} aria-hidden="true" />
+                            <span>{L('Sub-agents', '子 Agent')}</span>
+                            {allowSubagents && <i className="dh-subagent-dot" aria-hidden="true" />}
+                          </button>
+                        ) : undefined}
                         model={ready?.model || ready?.backend} modelBackend={ready?.backend} mode={p.approvalMode} usage={usage}
                         loadSkills={loadSkills} skill={skill} onSkillChange={saveSkill}
                         loadReferences={id ? loadReferences : undefined} onReference={quoteMessage}
@@ -1919,7 +2224,7 @@ function Chat(p: ChatProps) {
                         uploadDisabled={sending || loadingAttachments || !ready?.ready}
                         onContext={revealContext}
                         onUsageOpen={() => setUsageRefresh(value => value + 1)}
-                        onCommitTrail={openActivityTray} saveMode={p.saveApprovalMode}
+                        onCommitTrail={openActivityTray} onOpenDiff={() => openBench('diff')} saveMode={p.saveApprovalMode}
                         onModelSaved={id ? refresh : p.refreshReady}
                         onEnter={text => {
                           if ((sending || loading || loadingAttachments) && text.trim()) { queuedEnter.current = text; return }
@@ -1927,17 +2232,9 @@ function Chat(p: ChatProps) {
                         }}/>
                     </ComposerPrimitive.Root></ComposerPrimitive.AttachmentDropzone>}
                   </div>
-                  {welcome ? <div className="starter-actions">
-                    {[
-                      preferenceStarter?{Icon:ListChecks,label:preferenceStarter.starter,text:preferenceStarter.prompt}
-                        :{Icon:ListChecks,label:L("Make a checklist","整理清单"),text:L("Prepare a launch checklist grouped by owner.","把发布前的检查项按负责人整理成一份清单。")},
-                      {Icon:UsersRound,label:L("Meet the team","查看分工"),text:L("Which Agents are in this workspace and what can they do?","我的团队里有哪些 Agent？各自负责什么？")},
-                      {Icon:FileText,label:L("Draft a brief","起草简报"),text:L("Draft a short progress brief for this release.","帮我起草一份发布进度简报。")}
-                    ].map(({Icon,label,text})=><button key={label} onClick={()=>{runtime.thread.composer.setText(text);threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus()}}><Icon size={16}/>{label}</button>)}
-                  </div>:null}
                 </ThreadPrimitive.Root>
               </div>
-              {!configuring&&<ChatWorkbench key={id??'new'} request={bench} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
+              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} project={snapshot?.conversation.project} reports={workbenchReports} overlay={panelOverlay}
                 expanded={benchExpanded} setExpanded={setBenchExpanded} close={closeBench} createConversation={openFirstBrowser} L={L}/>}
               {displayedSession && <aside ref={sessionPresence.ref} id="session-panel" aria-label={L('Session panel', '会话面板')}
                 data-closing={sessionPresence.closing||undefined} inert={sessionPresence.closing} aria-hidden={sessionPresence.closing||undefined}

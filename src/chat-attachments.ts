@@ -13,7 +13,7 @@ import {imagePreviewMime} from './chat-images.ts'
 export {chatUploadLimits} from './execution-limits.ts'
 export interface ChatAttachment {id:string;name:string;mimeType:string;bytes:number;url:string;previewUrl?:string;reference?:ChatArtifactReference;registration?:Extract<ArtifactRegistration,{kind:'chat-attachment'}>}
 interface Upload {id:string;kind:'chat-upload';conversationId:string;name:string;mimeType:string;bytes:number;path:string;createdAt:number;state:'uploading'|'ready';triggerId?:string;previewType?:string;sha256?:string}
-interface Conversation {id:string;owner:string;discussion:string;archived:boolean}
+interface Conversation {executionMode?:'direct'|'team';id:string;owner:string;discussion:string;archived:boolean}
 
 export class ChatAttachments {
   constructor(private host:Runtime,private conversation:(id:string,owner:string)=>Conversation){
@@ -133,10 +133,30 @@ export class ChatAttachments {
     const stored=this.host.store.get<Conversation>('chat-conversation',run.conversationId)!
     const conversation=this.conversation(stored.id,stored.owner),row=this.row(id,conversation.id)
     if(!row.triggerId)throw new ChatError('attachment_unsent','File has not been sent.',403)
-    this.host.routerIngress.authority(triggerId!,conversation.discussion)
-    this.host.routerIngress.authority(row.triggerId,conversation.discussion)
+    for(const origin of [triggerId!,row.triggerId]){
+      if(conversation.executionMode==='direct')this.host.routerIngress.directAuthority(origin,conversation.discussion)
+      else this.host.routerIngress.authority(origin,conversation.discussion)
+    }
     if(authority&&authority.discussion!==conversation.discussion)throw new ChatError('attachment_scope','File is outside this task.',403)
     return row
+  }
+  directRead(id:string,triggerId:string,offset:number){
+    const row=this.authorize(id,{chatTriggerId:triggerId})
+    const fd=openSync(row.path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
+    try{
+      const stat=fstatSync(fd)
+      if(!stat.isFile()||stat.size!==row.bytes)throw new ChatError('attachment_version_unavailable','This attachment version is unavailable.',404)
+      if(row.previewType&&row.bytes<=maxInlineImageBytes)return {kind:'image' as const,mimeType:row.previewType,data:readFileSync(fd).toString('base64')}
+      const binary={kind:'file' as const,id:row.id,name:row.name,mimeType:row.mimeType,bytes:row.bytes,path:row.path}
+      if(row.previewType)return binary
+      const bytes=Buffer.alloc(Math.min(16000,Math.max(0,row.bytes-offset))),length=readSync(fd,bytes,0,bytes.length,offset)
+      if(bytes.includes(0)||bytes.subarray(0,5).toString()==='%PDF-')return binary
+      try{
+        const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes.subarray(0,length),{stream:offset+length<row.bytes})
+        const end=offset+Buffer.byteLength(text)
+        return {kind:'text' as const,text,nextOffset:end<row.bytes?end:null}
+      }catch{return binary}
+    }finally{closeSync(fd)}
   }
   read(id:string,principal:{ticketId?:string;chatTriggerId?:string}){
     const row=this.authorize(id,principal)

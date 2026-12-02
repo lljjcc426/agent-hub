@@ -1,0 +1,555 @@
+import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  existsSync
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { Store } from '../src/store.ts'
+import { backupState, restoreState } from '../src/backup.ts'
+import { webhookProtocol } from '../src/webhook-schema.ts'
+import { join } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { Runtime } from '../src/runtime.ts'
+import { configSchema } from '../src/config.ts'
+import type { ModelRequest } from '../src/model.ts'
+import { planChatHistory } from '../src/history-cleanup.ts'
+import { fileDigest, searchFiles, searchInput } from '../src/direct-files.ts'
+import { parseArgs } from '../src/terminal/main.ts'
+
+const cleanup: (() => void | Promise<void>)[] = []
+afterEach(async () => {
+  for (const fn of cleanup.splice(0).reverse()) await fn()
+})
+function fixture(
+  perform?: (request: ModelRequest) => Promise<string>,
+  extra: Record<string, unknown> | ((cwd: string) => Record<string, unknown>) = {}
+) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'roppo-direct-test-'))),
+    cwd = join(root, 'project')
+  mkdirSync(cwd)
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }))
+  const config = configSchema.parse({
+    stateDir: join(root, 'state'),
+    port: 0,
+    execution: { router: { mode: 'assessment' }, workers: [] },
+    work: { sandboxDriver: process.platform === 'darwin' ? 'seatbelt' : 'disabled', network: false },
+    sources: [
+      {
+        id: 'local',
+        kind: 'local',
+        cwd,
+        allowedActors: ['operator'],
+        sandbox: 'workspace-write',
+        workspace: { mode: 'source' }
+      }
+    ],
+    ...(typeof extra === 'function' ? extra(cwd) : extra)
+  })
+  const calls: ModelRequest[] = []
+  const model = perform
+    ? {
+        async run(r: ModelRequest) {
+          calls.push(r)
+          const threadId = r.threadId ?? randomUUID()
+          r.onThread?.(threadId)
+          return { threadId, turnId: randomUUID(), text: await perform(r) }
+        }
+      }
+    : undefined
+  const h = new Runtime(config, { model })
+  cleanup.push(() => h.close())
+  const c = h.chat.create('owner', undefined, 'direct')
+  const send = (text: string, allowSubagents?: true, clientMessageId = randomUUID()) =>
+    h.chat.send(c.id, 'owner', { text, allowSubagents, clientMessageId }).runId
+  const state = (id: string) =>
+    h.store.db.prepare('SELECT state,error FROM jobs WHERE id=?').get('direct:' + id)
+  async function wait(condition: () => boolean) {
+    for (let i = 0; i < 700; i++) {
+      await h.tick()
+      if (condition()) return
+      await new Promise((r) => setTimeout(r, 8))
+    }
+    throw Error(
+      'Timed out waiting for direct turn: ' +
+        JSON.stringify(h.store.db.prepare('SELECT kind,state,error FROM jobs').all())
+    )
+  }
+  const settle = async (id: string) => {
+    await wait(() => !['running', 'pending'].includes(String(state(id)?.state)))
+    expect(state(id)).toMatchObject({ state: 'done' })
+  }
+  return { h, c, cwd, calls, send, settle, wait, state }
+}
+async function use(r: ModelRequest, name: string, args: unknown) {
+  const result = await r.onTool!(name, args, randomUUID())
+  if (!result.success) throw Error(result.contentItems[0]?.text)
+  return JSON.parse(result.contentItems[0]!.text!)
+}
+it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
+  const f = fixture(async (r) => {
+    expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(false)
+    const denied = await r.onTool!(
+      'direct_delegate',
+      { tasks: [{ task: 'secret', files: [] }] },
+      randomUUID()
+    )
+    expect(denied.success).toBe(false)
+    return 'Answer ' + JSON.parse(r.input).message
+  })
+  expect(f.h.chat.readiness().ready).toBe(false)
+  const id = randomUUID(),
+    a = f.send('first', undefined, id),
+    b = f.send('second')
+  expect(f.send('first', undefined, id)).toBe(a)
+  expect(() => f.send('first', true, id)).toThrow('identity')
+  await f.settle(a)
+  await f.settle(b)
+  expect(f.calls).toHaveLength(2)
+  expect(f.calls[1]!.threadId).toBeTruthy()
+  const view = f.h.chat.view(f.c.id, 'owner')
+  expect(view.messages.filter((m) => m.role === 'assistant').map((m) => m.text)).toEqual([
+    'Answer first',
+    'Answer second'
+  ])
+  expect(view.run?.state).toBe('completed')
+  expect(view.workers).toHaveLength(0)
+  f.h.chat.react(f.c.id, 'owner', { messageId: view.messages.at(-1)!.id, emoji: '👍', active: true })
+  expect(f.h.store.list('chat-pending-reactions')).toHaveLength(0)
+  expect(f.h.store.list('worker-assignment')).toHaveLength(0)
+  expect(f.h.store.db.prepare("SELECT count(*) AS n FROM jobs WHERE kind='router'").get()?.n).toBe(0)
+  expect(
+    planChatHistory(f.h.store, f.h.config.stateDir, 'scope', 'op', Date.now(), [f.c.id]).sessions
+  ).toContainEqual({ threadId: f.calls[1]!.threadId, cwd: f.cwd })
+  expect(f.h.store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(26)
+})
+it('gives parallel assistants snapshots of uncommitted files and returns revision-bound proposals', async () => {
+  const f = fixture(async (r) => {
+    if (r.role === 'subagent') {
+      expect(r.tools?.map((t) => t.name)).not.toContain('superagent_shell')
+      const file = await use(r, 'direct_read', { path: 'dirty.txt' })
+      expect(file.text).toBe('uncommitted')
+      if (r.tools?.some((t) => t.name === 'direct_propose'))
+        await use(r, 'direct_propose', {
+          path: 'dirty.txt',
+          revision: file.revision,
+          oldText: 'uncommitted',
+          newText: 'suggested'
+        })
+      return 'reviewed ' + file.revision
+    }
+    const input = {
+      tasks: [
+        { task: 'propose', files: ['dirty.txt'], proposeEdits: true },
+        { task: 'review', files: ['dirty.txt'] }
+      ]
+    }
+    const jobs = await use(r, 'direct_delegate', input)
+    expect(jobs.every((j: { state: string }) => j.state === 'completed')).toBe(true)
+    expect(jobs[0].result.proposedEdits[0].revision).toBe(fileDigest('uncommitted'))
+    expect((await use(r, 'direct_delegate', input)).map((j: { id: string }) => j.id)).toEqual(
+      jobs.map((j: { id: string }) => j.id)
+    )
+    writeFileSync(join(f.cwd, 'dirty.txt'), 'newer version')
+    if (r.tools?.some((t) => t.name === 'direct_edit'))
+      expect((await r.onTool!('direct_edit', jobs[0].result.proposedEdits[0], randomUUID())).success).toBe(
+        false
+      )
+    return 'review delivered'
+  })
+  writeFileSync(join(f.cwd, 'dirty.txt'), 'uncommitted')
+  await f.settle(f.send('ask two assistants', true))
+  expect(f.calls.filter((r) => r.role === 'subagent')).toHaveLength(2)
+  expect(f.h.work.list()).toHaveLength(2)
+  expect(readFileSync(join(f.cwd, 'dirty.txt'), 'utf8')).toBe('newer version')
+})
+it.runIf(process.platform === 'darwin')(
+  'holds a real sandbox mutation for approval, delivers immutable bytes and cancels a pending approval',
+  async () => {
+    const f = fixture(async (r) => {
+      if (JSON.parse(r.input).message === 'stop')
+        await use(r, 'superagent_shell', { command: 'touch forbidden' })
+      else {
+        const file = await use(r, 'direct_read', { path: 'value.txt' })
+        const result = await use(r, 'direct_edit', {
+          path: 'value.txt',
+          revision: file.revision,
+          oldText: 'old',
+          newText: 'new'
+        })
+        expect(result.exitCode).toBe(0)
+        const delivery = await use(r, 'direct_deliver', { path: 'value.txt' })
+        expect(delivery.sha256).toBe(fileDigest('new'))
+      }
+      return 'complete'
+    })
+    writeFileSync(join(f.cwd, 'value.txt'), 'old')
+    const run = f.send('edit'),
+      pending = () => f.h.permissions.forChat(f.c.id).find((a) => a.phase === 'pending')
+    await f.wait(() => !!pending())
+    expect(readFileSync(join(f.cwd, 'value.txt'), 'utf8')).toBe('old')
+    expect(f.h.chat.view(f.c.id, 'owner').run?.state).toBe('waiting')
+    f.h.chat.answerApproval(f.c.id, 'owner', pending()!.id, 'accept')
+    await f.settle(run)
+    const view = f.h.chat.view(f.c.id, 'owner'),
+      file = view.deliveries[0]!
+    const patch = view.messages.flatMap((m) => m.fileChanges ?? []).find((p) => p.path === 'value.txt')!
+    expect(f.h.chat.workerPatch(f.c.id, 'owner', patch.id!).text).toContain('+new')
+    const current = await f.h.chat.workbenchFile(f.c.id, 'owner', 'value.txt', patch.id)
+    await current.handle.close()
+    writeFileSync(join(f.cwd, 'value.txt'), 'changed')
+    expect(Buffer.from(f.h.chat.delivery(f.c.id, 'owner', file.id).bytes).toString()).toBe('new')
+    const stop = f.send('stop')
+    await f.wait(() => !!pending())
+    await f.h.chat.cancel(f.c.id, 'owner', stop)
+    expect(f.state(stop)?.state).toBe('cancelled')
+    expect(existsSync(join(f.cwd, 'forbidden'))).toBe(false)
+  }
+)
+it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
+  'sends host tools and free text over the retained %s protocol',
+  async (kind) => {
+    const bodies: any[] = []
+    const server = createServer(async (req, res) => {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      const body = JSON.parse(raw)
+      bodies.push(body)
+      const first = bodies.length === 1,
+        id = 'call-read',
+        name = 'direct_read',
+        input = { path: 'sample.txt' },
+        text = 'Observed sample'
+      let reply
+      if (kind === 'openai-chat') {
+        const message = first
+          ? {
+              role: 'assistant',
+              content: null,
+              tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(input) } }]
+            }
+          : { role: 'assistant', content: text }
+        reply = { choices: [{ finish_reason: first ? 'tool_calls' : 'stop', message }] }
+      } else if (kind === 'openai-responses') {
+        reply = {
+          status: 'completed',
+          output: [
+            first
+              ? { type: 'function_call', call_id: id, name, arguments: JSON.stringify(input) }
+              : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }
+          ]
+        }
+      } else {
+        reply = {
+          stop_reason: first ? 'tool_use' : 'end_turn',
+          content: [first ? { type: 'tool_use', id, name, input } : { type: 'text', text }]
+        }
+      }
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(reply))
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    cleanup.push(
+      () =>
+        new Promise<void>((r) => {
+          server.closeAllConnections()
+          server.close(() => r())
+        })
+    )
+    const port = (server.address() as { port: number }).port
+    const f = fixture(undefined, {
+      backends: { localapi: { kind, baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'fixture' } },
+      execution: { backend: 'localapi', router: { mode: 'client' }, workers: [] }
+    })
+    writeFileSync(join(f.cwd, 'sample.txt'), 'actual file body')
+    await f.settle(f.send('inspect sample'))
+    expect(bodies).toHaveLength(2)
+    expect(bodies[0].response_format).toBeUndefined()
+    expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
+    expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('Observed sample')
+    expect(parseArgs(['--mode', 'direct', '--subagents', '-p', 'inspect'])).toMatchObject({
+      mode: 'direct',
+      subagents: true
+    })
+  }
+)
+
+it('lets the parent work during a background review and joins the exact snapshot report before replying', async () => {
+  let unblock!: () => void
+  const gate = new Promise<void>((resolve) => {
+    unblock = resolve
+  })
+  const f = fixture(async (r) => {
+    if (r.role === 'subagent') {
+      await gate
+      expect(JSON.parse(r.input).roleGuidance).toBe('Report the original version')
+      return (await use(r, 'direct_read', { path: 'file.txt' })).text
+    }
+    const input = JSON.parse(r.input)
+    if (input.completed) {
+      expect(input.completed[0].result.report).toBe('before')
+      return 'review incorporated'
+    }
+    const [job] = await use(r, 'direct_delegate', {
+      background: true,
+      tasks: [{ task: 'Check original', template: 'review@1.0.0', files: ['file.txt'] }]
+    })
+    expect((await use(r, 'superagent_job', { action: 'read', id: job.id })).state).toBe('running')
+    expect(f.h.chat.view(f.c.id, 'owner').assistants[0]).toMatchObject({
+      task: 'Check original',
+      state: 'running',
+      template: 'review@1.0.0'
+    })
+    writeFileSync(join(f.cwd, 'file.txt'), 'after')
+    unblock()
+    return 'parent finished independent work'
+  })
+  f.h.store.put('worker-template', 'review@1.0.0', {
+    manifest: {
+      id: 'review',
+      version: '1.0.0',
+      label: 'Review',
+      instructions: 'Report the original version',
+      digest: 'test-role'
+    }
+  })
+  writeFileSync(join(f.cwd, 'file.txt'), 'before')
+  await f.settle(f.send('check background', true))
+  const view = f.h.chat.view(f.c.id, 'owner')
+  expect(view.messages.at(-1)?.text).toBe('review incorporated')
+  expect(view.assistants[0]).toMatchObject({ state: 'completed', report: 'before' })
+  expect(f.calls.filter((r) => r.role === 'subagent')).toHaveLength(1)
+})
+it('stops a selected assistant, enforces turn ownership and allows the parent to finish', async () => {
+  const f = fixture(async (r) => {
+    if (r.role === 'subagent')
+      await new Promise<void>((_, reject) =>
+        r.signal!.addEventListener('abort', () => reject(Error('stopped')), { once: true })
+      )
+    else {
+      const [job] = await use(r, 'direct_delegate', { tasks: [{ task: 'wait for stop', files: [] }] })
+      expect(job.state).toBe('cancelled')
+    }
+    return 'parent complete'
+  })
+  const run = f.send('stop one', true)
+  await f.wait(() => f.h.chat.view(f.c.id, 'owner').assistants.some((a) => a.state === 'running'))
+  const job = f.h.chat.view(f.c.id, 'owner').assistants[0]!.id
+  await expect(f.h.chat.stopAssistant(f.c.id, 'other', run, job)).rejects.toThrow('Conversation not found')
+  await f.h.chat.stopAssistant(f.c.id, 'owner', run, job)
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id, 'owner').assistants[0]?.state).toBe('cancelled')
+})
+it('restricts a planning turn, paginates all search matches, and binds a new model in a separate conversation', async () => {
+  const f = fixture(async (r) => {
+    expect(r.tools?.map((t) => t.name)).not.toContain('direct_edit')
+    expect((await r.onTool!('superagent_shell', { command: 'echo forbidden' }, randomUUID())).success).toBe(
+      false
+    )
+    return 'plan'
+  })
+  writeFileSync(join(f.cwd, 'repeats.txt'), Array.from({ length: 70 }, (_, i) => 'match ' + i).join('\n'))
+  const first = await searchFiles(f.cwd, searchInput.parse({ query: 'match' }), new AbortController().signal)
+  const rest = await searchFiles(
+    f.cwd,
+    searchInput.parse({ query: 'match', offset: first.nextOffset, lineOffset: first.nextLineOffset }),
+    new AbortController().signal
+  )
+  expect([...first.matches, ...rest.matches].map((m) => m.line)).toEqual(
+    Array.from({ length: 70 }, (_, i) => i + 1)
+  )
+  const run = f.h.chat.send(f.c.id, 'owner', {
+    text: 'review',
+    startPlan: true,
+    clientMessageId: randomUUID()
+  }).runId
+  await f.settle(run)
+  const next = f.h.chat.chooseDirectModel(f.c.id, 'owner', { backendId: 'codex', model: 'a-different-model' })
+  expect(next.id).not.toBe(f.c.id)
+  expect(next.model).toBe('a-different-model')
+  expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('plan')
+  expect(f.h.chat.view(next.id, 'owner').messages).toHaveLength(0)
+})
+it('uses a granted stdio MCP tool and records its real result once', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'direct-mcp-'))),
+    log = join(root, 'calls.jsonl')
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }))
+  const f = fixture(
+    async (r) => {
+      const tools = await use(r, 'superagent_tools', {})
+      expect(JSON.stringify(tools)).toContain('echo')
+      const input = { connection: 'docs', tool: 'echo', arguments: { text: 'direct MCP' }, requestId: 'one' }
+      const reply = await r.onTool!('superagent_tool', input, 'first')
+      expect(reply).toMatchObject({
+        success: true,
+        contentItems: [{ type: 'inputText', text: 'direct MCP' }, { type: 'inputText' }]
+      })
+      expect(await r.onTool!('superagent_tool', input, 'second')).toEqual(reply)
+      return 'MCP replied'
+    },
+    {
+      execution: { direct: { toolConnections: ['docs'] }, workers: [] },
+      toolConnections: {
+        docs: {
+          transport: {
+            kind: 'stdio',
+            command: process.execPath,
+            args: [fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs', import.meta.url)), log]
+          },
+          allowedTools: ['echo'],
+          timeoutMs: 5000
+        }
+      }
+    }
+  )
+  f.h.chat.setApprovalMode('owner', 'full')
+  await f.settle(f.send('use the tool'))
+  expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(1)
+  expect(f.h.toolConnections.receipts()).toHaveLength(1)
+})
+it('holds interrupted turns and prevents an offline restore from reviving an earlier grant or replaying a command', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'direct-restore-'))
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }))
+  const config = configSchema.parse({
+    stateDir: join(root, 'state'),
+    sources: [{ id: 'local', kind: 'local', cwd: root, allowedActors: ['user'] }]
+  })
+  const file = join(config.stateDir, 'state.sqlite'),
+    pre = join(root, 'before-upgrade'),
+    snapshot = join(root, 'before-write'),
+    current = join(root, 'after-write')
+  const baseline = new Store(file)
+  baseline.close()
+  await backupState(config, pre)
+  const store = new Store(file)
+  store.requireDirectChatSchema()
+  expect(webhookProtocol(store.db)).toBe(1)
+  store.requireWorkflowCommitmentsSchema()
+  expect(store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(26)
+  store.put('chat-run', 'run', { id: 'run', executionMode: 'direct', allowSubagents: true })
+  store.enqueue('direct:run', 'direct', { triggerId: 'run', conversationId: 'conv' })
+  store.put('chat-permission', 'approval', { actor: { runId: 'run' }, phase: 'approved' })
+  store.close()
+  await backupState(config, snapshot)
+  const live = new Store(file)
+  live.jobState('direct:run', 'running')
+  live.recoverJobs()
+  expect(live.db.prepare("SELECT state FROM jobs WHERE kind='direct'").get()?.state).toBe('uncertain')
+  live.put('chat-permission', 'approval', { actor: { runId: 'run' }, phase: 'complete' })
+  live.close()
+  await expect(restoreState(config, pre)).rejects.toThrow('Downgrade cannot preserve direct Chat')
+  await expect(restoreState(config, snapshot)).rejects.toThrow('Direct Chat sessions')
+  await backupState(config, current)
+  expect((await restoreState(config, current)).restored).toBe(true)
+})
+
+it.runIf(process.platform === 'darwin')(
+  'compares the actual file again after approval and preserves the concurrent edit',
+  async () => {
+    const f = fixture(async (r) => {
+      const { revision } = await use(r, 'direct_read', { path: 'value.txt' })
+      const edit = await r.onTool!(
+        'direct_edit',
+        { path: 'value.txt', revision, oldText: 'original', newText: 'proposal' },
+        randomUUID()
+      )
+      expect(edit.success).toBe(false)
+      expect(edit.contentItems[0]?.text).toContain('Revision conflict')
+      return 'conflict reported'
+    })
+    writeFileSync(join(f.cwd, 'value.txt'), 'original')
+    const run = f.send('edit the file'),
+      pending = () => f.h.permissions.forChat(f.c.id).find((a) => a.phase === 'pending')
+    await f.wait(() => !!pending())
+    writeFileSync(join(f.cwd, 'value.txt'), 'concurrent edit')
+    f.h.chat.answerApproval(f.c.id, 'owner', pending()!.id, 'accept')
+    await f.settle(run)
+    expect(readFileSync(join(f.cwd, 'value.txt'), 'utf8')).toBe('concurrent edit')
+  }
+)
+it('resumes a managed Git worktree, keeping the user checkout and uncommitted files independent', async () => {
+  const dirs: string[] = []
+  const f = fixture(
+    async (r) => {
+      dirs.push(r.cwd)
+      const file = await use(r, 'direct_read', { path: 'tracked.txt' })
+      if (dirs.length === 1) {
+        expect(file.text).toBe('from HEAD')
+        writeFileSync(join(r.cwd, 'tracked.txt'), 'uncommitted in session')
+      } else expect(file.text).toBe('uncommitted in session')
+      return file.text
+    },
+    (cwd) => {
+      const git = (args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' })
+      git(['init', '-q'])
+      writeFileSync(join(cwd, 'tracked.txt'), 'from HEAD')
+      git(['add', 'tracked.txt'])
+      git([
+        '-c',
+        'user.name=Harness fixture',
+        '-c',
+        'user.email=fixture@localhost',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'initial'
+      ])
+      return {
+        sources: [
+          {
+            id: 'local',
+            kind: 'local',
+            cwd,
+            allowedActors: ['operator'],
+            sandbox: 'workspace-write',
+            workspace: { mode: 'git-worktree' }
+          }
+        ]
+      }
+    }
+  )
+  await f.settle(f.send('inspect'))
+  await f.settle(f.send('continue'))
+  expect(dirs[0]).toBe(dirs[1])
+  expect(dirs[0]).not.toBe(f.cwd)
+  expect(readFileSync(join(f.cwd, 'tracked.txt'), 'utf8')).toBe('from HEAD')
+  expect(f.h.chat.view(f.c.id, 'owner').conversation.workspace).toBe(dirs[0])
+})
+it('pages retained receipts in the same Chat and refuses another conversation or an assistant', async () => {
+  let receipt = ''
+  const f = fixture(async (r) => {
+    if (r.role === 'subagent') {
+      expect((await r.onTool!('superagent_read', { resource: receipt }, randomUUID())).success).toBe(false)
+    } else if (JSON.parse(r.input).message === 'read') {
+      await use(r, 'direct_read', { path: 'value.txt' })
+      const row = f.h.store.db
+        .prepare(
+          "SELECT id FROM records WHERE kind='model-tool-receipt' AND json_extract(body,'$.tool')='direct_read'"
+        )
+        .get()
+      receipt = 'model-tool-receipt/' + row!.id
+    } else if (JSON.parse(r.input).message === 'follow up') {
+      expect((await use(r, 'superagent_read', { resource: receipt })).text).toContain('same Chat only')
+      await use(r, 'direct_delegate', { tasks: [{ task: 'check isolation', files: [] }] })
+    } else
+      expect((await r.onTool!('superagent_read', { resource: receipt }, randomUUID())).success).toBe(false)
+    return 'verified'
+  })
+  writeFileSync(join(f.cwd, 'value.txt'), 'same Chat only')
+  await f.settle(f.send('read'))
+  await f.settle(f.send('follow up', true))
+  const other = f.h.chat.create('owner', undefined, 'direct')
+  const run = f.h.chat.send(other.id, 'owner', {
+    text: 'other conversation',
+    clientMessageId: randomUUID()
+  }).runId
+  await f.settle(run)
+})

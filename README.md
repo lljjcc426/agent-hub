@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-181818" alt="Apache 2.0"></a>
 </p>
 
-**Tell Roppo what you want done, then review the result.** Roppo is an open-source, local-first workspace for coding, research, documents and recurring work. Your Router keeps the conversation and coordinates execution; a Worker normally owns the whole task, with additional help when it is useful.
+**Tell Roppo what you want done, then review the result.** Roppo is an open-source, local-first workspace for coding, research, documents and recurring work. Choose a direct session for one agent to work in your project, or a team session for your Router to coordinate Workers. A direct session can call temporary assistants when you enable them for a message. [Direct sessions](docs/DIRECT_HARNESS.md)
 
 ## Product tour
 
@@ -113,7 +113,7 @@ Prefer Docker? With Docker and Compose running:
 
 This builds the Linux runtime with Chromium and Bubblewrap, creates a persistent data volume, and prints a local setup link. [Docker setup and upgrades](docs/DOCKER.md) · [Reopen an existing installation](docs/OPERATIONS.md#start-the-right-instance)
 
-From this checkout, run `npm link` to install the terminal command. Use `roppo login`, then run `roppo` to continue your personal Chat or `roppo --cwd .` to work in a project. [Roppo CLI guide](docs/TERMINAL.md)
+From this checkout, run `npm link` to install the terminal command. Use `roppo login`, then run `roppo` to continue your personal Chat or `roppo --cwd .` to work in a project. Use `roppo --mode direct --cwd .` to open a direct project session. [Roppo CLI guide](docs/TERMINAL.md)
 
 ## Bring your own models
 

@@ -16,6 +16,7 @@ import {chatReplyPreferences} from './chat-personalization.ts'
 import {collectFeishuGroupMessage,flushDueFeishuGroupMessages} from './feishu-group-inbox.ts'
 import {publicPlanTool,decisionTool} from './chat-workflow.ts'
 import {chatSendImagesTool} from './chat-images.ts'
+import {DirectHarness} from './direct-harness.ts'
 import {chatOpeningSchema,chatOpeningTool,chatStatusTool,firstReplyInstructions,firstReplySchema} from './chat-status.ts'
 import {codeModeTool,withCodeMode} from './code-mode.ts'
 import {withProgressiveTools} from './progressive-tools.ts'
@@ -70,7 +71,7 @@ import {configuredContextWindow,isApiBackend,validateBackendSelection} from './b
 import {ProjectCode} from './project-code.ts'
 import { prepareGoalWorkspace, prepareWorkspace, retainedWorkspace } from './workspace.ts'
 import { assessment, assessmentSchema,proactiveAssessmentSchema,implementationAllowed, report, reportSchema,chatReport,chatReportSchema,inquiryChatReportSchema,validateRuleAssessment } from './schemas.ts'
-import {WorkManager,type WorkOwner,type WorkItem} from './work.ts'
+import {WorkManager,isDirectWork,type WorkOwner,type WorkItem} from './work.ts'
 import {Resources,routerReadSpec} from './resources.ts'
 import {WorkerTools,workerSpecs} from './worker-tools.ts'
 import {CuaDesktop} from './cua-desktop.ts'
@@ -174,6 +175,7 @@ export class Runtime {
   }
   readonly chatSteering=new ChatWorkerSteering(this)
   readonly chatToolTurns=new Map<string,ChatToolTurn>()
+  readonly direct:DirectHarness
   readonly chat:ChatSessions
   readonly heartbeat:Heartbeat
   readonly store: Store
@@ -351,11 +353,12 @@ export class Runtime {
     this.manager=new WorkerManager(this)
     this.subscriptions=new SubscriptionAccounts(config.stateDir)
     this.chat=new ChatSessions(this)
+    this.direct=new DirectHarness(this,request=>this.runModel(request))
     this.heartbeat=new Heartbeat(this,this.clock)
     this.browser=new BrowserManager(this,options.browserDriver)
     this.desktop=new CuaDesktop(this)
-    this.work=new WorkManager(this.store,config,{valid:owner=>this.validWork(owner),canReadInput:(file,owner)=>this.chat.retained.canReadInput(file,owner),
-      capturePatches:owner=>this.chat.canDeliverWorkerFiles(owner.ticketId),
+    this.work=new WorkManager(this.store,config,{valid:owner=>this.validWork(owner),attachmentPaths:owner=>isDirectWork(owner.ticketId)?this.direct.attachmentPaths(owner):[],canReadInput:(file,owner)=>this.chat.retained.canReadInput(file,owner),
+      capturePatches:owner=>isDirectWork(owner.ticketId)?this.direct.valid(owner):this.chat.canDeliverWorkerFiles(owner.ticketId),
       recordPatch:(job,root,raw)=>this.chat.recordWorkerPatch(job.ticketId,'shell:'+job.id+':'+root,raw,root===job.cwd?undefined:root),
       wake:item=>this.workCompleted(item),expired:(owner,killed,remaining)=>{const run=this.store.get<Run>('run',owner.ticketId);if(run?.phase==='background'&&this.validWork(owner)){this.store.put('run',owner.ticketId,{...run,phase:'idle'});this.engine.report(owner.ticketId,{state:'waiting',summary:(run.result??'')+' Background deadline reached. Killed jobs: '+killed.join(', ')+'; remaining subagents: '+remaining.join(', ')})}},agent:(item,signal)=>this.runAgent(item,signal)})
     this.routerIngress.delegatedAuthority=id=>this.delegation.authority(id)
@@ -367,6 +370,7 @@ export class Runtime {
     this.manager.restoreSubscriptions()
     this.store.recoverJobs()
     recoverInterruptedChatReviews(this)
+    this.direct.recover()
     this.store.recoverDeliveries()
     if(!this.paused)recoverAnsweredGoalQuestions(this)
     this.goals.recoverCancellations()
@@ -737,7 +741,7 @@ export class Runtime {
     if(role==='worker'&&context.ticketId&&!request.ephemeral){const run=this.store.get<Run>('run',context.ticketId);if(run)this.store.put('run',context.ticketId,{...run,agentOptions:request.options})}
     const onConfiguration=request.onConfiguration,configurationRevision=this.settings.current().revision
     const contextWindows:Record<number,number|null>={}
-    const activity=this.activity.begin(role,role,context)
+    const activity=this.activity.begin(request.directTurn&&role!=='subagent'?'direct':role,request.directTurn&&role!=='subagent'?'direct':role,context)
     const onBackendIssue=request.onBackendIssue
     request.onBackendIssue=issue=>{this.activity.issue(activity,issue);onBackendIssue?.(issue)}
     if(this.model instanceof BackendRegistry){
@@ -755,7 +759,7 @@ export class Runtime {
         progress?.(event)
       }
     }
-    this.usage.begin(activity,role,budgetTriggerId?{...context,budgetTriggerId}:context)
+    this.usage.begin(activity,request.directTurn&&role!=='subagent'?'direct':role,budgetTriggerId?{...context,budgetTriggerId}:context)
     const originalBudget=request.onBudget
     const receiptAssignment=context.ticketId?this.store.get<Run>('run',context.ticketId)?.assignmentId:undefined
     const chatTools=new Map<string,{name:string;saved:boolean}>()
@@ -790,7 +794,7 @@ export class Runtime {
       }}
     }
     const onBackend=request.onBackend,onModel=request.onModel,onTool=request.onTool
-    request={...request,onBackend:id=>{this.activity.update(activity,{backend:id});this.usage.update(activity,{backend:id});onBackend?.(id)},onModel:model=>{this.activity.update(activity,{model});this.usage.update(activity,{model});onModel?.(model)},...(role==='router'&&onTool?{onTool:(name,args,callId)=>this.activity.tool(name,context,()=>onTool(name,args,callId),activity,chatToolDetails(name,args))}:{})}
+    request={...request,onBackend:id=>{this.activity.update(activity,{backend:id});this.usage.update(activity,{backend:id});onBackend?.(id)},onModel:model=>{this.activity.update(activity,{model});this.usage.update(activity,{model});onModel?.(model)},...((role==='router'||request.directTurn)&&onTool?{onTool:(name,args,callId)=>this.activity.tool(name,context,()=>onTool(name,args,callId),activity,chatToolDetails(name,args))}:{})}
     if(fullAccess&&request.onTool){
       const invoke=request.onTool
       request={...request,onTool:async(name,args,id)=>operationResult(await invoke(name,args,id))}
@@ -808,7 +812,7 @@ export class Runtime {
     const toolLimit=backend&&isApiBackend(backend)
       ?Math.min(request.options?.maxToolCalls??backend.maxToolCalls,backend.limits?.maxToolCalls??Infinity)
       :request.options?.maxToolCalls
-    if(role!=='router')request=withCodeMode(request,toolLimit)
+    if(role!=='router'&&!request.directTurn)request=withCodeMode(request,toolLimit)
     let invokedEffect=false
     if(request.onTool){
       const invoke=request.onTool,{chatOpeningReady,signal}=request,dispatch=new ToolDispatch(signal)
@@ -824,7 +828,7 @@ export class Runtime {
         })
       }}
     }
-    if(request.managed&&(role==='router'||role==='worker')&&this.model instanceof BackendRegistry)request=withProgressiveTools(request)
+    if(!request.directTurn&&request.managed&&(role==='router'||role==='worker')&&this.model instanceof BackendRegistry)request=withProgressiveTools(request)
     const workerReader=role==='worker'&&context.ticketId&&receiptAssignment&&request.tools?.some(tool=>tool.name==='superagent_read')
     const routerRebuild=request.tools?.some(tool=>tool.name==='router_read')?request.rebuildWorkingInput:undefined
     const inputBudget=request.contextBudget?workingInputBudget(request.contextBudget.maxBytes,protocolBytes({instructions:request.instructions,tools:request.tools,schema:request.schema})):undefined
@@ -933,6 +937,7 @@ export class Runtime {
     }
   }
   validWork(owner:Pick<WorkOwner,'ticketId'|'assignmentId'|'agentId'>|WorkOwner):boolean {
+    if(isDirectWork(owner.ticketId))return !this.closing&&this.direct.valid(owner)
     if(this.goals.taskCancelled(owner.ticketId))return false
     const ticket=this.store.tickets.get(owner.ticketId),assignment=ticket&&latestAssignment(ticket)
     const project=this.goals.forTask(owner.ticketId)
@@ -969,6 +974,7 @@ export class Runtime {
     this.store.put('prompt-use',key+':'+revision,{ticketId:ticket.id,agentId:owner.agentId,revision,at:Date.now(),digest:digest(instructions),injected:true})
   }
   private workCompleted(item:WorkItem){
+    if(isDirectWork(item.ticketId))return
     const message={kind:'work_completed',id:item.id,state:item.state,resource:'job/'+item.id,error:item.error}
     if(item.agentId)this.store.put('agent-input',item.id,{agentId:item.agentId,...message,read:false})
     else {
@@ -993,6 +999,7 @@ export class Runtime {
       (s.name!=='workspace_browser'||options.builtInChat&&options.workspaceBrowser))
   }
   private async runAgent(item:WorkItem,signal:AbortSignal):Promise<{threadId:string;result:unknown}>{
+    if(isDirectWork(item.ticketId))return this.direct.child(item,signal)
     const owner:WorkOwner={ticketId:item.ticketId,assignmentId:item.assignmentId,cwd:item.cwd,sandbox:item.sandbox,agentId:item.id,depth:item.depth+1,network:item.network}
     const ticket=this.replanning.executionView(taskView(this.store,this.store.tickets.get(item.ticketId)!))
     let threadId:string|undefined,input=item.prompt!,round=0
@@ -1242,6 +1249,7 @@ export class Runtime {
       this.store.put('health','host',{at:Date.now(),pid:process.pid})
       this.delegation.pump()
       this.fenceInvalidContexts()
+      this.direct.reconcile()
       this.webhooks.fence()
       for(const owner of this.store.list<any>('task-ownership'))if(owner.state==='held'&&owner.reason==='context_permissions_changed')for(const assignment of this.store.tickets.get(owner.ticketId)?.assignments??[])if(this.work.active(owner.ticketId,assignment.id).length)await this.work.endAssignment(owner.ticketId,assignment.id)
       await this.memory.cleanup.process(this.model,async plan=>{
@@ -1272,6 +1280,15 @@ export class Runtime {
       const priority=(job:Job)=>schedulerUserChatTurn(this.store,job)?2:interactive(job)?1:0
       for (const job of this.store.jobs().map(job=>({job,priority:priority(job)})).sort((a,b)=>b.priority-a.priority).map(item=>item.job)) {
         const payload = job.payload as any
+        if(job.kind==='direct'){
+          if(!this.paused&&this.direct.canStart(payload.conversationId)){
+            this.store.jobState(job.id,'running')
+            const task=this.direct.execute(payload.triggerId,payload.conversationId)
+              .finally(()=>this.runningJobs.delete(job.id))
+            this.runningJobs.set(job.id,task)
+          }
+          continue
+        }
         if(['start','execute'].includes(job.kind)){
           const g=this.goals.forTask(payload.ticketId)
           if(goalExecutionHold(g,payload.ticketId)){
@@ -1306,7 +1323,7 @@ export class Runtime {
         if(this.store.db.prepare('SELECT state FROM jobs WHERE id=?').get(job.id)?.state!=='pending')continue
         const followupSlot=schedulerFollowupSlot(this,job)
         const isRouting=schedulerRoutingKey
-        const workers=[...this.runningJobs.keys()].filter(id=>!isRouting(id)).length
+        const workers=[...this.runningJobs.keys()].filter(id=>!isRouting(id)&&!id.startsWith('direct:')).length
         const reserved=this.store.list<Run>('run').filter(r=>r.phase==='background'&&r.ticketId!==payload.ticketId&&!this.controllers.has(r.ticketId)&&this.work.active(r.ticketId,r.assignmentId).length).length
         if(routing?[...this.runningJobs.keys()].filter(isRouting).length>=4:workers+reserved>=workerProfiles(this.config).length+(followupSlot?1:0))continue
         if(job.kind==='execute'&&(this.controllers.has(payload.ticketId)||this.goalWorkspaceBusy(payload.ticketId)))continue
@@ -3185,6 +3202,7 @@ export class Runtime {
   async close(): Promise<void> {
     this.closing = true
     this.chatSteering.revalidatePending()
+    this.direct.close()
     if (this.timer) clearInterval(this.timer)
     this.approvals.close()
     this.subscriptions.close()

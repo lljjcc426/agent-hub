@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { GitCommitHorizontal, Inbox, PanelRight, Settings } from 'lucide-react';
+import { GitCommitHorizontal, Inbox, PanelLeftOpen, PanelRight, Settings } from 'lucide-react';
 import { ChatMemberPicker } from './studio-navigation.tsx';
 
 type Localize = (en: string, zh: string) => string;
@@ -11,23 +11,42 @@ export function ChatFloatStartToolbar({
   participants,
   selectedId,
   onSelectAgent,
+  showRailExpand,
+  onExpandRail,
 }: {
   L: Localize;
   display: 'group' | 'agents';
   participants: Agent[];
   selectedId: string;
   onSelectAgent: (id: string) => void;
+  showRailExpand?: boolean;
+  onExpandRail?: () => void;
 }) {
+  const hasControls = (showRailExpand && !!onExpandRail) || display === 'agents';
+  if (!hasControls) return null;
   return (
     <div className="chat-float chat-float-start roppo-ui ah-chat-float">
-      <a
-        href="/configure#general"
-        className="icon-button ah-chat-float-btn"
-        aria-label={L('Settings', '设置')}
-        title={L('Settings', '设置')}
-      >
-        <Settings size={19} />
-      </a>
+      {showRailExpand && onExpandRail && (
+        <button
+          type="button"
+          className="icon-button ah-chat-float-btn"
+          aria-label={L('Open workspace sidebar', '展开工作台边栏')}
+          title={L('Open workspace sidebar', '展开工作台边栏')}
+          onClick={onExpandRail}
+        >
+          <PanelLeftOpen size={18} />
+        </button>
+      )}
+      {showRailExpand && (
+        <a
+          href="/configure#general"
+          className="icon-button ah-chat-float-btn"
+          aria-label={L('Settings', '设置')}
+          title={L('Settings', '设置')}
+        >
+          <Settings size={19} />
+        </a>
+      )}
       {display === 'agents' && (
         <ChatMemberPicker L={L} participants={participants} selected={selectedId} select={onSelectAgent} />
       )}
@@ -47,6 +66,7 @@ export function ChatFloatEndToolbar({
   onToggleTray,
   onToggleActivity,
   onToggleWorkbench,
+  inline = false,
 }: {
   L: Localize;
   trayButtonRef: RefObject<HTMLButtonElement | null>;
@@ -59,9 +79,10 @@ export function ChatFloatEndToolbar({
   onToggleTray: () => void;
   onToggleActivity: () => void;
   onToggleWorkbench: () => void;
+  inline?: boolean;
 }) {
   return (
-    <div className="chat-float chat-float-end ah-chat-float">
+    <div className={inline ? 'dh-topbar-actions' : 'chat-float chat-float-end ah-chat-float'}>
       <button
         ref={trayButtonRef}
         type="button"

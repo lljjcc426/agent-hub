@@ -77,6 +77,7 @@ export class RouterIngress {
   if(this.store.get('router-cancelled',id))throw Error('Router run was cancelled')
   if(this.store.historyFence.current().triggers.has(id))throw Error('Source history was deleted; a new authorized input is required')
   if(this.config.execution.router?.mode!=='host')throw Error('Host Router is not enabled')
+  if(this.store.get<{executionMode?:string}>('chat-run',id)?.executionMode==='direct')throw Error('This input has no host Router authorization')
   const scheduled=this.scheduledAuthority?.(id)
   if(scheduled){if(discussion&&this.get(id)?.discussion!==discussion)throw Error('Schedule discussion mismatch');return scheduled}
   const delegated=this.delegatedAuthority?.(id)
@@ -85,6 +86,14 @@ export class RouterIngress {
   if(!record||discussion&&record.discussion!==discussion||!this.valid(record))throw Error('Router authorization withdrawn or input not admitted')
   for(const dependency of this.store.get<{triggerIds:string[]}>('router-input-set',id)?.triggerIds??[])if(dependency!==id)this.authority(dependency)
   return record.mandate!
+ }
+ /** Revalidate only the explicit human input of an authenticated direct Chat. */
+ directAuthority(id:string,discussion:string){
+  const record=this.get(id),trigger=this.store.triggers.get(id)
+  if(this.store.get<{executionMode?:string}>('chat-run',id)?.executionMode!=='direct'||this.store.historyFence.current().triggers.has(id)||this.store.get('router-cancelled',id)||
+    !trigger?.human||!record||record.discussion!==discussion||record.mandate?.strength!=='explicit'||!this.valid(record))
+    throw Error('Direct conversation authorization is no longer current')
+  return record.mandate
  }
  private save(record:RouterAdmission){
   this.store.put('router-admission',record.triggerId,record)

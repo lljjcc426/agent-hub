@@ -95,9 +95,9 @@ export class ApiModel implements Model {
   const d=this.definition,tools=r.tools??[]
   const context=tools.some(t=>t.name===recallSpec.name)?contextProjection(t,Math.floor(Math.min(d.maxContextBytes,r.contextBudget?.maxBytes??d.maxContextBytes)/2)):{messages:t.messages,notice:''}
   t={...t,messages:context.messages}
-  const freeText=r.suppliedText&&r.schema.type!=='object'
+  const freeText=(r.suppliedText||r.directTurn)&&r.schema.type!=='object'
   const format=freeText?{}:apiOutputFormat(d,r.schema)
-  const finalInstructions=r.suppliedText
+  const finalInstructions=r.directTurn?instructions+(context.notice?'\n'+context.notice:''):r.suppliedText
     ?instructions
     :instructions+(context.notice?'\n'+context.notice:'')+'\nReturn the final answer as exactly one JSON object matching this schema, without Markdown fences. Use tools before reporting completion when the task requires evidence.\n'+JSON.stringify(r.schema)
   if(d.kind==='anthropic')return {...d.parameters,...(r.onOutput?{stream:true}:{}),model:t.model,max_tokens:d.maxOutputTokens,system:finalInstructions,messages:t.messages,...format,...(tools.length?{tools:tools.map(s=>({name:s.name,description:s.description,input_schema:s.inputSchema}))}:{})}
@@ -140,7 +140,7 @@ export class ApiModel implements Model {
   if(r.suppliedText&&(r.threadId||r.tools?.length||r.onTool||r.workerMcp||r.allowNativeTools||r.role==='router'&&!r.ephemeral))throw Error('Supplied text requires a fresh, tool-free activation')
   if(r.workerMcp)throw Error('API backends require explicit host tool definitions, not a native MCP bridge')
   if(r.ephemeral&&r.threadId)throw Error('Ephemeral backend calls cannot resume retained threads')
-  const canRecall=!r.ephemeral&&r.role==='router'&&r.managed&&(!r.options?.tools||r.options.tools.includes(recallSpec.name))
+  const canRecall=!r.ephemeral&&(r.role==='router'||r.directTurn)&&r.managed&&(!r.options?.tools||r.options.tools.includes(recallSpec.name))
   if(canRecall){if(r.tools?.some(t=>t.name===recallSpec.name))throw Error('backend_recall is reserved for retained API history');r={...r,tools:[...r.tools??[],recallSpec]}}
   const t:ApiThread=r.threadId?this.thread(r.threadId,r.cwd):{format:1,id:'api:'+this.id+':'+randomUUID(),backendId:this.id,kind:this.definition.kind,endpoint:this.definition.baseUrl.replace(/\/+$/,''),model:r.model??this.definition.model,cwd:resolve(r.cwd),messages:[],turns:[],effects:{}}
   if(this.active.has(t.id))throw Error('Backend thread already has an active writer')
@@ -206,6 +206,10 @@ export class ApiModel implements Model {
      this.appendResults(t,accepted.calls,results);delete t.pending;persist();if(budgetError)throw budgetError;continue
     }
     persist();checkBudget(this.body(t,instructions,r),r.contextBudget,'api-wire','complete',r.onBudget);if(queue.length)continue
+    if(r.directTurn){
+      if(!accepted.text.trim())throw Error('The direct agent returned an empty reply')
+      turn.status='completed';persist();return {threadId:t.id,turnId:turn.id,text:accepted.text}
+    }
     if(r.suppliedText){
       if(!accepted.text.trim())throw Error('Empty supplied-evidence response')
       if(r.schema.type==='object'&&!repairs&&step+1<this.definition.maxSteps){

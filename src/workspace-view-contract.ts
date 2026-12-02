@@ -4,7 +4,7 @@ export interface ViewCatalogItem {reference?:WorkspaceViewArtifactReference;id:s
 export type TaskState='queued'|'running'|'attention'|'ready'|'replied'|'closed'
 export interface ViewQuery {source?:string;state?:TaskState;search?:string;offset?:number}
 export interface ViewTask {id:string;title:string;state:TaskState;sourceId:string;sourceLabel:string;updatedAt:string;summary:string;workerId?:string;replySent:boolean;replyRead:boolean;deliveryUncertain:boolean;approvals:number}
-export interface ViewCall {id:string;kind:'router'|'worker'|'subagent'|'tool';name:string;state:'running'|'completed'|'failed'|'interrupted';workerId?:string;ticketId?:string;sourceId?:string;model?:string;startedAt:number;endedAt?:number}
+export interface ViewCall {id:string;kind:'router'|'worker'|'direct'|'subagent'|'tool';name:string;state:'running'|'completed'|'failed'|'interrupted';workerId?:string;ticketId?:string;sourceId?:string;model?:string;startedAt:number;endedAt?:number}
 export interface ViewAgent {id:string;label:string;model:string|null;backend:string;active:number;taskIds:string[];state:'enabled'|'paused'|'retiring'}
 export interface ViewSnapshot {
   usage?:import('./usage-contract.ts').UsageSummary;

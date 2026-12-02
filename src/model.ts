@@ -20,6 +20,8 @@ export interface ToolContent {type:'inputText'|'inputImage';text?:string;imageUr
 /** Public assistant output only. Provider reasoning and tool arguments never enter this channel. */
 export interface ModelOutput {id:string;type:'start'|'delta'|'end';text?:string;phase:'answer'|'commentary'}
 export interface ModelRequest {
+  /** Chat owns this model turn and supplies its entire tool surface. */
+  directTurn?:boolean
   /** A tool-free API read of material supplied in this message. */
   suppliedText?:true
   validateSuppliedRead?:()=>void

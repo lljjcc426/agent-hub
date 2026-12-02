@@ -22,7 +22,8 @@ export const CHAT_INTERJECTION_DB_SCHEMA=21
 export const HISTORY_SCOPE_REPAIR_SCHEMA=22
 export const WORKFLOW_COMMITMENTS_DB_SCHEMA=24
 export const GOAL_UPDATE_SOURCES_DB_SCHEMA=25
-export const MAX_DB_SCHEMA=GOAL_UPDATE_SOURCES_DB_SCHEMA
+export const DIRECT_CHAT_DB_SCHEMA=26
+export const MAX_DB_SCHEMA=DIRECT_CHAT_DB_SCHEMA
 
 export interface Job { id: string; kind: string; payload: unknown; state: string; attempts: number; nextAt: number }
 export interface Delivery extends OutboundMessage { inquiryId?:string; inquiryReadback?:boolean; taskResult?:number; status: string; attempts: number; nextAt: number; error?: string }
@@ -135,6 +136,7 @@ export class Store implements Repositories {
     const row = this.db.prepare('SELECT body FROM records WHERE kind=? AND id=?').get(kind, id)
     return row ? JSON.parse(String(row.body)) as T : undefined
   }
+  requireDirectChatSchema(){retainWebhookProtocol(this.db);this.db.exec('PRAGMA user_version='+Math.max(DIRECT_CHAT_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
   /** Older hosts cannot reconcile an input already claimed by the active Chat task. */
   requireChatInterjectionSchema(){this.db.exec('PRAGMA user_version='+Math.max(CHAT_INTERJECTION_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
   requireHistoryScopeRepairSchema(){this.db.exec('PRAGMA user_version='+Math.max(HISTORY_SCOPE_REPAIR_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
@@ -214,7 +216,7 @@ export class Store implements Repositories {
     this.db.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(state, error ?? null, id)
   }
   recoverJobs(): void {
-    this.db.prepare("UPDATE jobs SET state=CASE WHEN kind='execute' THEN 'uncertain' ELSE 'pending' END WHERE state='running'").run()
+    this.db.prepare("UPDATE jobs SET state=CASE WHEN kind IN ('execute','direct') THEN 'uncertain' ELSE 'pending' END WHERE state='running'").run()
   }
   recoverDeliveries():void {this.db.prepare("UPDATE outbox SET status='uncertain',error='Host stopped during delivery; reconcile destination before retry' WHERE status='sending'").run()}
   deliveryStarted(id:string):boolean{return this.db.prepare("UPDATE outbox SET status='sending' WHERE id=? AND status='pending'").run(id).changes===1}

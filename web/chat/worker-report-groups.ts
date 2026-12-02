@@ -11,7 +11,7 @@ export function reportsForTranscript(messages:ChatMessage[], visible:ChatMessage
   let last:{worker:string;run:string;conversation:string;group:string}|undefined
   for(const m of messages){
     if(m.role==='user'||(last&&(last.run!==m.runId||last.conversation!==m.conversationId)))last=undefined
-    if(m.speaker?.kind!=='worker'||!m.fileChanges?.length)continue
+    if(!m.speaker||m.speaker.kind!=='worker'&&m.speaker.id!=='direct'||!m.fileChanges?.length)continue
     if(!last||last.worker!==m.speaker.id)last={worker:m.speaker.id,run:m.runId,conversation:m.conversationId,group:m.id}
     receipts.set(m.id,{message:m,group:last.group})
   }

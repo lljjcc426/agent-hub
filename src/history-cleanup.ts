@@ -96,6 +96,7 @@ function expandPlan(store:Store,stateDir:string,plan:HistoryPlan):HistoryPlan {
   if(!isHistoryId(r.id)||r.kind===externalCandidateKind||excluded.test(r.kind)||selected.has(r.kind+'\0'+r.id))continue
   if(ids.has(r.id)||references(r.body,ids)){
    selected.set(r.kind+'\0'+r.id,[r.kind,r.id]);ids.add(r.id);changed=true
+   if(r.kind==='chat-conversation'&&isHistoryId(r.body.directSession?.threadId))ids.add(r.body.directSession.threadId)
    if(r.kind==='ticket'){for(const a of r.body.assignments??[])if(isHistoryId(a.id))ids.add(a.id)}
    if(['run','work','model-session','router-session','router-result','worker-migration','router-migration','context-handoff'].includes(r.kind))for(const threadId of [r.body.threadId,r.body.from?.threadId,r.body.previousThread])if(isHistoryId(threadId))ids.add(threadId)
   }
@@ -104,11 +105,15 @@ function expandPlan(store:Store,stateDir:string,plan:HistoryPlan):HistoryPlan {
  }
  const sessions=new Map(plan.sessions.map(s=>[s.threadId,s])),unresolved=new Set(plan.unresolvedSessions??[]),files=new Set(plan.files),tickets=new Set(plan.tickets),triggers=new Set(plan.triggers)
  for(const r of all)if(selected.has(r.kind+'\0'+r.id)){
+  if(r.kind==='chat-conversation'&&isHistoryId(r.body.directSession?.threadId)){
+    const {threadId,cwd}=r.body.directSession
+    if(cwd)sessions.set(threadId,{threadId,cwd});else unresolved.add(threadId)
+  }
   if(r.kind==='ticket')tickets.add(r.id)
   if(r.kind==='trigger')triggers.add(r.id)
   if(['run','work','model-session','router-session','router-result','worker-migration','router-migration','context-handoff','backend-thread','backend-plugin-thread'].includes(r.kind)&&!r.body.ephemeral){
    const sourceId=r.body.source??all.find(x=>x.kind==='trigger'&&plan.triggers.includes(x.id)&&r.body.discussion===x.body.source+':'+x.body.threads?.[0]?.id)?.body.source
-   const cwd=r.body.cwd??r.body.from?.cwd??all.find(x=>x.kind==='run'&&x.id===r.body.ticketId)?.body.cwd??all.find(x=>x.kind==='settings'&&x.id==='current')?.body.config?.sources?.find((s:any)=>s.id===sourceId)?.cwd
+   const cwd=r.body.modelCwd??r.body.cwd??r.body.from?.cwd??all.find(x=>x.kind==='run'&&x.id===r.body.ticketId)?.body.cwd??all.find(x=>x.kind==='settings'&&x.id==='current')?.body.config?.sources?.find((s:any)=>s.id===sourceId)?.cwd
    for(const threadId of [r.body.threadId,r.body.from?.threadId,r.body.previousThread,...(['backend-thread','backend-plugin-thread'].includes(r.kind)?[r.id]:[])])if(isHistoryId(threadId)){if(cwd)sessions.set(threadId,{threadId,cwd});else unresolved.add(threadId)}
   }
   if(r.kind==='router-goal'&&r.body.project?.base){

@@ -11,8 +11,7 @@ import type { ChatSessions } from '../../src/chat.ts'
 import type { ChatDelivery } from '../../src/chat-deliveries.ts'
 import type { ScheduleEdit } from '../../src/chat-schedules.ts'
 import { ScheduleCard } from '../ui/schedule-card.tsx'
-import { deliveryFile } from './delivery-links.ts'
-import { DeliveryFileCard } from '../ui/delivery-files.tsx'
+import { DeliveryFileCardItem } from './lumina/DeliveryFileCardItem.tsx'
 import { TaskActivityList } from './task-activity-list.tsx'
 import { AgentAvatar, teamName } from './agent-avatar.tsx'
 import { RoppoCharacter } from './roppo-character.tsx'
@@ -180,7 +179,7 @@ export function TeamOverview({
             )}
             <h3>{L('Delivered files', '交付文件')}</h3>
             {files.length ? (
-              files.map((f) => <DeliveryFileCard file={deliveryFile(f)} key={f.id} onOpen={() => openFile(f)} L={L} />)
+              <DeliveryFileCardItem files={files} onOpen={openFile} L={L} />
             ) : (
               <p>{L('No delivered files yet', '暂无交付文件')}</p>
             )}

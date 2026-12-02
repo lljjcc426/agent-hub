@@ -11,7 +11,7 @@ type UsageContext=ExecutionContext & {budgetTriggerId?:string}
 export interface UsageRecord extends UsageContext {id:string;purpose:UsagePurpose;role:string;sessionKey?:string;latestReading?:{key:string;at:number};state:'running'|'completed'|'failed'|'interrupted';at:number;endedAt?:number;backend?:string;model?:string;steps:Record<string,ModelUsage>;attempts?:Record<string,string>}
 export function usagePurpose(role:string,context:ExecutionContext):UsagePurpose{
  const id=context.agentId??''
- return id.startsWith('memory:')?'memory':id.startsWith('goal-verify:')?'verification':id.startsWith('goal-replan:')?id.endsWith(':review')?'plan_review':'replanning':role==='router'?'router':role==='worker'?'worker':role==='auxiliary'?'auxiliary':'subagent'
+ return id.startsWith('memory:')?'memory':id.startsWith('goal-verify:')?'verification':id.startsWith('goal-replan:')?id.endsWith(':review')?'plan_review':'replanning':role==='direct'?'direct':role==='router'?'router':role==='worker'?'worker':role==='auxiliary'?'auxiliary':'subagent'
 }
 const reported=(r:UsageRecord)=>Object.values(r.steps).some(s=>usageFields.some(field=>s[field]!==undefined))
 const partial=(r:UsageRecord)=>reported(r)&&(r.state!=='completed'||Object.values(r.attempts??{}).some(s=>s!=='completed')||Object.values(r.steps).some(s=>s.inputTokens===undefined||s.outputTokens===undefined))

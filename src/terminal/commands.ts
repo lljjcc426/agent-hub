@@ -7,15 +7,15 @@ import { TerminalClient, CliError, type Snapshot } from './client.ts'
 
 export const commands = () =>
   [
-    { name: '/tasks', usage: '', description: ui('Inspect Worker tasks', '查看 Worker 任务') },
+    { name: '/tasks', usage: '', description: ui('Inspect tasks and temporary assistants', '查看任务和临时助手') },
     {
       name: '/diff',
-      usage: 'TICKET',
+      usage: '[TICKET]',
       description: ui('Review changes for a task', '查看任务的文件改动')
     },
     {
       name: '/approvals',
-      usage: 'TICKET',
+      usage: '[TICKET]',
       description: ui('Inspect pending requests and their scope', '查看待审批请求及范围')
     },
     {
@@ -45,18 +45,23 @@ export const commands = () =>
     },
     {
       name: '/approve',
-      usage: 'TICKET ID',
+      usage: '[TICKET] ID',
       description: ui('Approve a pending request', '批准待处理请求')
     },
     {
       name: '/decline',
-      usage: 'TICKET ID',
+      usage: '[TICKET] ID',
       description: ui('Decline a pending request', '拒绝待处理请求')
     },
     {
       name: '/answer',
       usage: 'TICKET ID JSON',
       description: ui('Answer a structured request', '回答结构化请求')
+    },
+    {
+      name: '/subagent',
+      usage: '[TASK]',
+      description: ui('Enable temporary assistants for this direct request','允许本次普通会话请求调用临时助手')
     },
     {
       name: '/help',
@@ -213,6 +218,7 @@ export async function command(client: TerminalClient, id: string, input: string)
   }
   if (name === '/tasks') {
     const view = await client.view(id)
+    if(view.conversation.executionMode==='direct')return (view.assistants??[]).map(a=>[a.id,a.state,a.task,a.report??a.error].filter(Boolean).join('  ')).join('\n')||ui('No temporary assistants this turn.','本轮没有调用临时助手。')
     return (
       view.tasks
         .map((t) => [t.id, t.workerId, t.state, t.title, t.question].filter(Boolean).join('  '))
@@ -228,6 +234,22 @@ export async function command(client: TerminalClient, id: string, input: string)
   }
   if (!['/stop', '/approvals', '/approve', '/decline', '/answer', '/diff'].includes(name!))
     throw new CliError(ui('Unknown command. Type /help.', '未知命令，输入 /help 查看帮助。'))
+  if(!ticket||!approval&&['/approve','/decline','/stop'].includes(name!)){
+    const view=await client.view(id)
+    if(view.conversation.executionMode==='direct'){
+      const base='/api/chat/conversations/'+id
+      if(name==='/approvals')return view.approvals.filter(a=>a.state==='pending').map(a=>a.id+'  '+JSON.stringify(a.facts)).join('\n')||ui('No pending requests.','没有待审批请求。')
+      if(name==='/diff')return view.messages.filter(m=>m.runId===view.run?.id).flatMap(m=>m.fileChanges??[]).map(file=>[file.path,...file.hunks.flatMap(h=>[h.header,...h.lines]),file.id?client.base+base+'/patches/'+file.id:''].filter(Boolean).join('\n')).join('\n\n')||ui('No changes.','没有文件改动。')
+      if(ticket&&name==='/stop'&&view.run&&view.assistants.some(a=>a.id===ticket)){
+        await client.request(base+'/assistants',{runId:view.run.id,jobId:ticket})
+        return ui('Stopped ','已停止 ')+ticket
+      }
+      if(ticket&&(name==='/approve'||name==='/decline')){
+        await client.request(base+'/approvals',{id:ticket,value:name==='/approve'?'accept':'decline'})
+        return ui('Answered ','已答复 ')+ticket
+      }
+    }
+  }
   if (!ticket) throw new CliError(ui('Select a ticket from /tasks.', '请从 /tasks 选择任务。'))
   const action =
     name === '/stop'
@@ -304,6 +326,7 @@ export function runResult(view: Snapshot, runId: string, status: string) {
         .filter(Boolean)
         .join('\n'),
     tasks: view.tasks,
+    ...(view.conversation.executionMode==='direct'?{assistants:view.assistants,approvals:view.approvals.filter(a=>a.runId===runId&&a.state==='pending'),recovery:view.run?.recovery}:{}),
     deliveries
   }
 }

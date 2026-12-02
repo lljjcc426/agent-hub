@@ -31,7 +31,7 @@ export function carryInitialDraft(id:string){
   write(planDraftKey(null),'')
 }
 const pendingKey=(id:string|null)=>'roppo.chat.pending.'+(id??'new')
-type Pending={id:string;conversationId:string|null;text:string;attachments?:string[];quote?:ChatQuote;draftQuote?:DraftQuote;skill?:ChatSkillRef;startPlan?:true;planningId?:string}
+type Pending={allowSubagents?:true;id:string;conversationId:string|null;text:string;attachments?:string[];quote?:ChatQuote;draftQuote?:DraftQuote;skill?:ChatSkillRef;startPlan?:true;planningId?:string}
 
 export function savedPending(id:string|null):Pending|null {
   try{
@@ -43,7 +43,7 @@ export function forgetPending(id:string|null,messageId:string){
   if(savedPending(id)?.id===messageId)write(pendingKey(id),'null')
 }
 
-type MessageInput={text:string;attachments:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string;locale:string;timeZone:string;openingLocale:'en'|'zh-CN'}
+type MessageInput={allowSubagents?:true;text:string;attachments:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string;locale:string;timeZone:string;openingLocale:'en'|'zh-CN'}
 type Draft={input:MessageInput;files:readonly CompleteAttachment[];quote:DraftQuote|null;skill?:ChatSkillRef;conversationId:string|null}
 export type OutgoingMessage=Draft&{id:string;createdAt:number;stage:'initial'|'sending'|'slow'|'unconfirmed'|'rejected'|'accepted';error?:string}
 type Transport={
@@ -95,7 +95,7 @@ export function useMessageSend(transport:Transport,adopt:(id:string)=>void){
     }
     const remember=()=>write(pendingKey(message.conversationId),JSON.stringify({id,conversationId:message.conversationId,
       text:input.text,attachments:input.attachments,quote:input.quote,draftQuote:message.quote??undefined,skill:message.skill,
-      startPlan:input.startPlan,planningId:input.planningId} satisfies Pending))
+      allowSubagents:input.allowSubagents,startPlan:input.startPlan,planningId:input.planningId} satisfies Pending))
     update({stage:'initial',error:undefined})
     remember()
     const sending=setTimeout(()=>{if(!signal.aborted)update({stage:'sending'})},2000)
@@ -127,7 +127,7 @@ export function useMessageSend(transport:Transport,adopt:(id:string)=>void){
   function begin(draft:Draft){
     if([...entries.current.values()].some(m=>m.conversationId===draft.conversationId&&m.stage!=='accepted'))return false
     const saved=savedPending(draft.conversationId),{input}=draft
-    const same=saved?.text===input.text&&saved.skill?.id===input.skillId&&saved.startPlan===input.startPlan&&saved.planningId===input.planningId&&
+    const same=saved?.text===input.text&&saved.allowSubagents===input.allowSubagents&&saved.skill?.id===input.skillId&&saved.startPlan===input.startPlan&&saved.planningId===input.planningId&&
       JSON.stringify(saved.attachments??[])===JSON.stringify(input.attachments)&&
       JSON.stringify(saved.quote??null)===JSON.stringify(input.quote??null)
     void transmit({...draft,id:same?saved.id:crypto.randomUUID(),createdAt:Date.now(),stage:'initial'})

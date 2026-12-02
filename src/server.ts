@@ -338,16 +338,16 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         send(res,200,await terminalTask(runtime,owner,input));return
       }
       if(path==='/api/terminal/projects'||path==='/api/terminal/conversations'){
-        const {cwd,trust}=z.object({cwd:z.string().min(1).max(4096),trust:z.boolean().optional()}).strict().parse(raw)
+        const {cwd,trust,executionMode}=z.object({executionMode:z.enum(['direct','team']).optional(),cwd:z.string().min(1).max(4096),trust:z.boolean().optional()}).strict().parse(raw)
         const project=await projectRoot(cwd,runtime.config.sources)
         requireCurrentOperator(req)
-        const {source,registered}=projectSource(runtime.config,project,id=>runtime.chat.acceptsProjectSource(id))
+        const {source,registered}=projectSource(runtime.config,project,id=>runtime.chat.acceptsProjectSource(id,executionMode))
         if(!registered&&trust&&path==='/api/terminal/projects'){
           const plan=onboarding.sourcePlan(runtime.settings.current().revision,source)
           changing=true
           try{await onboarding.apply(plan.id,rebuild)}finally{changing=false}
         }else if(!registered&&path==='/api/terminal/conversations'){send(res,409,{code:'project_not_registered'});return}
-        if(path==='/api/terminal/conversations'){send(res,201,runtime.chat.create(owner,{cwd:project.cwd,sourceId:source.id}));return}
+        if(path==='/api/terminal/conversations'){send(res,201,runtime.chat.create(owner,{cwd:project.cwd,sourceId:source.id},executionMode));return}
         send(res,200,{...project,registered:registered||trust===true,sandbox:source.sandbox});return
       }
       send(res,404,{code:'not_found'});return
@@ -729,7 +729,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       }
       if(path==='/api/chat/space'){
         if(req.method==='GET'){send(res,200,runtime.chat.space(owner));return}
-        if(req.method==='POST'){send(res,200,runtime.chat.space(owner,true));return}
+        if(req.method==='POST'){
+          const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined)
+          send(res,200,runtime.chat.space(owner,true,mode));return
+        }
         if(req.method==='PATCH'){
           const input=z.union([
             z.object({display:z.enum(['group','agents'])}).strict(),
@@ -750,7 +753,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       }
       if(path==='/api/chat/conversations'){
         if(req.method==='GET'){send(res,200,{conversations:runtime.chat.list(owner,query.get('archived')==='true')});return}
-        if(req.method==='POST'){send(res,201,runtime.chat.create(owner));return}
+        if(req.method==='POST'){const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined);const from=query.get('from');send(res,201,from?runtime.chat.createRelated(owner,z.string().uuid().parse(from),mode??'team'):runtime.chat.create(owner,undefined,mode));return}
       }
       const workbench=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/(files|file|reveal)$/)
       if(workbench){
@@ -828,9 +831,18 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           res.end(req.method==='HEAD'?undefined:readFileSync(file.path));return
         }
       }
-      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(messages|events|cancel|pause|resume|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|file-reviews))?$/)
+      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|file-reviews))?$/)
       if(match){
         const id=match[1]!,action=match[2]
+        if(action==='assistants'&&req.method==='POST'){
+          const input=z.object({runId:z.string().min(1).max(600),jobId:z.string().min(1).max(200)}).strict().parse(await operatorBody(req))
+          send(res,200,await runtime.chat.stopAssistant(id,owner,input.runId,input.jobId));return
+        }
+        if(action==='model'&&req.method==='GET'){send(res,200,runtime.chat.directModels(id,owner));return}
+        if(action==='model'&&req.method==='POST'){
+          const choice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional()}).strict().parse(await operatorBody(req))
+          send(res,200,runtime.chat.chooseDirectModel(id,owner,choice));return
+        }
         if(action==='approval-history'&&req.method==='GET'){
           const item=z.string().min(1).max(500),selected=query.get('item')
           if(selected!==null){send(res,200,runtime.chat.approvalRecord(id,owner,item.parse(selected)));return}
@@ -916,7 +928,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           send(res,200,runtime.chat.react(id,owner,input));return
         }
         if(action==='messages'&&req.method==='POST'){
-          const input=z.object({text:z.string().trim().max(messageCharacters),quote:z.object({messageId:z.string().min(1).max(500),excerpt:z.string().trim().min(1).max(8000).optional()}).strict().optional(),attachments:z.array(z.string().uuid()).max(chatUploadLimits.maxFiles).optional(),clientMessageId:z.string().uuid(),skillId:z.string().regex(/^[A-Za-z0-9_-]{28}$/).optional(),startPlan:z.literal(true).optional(),planningId:z.string().uuid().optional(),timeZone:chatTimeZone,openingLocale:z.enum(['en','zh-CN']).optional(),locale:z.string().min(2).max(100).refine(value=>{try{return Intl.getCanonicalLocales(value).length===1}catch{return false}},'Invalid language tag').optional()}).strict().parse(await body(req))
+          const input=z.object({allowSubagents:z.literal(true).optional(),text:z.string().trim().max(messageCharacters),quote:z.object({messageId:z.string().min(1).max(500),excerpt:z.string().trim().min(1).max(8000).optional()}).strict().optional(),attachments:z.array(z.string().uuid()).max(chatUploadLimits.maxFiles).optional(),clientMessageId:z.string().uuid(),skillId:z.string().regex(/^[A-Za-z0-9_-]{28}$/).optional(),startPlan:z.literal(true).optional(),planningId:z.string().uuid().optional(),timeZone:chatTimeZone,openingLocale:z.enum(['en','zh-CN']).optional(),locale:z.string().min(2).max(100).refine(value=>{try{return Intl.getCanonicalLocales(value).length===1}catch{return false}},'Invalid language tag').optional()}).strict().parse(await body(req))
           send(res,202,runtime.chat.send(id,owner,input,(skillId,project)=>library.chatSkill(runtime,endpoint,project,skillId)));return
         }
         if((action==='pause'||action==='resume')&&req.method==='POST'){

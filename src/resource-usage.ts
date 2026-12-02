@@ -7,7 +7,7 @@ import type {UsageSummary} from './usage-contract.ts'
 
 const count=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const time=count.max(8640000000000000)
-const purpose=z.enum(['router','worker','subagent','verification','replanning','plan_review','memory','auxiliary','watchdog'])
+const purpose=z.enum(['direct','router','worker','subagent','verification','replanning','plan_review','memory','auxiliary','watchdog'])
 const counts={calls:count,reportedCalls:count,unknownCalls:count,partialCalls:count,steps:count}
 const tokens=z.object(Object.fromEntries(usageFields.map(field=>[field,count.nullable()])) as Record<typeof usageFields[number],z.ZodNullable<typeof count>>)
 const group=z.object({purpose,...counts,tokens})

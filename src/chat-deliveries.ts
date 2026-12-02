@@ -123,6 +123,9 @@ export class ChatDeliveries {
   text(conversationId: string, runId: string, name: string, content: string, published = true) {
     return this.save(conversationId, name, Buffer.from(content), published, { runId })
   }
+  workspaceFile(conversationId:string,runId:string,name:string,bytes:Buffer){
+    return this.save(conversationId,name,bytes,true,{runId})
+  }
   image(conversationId:string,origin:{runId:string;ticketId?:string;workerId?:string},name:string,bytes:Buffer,mime:string) {
     return this.save(conversationId,name,bytes,true,origin,undefined,mime)
   }

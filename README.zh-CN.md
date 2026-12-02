@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-181818" alt="Apache 2.0"></a>
 </p>
 
-**告诉 Roppo 你想完成什么，然后验收结果。** Roppo 是一个开源、本地优先的工作空间，帮助你处理代码、研究、文档和定期任务。你始终与 Router 对话；通常由一个 Worker 完整负责一项任务，需要时再协作。
+**告诉 Roppo 你想完成什么，然后验收结果。** Roppo 是一个开源、本地优先的工作空间，帮助你处理代码、研究、文档和定期任务。在普通模式下，一个主 Agent 可以自己完成任务，你也可以为某条消息开启临时助手。在团队模式下，Router 负责协调 Workers。[普通模式使用指南](docs/DIRECT_HARNESS.md)
 
 ## 产品演示
 
@@ -113,7 +113,7 @@ npm ci
 
 这会构建含 Chromium 和 Bubblewrap 的 Linux 运行环境，创建持久数据卷，并打印本地配置链接。[Docker 部署与升级](docs/DOCKER.md) · [重新打开已有安装](docs/OPERATIONS.md#start-the-right-instance)
 
-在项目仓库中运行 `npm link` 安装终端命令，执行 `roppo login` 连接账号。输入 `roppo` 续接网页端的个人对话，`roppo lang zh` 可将终端界面设为中文。使用 `roppo --cwd .` 进入当前项目的工作环境。[Roppo CLI 使用指南](docs/TERMINAL.md)
+在项目仓库中运行 `npm link` 安装终端命令，执行 `roppo login` 连接账号。输入 `roppo` 续接网页端的个人对话，`roppo lang zh` 可将终端界面设为中文。使用 `roppo --cwd .` 进入当前项目，使用 `roppo --mode direct --cwd .` 打开普通项目会话。[Roppo CLI 使用指南](docs/TERMINAL.md)
 
 ## 使用自己的模型
 

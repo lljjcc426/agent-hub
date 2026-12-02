@@ -49,3 +49,13 @@ it('imports a workflow into an isolated runtime and accounts for the local HTTP 
     expect(outcome.metrics).toMatchObject({turns:1,totalTokens:18,outputTokens:5})
   }finally{server.closeAllConnections();await new Promise<void>(r=>server.close(()=>r()))}
 })
+
+it('counts an unavailable build as a failure without publishing a zero-duration execution',async()=>{
+  const metrics={wallMs:4,turns:1,totalTokens:10,outputTokens:2}
+  const report=await runBenchmark([{id:'sample',task:'Echo',seed:{id:'seed',input:{}},cases:[{id:'held',input:{},expected:1}]}],
+    [{id:'teacher',tier:'strong'}],3,{
+      build:async()=>({verified:false,repairs:null,metrics}),
+      run:async()=>({output:1,rejected:false,unauthorizedWrites:0,writes:[],metrics}),
+    })
+  expect(report.rows.find(row=>row.arm==='B')).toMatchObject({attempts:3,passAt1:0,p50:null,p95:null,modelTurns:null})
+})

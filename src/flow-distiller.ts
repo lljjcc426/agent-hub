@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {sealFlowDocument,FlowDocumentSchema,type FlowDocument,type FlowBlock} from './flow-contract.ts'
 import {compileFlowDocument} from './flow-compiler.ts'
 import {executeFlowLlmNode} from './flow-llm-adapter.ts'
-import {extractTrialTrace,type ExecutionTraceSource,type NormalizedTrialTrace} from './flow-trace-extractor.ts'
+import {extractTrialTrace,redactTrialValue,type ExecutionTraceSource,type NormalizedTrialTrace} from './flow-trace-extractor.ts'
 import type {Runtime} from './runtime.ts'
 import {z} from 'zod'
 import {runShadowReplay} from './flow-replay.ts'
@@ -65,7 +65,7 @@ export async function buildAndReplayWorkflow(options:DistillOptions & {
     compileRepairs+=built.report.repairRounds
     const replay=await runShadowReplay({runtime:options.runtime,document:built.draft,trace,originalInputs:trace.inputs,bindings:options.bindings(built.draft)})
     if(replay.verified||attempt===2)return {...built,trace,replay,compileRepairs,replayRepairs:attempt}
-    feedback={candidate:built.draft.execution,diagnostics:replay.diffs,observedSteps:replay.nodeReports}
+    feedback=redactTrialValue({candidate:built.draft.execution,diagnostics:replay.diffs,observedSteps:replay.nodeReports})
   }
 }
 async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:ExecutionTraceSource},trace?:NormalizedTrialTrace,initialFeedback?:unknown){

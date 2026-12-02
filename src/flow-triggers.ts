@@ -3,7 +3,7 @@ import type {Runtime} from './runtime.ts'
 import {readFlowDocument,sealFlowDocument,computeFlowExecutionDigest,parseNodeEdit} from './flow-contract.ts'
 import {compileFlowDocument,checkFlowSource} from './flow-compiler.ts'
 import {runtimeFlowPortability} from './flow-portability.ts'
-import {distillWorkflowFromTrial,draftWorkflowFromDescription} from './flow-distiller.ts'
+import {buildAndReplayWorkflow,distillWorkflowFromTrial,draftWorkflowFromDescription} from './flow-distiller.ts'
 import {runShadowReplay} from './flow-replay.ts'
 import type {FlowBuildRequest} from './flow-tools.ts'
 import type {FlowBindings} from './flow-engine.ts'
@@ -16,11 +16,13 @@ export async function buildScopedFlow(runtime:Runtime,scopeId:string,request:Flo
   const source=request.traceSource??(request.goalId?{kind:'router-goal',id:request.goalId}:request.conversationId?{kind:'session',id:request.conversationId}:undefined)
   if(!source)return draftWorkflowFromDescription({runtime,nlDescription:request.nlDescription})
   if(source.kind!=='router-goal'||runtime.goals.get(source.id)?.scopeId!==scopeId)throw Error('Trial unavailable for this scope')
-  const built=await distillWorkflowFromTrial({runtime,source,nlDescription:request.nlDescription})
-  if(request.runReplay===false)return {draft:built.draft,report:built.report}
-  const replay=await runShadowReplay({runtime,document:built.draft,trace:built.trace,originalInputs:built.trace.inputs,
-    bindings:{modelBindings:{},toolBindings:{}}})
-  return {document:replay.sealedDocument??built.draft,report:built.report,diffs:replay.diffs}
+  const options={runtime,source,nlDescription:request.nlDescription}
+  if(request.runReplay===false){
+    const built=await distillWorkflowFromTrial(options)
+    return {draft:built.draft,report:built.report}
+  }
+  const built=await buildAndReplayWorkflow({...options,bindings:()=>({modelBindings:{},toolBindings:{}})})
+  return {document:built.replay.sealedDocument??built.draft,report:{...built.report,replayRepairs:built.replayRepairs},diffs:built.replay.diffs}
 }
 export async function flowHttp(runtime:Runtime,method:string,path:string,body:unknown){
   const portable=runtimeFlowPortability(runtime),flows=runtime.flows

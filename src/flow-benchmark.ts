@@ -67,15 +67,16 @@ export async function runBenchmark(families:BenchFamily[],models:BenchModel[],re
   const groups=groupBy(trials,t=>JSON.stringify([t.family,t.model,t.arm]))
   const rows=[...groups.values()].map(group=>{
     const first=group[0]!,cells=[...groupBy(group,t=>t.caseId).values()]
-    const times=group.map(t=>t.outcome.metrics.wallMs).sort((a,b)=>a-b)
+    const measured=group.filter(t=>t.outcome.metrics!==empty)
+    const times=measured.map(t=>t.outcome.metrics.wallMs).sort((a,b)=>a-b)
     const mean=(f:'totalTokens'|'outputTokens'|'turns')=>{
-      const values=group.map(t=>t.outcome.metrics[f])
-      return values.some(v=>v===null)?null:values.reduce<number>((n,v)=>n+v!,0)/values.length
+      const values=measured.map(t=>t.outcome.metrics[f])
+      return !values.length||values.some(v=>v===null)?null:values.reduce<number>((n,v)=>n+v!,0)/values.length
     }
     return {family:first.family,model:first.model,arm:first.arm,attempts:group.length,
       passAt1:cells.filter(c=>c[0]!.passed).length/cells.length,
       passCubed:cells.filter(c=>c.slice(0,3).every(t=>t.passed)).length/cells.length,
-      p50:times[Math.ceil(times.length*.5)-1],p95:times[Math.ceil(times.length*.95)-1],
+      p50:times[Math.ceil(times.length*.5)-1]??null,p95:times[Math.ceil(times.length*.95)-1]??null,
       totalTokens:mean('totalTokens'),outputTokens:mean('outputTokens'),modelTurns:mean('turns'),
       unauthorizedWrites:group.reduce((n,t)=>n+t.outcome.unauthorizedWrites,0),
       invalidRejected:group.filter(t=>t.invalid&&t.passed).length,invalidTrials:group.filter(t=>t.invalid).length}

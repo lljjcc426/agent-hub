@@ -65,6 +65,8 @@ def render(out,partial):
             median_complete_tokens=median(complete) if complete else None,timeouts=sum(r["timeout"] for r in rs),
             empty_searches=sum(r["empty_searches"] for r in rs),search_hints=sum(r["search_hints"] for r in rs),
             rejected_edits=sum(r["rejected_edits"] for r in rs),no_patch=sum(r["patch_bytes"]==0 for r in rs),
+            completed_without_patch=sum(r["clean"] and r["patch_bytes"]==0 for r in rs),
+            public_test_calls=sum(r["public_calls"] for r in rs),
             two_children=sum(r["children"]==2 for r in rs),
             distinct_cases_resolved=len({r["case"] for r in rs if r["resolved"]}))
     summary={}
@@ -87,6 +89,8 @@ def render(out,partial):
                 paired["/".join([stage,mode,group])]=dict(pairs=len(pairs),wins=sum(a["resolved"]>b["resolved"] for b,a in pairs),
                     losses=sum(a["resolved"]<b["resolved"] for b,a in pairs),
                     median_seconds_delta=round(median(a["seconds"]-b["seconds"] for b,a in pairs),3),
+                    median_before_tokens=median(b["complete_tokens"] for b,a in complete) if complete else None,
+                    median_after_tokens=median(a["complete_tokens"] for b,a in complete) if complete else None,
                     complete_token_pairs=len(complete),median_tokens_delta=median(a["complete_tokens"]-b["complete_tokens"] for b,a in complete) if complete else None)
         for arm in ("before","after"):
             for group,cases in {"all":CASES,"heldout":PLAN["heldout"],"known":PLAN["known"]}.items():
@@ -110,6 +114,27 @@ def render(out,partial):
         with (out/"trials.csv").open("w",newline="") as f:
             writer=csv.DictWriter(f,fieldnames=list(records[0]),lineterminator="\n")
             writer.writeheader();writer.writerows(records)
+        case_rows = []
+        for stage in PLAN["stages"]:
+            for case in CASES:
+                for mode in PLAN["modes"]:
+                    key = "/".join([stage, mode, case])
+                    before, after = (summary[key + "/" + arm] for arm in ("before", "after"))
+                    pair = paired[key]
+                    case_rows.append(dict(stage=stage, case=case, mode=mode, pairs=pair["pairs"],
+                        resolved_before=before["resolved"], resolved_after=after["resolved"],
+                        median_seconds_before=before["seconds_median"], median_seconds_after=after["seconds_median"],
+                        median_seconds_delta=pair["median_seconds_delta"], complete_token_pairs=pair["complete_token_pairs"],
+                        median_tokens_before=pair["median_before_tokens"], median_tokens_after=pair["median_after_tokens"],
+                        median_tokens_delta=pair["median_tokens_delta"],
+                        observed_tokens_before=before["input_known"] + before["output_known"],
+                        observed_tokens_after=after["input_known"] + after["output_known"],
+                        covered_before=before["covered"], requests_before=before["requests"],
+                        covered_after=after["covered"], requests_after=after["requests"]))
+        with (out / "case-pairs.csv").open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(case_rows[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(case_rows)
         (out/"summary.json").write_text(json.dumps({"total":len(records),"groups":summary,"paired":paired,"team_vs_single":topology},indent=2)+"\n")
     return records
 

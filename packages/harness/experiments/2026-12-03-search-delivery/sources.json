@@ -39,6 +39,14 @@
       "protocols": ["HTTP", "HTTPS"],
       "scope": "Disposable official grading containers",
       "trust_bundle": "/testbed/requests/cacert.pem"
+    },
+    "psf__requests-2931": {
+      "fixture": "Unassigned IPv4 address used by the upstream connect-timeout tests",
+      "subnet": "10.255.255.0/24",
+      "gateway": "10.255.255.254",
+      "allocation_pool": "10.255.255.128/25",
+      "unassigned": "10.255.255.1",
+      "scope": "Dedicated evaluation Docker daemon"
     }
   },
   "swebench_version": "3.0.10",

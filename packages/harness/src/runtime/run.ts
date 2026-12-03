@@ -390,7 +390,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       observeTest(String(previous.content), true)
       if (task.workspace && Array.isArray(previous.changes))
         task.workspace.restore(previous.changes as JsonObject[])
-      if (coordination?.name === 'spawn_tasks') spawn()
+      // Successful spawn receipts contain task IDs. A rejected batch has no work to restore.
+      if (coordination?.name === 'spawn_tasks' && Array.isArray(JSON.parse(String(previous.content)))) spawn()
       if (!task.depth && typeof previous.sessionContent === 'string') sessionToolText.set(call.id, previous.sessionContent)
       if (previous.canPageReports === true) task.canPageReports = true
       if (coordination && Array.isArray(previous.observed))
@@ -451,7 +452,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       )
         throw new Error('Arguments do not match the tool schema')
       if (tool?.fileOperation === 'whole-file-edit') task.fileReads.requireWholeFile(args)
-      if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args)
+      if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args, roles)
       if (artifact) {
         if (call.name === 'read_artifact') {
           readRequest = artifactReader.parse(args)

@@ -687,3 +687,36 @@ test('resume replays an earlier failed delivery check after a later turn created
     1,
   )
 })
+
+for (const name of ['delegate', 'spawn_tasks']) {
+  test(name + ' rejects the entire unknown-role batch before budgets, including on recovery', async t => {
+    let interrupt = true
+    const plans = [{ prompt: 'a', files: [], role: 'reader' }, { prompt: 'b', files: [] }]
+    const opts = options(t, ({ messages }) => {
+      const last = messages.at(-1)
+      if (messages.find(m => m.role === 'user').content !== 'root') return response('read')
+      if (last.content === 'root')
+        return call(name, { tasks: [plans[0], { ...plans[1], role: 'assistant' }] }, 'invalid')
+      if (last.callId === 'invalid') {
+        const receipt = JSON.parse(last.content)
+        assert.equal(receipt.executed, false)
+        assert.match(receipt.error, /assistant.*task 2.*reader.*Omit role/)
+        if (interrupt) throw new Error('interrupt after rejection')
+        return call(name, { tasks: plans }, 'corrected')
+      }
+      if (last.callId === 'corrected' && name === 'spawn_tasks')
+        return call('wait_tasks', { ids: JSON.parse(last.content).map(report => report.taskId), mode: 'all' })
+      assert.deepEqual(JSON.parse(last.content).map(report => report.status), ['completed', 'completed'])
+      return response('both finished')
+    }, { allowDelegation: true, asyncTeam: name === 'spawn_tasks', roles: { reader: {} }, limits: { maxChildren: 2 } })
+    const { runMetrics } = await import('../dist/index.js')
+    const initial = await runHarness(opts)
+    assert.equal(initial.status, 'failed')
+    assert.deepEqual(runMetrics(opts.store, 'test', initial.runId).children, { created: 0, withInference: 0, completed: 0 })
+    opts.store.retryTask('test', initial.runId, initial.runId, 'recover')
+    interrupt = false
+    const resumed = await runHarness({ ...opts, resume: true })
+    assert.equal(resumed.output, 'both finished')
+    assert.deepEqual(runMetrics(opts.store, 'test', resumed.runId).children, { created: 2, withInference: 2, completed: 2 })
+  })
+}

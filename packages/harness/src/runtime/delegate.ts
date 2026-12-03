@@ -42,7 +42,7 @@ export interface DelegatedTask {
   role?: string
 }
 
-export function parseDelegation(value: JsonObject): DelegatedTask[] {
+export function parseDelegation(value: JsonObject, roles?: ReadonlyMap<string, unknown>): DelegatedTask[] {
   if (!Array.isArray(value.tasks)) throw new Error('Expected tasks')
   const plans = value.tasks.map((raw, i) => {
     const item = raw as JsonObject
@@ -53,6 +53,14 @@ export function parseDelegation(value: JsonObject): DelegatedTask[] {
       key: (item.key ?? String(i + 1)) as string,
       after: (item.after ?? []) as string[],
       role: item.role as string | undefined,
+    }
+    if (plan.role && roles && !roles.has(plan.role)) {
+      const registered = Array.from(roles.keys()).slice(0, 12).map(name => JSON.stringify(name))
+      const choices = registered.length
+        ? 'Registered roles include ' + registered.join(', ') + '.'
+        : 'No named roles are registered.'
+      throw new Error('Unknown role ' + JSON.stringify(plan.role) + ' in task ' + (i + 1) + '. ' + choices +
+        ' Omit role to use the default assistant. Correct and resubmit the batch; no children were created.')
     }
     if (!plan.prompt.trim() || !plan.key.trim()) throw new Error('Each task requires a prompt and a key')
     if (plan.writeFiles.some((path) => !plan.files.includes(path)))

@@ -1,7 +1,7 @@
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync,existsSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {it,expect,afterEach} from 'vitest'
+import {it,expect,afterEach,vi} from 'vitest'
 import {configSchema} from '../src/config.ts'
 import {Store} from '../src/store.ts'
 import {WorkManager,type WorkOwner} from '../src/work.ts'
@@ -92,10 +92,22 @@ it('stops subagents on handoff and revokes their active state',async()=>{
  expect(f.store.get<any>('work',item.id).state).toBe('cancelled')
 })
 it('enforces the background deadline and wakes with the retained cancellation result',async()=>{
- const f=fixture(100),item=await f.manager.shell(f.owner,'sleep 2','deadline',0)
- f.manager.turnEnded('task','a');await new Promise(r=>setTimeout(r,160));await f.manager.tick()
- expect(f.store.get<any>('work',item.id)).toMatchObject({state:'cancelled',notify:'sent'})
- expect(f.wakes[0].error).toContain('deadline')
+ const f=fixture(100),item=await f.manager.shell(f.owner,'sleep 60','deadline',0)
+ const start=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(start)
+ try{
+  f.manager.turnEnded('task','a')
+  const deadline=start+100
+  expect(f.store.get<any>('work',item.id)?.deadline).toBe(deadline)
+  clock.mockReturnValue(deadline-1)
+  await f.manager.tick()
+  expect(f.store.get<any>('work',item.id)).toMatchObject({state:'running',notify:'auto'})
+  expect(f.wakes).toHaveLength(0)
+  clock.mockReturnValue(deadline)
+  await f.manager.tick()
+  expect(f.store.get<any>('work',item.id)).toMatchObject({state:'cancelled',notify:'sent'})
+  expect(f.wakes).toHaveLength(1)
+  expect(f.wakes[0].error).toContain('deadline')
+ }finally{clock.mockRestore()}
 })
 it('enforces read-only commands and prevents another task from accessing jobs',async()=>{
  const f=fixture(),owner={...f.owner,sandbox:'read-only' as const}

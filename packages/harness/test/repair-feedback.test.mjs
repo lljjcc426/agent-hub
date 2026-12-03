@@ -208,6 +208,43 @@ test('repeat feedback follows failed call order and is replayed once across reco
   assert.equal(store.events('p',run.runId).filter(e => e.type === 'task.progress_hint').length, 1)
 })
 
+test('exhausted content searches warn on a repeated scope and revision, including across resume', async t => {
+  const { dir, store, workspace } = await setup(t)
+  await writeFile(join(dir, 'notes'), 'hello')
+  const args = [
+    { query: 'absent' }, { query: 'absent', paths: ['notes'] },
+    { query: 'absent', offset: 2 }, { query: 'absent', regex: true },
+    { query: 'absent', directory: '.', limit: 1 }, { query: 'absent' },
+    { query: 'new content' }, { query: 'absent' },
+  ]
+  let offline = true
+  const provider = { id: 'content-search', async step({ messages }) {
+    const last = messages.at(-1)
+    const index = last.role === 'user' ? -1 : Number(last.callId)
+    if (index >= 0) {
+      const page = JSON.parse(last.content)
+      assert.equal(page.searchedRevision, undefined)
+      if (index === 4 || index === 7) assert.match(page.runtimeHint, /zero hits 2 times.*filename/)
+      else assert.equal(page.runtimeHint, undefined)
+      if (index === 4) {
+        if (offline) throw new Error('offline')
+        await writeFile(join(dir, 'notes'), 'new content')
+      }
+      if (index === 6) assert.equal(page.matches.length, 1)
+    }
+    return index + 1 === args.length ? finish : call(String(index + 1), 'file_search', args[index + 1])
+  } }
+  const opts = { ...workspace, store, provider, principal: 'p', requestId: 'same', prompt: 'locate' }
+  const interrupted = await runHarness(opts)
+  assert.equal(interrupted.status, 'failed')
+  offline = false
+  store.retryTask('p', interrupted.runId, interrupted.runId, 'online')
+  const result = await runHarness({ ...opts, resume: true })
+  assert.equal(result.status, 'completed', result.output)
+  const hints = store.events('p',result.runId).filter(e => e.type === 'task.progress_hint')
+  assert.deepEqual(hints.map(e => e.data.reason), ['repeated-empty-search', 'repeated-empty-search'])
+})
+
 test('edit feedback distinguishes file revisions and anchors, preserves reads and admits the corrected edit', async t => {
   const { dir, store, workspace } = await setup(t)
   await writeFile(join(dir, 'notes'), 'archive X\nactive X\n')

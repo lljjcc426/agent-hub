@@ -649,13 +649,26 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   async function appendResults(task: Task, calls: ToolCall[], messages: Message[], progress: TaskProgress, withheld?: string) {
     function append(call: ToolCall, receipt: ToolReceipt) {
       const operation = task.tools.get(call.name)?.fileOperation
-      const hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
+      let hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
       let content = receipt.content
+      if (operation === 'content-search' && receipt.outcome === 'tool.completed') {
+        const page = JSON.parse(content) as JsonObject
+        hint = progress.observeSearch(call, page)
+        if (page.searchedRevision !== undefined) {
+          delete page.searchedRevision
+          content = JSON.stringify(page)
+        }
+      }
       if (hint) {
         const op = stableId(runId, task.id, call.id), key = 'progress/' + op
         if (!log.read(key)) log.commit(key, hint, { taskId: task.id, type: 'task.progress_hint',
           data: { name: call.name, operationId: op, ...hint } })
-        content = JSON.stringify({ ...JSON.parse(content), runtimeHint: hint.message })
+        const response = { ...JSON.parse(content), runtimeHint: hint.message }
+        content = JSON.stringify(response)
+        if (operation === 'content-search' && Buffer.byteLength(content) > maxResultBytes) {
+          delete response.unreadableExamples
+          content = JSON.stringify(response)
+        }
       }
       messages.push({ role: 'tool', callId: call.id, content })
     }

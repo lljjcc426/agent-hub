@@ -1,5 +1,6 @@
 import { maxResultBytes, type HarnessTool, type JsonObject, type ToolContext } from '../contracts/index.js'
 import { matchesGlob } from 'node:path'
+import { createHash } from 'node:crypto'
 import { hitContext, lineSpan, searchMatcher } from './text-location.js'
 import { patchMismatch } from './patch-diagnostic.js'
 import { builtinFileTool } from '../contracts/file-operation.js'
@@ -122,7 +123,7 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
     : list
       ? 'Paths may be files or subdirectories. Directory narrows that selection. Defaults to the project root.'
       : 'Set paths to the files to search.'
-  return {
+  return builtinFileTool('content-search', {
     name: 'file_search',
     effect: 'read',
     description: 'Find text (regex=true for RE2, contextLines=0–3). Returns matching lines with file revision, snippet and nextOffset. ' + scopeHint,
@@ -143,6 +144,8 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER),
         limit = integer(args.limit, 25, 1, 100)
       const matches: JsonObject[] = []
+      // The runtime compares empty first pages. Reuse revisions already read by this scan.
+      const fingerprint = offset === 0 ? createHash('sha256') : undefined
       let found = 0, emitted = 0, bytes = 0, exactBytes = 0, skipped = 0
       const skippedPaths: string[] = []
       // Reserve even a maximal cursor and skipped count so diagnostics discovered late
@@ -152,6 +155,8 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
       }))
       const response = (nextOffset: number | null): JsonObject => {
         const page: JsonObject = { matches, nextOffset }
+        if (fingerprint && !found && nextOffset === null)
+          page.searchedRevision = fingerprint.digest('hex')
         if (skipped) {
           page.unreadableFiles = skipped
           page.unreadableExamples = skippedPaths
@@ -171,10 +176,12 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
           if (exact) throw error
           // Directory listings can include binary, oversized, or concurrently removed files.
           skipped++
+          if (!found) fingerprint?.update(JSON.stringify([path, null]))
           if (skippedPaths.length < 3) skippedPaths.push(path)
           continue
         }
         signal.throwIfAborted()
+        if (!found) fingerprint?.update(JSON.stringify([path, file.revision]))
         const size = Buffer.byteLength(file.text)
         bytes += size
         if (exact && (exactBytes += size) > maxSnapshotBytes) throw new Error('Select at most 1 MiB of files per search')
@@ -211,7 +218,7 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
       signal.throwIfAborted()
       return response(null)
     },
-  }
+  })
 }
 
 export function planTextReplacements(

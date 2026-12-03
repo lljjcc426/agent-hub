@@ -72,14 +72,42 @@ test('snapshot search groups hits per file, preserves line offsets and refuses a
   assert.deepEqual((await page({ directory: 'ungranted' })).matches, [])
   assert.equal(visits.length, count)
   assert.deepEqual((await page({ directory: '.' })).matches.map(file => file.path), ['a', 'b'])
-  assert.deepEqual(await searchTool(async () => assert.fail(), { snapshotPaths: () => [] }).execute({ query: 'x' }, ctx),
-    { matches: [], nextOffset: null })
+  const empty = await searchTool(async () => assert.fail(), { snapshotPaths: () => [] }).execute({ query: 'x' }, ctx)
+  assert.deepEqual(empty.matches, [])
+  assert.equal(empty.nextOffset, null)
+  assert.match(empty.searchedRevision, /^[a-f0-9]{64}$/)
 })
 
 test('a host without listing exposes only explicit-path search', async () => {
   const ws = createFileSystemWorkspace({ scopeKey: 'mount', snapshot: async () => ({}) }, extended)
   await assert.rejects(search(ws, { query: 'x' }), /Choose the files/)
   await assert.rejects(search(ws, { directory: '.', query: 'x' }), /Unknown tool argument/)
+})
+
+test('root and assistant count empty content searches separately on identical inputs', async t => {
+  const ws = createMemoryWorkspace({a:'ordinary text'}, extended)
+  const store = new SqliteRunStore(':memory:')
+  t.after(() => store.close())
+  const call = (id, name, args) => ({text:'',calls:[{id,name,arguments:JSON.stringify(args)}]})
+  const step = ({messages}) => {
+    const last = messages.at(-1)
+    if (last.role === 'user') return call('first','file_search',{query:'absent',paths:['a']})
+    if (last.callId === 'first') {
+      assert.equal(JSON.parse(last.content).runtimeHint, undefined)
+      if (messages.find(m => m.role === 'user').content === 'root')
+        return call('delegate','delegate',{tasks:[{prompt:'child',files:['a']}]})
+    }
+    if (last.callId === 'second') {
+      assert.match(JSON.parse(last.content).runtimeHint, /zero hits 2 times/)
+      return {text:'done',calls:[]}
+    }
+    return call('second','file_search',{query:'absent',paths:['a']})
+  }
+  const result = await runHarness({...ws,store,provider:{id:'empty-team',step},allowDelegation:true,
+    principal:'test',requestId:'empty-team',prompt:'root'})
+  assert.equal(result.output,'done')
+  const hints = store.events('test',result.runId).filter(e => e.type === 'task.progress_hint')
+  assert.equal(new Set(hints.map(e => e.taskId)).size,2)
 })
 
 test('root and child receive every hit through the model boundary despite escaped snippets and long diagnostics', async t => {

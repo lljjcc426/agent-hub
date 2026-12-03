@@ -1,6 +1,6 @@
 import type { JsonObject, ToolCall } from '../contracts/index.js'
 import { stableId } from './journal.js'
-import { parseArgs } from './registry.js'
+import { excerpt, parseArgs } from './registry.js'
 
 export interface ToolReceipt { content: string; outcome?: string; checkFailure?: boolean }
 
@@ -9,7 +9,28 @@ interface Failure { count: number; name: string; path?: string }
 /** One task's recent, repeatable failures. Rebuild in transcript order, including parallel reads. */
 export class TaskProgress {
   private failures = new Map<string, Failure>()
+  private searches = new Map<string, { revision: string; count: number }>()
   private pending?: string
+
+  observeSearch(call: ToolCall, page: JsonObject) {
+    const args = parseArgs(call)
+    if (Number(args.offset ?? 0) !== 0 || !Array.isArray(page.matches)) return
+    const directory = args.directory === '.' || args.directory === './' ? '' : args.directory ?? ''
+    const paths = Array.isArray(args.paths) ? [...new Set(args.paths)].sort() : []
+    const key = stableId(call.name, JSON.stringify([args.query, args.regex === true, directory, paths]))
+    const previous = this.searches.get(key)
+    this.searches.delete(key)
+    const revision = page.searchedRevision
+    if (typeof revision !== 'string' || page.nextOffset !== null || page.matches.length) return
+    const count = previous?.revision === revision ? previous.count + 1 : 1
+    this.searches.set(key, { revision, count })
+    if (this.searches.size > 32) this.searches.delete(this.searches.keys().next().value!)
+    if (count % 2) return
+    const scope = excerpt(JSON.stringify({ directory: directory || '.', ...(paths.length ? { paths } : {}) }), 200)
+    return { count, reason: 'repeated-empty-search', message: 'This content search returned zero hits ' + count +
+      ' times on the same readable file revisions in ' + scope + '. For a filename, list paths by name if available. ' +
+      'For source text, try another symbol or read a relevant file.' }
+  }
 
   takeAlternative() {
     const name = this.pending && this.failures.get(this.pending)?.name

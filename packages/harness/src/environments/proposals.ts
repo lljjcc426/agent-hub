@@ -131,14 +131,14 @@ export function createProposalWorkspace(
       return file
     }, { snapshotPaths: () => [...view].filter(([, file]) => file !== null).map(([path]) => path) })
     const definition = search(current)
-    tools.push({ ...definition, async execute(args, ctx) {
+    tools.push(builtinFileTool('content-search', { ...definition, async execute(args, ctx) {
       const view = current // Edits replace the map. A running search stays pinned to this view.
       const execute = (signal: AbortSignal) => search(view).execute(args, { ...ctx, signal })
       if (!extensions.searches) return execute(ctx.signal)
       const key = JSON.stringify([ctx.principal, ctx.runId, ctx.grantDigest, [...grants],
         [...view].map(([path, file]) => [path, file?.revision]), args])
       return structuredClone(await extensions.searches.read(key, ctx.signal, execute))
-    } })
+    } }))
   }
   if (grants.size) {
     tools.push(builtinFileTool('whole-file-edit', edit))

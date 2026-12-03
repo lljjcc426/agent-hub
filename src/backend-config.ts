@@ -25,7 +25,7 @@ export const agentOptionsSchema=z.object({
  maxOutputTokens:z.number().int().min(64).max(maxOutputTokens).optional(),maxSteps:z.number().int().min(1).max(modelSteps.max).optional(),
  maxToolCalls:z.number().int().min(1).max(modelToolCalls.max).optional(),timeoutMs:z.number().int().min(1000).max(maxTurnMs).optional(),
  tools:z.array(z.string().min(1)).optional().describe('Host tool names from worker_manage list. Omit to inherit connection defaults; with no default, all available host tools are enabled. An empty array disables tools.'),
- toolConnections:z.array(name).optional().describe('Existing MCP/tool connection IDs from worker_manage list. This selects connections; it does not create credentials or new connections.'),
+ toolConnections:z.array(name).optional().describe('Configured connection IDs granted to this agent. Direct accepts stdio and HTTP MCP connections.'),
  browser:browserOptionsSchema.optional(),
 }).strict()
 export type AgentOptions=z.infer<typeof agentOptionsSchema>
@@ -91,7 +91,7 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
   const backend=profile.backend??c.execution.roles.router??c.execution.backend
   if(nativeToolFor(c.backends[backend])!==profile.nativeTool||profile===c.execution.router&&c.execution.router.mode!=='host')throw Error('Selected CLI native tool is unavailable for this role or connection')
  }
- if(c.execution.router?.toolConnections?.length)throw Error('MCP tools are executed by Workers; configure their toolConnections instead of the Router')
+ if(c.execution.router?.toolConnections?.length)throw Error('MCP tools are executed by Workers or Direct. Configure toolConnections on the execution role instead of the Router.')
  for(const options of [c.execution.direct,c.execution.router,...(c.execution.workers??[]),...Object.values(c.backends).map(b=>b.defaults)])for(const id of options?.toolConnections??[])if(!c.toolConnections?.[id])throw Error('Unknown tool connection: '+id)
 }
 

@@ -1,3 +1,4 @@
+import {connectorReceiptViews} from './connector-records.ts'
 import {progressSnapshot} from './progress-snapshot.ts'
 import {createRecoveryPackage} from './recovery-package.ts'
 import {recoveryManifest,type RecoveryManifest} from './recovery-manifest.ts'
@@ -157,7 +158,7 @@ export class ExecutionTrace {
  private task(host:Runtime,ticket:Ticket):TraceTask {
   const run=host.store.get<Run>('run',ticket.id),approvals=host.store.list<any>('approval').filter(a=>a.ticketId===ticket.id&&a.status==='pending'&&a.expiresAt>Date.now())
   const jobs=host.store.db.prepare("SELECT id,state,kind,attempts,next_at FROM jobs WHERE json_extract(payload,'$.ticketId')=? ORDER BY id").all(ticket.id)
-  const deliveries=host.store.deliveries().filter(d=>d.ticketId===ticket.id||host.store.get<{taskIds?:string[]}>('router-reply-owner',d.id)?.taskIds?.includes(ticket.id)),receipts=host.toolConnections.receipts(ticket.id),work=host.work.list(ticket.id),browser=host.store.list<any>('browser-receipt').filter(r=>r.ticketId===ticket.id)
+  const deliveries=host.store.deliveries().filter(d=>d.ticketId===ticket.id||host.store.get<{taskIds?:string[]}>('router-reply-owner',d.id)?.taskIds?.includes(ticket.id)),receipts=connectorReceiptViews(host.store,ticket.id),work=host.work.list(ticket.id),browser=host.store.list<any>('browser-receipt').filter(r=>r.ticketId===ticket.id)
   const workflow=host.store.list<any>('workflow-action').filter(r=>r.ticketId===ticket.id),problem=classify(run,ticket)
   const status=projectTaskStatus(host,ticket)
   const unknown=status.effects.state==='unknown'||status.delivery.state==='uncertain'||run?.phase==='uncertain'||problem==='outcome_unknown'||jobs.some(j=>j.state==='uncertain')||deliveries.some(d=>d.status==='uncertain'||d.status==='sending')||receipts.some(r=>r.state==='uncertain'||r.state==='running')||work.some(w=>w.state==='interrupted')||browser.some(r=>r.state!=='complete')||workflow.some(r=>['uncertain','applying'].includes(r.state))

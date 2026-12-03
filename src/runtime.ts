@@ -18,7 +18,10 @@ import {publicPlanTool,decisionTool} from './chat-workflow.ts'
 import {chatSendImagesTool} from './chat-images.ts'
 import {DirectHarness} from './direct-harness.ts'
 import {chatOpeningSchema,chatOpeningTool,chatStatusTool,firstReplyInstructions,firstReplySchema} from './chat-status.ts'
-import {codeModeTool,withCodeMode} from './code-mode.ts'
+import {codeTool} from '#roppo-harness'
+import {withCodeMode} from './code-mode.ts'
+import { withDirectToolSurface } from './direct-tool-surface.ts'
+import { checkDirectProgram, directAccess, withDirectMcpRead } from './direct-tool-results.ts'
 import {withProgressiveTools} from './progressive-tools.ts'
 import {isParallelRead,isReadOnlyOperation,ToolDispatch} from './tool-dispatch.ts'
 import {ChatToolTurn} from './chat-tool-turn.ts'
@@ -60,6 +63,8 @@ import {appendAgentPrompt,managedShellEnvironment} from './managed-instructions.
 import {SourceRegistry} from './source-plugins.ts'
 import {activatePluginPackages} from './plugin-package.ts'
 import {ProcessSource} from './plugin-process.ts'
+import {connectorJournal,configuredConnections,connectorReceiptViews} from './connector-records.ts'
+import {HostMcpSessions} from './host-mcp-sessions.ts'
 import {ToolConnections} from './tool-connections.ts'
 import {OfficeMcp} from './office-mcp.ts'
 import {pairedOfficeBot} from './office-groups.ts'
@@ -165,7 +170,7 @@ export class Runtime {
     return !!work?.length&&work.every(i=>!!inquiryForInput(this,i))
   }
   interruptForWatchdog(id:string){this.controllers.get(id)?.abort(Error('Watchdog recovery requested'))}
-  interruptForAutomation(id:string){this.controllers.get(id)?.abort(Error('Automation authorization or execution state stopped'));this.toolConnections.cancel(id);this.approvals.cancel(id)}
+  interruptForAutomation(id:string){this.controllers.get(id)?.abort(Error('Automation authorization or execution state stopped'));this.workerConnections?.cancel(id);this.approvals.cancel(id)}
   interruptGoalReviews(goalId:string){
     const jobs=this.store.db.prepare(`SELECT kind,json_extract(payload,'$.roundId') AS roundId FROM jobs
       WHERE state='running' AND kind IN ('goal-verify','goal-replan') AND json_extract(payload,'$.goalId')=?`).all(goalId)
@@ -200,7 +205,9 @@ export class Runtime {
   readonly activity:ExecutionActivity
   readonly usage:UsageLedger
   readonly sourceRegistry:SourceRegistry
-  readonly toolConnections:ToolConnections
+  readonly connectorMcp: HostMcpSessions
+  private workerConnections?: ToolConnections
+  get toolConnections(){return this.workerConnections ??= new ToolConnections(this,this.officeMcp,this.connectorMcp)}
   readonly officeMcp:OfficeMcp
   readonly github:GithubConnector
   readonly decision:DecisionLayer
@@ -290,8 +297,8 @@ export class Runtime {
       this.settings=initial.settings;this.model=initial.model;this.delegation=new Delegations(this)
     }catch(error){this.approvals.close();this.store.close();unlinkSync(this.lock);throw error}
     this.paused = this.store.get<boolean>('settings', 'paused') ?? false
-    this.officeMcp=new OfficeMcp(config.stateDir,this.store,id=>this.toolConnections.closeOffice(id))
-    this.toolConnections=new ToolConnections(this,this.officeMcp)
+    this.officeMcp=new OfficeMcp(config.stateDir,this.store,id=>{void this.connectorMcp.remove('@office:'+id)})
+    this.connectorMcp=new HostMcpSessions(this.officeMcp)
     this.github=new GithubConnector(this)
     this.scopes=new RouterScopes(this.store,config,id=>this.controllers.has(id)||[...this.controllers.keys()].some(k=>k.startsWith('router:')),this.sourceRegistry)
     try{this.memory=new RouterMemory(this.store,this.scopes,config.stateDir)}catch(error){this.approvals.close();this.store.close();unlinkSync(this.lock);throw error}
@@ -346,7 +353,7 @@ export class Runtime {
       emit: event => {
         this.store.audit(event)
         if(event.type==='trigger.followup')this.store.enqueue('followup:'+event.data.triggerId,'followup',{triggerId:event.data.triggerId})
-        if(event.type==='assignment.ended'){this.toolConnections.cancel(event.data.ticketId);this.browser?.endAssignment(event.data.ticketId,event.data.assignmentId);this.desktop?.endAssignment(event.data.ticketId,event.data.assignmentId);this.store.enqueue('cleanup:'+event.data.assignmentId,'cleanup',{ticketId:event.data.ticketId,assignmentId:event.data.assignmentId})}
+        if(event.type==='assignment.ended'){this.workerConnections?.cancel(event.data.ticketId);this.browser?.endAssignment(event.data.ticketId,event.data.assignmentId);this.desktop?.endAssignment(event.data.ticketId,event.data.assignmentId);this.store.enqueue('cleanup:'+event.data.assignmentId,'cleanup',{ticketId:event.data.ticketId,assignmentId:event.data.assignmentId})}
       },
     })
     this.resources=new Resources(this)
@@ -354,7 +361,7 @@ export class Runtime {
     this.manager=new WorkerManager(this)
     this.subscriptions=new SubscriptionAccounts(config.stateDir)
     this.chat=new ChatSessions(this)
-    this.direct=new DirectHarness(this,request=>this.runModel(request))
+    this.direct=new DirectHarness(this,request=>this.runModel(request),connectorJournal(this.store))
     this.heartbeat=new Heartbeat(this,this.clock)
     this.browser=new BrowserManager(this,options.browserDriver)
     this.desktop=new CuaDesktop(this)
@@ -753,7 +760,7 @@ export class Runtime {
       // Code Mode can return a reference to the full result already saved within this call.
       if(call?.saved)return id
       this.store.put('model-tool-receipt',id,{id,activity,...context,scopeId,assignmentId:receiptAssignment,
-        contextId:manifest?.id,at:Date.now(),...(call?{tool:call.name}:{}),result})
+        contextId:manifest?.id,at:Date.now(),...(call?{tool:call.name}:{}),...(request.directTurn && {connectorAccess:directAccess()}),result})
       if(call)call.saved=true
       return id
     }
@@ -780,9 +787,13 @@ export class Runtime {
     }
     const onBackend=request.onBackend,onModel=request.onModel,onTool=request.onTool
     request={...request,onBackend:id=>{this.activity.update(activity,{backend:id});this.usage.update(activity,{backend:id});onBackend?.(id)},onModel:model=>{this.activity.update(activity,{model});this.usage.update(activity,{model});onModel?.(model)},...((role==='router'||request.directTurn)&&onTool?{onTool:(name,args,callId)=>this.activity.tool(name,context,()=>onTool(name,args,callId),activity,chatToolDetails(name,args))}:{})}
-    if(fullAccess&&request.onTool){
-      const invoke=request.onTool
-      request={...request,onTool:async(name,args,id)=>operationResult(await invoke(name,args,id))}
+    if((fullAccess||request.directTurn)&&request.onTool){
+      const invoke=request.onTool,direct=request.directTurn
+      request={...request,onTool:async(name,args,id)=>{
+        const receipt=await invoke(name,args,id)
+        if(direct)checkDirectProgram(receipt)
+        return fullAccess?operationResult(receipt):receipt
+      }}
     }
     if(request.onTool&&!request.ephemeral&&['router','worker'].includes(role)&&this.chat.hasContext(context)){
       const invoke=request.onTool
@@ -800,21 +811,30 @@ export class Runtime {
     let invokedEffect=false
     if(request.onTool){
       const invoke=request.onTool,{chatOpeningReady,signal}=request,dispatch=new ToolDispatch(signal)
-      request={...request,isReadOnlyTool:isReadOnlyOperation,onTool:async(name,args,id)=>{
+      const directRead=request.directTurn ? request.isReadOnlyTool : undefined
+      const observation=(name:string,args?:unknown)=>isReadOnlyOperation(name,args)||directRead?.(name,args)===true
+      request={...request,isReadOnlyTool:observation,onTool:async(name,args,id)=>{
         if(name!==chatOpeningTool.name&&chatOpeningReady&&!await chatOpeningReady()){
           return {success:false,contentItems:[{type:'inputText',text:'Publish chat_opening before executing this tool, then retry this call.'}]}
         }
-        return dispatch.run(isParallelRead(name),()=>{
+        const mcpRead=name==='superagent_tool'&&directRead?.(name,args)===true
+        const shared=isParallelRead(name)||mcpRead
+        return dispatch.run(shared,()=>{
           signal?.throwIfAborted()
-          if(!isParallelRead(name)&&name!==chatStatusTool.name&&!(role==='router'&&isRouterRead(name,args)))invokedEffect=true
-          if(request.beforeToolEffect&&name!==chatStatusTool.name&&!isReadOnlyOperation(name,args))request.beforeToolEffect(name)
-          const call=()=>name===codeModeTool.name?this.activity.tool(name,context,()=>invoke(name,args,id),activity):invoke(name,args,id)
+          if(request.directTurn)checkDirectProgram()
+          if(!shared&&name!==chatStatusTool.name&&!(role==='router'&&isRouterRead(name,args)))invokedEffect=true
+          if(request.beforeToolEffect&&name!==chatStatusTool.name&&!mcpRead&&!isReadOnlyOperation(name,args))request.beforeToolEffect(name)
+          const call=()=>name===codeTool.name?this.activity.tool(name,context,()=>invoke(name,args,id),activity):invoke(name,args,id)
+          if(mcpRead)return withDirectMcpRead(call)
           return handoff?handoff.tool(call):call()
         })
       }}
     }
-    if(role!=='router' && (!request.directTurn || request.options?.tools?.includes(codeModeTool.name)))request=withCodeMode(request,toolLimit,true)
-    if(request.managed&&((!request.directTurn&&(role==='router'||role==='worker'))||(request.directTurn&&(request.tools?.length??0)>32))&&this.model instanceof BackendRegistry)request=withProgressiveTools(request)
+    if (request.directTurn) request = withDirectToolSurface(request, toolLimit)
+    else {
+      if(role!=='router')request=withCodeMode(request,toolLimit,true)
+      if(request.managed&&(role==='router'||role==='worker')&&this.model instanceof BackendRegistry)request=withProgressiveTools(request)
+    }
     const workerReader=role==='worker'&&context.ticketId&&receiptAssignment&&request.tools?.some(tool=>tool.name==='superagent_read')
     const routerRebuild=request.tools?.some(tool=>tool.name==='router_read')?request.rebuildWorkingInput:undefined
     const inputBudget=request.contextBudget?workingInputBudget(request.contextBudget.maxBytes,protocolBytes({instructions:request.instructions,tools:request.tools,schema:request.schema})):undefined
@@ -916,7 +936,7 @@ export class Runtime {
   }
   stopProject(g:import('./router-goals.ts').RouterGoal,reason:string){
     void this.projectCode.stop(g.id)
-    for(const id of g.taskIds){this.controllers.get(id)?.abort(Error(reason));this.toolConnections.cancel(id);this.approvals.cancel(id)}
+    for(const id of g.taskIds){this.controllers.get(id)?.abort(Error(reason));this.workerConnections?.cancel(id);this.approvals.cancel(id)}
     for(const call of this.activity.list())if(call.state==='running'&&call.triggerId&&g.project!.triggerIds.includes(call.triggerId)){
       const key=call.agentId??(call.kind==='router'?'router:'+g.discussion:undefined)
       if(key)this.controllers.get(key)?.abort(Error(reason))
@@ -1179,7 +1199,7 @@ export class Runtime {
       this.store.put('task-ownership',id,{...owner,state:'held',reason:'context_permissions_changed'})
       const run=this.store.get<Run>('run',id)
       this.store.put('context-rebuild',id,{ticketId:id,scopeId:owner.scopeId,state:'held',reason:'context_permissions_changed',threadId:run?.threadId,previousContext:saved.manifest.id,at:Date.now()})
-      this.controllers.get(id)?.abort(Error('Context permissions changed'));this.toolConnections.cancel(id);this.approvals.cancel(id)
+      this.controllers.get(id)?.abort(Error('Context permissions changed'));this.workerConnections?.cancel(id);this.approvals.cancel(id)
     }
     for(const delivery of this.store.deliveries())if(delivery.status==='pending'){
       const refs=this.store.get<any>('router-reply-owner',delivery.id),ids=[delivery.ticketId,...(refs?.taskIds??[])].filter(Boolean) as string[]
@@ -1242,7 +1262,7 @@ export class Runtime {
       for(const owner of this.store.list<any>('task-ownership'))if(owner.state==='held'&&owner.reason==='context_permissions_changed')for(const assignment of this.store.tickets.get(owner.ticketId)?.assignments??[])if(this.work.active(owner.ticketId,assignment.id).length)await this.work.endAssignment(owner.ticketId,assignment.id)
       await this.memory.cleanup.process(this.model,async plan=>{
         await this.work.recovered
-        for(const id of plan.tickets){this.controllers.get(id)?.abort(Error('History deletion'));this.toolConnections.cancel(id);this.approvals.cancel(id);const ticket=this.store.tickets.get(id);for(const a of ticket?.assignments??[])await this.work.endAssignment(id,a.id)}
+        for(const id of plan.tickets){this.controllers.get(id)?.abort(Error('History deletion'));this.workerConnections?.cancel(id);this.approvals.cancel(id);const ticket=this.store.tickets.get(id);for(const a of ticket?.assignments??[])await this.work.endAssignment(id,a.id)}
         for(const [kind,id] of plan.records)if(kind==='router-goal')await this.projectCode.stop(id)
         for(const id of plan.triggers){const route=this.store.get<any>('router-route',id),trigger=this.store.triggers.get(id),discussion=route?.discussion??(trigger?.threads[0]?trigger.source+':'+trigger.threads[0].id:undefined);if(discussion)this.controllers.get('router:'+discussion)?.abort(Error('History deletion'))}
         const tickets=new Set(plan.tickets),triggers=new Set(plan.triggers)
@@ -2968,8 +2988,14 @@ export class Runtime {
         this.store.outbox.withdraw(message.id);this.store.audit({type:'router.reply-withdrawn',id:message.id,reason:'contextUnavailable'});blocked.delete(channel);continue
       }
       if(replyOwner?.workerEvents?.some(id=>{const receipt=this.store.get<WorkerEventReceipt>('async-worker-event',id);return !receipt||!deliverableWorkerEvent(this,receipt)})){this.store.outbox.withdraw(message.id);this.store.audit({type:'router.reply-withdrawn',id:message.id,reason:'workerEventSuperseded'});blocked.delete(channel);continue}
+      const authorizeInputs=()=>{
+        if(!replyOwner)return
+        const manifests=[...(replyOwner.manifest?[replyOwner.manifest]:[]),...replyOwner.manifests??[]]
+        for(const manifest of manifests)this.memory.validate(manifest)
+        for(const id of replyOwner.inputs)this.routerIngress.authority(id,manifests.length?undefined:replyOwner.discussion)
+      }
       if(replyOwner){
-        try{const manifests=[...(replyOwner.manifest?[replyOwner.manifest]:[]),...replyOwner.manifests??[]];for(const manifest of manifests)this.memory.validate(manifest);for(const id of replyOwner.inputs)this.routerIngress.authority(id,manifests.length?undefined:replyOwner.discussion)}
+        try{authorizeInputs()}
         catch{this.store.outbox.withdraw(message.id);this.store.audit({type:'router.reply-withdrawn',id:message.id,reason:'authorizationWithdrawn'});blocked.delete(channel);continue}
       }
       // Replacement withdraws the old contract, not the original human input.
@@ -3020,7 +3046,18 @@ export class Runtime {
       const deliveryRevision=this.settings.current().revision,deliveryFingerprint=stableDigest(source.config)
       let receipt:unknown,externalDelivered=false
       try {
-        if(source.config.kind==='delegation')await this.delegation.deliver(message);else {receipt=await source.deliver(message);externalDelivered=true}
+        if(source.config.kind==='delegation')await this.delegation.deliver(message)
+        else {
+          const authorize=()=>{
+            if(this.sources.get(message.channel.source)!==source||!source.config.enabled||!source.config.capabilities.replies||
+              stableDigest(source.config)!==deliveryFingerprint)throw Error('Outbound connection changed')
+            authorizeInputs()
+            if(message.ticketId&&this.goals.taskCancelled(message.ticketId))throw Error('Delivery authorization ended')
+          }
+          const trigger=event?.channel && stableDigest(event.channel)===stableDigest(message.channel) ? event : undefined
+          receipt=await source.deliver(message,{trigger,authorize})
+          externalDelivered=true
+        }
         this.store.atomic(()=>{retainDeliveryReceipt(this.store,message,receipt,deliveryRevision,deliveryFingerprint);this.chat.deliveredGoalNotice(message);this.chat.deliveredNotice(message);this.chat.deliveredWorker(message);this.store.delivered(message.id)});blocked.delete(channel) }
       catch (error) { const uncertain=externalDelivered||error instanceof UncertainDelivery;this.store.deliveryFailed(message.id, message.attempts + 1, String(error).slice(0,300), uncertain);if(!uncertain&&message.attempts+1>=3)blocked.delete(channel);else blocked.add(channel) }
     }
@@ -3043,8 +3080,8 @@ export class Runtime {
       work:this.work.list(),
       observedSenders:this.store.list<{source:string;actor:string;chat:string;at:number}>('source-observed').filter(s=>this.sources.has(s.source)).map(s=>({...s,allowed:this.sources.get(s.source)!.config.allowedActors.includes(s.actor)})),
       sourceCapabilities:[...this.sources.values()].map(s=>({source:s.config.id,kind:s.config.kind,enabled:s.config.enabled,...s.config.capabilities,memberDirectory:!!s.members})),
-      toolConnections:this.toolConnections.configured(),
-      toolCalls:this.toolConnections.receipts(),
+      toolConnections:configuredConnections(this.config.toolConnections),
+      toolCalls:connectorReceiptViews(this.store),
       merges:this.store.list('merge-attempt'),mergeGrants:this.store.list('merge-grant'),setup:this.store.get('setup','current'),liveSources:this.store.list('source-live'),
       deliveries: this.store.deliveries(), decisions: this.store.list('decision'),
     }
@@ -3135,7 +3172,7 @@ export class Runtime {
       if(attempt)this.store.put('async-worker-revoked',attempt.attemptId,{ticketId:id,attemptId:attempt.attemptId,reason:'operator_stop',at:Date.now()})
       this.engine.stopTicket(id, 'Stopped by operator')
     })
-    this.toolConnections.cancel(id)
+    this.workerConnections?.cancel(id)
     this.approvals.cancel(id)
     this.controllers.get(id)?.abort()
     await this.waitForWork(id)
@@ -3150,7 +3187,7 @@ export class Runtime {
     const run: Run = { ticketId: id, assignmentId: latestAssignment(ticket)!.id, cwd: source.cwd, ...this.store.get<Run>('run', id), phase: 'human' }
     this.store.put('run', id, run)
     this.approvals.cancel(id)
-    this.toolConnections.cancel(id)
+    this.workerConnections?.cancel(id)
     this.controllers.get(id)?.abort()
     await this.waitForWork(id)
     await this.work.handoff(id,run.assignmentId)
@@ -3200,7 +3237,8 @@ export class Runtime {
     await this.delegation.close()
     await this.desktop.close()
     this.officeMcp.close()
-    await this.toolConnections.close()
+    if(this.workerConnections)await this.workerConnections.close()
+    else await this.connectorMcp.close()
     await this.browser.close()
     await this.projectCode.close()
     const merging=this.merger.close()

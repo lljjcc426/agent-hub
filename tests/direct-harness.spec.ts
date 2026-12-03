@@ -16,6 +16,8 @@ import { Store } from '../src/store.ts'
 import { backupState, restoreState } from '../src/backup.ts'
 import { webhookProtocol } from '../src/webhook-schema.ts'
 import { join } from 'node:path'
+import * as workerPrograms from '../src/code-mode.ts'
+import * as workerCatalog from '../src/progressive-tools.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
@@ -677,7 +679,7 @@ it('uses a granted stdio MCP tool and records its real result once', async () =>
   f.h.chat.setApprovalMode('owner', 'full')
   await f.settle(f.send('use the tool'))
   expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(1)
-  expect(f.h.toolConnections.receipts()).toHaveLength(1)
+  expect(f.h.status().toolCalls).toHaveLength(1)
 })
 it('holds interrupted turns and prevents an offline restore from reviving an earlier grant or replaying a command', async () => {
   const root = mkdtempSync(join(tmpdir(), 'direct-restore-'))
@@ -1338,4 +1340,250 @@ it('exposes a single account-bound GitHub issue action to Direct and fails close
   await f.settle(f.send('get the issue'))
   expect(requests).toEqual(['https://api.github.com/repos/'+repo+'/issues/7'])
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified')
+})
+
+function mcpSettings(cwd: string, readOnlyTools: string[], env: Record<string,string> = {}) {
+  return {
+    execution: { direct: { toolConnections: ['docs'] }, workers: [] },
+    toolConnections: { docs: { transport: {
+      kind: 'stdio', command: process.execPath,
+      args: [fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs', import.meta.url)), join(cwd, 'connector-log')], env,
+    }, allowedTools: ['echo', 'write', 'crash', 'slow_read'], readOnlyTools, timeoutMs: 8000 } },
+  }
+}
+
+function disableWorkerToolPath(host: Runtime) {
+  const programs=vi.spyOn(workerPrograms,'withCodeMode').mockImplementation(()=>{throw Error('Legacy program path reached from Direct')})
+  const catalog=vi.spyOn(workerCatalog,'withProgressiveTools').mockImplementation(()=>{throw Error('Legacy exposure path reached from Direct')})
+  cleanup.push(()=>{programs.mockRestore();catalog.mockRestore()})
+  Object.defineProperty(host, 'toolConnections', { get() { throw Error('Worker MCP path reached from Direct') } })
+  vi.spyOn(host.permissions, 'run').mockImplementation(() => { throw Error('Worker approval path reached from Direct') })
+}
+
+it('runs Direct without the Worker tool path and coalesces two separately journaled assistant reads', async () => {
+  const read = { connection: 'docs', tool: 'slow_read', arguments: { text: 'shared fact' } }
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      expect(r.tools?.some(t => t.name === 'superagent_tool')).toBe(false)
+      const observed = await r.onTool!('direct_connector_read', { index: 0 }, 'local-read')
+      expect(observed.contentItems[0]?.text).toBe('shared fact')
+      return 'observed'
+    }
+    await use(r, 'superagent_tools', { query: 'slow_read' })
+    const jobs = await use(r, 'direct_delegate', { tasks: ['one', 'two'].map(task => ({ task, files: [], connectorReads: [read] })) })
+    expect(jobs.map((j: {result: {report:string}}) => j.result.report)).toEqual(['observed', 'observed'])
+    return 'complete'
+  }, cwd => mcpSettings(cwd, ['slow_read']))
+  disableWorkerToolPath(f.h)
+  const id = f.send('read the same record with both assistants', true)
+  await f.wait(() => f.h.store.list<{state:string}>('tool-receipt').filter(r => r.state === 'running').length === 2)
+  writeFileSync(join(f.cwd, 'connector-log.release'), '')
+  await f.settle(id)
+  const records = f.h.store.list<{state:string;agentId:string}>('tool-receipt')
+  expect(records.every(r => r.state === 'complete')).toBe(true)
+  expect(new Set(records.map(r => r.agentId)).size).toBe(2)
+  expect(readFileSync(join(f.cwd, 'connector-log'), 'utf8').trim().split('\n')).toHaveLength(1)
+})
+
+it('holds a reviewed MCP write to the original credential and sends nothing after rebinding', async () => {
+  const key = 'ROPPO_DIRECT_TEST_CREDENTIAL'
+  const old = process.env[key]
+  process.env[key] = 'fixture-a'
+  cleanup.push(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old })
+  const f = fixture(async r => {
+    const result = await r.onTool!('superagent_tool', { connection:'docs', tool:'write', arguments:{text:'one'}, requestId:'request' }, 'write')
+    expect(result.success).toBe(false)
+    return 'held'
+  }, cwd => mcpSettings(cwd, [], { FIXTURE_CREDENTIAL: key }))
+  disableWorkerToolPath(f.h)
+  const id = f.send('write once')
+  await f.wait(() => f.h.permissions.forChat(f.c.id).some(p => p.phase === 'pending'))
+  const approval = f.h.permissions.forChat(f.c.id)[0]!
+  process.env[key] = 'fixture-b'
+  f.h.chat.answerApproval(f.c.id, 'owner', approval.id, 'accept')
+  await f.settle(id)
+  expect(existsSync(join(f.cwd,'connector-log'))).toBe(false)
+  expect(f.h.store.list('tool-receipt')).toHaveLength(0)
+  expect(f.h.permissions.get(approval.id)?.phase).toBe('cancelled')
+})
+
+it('pages projected connector and Code Mode results and withholds both after the grant changes', async () => {
+  const raw = '配置记录🚉'.repeat(600)
+  const input = { connection:'docs', tool:'echo', arguments:{text:raw}, requestId:'one' }
+  const f = fixture(async r => {
+    const first = await use(r, 'superagent_tool', input)
+    const program = await use(r, 'code_mode', { source: 'return (await tools.superagent_tool(' + JSON.stringify({...input,requestId:'two'}) + ')).contentItems[0].text' })
+    for (const ref of [first, program]) {
+      expect(ref).toMatchObject({status:'retained', resource:expect.stringMatching(/^model-tool-receipt\//)})
+      const page = await use(r, 'superagent_read', {resource:ref.resource,limit:128})
+      expect(page.nextOffset).toBeGreaterThan(0)
+      expect(f.h.store.get<{connectorAccess:unknown[]}>('model-tool-receipt',ref.resource.slice('model-tool-receipt/'.length))?.connectorAccess).toHaveLength(1)
+    }
+    f.h.config.toolConnections.docs!.enabled = false
+    for (const ref of [first, program])
+      expect((await r.onTool!('superagent_read', {resource:ref.resource}, randomUUID())).success).toBe(false)
+    return 'verified'
+  }, cwd => mcpSettings(cwd, ['echo']))
+  disableWorkerToolPath(f.h)
+  await f.settle(f.send('batch and page the result'))
+  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(2)
+})
+
+it('keeps an uncertain Direct write across a restart without a Worker connection manager', async () => {
+  const f=fixture(async r=>{
+    const op={connection:'docs',tool:'crash',arguments:{text:'lost acknowledgement'},requestId:'original'}
+    const first = await r.onTool!('superagent_tool',op,'one')
+    expect(first.success).toBe(false)
+    expect(first.contentItems[0]?.text).toContain('uncertain')
+    expect((await r.onTool!('superagent_tool',op,'repeat')).success).toBe(false)
+    return 'awaiting reconciliation'
+  },cwd=>mcpSettings(cwd,[]))
+  disableWorkerToolPath(f.h)
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('send once'))
+  const receipts=f.h.store.list<{id:string;state:string}>('tool-receipt')
+  expect(receipts).toHaveLength(1)
+  expect(receipts[0]?.state).toBe('uncertain')
+  await f.close()
+  const next=new Runtime(f.h.config)
+  try {
+    disableWorkerToolPath(next)
+    await next.tick()
+    expect(next.status().toolCalls).toMatchObject([{id:receipts[0]!.id,state:'uncertain'}])
+    expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+  } finally {await next.close()}
+})
+
+it('sends only the batch answer over the Direct model API and keeps both MCP calls in the product ledger', async () => {
+  type WireRequest = {tools: {function: {name: string}}[]; messages: {role: string; content: string}[]}
+  const bodies: WireRequest[] = []
+  const source = [
+    "const counts = [];",
+    "for (const requestId of ['first', 'second']) {",
+    "  const r = await tools.superagent_tool({connection:'docs', tool:'echo', arguments:{text:'x'.repeat(6000)}, requestId});",
+    "  counts.push(r.contentItems[0].text.length);",
+    "}",
+    "return counts;",
+  ].join('\n')
+  const server = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    bodies.push(JSON.parse(raw))
+    const first = bodies.length === 1
+    const message = first
+      ? {role:'assistant', content:null, tool_calls:[{id:'batch',type:'function',function:{name:'code_mode',arguments:JSON.stringify({source})}}]}
+      : {role:'assistant', content:'Checked both records'}
+    res.setHeader('content-type','application/json')
+    res.end(JSON.stringify({choices:[{finish_reason:first?'tool_calls':'stop', message}]}))
+  })
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve))
+  cleanup.push(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) }))
+  const {port} = server.address() as {port:number}
+  const f = fixture(undefined, cwd => ({
+    ...mcpSettings(cwd, ['echo']),
+    backends:{api:{kind:'openai-chat',baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture'}},
+    execution:{backend:'api',direct:{toolConnections:['docs'],tools:['superagent_tool','code_mode']},workers:[]},
+  }))
+  disableWorkerToolPath(f.h)
+  await f.settle(f.send('check the lengths of both records'))
+  expect(bodies).toHaveLength(2)
+  expect(bodies[0]!.tools.map(t=>t.function.name)).toEqual(expect.arrayContaining(['code_mode','superagent_tool','tool_result']))
+  expect(bodies[1]!.messages.filter(m=>m.role==='tool').map(m=>m.content)).toEqual(['[6000,6000]'])
+  expect(JSON.stringify(bodies[1])).not.toContain('x'.repeat(100))
+  expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'complete',tool:'echo'},{state:'complete',tool:'echo'}])
+  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(2)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('Checked both records')
+})
+
+it('runs declared MCP reads in parallel inside a program and preserves read-only recovery', async () => {
+  const args = {connection:'docs',tool:'slow_read',arguments:{text:'same'},requestId:'one'}
+  const f = fixture(async request => {
+    const source = 'const op='+JSON.stringify(args)+'; return (await Promise.all([tools.superagent_tool(op), tools.superagent_tool({...op,requestId:"two"})])).map(r=>r.contentItems[0].text)'
+    expect(await use(request,'code_mode',{source})).toEqual(['same','same'])
+    return 'checked'
+  }, cwd=>mcpSettings(cwd,['slow_read']))
+  disableWorkerToolPath(f.h)
+  const run = f.send('batch two reads')
+  await f.wait(()=>f.h.store.list<{state:string}>('tool-receipt').filter(row=>row.state==='running').length === 2)
+  const checkpoint=f.h.store.get<import('../src/chat.ts').ChatRun>('chat-run',run)?.directCheckpoint
+  expect(checkpoint).toBeDefined()
+  expect(checkpoint!.effect).toBeUndefined()
+  writeFileSync(join(f.cwd,'connector-log.release'),'')
+  await f.settle(run)
+  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+})
+
+it('routes native Codex Direct programs to the same scoped stdio action and returns its short answer', async () => {
+  const {CodexModel} = await import('../plugins/backend-codex/model.ts')
+  const native = vi.spyOn(CodexModel.prototype,'run').mockImplementation(async request => {
+    request.onThread?.('native-scoped-mcp')
+    request.onTurn?.('native-turn')
+    request.onConfiguration?.({requested:{},sent:{model:'native'}})
+    const answer = await request.onTool!('code_mode',{
+      source:"const r=await tools.roppo_superagent_tool({connection:'docs',tool:'echo',arguments:{text:'native-proof'},requestId:'native'});return r.contentItems[0].text",
+    },'native-batch')
+    expect(answer).toEqual({success:true,contentItems:[{type:'inputText',text:'"native-proof"'}]})
+    return {threadId:'native-scoped-mcp',turnId:'native-turn',text:'Native confirmed'}
+  })
+  cleanup.push(()=>{native.mockRestore()})
+  const f=fixture(undefined,cwd=>mcpSettings(cwd,['echo']))
+  disableWorkerToolPath(f.h)
+  await f.settle(f.send('inspect the record'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('Native confirmed')
+  expect(f.h.store.list('tool-receipt')).toMatchObject([{connection:'docs',tool:'echo',state:'complete'}])
+  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+})
+
+it('reuses the pre-migration write identity across upgrades and withholds a historical unbound body', async () => {
+  const {bodyDigest, stableDigest} = await import('../src/sources.ts')
+  const tool='write', connection='docs'
+  let durableId=''
+  const f=fixture(async request=>{
+    const trigger=request.activity!.triggerId!, ticket='direct:'+trigger
+    const actor=f.h.chat.permissionActor(trigger)!
+    const config=f.h.config.toolConnections.docs!
+    const declared=await use(request,'superagent_tools',{connection,tool})
+    const {$schema,...schema}=declared[0].tools[0].inputSchema
+    const version=stableDigest([config,schema])
+    function priorId(text:string) {
+      const key='permission:'+stableDigest([actor.conversationId,actor.runId,actor.triggerId,actor.ticketId,
+        actor.workerId,actor.agentId,'superagent_tool',{connection,tool,arguments:{text}},{tool,connection,version}])
+      return bodyDigest([ticket,'',key])
+    }
+    const input={connection,tool,arguments:{text:'previous'},requestId:'old-wire-id'}
+    const id=priorId('previous')
+    f.h.store.put('tool-receipt',id,{id,ticketId:ticket,connection,tool,state:'complete',
+      fingerprint:stableDigest([connection,config,tool,input.arguments]),result:{content:[{type:'text',text:'old body'}]}})
+    const old=await request.onTool!('superagent_tool',input,'again')
+    expect(old.success).toBe(false)
+    expect(JSON.parse(old.contentItems[0]!.text!)).toMatchObject({status:'recorded_before_upgrade',receipt:id,replayed:false})
+    expect(JSON.stringify(old)).not.toContain('old body')
+    durableId=priorId('new')
+    expect((await request.onTool!('superagent_tool',{...input,arguments:{text:'new'},requestId:'new-wire-id'},'send')).success).toBe(true)
+    return 'checked upgrade'
+  },cwd=>mcpSettings(cwd,[]))
+  disableWorkerToolPath(f.h)
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('check old and new receipts'))
+  expect(f.h.store.get('tool-receipt',durableId)).toMatchObject({state:'complete',revision:expect.any(String)})
+  const logged=readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
+  expect(logged).toMatchObject([{name:'write',arguments:{text:'new'}}])
+})
+
+it('stops queued program writes when the first MCP write loses its acknowledgement', async () => {
+  const f=fixture(async request=>{
+    const source=[
+      "const call=(tool,id)=>tools.superagent_tool({connection:'docs',tool,arguments:{text:id},requestId:id});",
+      "return await Promise.all([call('crash','first'),call('write','second')]);",
+    ].join('\n')
+    const result=await request.onTool!('code_mode',{source},'program')
+    expect(result.success).toBe(false)
+    expect(result.contentItems[0]?.text).toContain('uncertain')
+    return 'needs reconciliation'
+  },cwd=>mcpSettings(cwd,[]))
+  disableWorkerToolPath(f.h)
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('run a batch'))
+  expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'uncertain',tool:'crash'}])
+  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
 })

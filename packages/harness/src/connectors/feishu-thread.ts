@@ -11,6 +11,8 @@ export function feishuThreadConnection(
   options: Pick<ConnectorConnection, 'id' | 'principal' | 'revision'> & {
     authorize: NonNullable<ConnectorConnection['authorize']>
     read?(ctx: ToolContext): Promise<Json>
+    /** An outbox may bind its already approved body, including legacy queued messages. */
+    queuedText?: string
     reply?(text: string, ctx: ToolContext): Promise<Json>
   },
 ): ConnectorConnection {
@@ -28,13 +30,13 @@ export function feishuThreadConnection(
       name: 'reply',
       effect: 'write',
       description: 'Reply to the original Feishu message.',
-      inputSchema: {
+      inputSchema: options.queuedText !== undefined ? { type: 'object', properties: {}, additionalProperties: false } : {
         type: 'object',
         required: ['text'],
         additionalProperties: false,
         properties: { text: { type: 'string', minLength: 1, maxLength: 16000 } },
       },
-      execute: (args, ctx) => options.reply!(String(args.text), ctx),
+      execute: (args, ctx) => options.reply!(options.queuedText ?? String(args.text), ctx),
     })
   return {
     id: options.id,

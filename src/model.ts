@@ -22,6 +22,8 @@ export interface ModelOutput {id:string;type:'start'|'delta'|'end';text?:string;
 export interface ModelRequest {
   /** Chat owns this model turn and supplies its entire tool surface. */
   directTurn?:boolean
+  directCodeMode?:boolean
+  readDirectPage?:(args:unknown)=>Promise<{success:boolean;contentItems:ToolContent[]}>
   /** A tool-free API read of material supplied in this message. */
   suppliedText?:true
   validateSuppliedRead?:()=>void

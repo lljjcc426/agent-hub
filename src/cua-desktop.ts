@@ -87,10 +87,10 @@ export class CuaDesktop {
     check()
     const config = await this.config()
     check()
-    const tools = await this.host.toolConnections.inspectManaged(connectionId,config,{},signal)
+    const tools = await this.host.connectorMcp.inspectManaged(connectionId,config,{},signal)
     const tool = tools.find(tool => tool.name === name)
     if(!tool)throw new BrowserError('cua_driver_tool_missing','The installed Cua Driver does not advertise '+name+'.',503)
-    const call = await this.host.toolConnections.invokeManaged(connectionId,config,{},tool,args,check,signal)
+    const call = await this.host.connectorMcp.invokeManaged(connectionId,config,{},tool,args,check,signal)
     if('invalid' in call)return {ok:false,images:[],value:{code:'cua_driver_arguments',message:'The action was not sent. Check the installed tool schema.'}}
     const result = call.result
     const content = 'content' in result && Array.isArray(result.content) ? result.content : []
@@ -98,7 +98,7 @@ export class CuaDesktop {
     const value:Record<string,unknown> = structured && typeof structured==='object' ? {...structured} :
       {message:content.filter(item=>item.type==='text').map(item=>item.text).join('\n')}
     return {value, ok:result.isError !== true && value.ok !== false && value.status !== 'refused',
-      images:content.filter(item=>item.type==='image'&&item.mimeType===imageMime)}
+      images:content.filter(item=>item.type==='image').filter(item=>item.mimeType===imageMime)}
   }
 
   egoWindowTool(action: 'list_windows'|'get_window_state'|'click'|'scroll'|'drag'|'type_text'|'press_key'|'hotkey',
@@ -114,7 +114,7 @@ export class CuaDesktop {
     if(action==='schema'){
       const config=await this.config()
       check()
-      const tools=await this.host.toolConnections.inspectManaged(connectionId,config,{},signal)
+      const tools=await this.host.connectorMcp.inspectManaged(connectionId,config,{},signal)
       return output({provider:'cua-driver',hostManagedArguments:[...reserved],tools:args.tool ? tools.filter(t=>t.name===args.tool) : tools.map(t=>t.name)})
     }
     if(!desktopNeedsApproval(action))return this.perform(owner,input,check,signal)

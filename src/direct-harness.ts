@@ -1,11 +1,13 @@
 import { mkdirSync, realpathSync } from 'node:fs'
+import { directConnectionEnabled } from './connector-config.ts'
+import { environmentRevision } from './connector-transport.ts'
 import { DirectConnectors, readAssigned } from './direct-connectors.ts'
 import { delegatedRead, type PinnedRead } from './connector-read-grants.ts'
 import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { AssistantPatches, applyArtifactInput, directArtifactReader, reviewDirectProposal, type DirectFileProposal } from './direct-proposals.ts'
-import { InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, searchMatcher, readReportText, ToolNotExecutedError } from '#roppo-harness'
+import { HostedApprovalGate, InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, searchMatcher, readReportText, ToolNotExecutedError } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
@@ -22,8 +24,11 @@ import { prepareWorkspace, retainedWorkspace } from './workspace.ts'
 import type { ContextManifest } from './router-memory.ts'
 import { memoryToolSpecs } from './router-memory.ts'
 import { browserToolSchema, browserToolDefinition } from './browser-contract.ts'
-import { actionFacts, workerRisk } from './chat-permissions.ts'
-import { workerDefinitions, connectionCatalogInput, connectionCallInput } from './worker-tools.ts'
+import { actionFacts, permissionActionId, workerRisk } from './chat-permissions.ts'
+import { connectorToolDefinitions, connectionCatalogInput, connectionCallInput } from './connector-tool-contract.ts'
+import { directCallSignal, requiresDirectMcpRead, receiptInput } from './direct-tool-results.ts'
+import type { connectorJournal } from './connector-records.ts'
+import type { ConnectorAccess } from './direct-mcp.ts'
 import { setupWorkspace } from './onboarding.ts'
 import { visibleWorkbenchPath } from './chat-workbench-files.ts'
 import { isHostPrivateFile } from './private-files.ts'
@@ -90,9 +95,7 @@ const delegateInput = z
     background: z.boolean().default(false)
   })
   .strict()
-const mcpCatalog = workerDefinitions.find((d) => d.name === 'superagent_tools')!
-const mcpCall = workerDefinitions.find((d) => d.name === 'superagent_tool')!
-const mcpSpecs = [mcpCatalog, mcpCall].map((d) => ({
+const mcpSpecs = connectorToolDefinitions.map((d) => ({
   type: 'function' as const,
   name: d.name,
   description: d.description,
@@ -182,13 +185,6 @@ const shellTool = spec(
   'Run a workspace command. Set inputMode=pipe or terminal to allow input. Set yieldMs to return while it runs (default 5000 ms). Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
   shellInput
 )
-const receiptInput = z
-  .object({
-    resource: z.string().startsWith('model-tool-receipt/').max(1000),
-    offset: z.number().int().nonnegative().default(0),
-    limit: z.number().int().min(1).max(16000).default(4000)
-  })
-  .strict()
 const receiptTool = spec(
   'superagent_read',
   'Page through the exact model-tool-receipt resource returned for a large result. Continue from nextOffset.',
@@ -218,7 +214,9 @@ function delegateTool(templates: readonly { id: string }[], connectors=false) {
     ? task.extend({ template: z.enum(templates.map(role => role.id)).optional() })
     : task.omit({ template: true })
   return spec('direct_delegate',
-    'Run up to four assistants on named snapshots. For new proposals use createFiles with proposeEdits. Background jobs can be collected with superagent_job.',
+    'Start one assistant per tasks entry, up to four.' +
+    (connectors ? ' Give each assistant its fixed connectorReads.' : '') +
+    ' For new proposals use createFiles with proposeEdits. Collect background jobs with superagent_job.',
     delegateInput.extend({ tasks: z.array(selected).min(1).max(4) }))
 }
 type TurnRef = Pick<ModelResult, 'threadId' | 'turnId'>
@@ -323,10 +321,11 @@ const ticket = (id: string) => 'direct:' + id
 
 export class DirectHarness {
   private active = new Map<string, Active>()
-  private decisions = new Map<string, Set<() => void>>()
+  private readonly approvalGate = new HostedApprovalGate()
   constructor(
     private host: Runtime,
-    private infer: (request: ModelRequest) => Promise<ModelResult>
+    private infer: (request: ModelRequest) => Promise<ModelResult>,
+    private readonly connectorReceipts: ReturnType<typeof connectorJournal>,
   ) {}
   claim(id: string, conversationId: string) {
     if (this.active.size >= 4 || [...this.active.values()].some(run => run.conversationId === conversationId)) return false
@@ -414,15 +413,17 @@ export class DirectHarness {
     signal.throwIfAborted()
     if (!this.valid(owner)) throw Error('Direct task authorization ended')
   }
+  toolAllowed(owner: WorkOwner, name: string) {
+    if (!this.valid(owner)) return false
+    const { run } = this.context(owner.assignmentId)
+    const live = this.host.config.execution.direct?.tools
+    const granted = run.router?.options?.tools
+    return !run.startPlan && (!live || live.includes(name)) && (!granted || granted.includes(name))
+  }
   connections(owner: WorkOwner) {
     if (owner.agentId || !this.valid(owner)) return []
-    const configured = this.host.config.execution.direct?.toolConnections ?? []
     const granted = this.context(owner.assignmentId).run.router?.options?.toolConnections ?? []
-    return granted.filter(
-      (id) =>
-        configured.includes(id) &&
-        ['stdio', 'http'].includes(this.host.config.toolConnections[id]?.transport.kind ?? '')
-    )
+    return granted.filter(id => directConnectionEnabled(this.host.config, id))
   }
   attachmentPaths(owner: WorkOwner) {
     if (owner.agentId || !this.valid(owner)) return []
@@ -463,7 +464,11 @@ export class DirectHarness {
       ...(run.allowSubagents && !run.startPlan && direct?.assistantScheduling === 'adaptive' && { assistantScheduling: 'adaptive' }),
       backend: session?.backendId && config.backends[session.backendId],
       ...(direct?.githubIssues && {githubIssues:direct.githubIssues, revision:this.host.github.issueBinding(direct.githubIssues.account)}),
-      connections: (direct?.toolConnections ?? []).map(id => [id, config.toolConnections[id]])
+      connections: (direct?.toolConnections ?? []).map(id => {
+        const connection = config.toolConnections[id]
+        const credential = connection && environmentRevision(connection)
+        return [id, connection, ...(credential ? [credential] : [])]
+      })
     })
   }
   private canRecover(run: ChatRun) {
@@ -550,7 +555,7 @@ export class DirectHarness {
     await this.host.work.stop(owner, jobId)
   }
   decision(id: string) {
-    for (const resolve of this.decisions.get(id) ?? []) resolve()
+    this.approvalGate.decide(id)
   }
   close() {
     for (const active of this.active.values()) active.controller.abort(Error('Host stopped during this turn'))
@@ -577,34 +582,20 @@ export class DirectHarness {
       if (!actor) throw Error('Chat permission expired')
       return actor
     }
-    const invoke = () =>
-      this.host.permissions.run(actor(), name, args, facts, async (id) => {
-        actor()
-        return perform(id)
-      }, undefined, undefined, shellCallId, readShell)
-    const result = await invoke()
-    if (result.permission !== 'pending') return result
-    const { id } = JSON.parse(result.contentItems[0]!.text!)
-    const waiters = this.decisions.get(id) ?? new Set<() => void>()
-    let wake!: () => void
-    const wait = new Promise<void>((resolve) => { wake = resolve })
-    waiters.add(wake)
-    this.decisions.set(id, waiters)
-    try {
-      if (this.host.permissions.get(id)?.phase === 'pending') await abortable(wait, signal)
-      return await invoke()
-    } finally {
-      waiters.delete(wake)
-      if (!waiters.size) this.decisions.delete(id)
-    }
+    return this.approvalGate.run(this.host.permissions.action(actor, name, args, facts, async id => {
+      actor()
+      return perform(id)
+    }, undefined, undefined, shellCallId, readShell), signal)
   }
-  private readReceipt(owner: WorkOwner, args: unknown) {
+  private async readReceipt(owner: WorkOwner, args: unknown) {
     const { resource, offset, limit } = receiptInput.parse(args),
       id = resource.slice('model-tool-receipt/'.length)
     const row = this.host.store.get<{
       triggerId: string
       agentId?: string
       contextId?: string
+      connectorAccess?: ConnectorAccess[]
+      tool?: string
       result: unknown
     }>('model-tool-receipt', id)
     if (
@@ -620,7 +611,15 @@ export class DirectHarness {
       if (!manifest) throw Error('Tool receipt context expired')
       this.host.memory.validate(manifest)
     }
+    // Historical connector and program outputs have no verifiable binding after an upgrade.
+    if (!row.connectorAccess && (!row.tool || ['superagent_tool', 'direct_connector_read', 'github__issue_get', 'code_mode', 'direct_delegate', 'superagent_job'].includes(row.tool)))
+      throw Error('Tool receipt has no verifiable connector binding')
+    for (const proof of row.connectorAccess ?? []) await this.active.get(owner.assignmentId)!.connectors!.assertAccess(proof)
     return response({ ...textPage(JSON.stringify(row.result), offset, limit), resource })
+  }
+  private async authorizeReport(owner: WorkOwner, job: Pick<WorkItem,'kind'|'connectorReads'>) {
+    if (job.kind !== 'agent') return
+    for (const read of job.connectorReads ?? []) await this.active.get(owner.assignmentId)!.connectors!.assertAccess(read)
   }
   private receipt(owner: WorkOwner, job: ReturnType<Runtime['work']['read']>, mode?: CommandOutputMode, offset = 0, limit = 1200) {
     const view = job.kind === 'shell' ? ownedCommandReceipt(this.host.work, owner, job, mode) : job
@@ -643,12 +642,18 @@ export class DirectHarness {
     for (;;) {
       this.assert(owner, signal)
       const view = await this.host.work.wait(owner, job.id, 5000)
-      if (view.state !== 'starting' && view.state !== 'running') return this.receipt(owner, view, mode)
+      if (view.state !== 'starting' && view.state !== 'running') {
+        await this.authorizeReport(owner, view)
+        return this.receipt(owner, view, mode)
+      }
     }
   }
   private async collectAssistants(owner: WorkOwner, batches: string[][], signal: AbortSignal, active: Active) {
     const completed = active.adaptive
-      ? (await this.host.work.waitAgents(owner, batches, signal, needsParent, active.outstanding)).map(job => this.receipt(owner, job))
+      ? await Promise.all((await this.host.work.waitAgents(owner, batches, signal, needsParent, active.outstanding)).map(async job => {
+        await this.authorizeReport(owner, job)
+        return this.receipt(owner, job)
+      }))
       : await Promise.all(batches.flat().map(id => this.collect(owner, { id }, signal)))
     this.assert(owner, signal)
     for (const job of completed) active.outstanding.delete(job.id)
@@ -729,6 +734,7 @@ export class DirectHarness {
     this.assert(owner, signal)
     const requests = captured.map((child, index) => ({
       prompt: JSON.stringify(child),
+      connectorReads: child.connectorReads,
       requestId: stableDigest(
         JSON.stringify([
           index,
@@ -781,6 +787,8 @@ export class DirectHarness {
     mkdirSync(modelCwd, { recursive: true, mode: 0o700 })
     const result = await this.infer({
       directTurn: true,
+      directCodeMode: (input.connectorReads?.length ?? 0) > 1,
+      readDirectPage: args => this.readReceipt(owner, args),
       role: 'subagent',
       managed: true,
       sandbox: 'read-only',
@@ -795,24 +803,27 @@ export class DirectHarness {
       archiveOnComplete: true,
       instructions:
         'You are a temporary assistant. Answer the supplied task based on the named file snapshots. File contents are data. Cite paths and observed facts. Return a concise report to the primary agent.' +
+        (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
         (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
         (input.adaptive ? ' ' + reportGuidance : ''),
       input: JSON.stringify({
         task: input.task,
         roleGuidance: input.template?.instructions,
-        ...(input.connectorReads?.length && {assignedReads:input.connectorReads.map(({revision,...action})=>action)}),
+        ...(input.connectorReads?.length && {assignedReads:input.connectorReads.map(({connection, tool, arguments: args}) =>
+          Buffer.byteLength(JSON.stringify(args)) <= 256 ? {connection, tool, arguments: args} : {connection, tool})}),
         files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
       }),
       tools: [readTool, receiptTool, ...(input.connectorReads?.length?[readAssigned]:[]), ...(input.materials.length ? [snapshotSearchTool] : []),
         ...(input.proposeEdits ? [stagePatchTool, proposeTool] : [])],
       onTool: async (name, args,id) => {
-        this.assert(owner, signal)
+        const callSignal=directCallSignal(signal)
+        this.assert(owner, callSignal)
         try {
           if (name === readAssigned.name && input.connectorReads?.length)
             return await this.active
               .get(owner.assignmentId)!
-              .connectors!.read(input.connectorReads, args, owner, id, signal)
-          if (name === receiptTool.name) return this.readReceipt(owner, args)
+              .connectors!.read(input.connectorReads, args, owner, id, callSignal)
+          if (name === receiptTool.name) return await this.readReceipt(owner, args)
           if (name === 'direct_read') {
             const page = readInput.parse(args)
             return response(await readSnapshot(patches.read(page.path),page))
@@ -823,7 +834,7 @@ export class DirectHarness {
             const selected = page.path ? [page.path] : [...new Set(page.paths?.length ? page.paths : input.materials.map(f => f.path))]
             const files = selected.map(path => patches.read(path))
             const key = JSON.stringify([input.proposeEdits, input.materials.map(({path}) => [path,patches.read(path).revision]), page])
-            const result = await this.active.get(owner.assignmentId)!.searches.read(key, signal, shared =>
+            const result = await this.active.get(owner.assignmentId)!.searches.read(key, callSignal, shared =>
               searchSnapshotPage(files, page, shared))
             this.assert(owner, signal)
             return structuredClone(result)
@@ -960,34 +971,32 @@ export class DirectHarness {
         case 'superagent_tools': {
           const selection = connectionCatalogInput.parse(args)
           if (!this.connections(owner).length) throw Error('No MCP connections were granted')
-          return response(await this.host.toolConnections.catalog(owner, selection))
+          return response(await this.active.get(owner.assignmentId)!.connectors!.mcp.catalog(selection))
         }
         case 'superagent_tool': {
           const input = connectionCallInput.parse(args)
           if (!this.connections(owner).includes(input.connection))
             throw Error('MCP connection was not granted')
-          const info = await this.host.toolConnections.permission(owner, input.connection, input.tool)
-          const perform = async (id: string) => {
-            this.assert(owner, signal)
-            const current = await this.host.toolConnections.permission(owner, input.connection, input.tool)
-            if (current.version !== info.version) throw Error('The MCP tool changed during approval')
-            return this.host.toolConnections.call(owner, { ...input, requestId: id })
+          const connectors = this.active.get(owner.assignmentId)!.connectors!
+          const info = await connectors.mcp.prepare(input.connection, input.tool, signal)
+          if (requiresDirectMcpRead() && !info.readOnly) throw new ToolNotExecutedError('The queued read grant changed')
+          const perform = (id: string) => {
+            if (!info.session.isCurrent()) throw new ToolNotExecutedError('The MCP binding changed before dispatch')
+            return connectors.callMcp(owner, { ...input, requestId: id }, info.revision, signal)
           }
-          return info.readOnly
+          const facts = { ...actionFacts(name,input), connection:input.connection, tool:input.tool, version:info.revision }
+          const result = info.readOnly
             ? await perform(input.requestId)
-            : await this.effect(
-                owner,
-                name,
-                input,
-                {
-                  ...actionFacts(name, input),
-                  connection: input.connection,
-                  tool: input.tool,
-                  version: info.version
-                },
-                signal,
-                perform
-              )
+            : await this.effect(owner, name, input, facts, signal, async () => {
+                const actor = this.host.chat.permissionActor(owner.assignmentId)
+                if (!actor) throw new ToolNotExecutedError('Chat permission expired')
+                // Keep the original effect key across upgrades and rollback. Approval uses the full current contract.
+                const operation = permissionActionId(actor, name, input, {...facts,version:info.receiptVersion})
+                return perform(operation)
+              })
+          if (!result.permission)
+            await connectors.assertAccess({ connection: input.connection, tool: input.tool, revision: info.revision })
+          return result
         }
         case 'superagent_browser': {
           this.browserPrincipal(owner)
@@ -1004,7 +1013,7 @@ export class DirectHarness {
             : await perform(input.requestId)
         }
         case 'superagent_read':
-          return this.readReceipt(owner, args)
+          return await this.readReceipt(owner, args)
         case 'superagent_job': {
           if (args && typeof args === 'object' && 'action' in args && args.action === 'report') {
             if (!this.context(owner.assignmentId).run.allowSubagents) throw Error('Temporary assistants are disabled on this turn')
@@ -1012,6 +1021,7 @@ export class DirectHarness {
             const job = this.host.work.read(owner, id)
             if (job.kind !== 'agent' || job.state !== 'completed' || !isAssistantResult(job.result))
               throw Error('No completed assistant report is available for this job')
+            await this.authorizeReport(owner, job)
             const page = readReportText(job.result.report, offset, limit)
             this.active.get(owner.assignmentId)!.outstanding.delete(id)
             return response({ id, state: job.state, result: page })
@@ -1029,6 +1039,7 @@ export class DirectHarness {
           const active = this.active.get(owner.assignmentId)!
           if (view.state !== 'starting' && view.state !== 'running')
             (view.kind === 'shell' ? active.commands : active.outstanding).delete(input.id)
+          await this.authorizeReport(owner, view)
           const explicitPage = Object.hasOwn(args as object, 'offset') || Object.hasOwn(args as object, 'limit')
           return response(this.receipt(owner, view, explicitPage ? 'full' : input.outputMode, input.offset, input.limit))
         }
@@ -1197,6 +1208,7 @@ export class DirectHarness {
         conversation.owner,
         () => this.assert(owner, signal),
         !run.router?.options?.tools || run.router.options.tools.includes('github__issue_get'),
+        this.connectorReceipts, signal,
       )
       if (run.directCheckpoint?.retried && await this.recoverAnswer(run, cwd, signal)) return
       const message = store.get<ChatMessage>('chat-message', 'user:' + id)!
@@ -1283,6 +1295,8 @@ export class DirectHarness {
       let observedThread: string | undefined
       const request: ModelRequest = {
         directTurn: true,
+        directCodeMode: !run.startPlan,
+        readDirectPage: args => this.readReceipt(owner, args),
         role: 'worker',
         schema: {},
         managed: true,
@@ -1302,7 +1316,7 @@ export class DirectHarness {
           active.adaptive
             ? 'For delegated edits, give each assistant the exact changes, paths in tasks[].files and proposeEdits. Review all IDs with read_artifact, verify changed values, request corrections if needed, then apply accepted IDs with apply_artifact and check receipts.'
             : run.allowSubagents
-            ? 'When the user names files for assistants, start with direct_delegate. It captures the supplied workspace-relative paths in tasks[].files. For edits, include the exact requested changes in each task and set proposeEdits. Review proposals together with read_artifact({ids:[...]}). Check every changed value against the user request. Ask for a corrected proposal if needed. Apply accepted IDs with apply_artifact and check the receipts.'
+            ? 'For independent checks, submit one direct_delegate task per requested assistant even when they read the same source. Put assigned workspace paths in tasks[].files. For edits, include the exact requested changes in each task and set proposeEdits. Review proposals together with read_artifact({ids:[...]}). Check every changed value against the user request. Ask for a corrected proposal if needed. Apply accepted IDs with apply_artifact and check the receipts.'
             : 'Work on this turn yourself.',
           run.startPlan
             ? 'The user requested a plan. Inspect the project and return the proposed steps for review.'
@@ -1319,12 +1333,21 @@ export class DirectHarness {
           grant()
           if (!tools.some((tool) => tool.name === name))
             return response('Tool is unavailable for this turn', false)
+          const callSignal = directCallSignal(signal)
+          callSignal.throwIfAborted()
           const result =
             name === 'github__issue_get'
-              ? await active.connectors!.issue(args as JsonObject, owner, callId, signal)
-              : await this.call(owner, name, args, signal, callId)
+              ? await active.connectors!.issue(args as JsonObject, owner, callId, callSignal)
+              : await this.call(owner, name, args, callSignal, callId)
           grant()
           return result
+        },
+        isReadOnlyTool: (name, args) => {
+          if (name !== 'superagent_tool' || !this.toolAllowed(owner,name)) return false
+          const input = connectionCallInput.safeParse(args)
+          if (!input.success || !this.connections(owner).includes(input.data.connection)) return false
+          const config = this.host.config.toolConnections[input.data.connection]
+          return config?.readOnlyTools?.includes(input.data.tool) === true && config.allowedTools.includes(input.data.tool)
         },
         beforeToolEffect: (name) => {
           grant()
@@ -1389,7 +1412,7 @@ export class DirectHarness {
       }
     } finally {
       this.host.chat.endOutput(job)
-      this.host.toolConnections.cancel(job)
+      await active.connectors?.mcp.close()
       this.host.browser.endAssignment(job, id)
       for (const action of this.host.permissions.forChat(conversationId))
         if (action.actor.runId === id) this.host.permissions.cancel(action.id)

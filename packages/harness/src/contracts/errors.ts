@@ -10,3 +10,9 @@ export class ToolNotExecutedError extends Error {
 export class ToolArgumentError extends ToolNotExecutedError {
   override name = 'ToolArgumentError'
 }
+
+/** The host has a durable submission without a confirmed outcome. Halt the dependent program. */
+export class ToolOutcomeUnknownError extends Error {
+  constructor() { super('A tool outcome is uncertain. Inspect its recorded operation before retrying.') }
+  override name = 'ToolOutcomeUnknownError'
+}

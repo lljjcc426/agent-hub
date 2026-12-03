@@ -10,6 +10,9 @@ import type { Runtime } from './runtime.ts'
 import type { WorkOwner } from './work.ts'
 import type { ToolSpec } from './model.ts'
 import type { ToolResult } from './chat-permissions.ts'
+import { DirectMcp, type ConnectorAccess, type ConnectorCall } from './direct-mcp.ts'
+import type { connectorJournal } from './connector-records.ts'
+import { observeDirectAccess } from './direct-tool-results.ts'
 import { stableDigest } from './sources.ts'
 
 import type { AssignedRead, PinnedRead } from './connector-read-grants.ts'
@@ -24,6 +27,7 @@ export const readAssigned: ToolSpec = {
 
 /** Host-owned, one activation. A child holds fixed read requests and never acquires the parent's account or connection catalog. */
 export class DirectConnectors {
+  readonly mcp: DirectMcp
   readonly github?: ConnectorScope
   readonly revision?: string
   constructor(
@@ -32,7 +36,9 @@ export class DirectConnectors {
     private readonly principal: string,
     private readonly current: () => void,
     githubAllowed: boolean,
+    receipts: ReturnType<typeof connectorJournal>, signal: AbortSignal,
   ) {
+    this.mcp = new DirectMcp(host, parent, principal, receipts, signal)
     const currentConfig = host.config.execution.direct?.githubIssues
     const cfg = currentConfig && { ...currentConfig }
     const revision = cfg && cfg.owner === principal && githubAllowed && host.github.issueBinding(cfg.account)
@@ -40,13 +46,13 @@ export class DirectConnectors {
     const stillBound = () => {
       const policy = host.config.execution.direct?.githubIssues
       return (
-        policy?.owner === principal &&
+        host.direct.toolAllowed(parent, 'github__issue_get') && policy?.owner === principal &&
         policy.account === cfg.account &&
         policy.repository === cfg.repository &&
         host.github.issueBinding(cfg.account) === revision
       )
     }
-    this.revision = revision
+    this.revision = stableDigest(['github-issue', principal, cfg.account, cfg.repository, revision])
     const manager = new ConnectorManager()
     manager.register({
       ...githubIssueConnection(
@@ -80,7 +86,10 @@ export class DirectConnectors {
         .parse(read.arguments)
       return { ...read, arguments: args, revision: this.revision! }
     }
-    return this.host.toolConnections.pinRead(this.parent, read)
+    const binding = await this.mcp.prepare(read.connection, read.tool)
+    if (!binding.readOnly || !binding.session.actions.get(read.tool)!.accepts(read.arguments))
+      throw Error('Only a valid, host-declared read may be delegated')
+    return { ...read, revision: binding.revision }
   }
   private context(owner: WorkOwner, id: string, signal: AbortSignal): ToolContext {
     return {
@@ -100,14 +109,8 @@ export class DirectConnectors {
     assigned?: PinnedRead,
   ): Promise<ToolResult> {
     this.current()
-    const cfg = this.host.config.execution.direct?.githubIssues
-    if (
-      !this.github ||
-      !cfg ||
-      cfg.owner !== this.principal ||
-      this.host.github.issueBinding(cfg.account) !== this.revision
-    )
-      throw Error('GitHub binding ended')
+    if (!this.github) throw Error('GitHub binding ended')
+    try { this.github.assertCurrent() } catch { throw Error('GitHub binding ended') }
     const scope = assigned
       ? this.github.narrow([
           { connection: 'github', tool: 'issue_get', where: assigned.arguments as JsonObject },
@@ -115,8 +118,22 @@ export class DirectConnectors {
       : this.github
     const data = await scope.tools[0]!.execute(args, this.context(owner, id, signal))
     this.current()
-    if (this.host.github.issueBinding(cfg.account) !== this.revision) throw Error('GitHub binding ended')
+    this.github.assertCurrent()
+    observeDirectAccess({ connection: 'github', tool: 'issue_get', revision: this.revision! })
     return { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify(data) }] }
+  }
+  async callMcp(owner: WorkOwner, input: ConnectorCall, revision: string, signal: AbortSignal, exactRead?: JsonObject) {
+    const result = await this.mcp.call(owner, input, this.context(owner, input.requestId, signal), revision, exactRead)
+    observeDirectAccess({ connection: input.connection, tool: input.tool, revision })
+    return result
+  }
+  async assertAccess(proof: ConnectorAccess) {
+    this.current()
+    if (this.github && proof.connection === 'github' && proof.tool === 'issue_get' && proof.revision === this.revision) {
+      this.github.assertCurrent()
+    } else if ((await this.mcp.prepare(proof.connection, proof.tool)).revision !== proof.revision)
+      throw Error('Recorded connector access expired')
+    observeDirectAccess(proof)
   }
   async read(
     reads: PinnedRead[],
@@ -133,16 +150,7 @@ export class DirectConnectors {
     const result =
       read.connection === 'github' && read.tool === 'issue_get' && this.github
         ? await this.issue(read.arguments as JsonObject, owner, id, signal, read)
-        : await this.host.toolConnections.call(
-            this.parent,
-            {
-              connection: read.connection,
-              tool: read.tool,
-              arguments: read.arguments,
-              requestId: ctx.operationId,
-            },
-            signal,
-          )
+        : await this.callMcp(owner, { ...read, requestId: ctx.operationId }, read.revision, signal, read.arguments)
     if (!this.host.direct.valid(owner) || (await this.pin(read)).revision !== read.revision)
       throw Error('Assigned connection ended')
     return result

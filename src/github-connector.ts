@@ -155,14 +155,14 @@ export class GithubConnector {
   try{
    const [account,discovered]=await Promise.all([
     this.probe(()=>this.reader.get('user',token,signal),signal),
-    this.probe(()=>this.host.toolConnections.inspectManaged(key,remote,headers(token),signal),signal),
+    this.probe(()=>this.host.connectorMcp.inspectManaged(key,remote,headers(token),signal),signal),
    ])
    if(typeof account?.login!=='string'||!account.login)throw new GithubError('auth_required')
    if(parsed.data.source==='cli'&&parsed.data.account&&account.login.toLowerCase()!==parsed.data.account.toLowerCase())throw new GithubError('auth_required')
    if(!discovered.some(tool=>remote.allowedTools.includes(tool.name)&&tool.annotations?.readOnlyHint!==true))throw new GithubError('unsupported')
    identity=account;tools=discovered
   }catch(error){
-   void this.host.toolConnections.closeManaged(key)
+   void this.host.connectorMcp.closeManaged(key)
    if(error instanceof GithubError)throw error
    throw connectionFailure(error)
   }
@@ -175,7 +175,7 @@ export class GithubConnector {
    this.repositoryChoices=undefined
    this.authFailure=undefined
   }catch(error){
-   void this.host.toolConnections.closeManaged(key)
+   void this.host.connectorMcp.closeManaged(key)
    throw error
   }
   return this.snapshot()
@@ -187,7 +187,7 @@ export class GithubConnector {
   this.cliReadCredentials.clear()
   this.reader.clearReads()
   for(const entry of [this.catalog,...this.nativeCatalogs.values()]){
-   if(entry)void this.host.toolConnections.closeManaged(entry.key)
+   if(entry)void this.host.connectorMcp.closeManaged(entry.key)
   }
   this.catalog=undefined
   this.nativeCatalogs.clear()
@@ -273,19 +273,19 @@ export class GithubConnector {
   const config=githubToolConnection(readOnly),headers=githubToolHeaders(access.token,readOnly)
   let entry=this.nativeCatalogs.get(readOnly)
   if(entry?.key!==key){
-   if(entry)void this.host.toolConnections.closeManaged(entry.key)
+   if(entry)void this.host.connectorMcp.closeManaged(entry.key)
    try{
     const tools=await this.reader.reuse(['mcp-catalog',key],access.token,{signal,check:()=>this.live(access)},
      (activeSignal,authorize)=>this.reader.schedule(access.token,activeSignal,()=>{
       authorize()
-      return this.host.toolConnections.inspectManaged(key,config,headers,activeSignal).catch(error=>{throw connectionFailure(error)})
+      return this.host.connectorMcp.inspectManaged(key,config,headers,activeSignal).catch(error=>{throw connectionFailure(error)})
      }))
     this.live(access)
     entry={key,tools:tools.filter(tool=>readOnly?tool.annotations?.readOnlyHint===true:
      tool.annotations?.readOnlyHint!==true&&Object.hasOwn(tool.inputSchema.properties??{},'owner')&&Object.hasOwn(tool.inputSchema.properties??{},'repo'))}
     this.nativeCatalogs.set(readOnly,entry)
    }catch(error){
-    if(this.current()?.id!==access.connection.id)void this.host.toolConnections.closeManaged(key)
+    if(this.current()?.id!==access.connection.id)void this.host.connectorMcp.closeManaged(key)
     throw error
    }
   }
@@ -330,7 +330,7 @@ export class GithubConnector {
   const data=await this.reader.reuse(['mcp-read',catalog.key,tool,args],access.token,options,(activeSignal,authorize)=>
    this.reader.schedule(access.token,activeSignal,async()=>{
     authorize()
-    const response=await this.host.toolConnections.invokeManaged(catalog.key,catalog.config,catalog.headers,match,args,authorize,activeSignal)
+    const response=await this.host.connectorMcp.invokeManaged(catalog.key,catalog.config,catalog.headers,match,args,authorize,activeSignal)
      .catch(error=>{throw connectionFailure(error)})
     if(response.invalid)throw new GithubError('invalid_request')
     return githubToolOutput(response.result)
@@ -552,14 +552,14 @@ export class GithubConnector {
    }
    const key=this.managedKey(connection,token)
    if(this.catalog?.key!==key){
-    if(this.catalog)void this.host.toolConnections.closeManaged(this.catalog.key)
-    const tools=await this.host.toolConnections.inspectManaged(key,remote,headers(token),signal)
+    if(this.catalog)void this.host.connectorMcp.closeManaged(this.catalog.key)
+    const tools=await this.host.connectorMcp.inspectManaged(key,remote,headers(token),signal)
     check()
     this.catalog={key,tools}
    }
    const tool=this.catalog.tools.find(tool=>tool.name===mcpName[args.action])
    if(!tool)throw new GithubError('unsupported')
-   const response=await this.host.toolConnections.invokeManaged(key,remote,headers(token),tool,mcpArguments(args),beforeSend,signal)
+   const response=await this.host.connectorMcp.invokeManaged(key,remote,headers(token),tool,mcpArguments(args),beforeSend,signal)
    if(response.invalid)return githubFailure(new GithubError('unsupported'))
    const result=response.result
    if(result.isError){
@@ -610,7 +610,7 @@ export class GithubConnector {
      if(!id.success||!pull.success)throw new GithubError('invalid_request')
      await githubCheckReviewThread(this.reader,token,repository,pull.data,id.data,signal)
     }
-    const response=await this.host.toolConnections.invokeManaged(catalog.key,catalog.config,catalog.headers,tool,input,beforeSend,signal)
+    const response=await this.host.connectorMcp.invokeManaged(catalog.key,catalog.config,catalog.headers,tool,input,beforeSend,signal)
     if(response.invalid)throw new GithubError('invalid_request')
     data=githubToolOutput(response.result)
    }

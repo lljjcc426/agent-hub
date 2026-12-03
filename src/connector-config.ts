@@ -1,3 +1,4 @@
+import type {Config} from './config.ts'
 import {cliProfileSchema} from './cli-mcp-profile.ts'
 import {z} from 'zod'
 
@@ -22,6 +23,12 @@ export const toolConnectionsSchema=z.record(id,z.object({
   timeoutMs:z.number().int().min(100).max(600_000).default(120_000),
 }).strict().refine(c=>c.readOnlyTools?.every(name=>c.allowedTools.includes(name))??true,'readOnlyTools must be allowed on the connection')).prefault({})
 export type ToolConnection=z.infer<typeof toolConnectionsSchema>[string]
+
+export function directConnectionEnabled(config: Pick<Config,'toolConnections'|'execution'>, id: string) {
+  const connection=config.toolConnections[id]
+  return !!connection?.enabled && (connection.transport.kind==='stdio'||connection.transport.kind==='http') &&
+    config.execution.direct?.toolConnections?.includes(id)===true
+}
 
 /** Deployment changes need a controlled restart; dynamic admission settings do not. */
 export function sourceDeployment(source:Record<string,unknown>){return Object.fromEntries(['id','kind','cwd','workspace','sandbox','repository','feishu','wecom','github','replyUrl','tokenEnv','options','capabilities','observed'].map(k=>[k,source[k]]))}

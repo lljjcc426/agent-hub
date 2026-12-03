@@ -1,3 +1,4 @@
+import {configuredConnections} from './connector-records.ts'
 import {backendAdmission} from './backend-admission.ts'
 import {backendPackages} from './backends/plugin-package.ts'
 import {isApiBackend} from './backend-config.ts'
@@ -17,7 +18,7 @@ export function configurationSnapshot(runtime:Runtime){
   editableKeys:Object.keys(patchSchema.shape),
   retiredWorkerIds:runtime.store.list<{profile:{id:string}}>('retired-worker').map(w=>w.profile.id),
   restartRequiredKeys:['stateDir','port','codex','turnTimeoutMs','sources.deployment','sourcePlugins','backendPlugins','backends.pluginDeployment','toolConnections'],
-  adapterCatalog:runtime.sourceRegistry.catalog(),toolConnections:runtime.toolConnections.configured(),
+  adapterCatalog:runtime.sourceRegistry.catalog(),toolConnections:configuredConnections(runtime.config.toolConnections),
   sourceEditableKeys:['allowedActors','allowedBots','enabled','admission','listenScopes','pollSeconds','memberSync'],
   backendCatalog:Object.entries(definitions).map(([id,definition])=>{const admission=backendAdmission(config,id);return {
    id,kind:definition.kind,nativeTakeover:definition.kind==='codex'||definition.kind==='plugin'&&!!packages.get(definition.plugin)?.manifest.capabilities.nativeTakeover,

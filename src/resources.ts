@@ -1,3 +1,4 @@
+import {connectorReceiptViews} from './connector-records.ts'
 import {ChatHistoryResources,privateChatResources} from './chat-history-resources.ts'
 import {phaseJobs} from './worker-phase.ts'
 import {readDependency} from './goal-supervision.ts'
@@ -261,7 +262,7 @@ export class Resources {
  private textPage(text:string,offset:number,limit:number,cursor:string,resource:string){return {...textPage(text,offset,limit),cursor,resource}}
  private async load(resource:string,p:Principal,pageSize:number):Promise<any>{
   const store=this.host.store,parts=resource.split('/'),head=parts[0],id=parts[1]
-  if(resource==='tool-calls'){if(p.ticketId)this.ticket(p);return this.host.toolConnections.receipts(p.ticketId)}
+  if(resource==='tool-calls'){if(p.ticketId)this.ticket(p);return connectorReceiptViews(this.host.store,p.ticketId)}
   const continuation=p.ticketId?store.get<TaskContinuation>('task-continuation',p.ticketId):undefined
   if(continuation&&(['asset','prompts'].includes(head!)||head==='tool-call'&&continuation.priorToolCalls.includes(id!)||head==='job'&&continuation.priorJobs.includes(id!)))throw Error('Prior context body is quarantined; inspect effect identities only')
   if(head==='tool-call'){
@@ -365,13 +366,21 @@ export class Resources {
   }
   if(head==='trigger-source'){
    const {trigger,source}=this.authorizeSourceRead(p,parts[1]!,parts.slice(2).join('/'))
-   return source.read({resource:parts.slice(2).join('/'),trigger,pageSize})
+   return source.read({resource:parts.slice(2).join('/'),trigger,pageSize,
+    authorize:()=>{if(this.authorizeSourceRead(p,trigger.id,parts.slice(2).join('/')).source!==source)throw Error('Source binding changed')}})
   }
   if(head==='feishu'){
    const triggerId=parts[1]!,trigger=this.reached(p,triggerId),source=this.host.sources.get(trigger.source)
-   if(source?.config.kind!=='feishu'||!source.read||!source.config.enabled||!source.config.capabilities.resources)throw Error('Not an enabled Feishu resource')
-   this.scopedSourceRead(p,parts.slice(2).join('/'),trigger)
-   return source.read({resource:parts.slice(2).join('/'),trigger,pageSize})
+   if(source?.config.kind!=='feishu'||!source.read)throw Error('Not an enabled Feishu resource')
+   const resource=parts.slice(2).join('/')
+   const authorize=()=>{
+    const current=this.reached(p,triggerId)
+    if(this.host.sources.get(current.source)!==source||!source.config.enabled||!source.config.capabilities.resources)throw Error('Not an enabled Feishu resource')
+    assertConnectorResourceAccess(source.config,resource)
+    this.scopedSourceRead(p,resource,current)
+   }
+   authorize()
+   return source.read({resource,trigger,pageSize,authorize})
   }
   if(head==='wecom'){
    const trigger=this.reached(p,parts[1]!),source=this.host.sources.get(trigger.source)

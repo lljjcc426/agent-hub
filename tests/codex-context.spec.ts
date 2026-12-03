@@ -72,6 +72,32 @@ it('checkpoints new and migrated native threads, deferring migration for urgent 
 })
 
 
+it('refreshes the current direct prompt on legacy resume and tracks each successful update',async()=>{
+ const root=directory(),store=new Store(join(root,'state.sqlite'));stores.push(store)
+ const config=configSchema.parse({stateDir:root,sources:[{id:'local',kind:'local',allowedActors:['operator'],cwd:root}],backends:{codex:{kind:'codex',defaults:{prompt:'SHARED_TEAM_PROMPT'}}}})
+ const backend=new BackendRegistry(config,store),calls:ModelRequest[]=[]
+ vi.spyOn(CodexModel.prototype,'run').mockImplementation(async request=>{
+  calls.push(request)
+  const threadId=request.threadId??'direct-test'
+  request.onThread?.(threadId)
+  request.onContextReady?.()
+  return {threadId,turnId:'turn',text:'ok'}
+ })
+ const request:ModelRequest={managed:true,directTurn:true,role:'worker',cwd:root,instructions:'first direct policy',input:'message',schema:{}}
+ const {threadId}=await backend.run(request)
+ expect(calls.at(-1)?.instructions).toBe('first direct policy')
+ // A thread created by the previous build has no direct policy digest.
+ store.put('native-context',threadId,{version:nativeContextProfile})
+ await backend.run({...request,threadId})
+ expect(calls.at(-1)?.refreshDirectInstructions).toBe(true)
+ await backend.run({...request,threadId})
+ expect(calls.at(-1)?.refreshDirectInstructions).toBe(false)
+ await backend.run({...request,threadId,instructions:'updated direct policy'})
+ expect(calls.at(-1)?.refreshDirectInstructions).toBe(true)
+ await backend.run({...request,directTurn:false})
+ expect(calls.at(-1)?.instructions).toContain('SHARED_TEAM_PROMPT')
+})
+
 it('cancels compaction even when abort arrives before turn/started and never starts the task',async()=>{
  const root=directory(),binary=join(root,'codex'),log=join(root,'rpc.jsonl'),controller=new AbortController();let ready=0
  writeFileSync(binary,'#!'+process.execPath+`

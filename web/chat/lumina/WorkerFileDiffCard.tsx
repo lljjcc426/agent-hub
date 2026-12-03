@@ -13,7 +13,6 @@ import type { WorkerFilePatch } from '../../../src/chat.ts';
 import type { Localize } from '../composer-commands.tsx';
 import type { ChangedFile, DiffTarget, WorkerReport, WorkerReports } from '../worker-report-groups.ts';
 import { useWorkerDiffPreference } from '../worker-diff-preference.ts';
-import { useSpotlight } from './use-spotlight.ts';
 
 type DiffRow = {
   sign: string;
@@ -288,35 +287,20 @@ function SingleDiffReportCard({
   inspect?: (target: DiffTarget) => void;
   L: Localize;
 }) {
-  const spotlight = useSpotlight();
   const totalVersions = report.files.reduce((sum, f) => sum + f.versions.length, 0);
 
   return (
     <section
-      className="lg-glass lg-spotlight ah-diff-card"
-      aria-label={`${report.label} · ${L('File changes', '文件改动')}`}
-      onPointerMove={spotlight.onPointerMove}
-      onPointerLeave={spotlight.onPointerLeave}
+      className="lg-glass ah-diff-card"
+      aria-label={L('File changes', '文件改动')}
     >
       <header className="ah-card-kicker-head">
         <GitCompareArrows size={15} style={{ color: 'var(--lum-blue)' }} />
-        <button
-          type="button"
-          onClick={() => openAgent?.(report.workerId)}
-          style={{
-            border: 0,
-            background: 'transparent',
-            padding: 0,
-            color: 'inherit',
-            font: 'inherit',
-            cursor: openAgent ? 'pointer' : 'default',
-          }}
-        >
-          {L(
-            `${report.label} changed ${report.files.length} file${report.files.length > 1 ? 's' : ''}`,
-            `${report.label} 改动了 ${report.files.length} 个文件`,
-          )}
-        </button>
+        <span>{L(`${report.files.length} file${report.files.length > 1 ? 's' : ''} changed`, `改动了 ${report.files.length} 个文件`)}</span>
+        {report.workerId !== 'direct' && (openAgent
+          ? <button type="button" className="text-button" aria-label={L('View ' + report.label, '查看成员 ' + report.label)}
+              onClick={() => openAgent(report.workerId)}>{report.label}</button>
+          : <span>{report.label}</span>)}
         <span style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 480, color: 'var(--lum-ink-tertiary)' }}>
           {L(`${totalVersions} revision${totalVersions > 1 ? 's' : ''}`, `${totalVersions} 个版本`)}
         </span>

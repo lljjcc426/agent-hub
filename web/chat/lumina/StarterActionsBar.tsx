@@ -1,6 +1,4 @@
 import type { LucideIcon } from 'lucide-react';
-import { Terminal } from 'lucide-react';
-import { RoppoCharacter } from '../roppo-character.tsx';
 
 export interface StarterActionItem {
   Icon: LucideIcon;
@@ -10,28 +8,19 @@ export interface StarterActionItem {
 
 /**
  * Ported Lumina StarterActionsBar:
- * Clean greeting + animated RoppoCharacter (Hub) or Terminal badge (Direct) + tactile pill starters.
+ * Greeting and suggested prompts for the active mode.
  */
 export function StarterActionsBar({
   greeting,
-  mode,
   items,
   onSelect,
 }: {
   greeting: string;
-  mode: 'direct' | 'team';
   items: StarterActionItem[];
   onSelect: (text: string) => void;
 }) {
   return (
     <div className="ah-empty-wrap">
-      {mode === 'direct' ? (
-        <span className="dh-empty-badge" aria-hidden="true">
-          <Terminal size={20} />
-        </span>
-      ) : (
-        <RoppoCharacter phase="idle" />
-      )}
       <h1 className="ah-empty-greeting">{greeting}</h1>
       <div className="ah-starter-row">
         {items.map(({ Icon, label, text }) => (

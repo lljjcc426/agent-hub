@@ -699,7 +699,7 @@ export function AgentSequence({
   participants: SequenceParticipant[]
   messages: SequenceMessage[]
   running: boolean
-  statusLabel?: string
+  statusLabel?: string | null
   playOnMount?: boolean
   active?: boolean
   onExpand?: () => void
@@ -757,7 +757,7 @@ export function AgentSequence({
           <small>{L(exchanges.length + ' exchanges', exchanges.length + ' 条消息')}{failed ? L(' · ' + failed + ' failed', ' · ' + failed + ' 次失败') : ''}</small>
         </div>
         <div className="rv-sequence-actions">
-          <span className="rv-sequence-state" data-running={running}>{statusLabel ?? (running ? L('Running', '运行中') : L('Ended', '已结束'))}</span>
+          {statusLabel !== null && <span className="rv-sequence-state" data-running={running}>{statusLabel ?? (running ? L('Running', '运行中') : L('Ended', '已结束'))}</span>}
           {onExpand&&<button className="rv-sequence-expand" type="button" aria-haspopup="dialog"
             aria-label={L('Enlarge sequence diagram','放大时序图')} title={L('Enlarge sequence diagram','放大时序图')} onClick={event=>{event.currentTarget.focus({preventScroll:true});onExpand()}}>
             <Maximize2 size={16} aria-hidden="true"/>

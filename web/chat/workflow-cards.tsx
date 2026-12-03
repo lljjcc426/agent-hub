@@ -1,12 +1,14 @@
+import {internalChatTools} from '../../src/chat-visible-tools.ts'
 import {ArrowLeft, ChevronDown, ChevronRight, CircleHelp, FileText, History, ListChecks, Search, ShieldCheck} from 'lucide-react'
 import {pendingHref} from './pending-links.ts'
 import { DisclosureRoot, DisclosureSummary } from '../ui/overlays.tsx'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { ChatRunState, ChatSessions, FileReview } from '../../src/chat.ts'
+import type { ChatSessions, FileReview } from '../../src/chat.ts'
 import type { ChatDecision, PublicPlan } from '../../src/chat-workflow.ts'
+import { DirectAssistantsStrip } from './direct-assistants.tsx'
 import { AgentPlan } from '../ui/agent-run.tsx'
 import { Button } from '../ui/controls.tsx'
-import {AnswerFields, ApprovalFrame, ApprovalStatus, QuestionCard, type ApprovalResult} from './approval-card.tsx'
+import {AnswerFields, ApprovalFrame, ApprovalStatus, editApprovalTitle, QuestionCard, type ApprovalResult} from './approval-card.tsx'
 import { WorkerQuestion } from './worker-question-preview.tsx'
 import type { DecisionAttempt } from './decision-state.ts'
 import { DraftText } from '../ui/delivery-review.tsx'
@@ -23,22 +25,15 @@ type Plan = {
   live: boolean
 }
 type ChatCall = Snapshot['calls'][number]
-export type ThinkingItem = {kind:'thinking'; at:number; runId:string; calls:ChatCall[]; state?:ChatRunState}
+export type ThinkingItem = {kind:'thinking'; at:number; runId:string; calls:ChatCall[]}
 type FlowItem =
   | {kind:'plan'; at:number; plan:Plan}
   | ThinkingItem
+  | {kind:'assistants'; at:number; runId:string; assistants:Snapshot['assistants']}
   | {kind:'question'; at:number; question:Snapshot['decisions'][number]}
   | {kind:'approval'; at:number; approval:Request}
 type Block=FlowItem[]
-const internalTools = new Set([
-  'chat_opening',
-  'chat_request_decision',
-  'chat_deliver_file',
-  'chat_preview_cards',
-  'superagent_plan',
-  'superagent_status',
-  'chat_react',
-])
+
 
 export function groupWorkflow(
   snapshot: Snapshot | null,
@@ -65,6 +60,17 @@ export function groupWorkflow(
     block.push(item);blocks.set(anchor,block)
     return true
   }
+  const assistantsByRun = new Map<string, Snapshot['assistants']>()
+  for (const message of messages) {
+    if (message.assistants?.length) assistantsByRun.set(message.runId,message.assistants)
+  }
+  // A long active turn can span a page. Keep its live reports available even before the opening message is loaded.
+  if (snapshot.run && byRun.has(snapshot.run.id) && snapshot.assistants?.length) {
+    assistantsByRun.set(snapshot.run.id,snapshot.assistants)
+  }
+  for (const [runId,assistants] of assistantsByRun) {
+    add(runId,undefined,{kind:'assistants',runId,at:assistants[0]!.createdAt,assistants},false)
+  }
   if(showDetails){
     const graphs=new Set<string>()
     for(const goal of snapshot.plans){
@@ -80,18 +86,18 @@ export function groupWorkflow(
     const activities=new Map<string,ChatCall[]>()
     for(const call of snapshot.calls){
       if(workerId&&workerId!==call.workerId)continue
-      if(call.kind==='tool' ? internalTools.has(call.name) : call.name!==call.kind&&!call.status)continue
+      if(call.kind==='tool' ? internalChatTools.has(call.name) : !call.status)continue
       if(call.permission==='pending' && snapshot.approvals.some(a=>a.runId===call.runId && a.workerId===call.workerId))continue
       const calls=activities.get(call.runId)??[]
       calls.push(call)
       activities.set(call.runId,calls)
     }
+    const recordedAt=(call:ChatCall)=>call.kind==='tool'?call.startedAt:call.status?.updatedAt??call.startedAt
     for(const [runId,calls] of activities){
-      calls.sort((a,b)=>a.startedAt-b.startedAt)
-      const first=calls.find(call=>call.kind==='tool')??calls.find(call=>call.status||call.state!=='completed')
+      calls.sort((a,b)=>recordedAt(a)-recordedAt(b))
+      const first=calls[0]
       if(!first)continue
-      const state=snapshot.run?.id===runId?snapshot.run.state:undefined
-      add(runId,first.ticketId,{kind:'thinking',at:first.startedAt,runId,calls,state},calls.some(call=>call.state==='running'))
+      add(runId,first.ticketId,{kind:'thinking',at:recordedAt(first),runId,calls},calls.some(call=>call.state==='running'))
     }
   }
   for(const approval of snapshot.approvals){
@@ -112,6 +118,8 @@ type FlowProps = {
   L: Localize
   blocks: Map<string, Block>
   readonly: boolean
+  currentRunId?: string
+  stopAssistant: (runId:string, jobId:string) => Promise<void>
   actor:(id:string)=>string
   decide: (id: string, answer: string) => Promise<void>
   planning: Snapshot['planning']
@@ -310,7 +318,9 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
     return <NativeQuestions request={a} archived={archived}/>
   const pending = a.state === 'pending', disabled = readonly || busy || archived || !pendingIds.has(a.id)
   const labels: Record<string, string> = {
-    tool:L('Tool','工具'),action:L('Action','操作'),change:L('Change','变更'),target:L('Target','目标'),version:L('Version','版本'),branch:L('Branch','分支'),sha:L('Commit','提交'),connection:L('Connection','连接'),access:L('Access','访问权限'),
+    tool:L('Tool','工具'),action:L('Action','操作'),change:a.facts.tool==='direct_edit'?L('Replacement preview','替换内容预览'):L('Change','变更'),target:L('Target','目标'),version:L('Version','版本'),branch:L('Branch','分支'),sha:L('Commit','提交'),connection:L('Connection','连接'),access:L('Access','访问权限'),
+    path: L('File', '文件'), revision: L('Revision', '文件版本'),
+    oldLines: L('Original lines', '原文行数'), newLines: L('Replacement lines', '新内容行数'),
     command: L('Command', '命令'),
     commandActions: L('Command actions', '命令操作'),
     cwd: L('Directory', '工作目录'),
@@ -323,6 +333,8 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
     proposedNetworkPolicyAmendments: L('Suggested network rules', '建议的网络规则'),
   }
   const actionTitles:Record<string,string>={
+    workspace_terminal:({open:a.facts.access==='network'?L('Open an agent terminal with network access','为 Agent 新建联网终端'):L('Open an agent terminal','为 Agent 新建终端'),run:L('Run a terminal command','运行终端命令'),
+      interrupt:L('Interrupt the terminal command','中断终端命令'),close:L('End the terminal session','结束终端会话')} as Record<string,string>)[a.facts.action??'']??L('Use terminal','使用终端'),
     superagent_shell:a.facts.target?L('Write to shared directory','写入共享目录'):a.facts.access==='network'?L('Run command with network access','联网运行命令'):L('Run command','运行命令'),
     github_git:a.facts.action==='clone'?L('Clone GitHub repository','克隆 GitHub 仓库'):a.facts.action==='push'?L('Push Git branch','推送 Git 分支'):L('Fetch Git branch','获取 Git 分支'),
     superagent_publish:L('Publish draft','发布草稿'),superagent_review:L('Submit review','提交评审'),
@@ -330,20 +342,26 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
     superagent_browser:L('Interact with page','操作网页'),workspace_browser:L('Interact with page','操作网页'),
     worker_manage:L('Change Worker','更改 Worker'),router_knowledge:L('Change document','更改文档'),
   }
+  const editTitle = editApprovalTitle(a.facts,L)
   const titles: Record<string, string> = {
-    'roppo/tool': actionTitles[a.facts.tool??'']??a.facts.tool??L('Run this action','执行本次操作'),
+    'roppo/tool': editTitle??actionTitles[a.facts.tool??'']??a.facts.tool??L('Run this action','执行本次操作'),
     'item/commandExecution/requestApproval': L('Run command', '执行命令'),
     'item/fileChange/requestApproval': L('Change files', '修改文件'),
     'item/permissions/requestApproval': L('Grant permissions', '授予权限'),
   }
-  const scope=a.facts.target || a.facts.cwd || a.facts.connection
-  const facts=Object.entries(a.facts).filter(([key])=>key!=='tool')
+  const terminal=a.facts.tool==='workspace_terminal'
+  const scope=(terminal && ((a.facts.command !== '…' && a.facts.command) || a.facts.label)) || a.facts.target || a.facts.cwd || a.facts.connection
+  const {oldLines,newLines} = a.facts
+  const context = editTitle
+    ? oldLines && newLines && L(`Original: ${oldLines} lines · Replacement: ${newLines} lines`, `原文 ${oldLines} 行 → 新内容 ${newLines} 行`)
+    : scope || (!terminal && actor(a.workerId))
+  const facts=Object.entries(a.facts).filter(([key])=>key!=='tool' && !(terminal && ['action','session','label','command'].includes(key)))
   return <ApprovalFrame L={L} id={a.id} kind="permission" title={titles[a.method] ?? L('Authorization request','授权请求')}
     notice={a.notice} status={pending ? L('Awaiting approval','待审批') : approvalOutcome(a,L) ?? L('Closed','已结束')}
     result={pending ? undefined : approvalResult(a.state)}>
-    <div className="chat-approval-context">{scope || actor(a.workerId)}</div>
+    {context && <div className="chat-approval-context">{context}</div>}
     {facts.length > 0 && <DisclosureRoot className="workflow-draft pending-fact">
-      <DisclosureSummary>{a.facts.command?L('View command','查看命令'):L('Request details','请求详情')}<ChevronDown size={14} aria-hidden="true"/></DisclosureSummary>
+      <DisclosureSummary>{a.facts.command&&!terminal?L('View command','查看命令'):L('Request details','请求详情')}<ChevronDown size={14} aria-hidden="true"/></DisclosureSummary>
       <dl>{facts.map(([key,value])=><div key={key}><dt>{labels[key]??key}</dt><dd><pre tabIndex={0}>{value}</pre></dd></div>)}</dl>
     </DisclosureRoot>}
     {pending ? <div className="chat-approval-actions">
@@ -355,17 +373,16 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
 }
 
 export function WorkflowCards({ anchor }: { anchor: string }) {
-  const { L, blocks, thinking, readonly, answerWorker, refresh } = useContext(Flow)!,
+  const { L, blocks, thinking, readonly, answerWorker, refresh, actor, currentRunId, stopAssistant } = useContext(Flow)!,
     b = blocks.get(anchor)
   if (!b) return null
-  const states = {
-    pending: L('Pending', '待执行'),
-    running: L('In progress', '进行中'),
-    completed: L('Completed', '已完成'),
-    blocked: L('Blocked', '受阻'),
-  }
   const rows:ReactNode[]=[]
   for(const item of b){
+    if(item.kind==='assistants'){
+      rows.push(<DirectAssistantsStrip key={'assistants:'+item.runId} assistants={item.assistants}
+        canStop={!readonly && currentRunId===item.runId} onStop={jobId=>stopAssistant(item.runId,jobId)} L={L}/>)
+      continue
+    }
     if(item.kind==='thinking'){
       rows.push(<div key={'thinking:'+item.runId}>{thinking(item)}</div>)
       continue
@@ -381,7 +398,7 @@ export function WorkflowCards({ anchor }: { anchor: string }) {
     else {
       const p=item.plan
       rows.push(<div className="workflow-plan transcript-card" key={p.id}>
-        <AgentPlan L={L} title={<><ListChecks size={16} aria-hidden="true"/>{p.title}</>} live={p.live} steps={p.steps.map(s=>({...s,tool:[s.workerId,s.state&&states[s.state]].filter(Boolean).join(' · ')}))}/>
+        <AgentPlan L={L} title={<><ListChecks size={16} aria-hidden="true"/>{p.title}</>} live={p.live} steps={p.steps.map(s=>({...s,tool:s.workerId ? actor(s.workerId) : ''}))}/>
       </div>)
     }
   }
@@ -454,7 +471,7 @@ function HistoryResults({read,select,query,result}:{read:ReadHistory;select:(id:
         <button type="button" className="history-row" onClick={()=>select(item.id)}>
           <Icon size={17} aria-hidden="true"/>
           <span className="history-row-label">
-            <strong>{item.label || (item.tool==='superagent_shell'?L('Run command','运行命令'):L('Operation approval','操作审批'))}</strong>
+            <strong>{item.tool==='workspace_terminal' && (!item.label || item.label===item.tool) ? L('Workspace terminal','工作区终端') : item.label || (item.tool==='superagent_shell'?L('Run command','运行命令'):L('Operation approval','操作审批'))}</strong>
             <time dateTime={new Date(item.createdAt).toISOString()}>{time.format(item.createdAt)}</time>
           </span>
           <ApprovalStatus state={item.result} label={resultLabel(item.result,L)}/>

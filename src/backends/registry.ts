@@ -6,7 +6,7 @@ import {ProcessBackend,pluginIdentity} from './plugin-process.ts'
 import {backendPackages} from './plugin-package.ts'
 import type {Config} from '../config.ts'
 import {validateBackendSelection,type BackendDefinition,type AgentOptions,type ApiDefinition,isApiBackend} from '../backend-config.ts'
-import {apiOptions} from '../agent-options.ts'
+import {apiOptions,connectionDefaults} from '../agent-options.ts'
 import {appendAgentPrompt} from '../managed-instructions.ts'
 import {SubscriptionAccounts} from './subscription.ts'
 import {CodexModel,nativeContextProfile} from '../../plugins/backend-codex/model.ts'
@@ -109,6 +109,7 @@ export class BackendRegistry implements Model {
       : (r.backendId ?? this.selected(r.role ?? (r.ephemeral ? 'router' : 'worker')))
     const definition = structuredClone(this.definition(id)),
       role = r.role ?? (r.ephemeral ? 'router' : 'worker')
+    definition.defaults = connectionDefaults(definition.defaults, r.directTurn)
     if (r.directTurn && definition.kind === 'plugin') throw Error('Direct Chat requires a model API or native Codex connection')
     const options = boundedBackendOptions(
       id,
@@ -220,10 +221,14 @@ export class BackendRegistry implements Model {
             }),
         }
       const executor = this.model(id, effective, authorization?.credential)
+      const instructions = appendAgentPrompt(r.instructions, options.prompt, options.persona)
+      const directPrompt = definition.kind === 'codex' && r.managed && r.directTurn ? stableDigest(instructions) : undefined
+      const previousPrompt = r.threadId ? this.store.get<{directPrompt?: string}>('native-context', r.threadId)?.directPrompt : undefined
       const prepared: ModelRequest = {
         ...r,
         options,
         compactBeforeTurn: !!compact,
+        refreshDirectInstructions: !!r.threadId && !!directPrompt && previousPrompt !== directPrompt,
         onActive: r.onActive
           ? (control) => r.onActive!({ ...control, supportsSteering: executor.describe?.()?.steering })
           : undefined,
@@ -233,10 +238,11 @@ export class BackendRegistry implements Model {
               version: nativeContextProfile,
               at: Date.now(),
               compacted: !!compact,
+              ...(directPrompt && { directPrompt }),
             })
           r.onContextReady?.()
         },
-        instructions: appendAgentPrompt(r.instructions, options.prompt, options.persona),
+        instructions,
         model: r.model ?? (!r.threadId && !r.useConnectionDefault ? profile?.model : undefined),
         onThread: (threadId) => {
           nativeThread = threadId

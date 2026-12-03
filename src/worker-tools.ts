@@ -1,6 +1,7 @@
 import { connectorToolDefinitions } from './connector-tool-contract.ts'
 import { delegatedRead, type AssignedRead } from './connector-read-grants.ts'
 import type {Run} from './store.ts'
+import {workspaceTerminalTool,terminalInput,terminalRead,terminalFacts} from './terminal-contract.ts'
 import {UserError} from './vendor/dsh-core/index.ts'
 import {acknowledgementRefusal} from './worker-acknowledgement.ts'
 import {reviewNode} from './goal-supervision.ts'
@@ -58,6 +59,7 @@ export const workerDefinitions=[
  {name:githubWriteSpec.name,description:githubWriteSpec.description,validator:githubWriteInputSchema,schema:githubWriteSpec.inputSchema},
  {name:githubGitSpec.name,description:githubGitSpec.description,validator:githubGitSchema,schema:githubGitSpec.inputSchema},
  browserToolDefinition,
+ {name:workspaceTerminalTool.name,description:workspaceTerminalTool.description,validator:terminalInput,schema:workspaceTerminalTool.inputSchema},
  {name:workspaceBrowserSpec.name,description:workspaceBrowserSpec.description,validator:browserAction,schema:workspaceBrowserSpec.inputSchema},
  desktopToolDefinition,
  {name:'superagent_workflow',description:'List the workflow targets linked to this entry, inspect an issue and its status choices, read a side-effect-free plan for one supported workflow status change, or submit a planned change. Use the returned state and readback receipt to verify the result. Pass the plan actionDigest as planDigest when proposing to reject scope/version drift. A plan never authorizes execution. Other operations have no supported preview. Reuse requestId for the same proposal.',validator:z.object({action:z.enum(['list','inspect','plan','propose']),sourceId:z.string().optional(),target:z.string().optional(),stateId:z.string().optional(),requestId:z.string().optional(),planDigest:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict(),schema:json({action:{type:'string',enum:['list','inspect','plan','propose']},sourceId:text,target:text,stateId:text,requestId:text,planDigest:text},['action'])},
@@ -190,6 +192,25 @@ export class WorkerTools {
    if(!actor||owner.agentId||this.host.goals.forTask(owner.ticketId)?.managed)throw Error('Deliver this task’s files through the Worker report.')
    checkAuthority()
    return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(this.host.chat.deliverText(trigger,input.args))}]}
+  }
+  if(name===workspaceTerminalTool.name){
+   if(owner.agentId || !actor || !this.host.terminals.enabled)throw Error('Terminal access requires an explicit local Chat assignment.')
+   const action=terminalInput.parse(input.args)
+   if(action.network && owner.network===false)throw Error('Network is unavailable for this task.')
+   const origin=this.host.chat.explicitWorkspaceTask(owner.ticketId)
+   if(!origin || origin.conversationId!==actor.conversationId)throw Error('Terminal assignment is unavailable.')
+   const perform=async(operation?:string):Promise<ToolResult>=>{
+    checkAuthority()
+    const current=this.host.chat.explicitWorkspaceTask(owner.ticketId)
+    if(current?.conversationId!==origin.conversationId || current.triggerId!==origin.triggerId)throw Error('Terminal assignment changed.')
+    const scope=this.host.chat.terminalScope(origin.conversationId,origin.owner)
+    if(!terminalRead(action.action) && (scope.cwd!==owner.cwd || scope.sandbox!==owner.sandbox))
+      throw Error('Use the task shell for this assignment’s separate workspace.')
+    const result=await this.host.terminals.agent(scope,action,operation,'worker:'+owner.ticketId,signal)
+    checkAuthority()
+    return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
+   }
+   return terminalRead(action.action)?perform():this.host.permissions.run(actor,name,action,terminalFacts(action),perform,expectedId,input.notice)
   }
   if(name===workspaceBrowserSpec.name){
    const origin=!owner.agentId&&actor&&this.host.chat.taskWorkspaceBrowser(owner.ticketId)

@@ -31,6 +31,8 @@ import {answerPacket,readEvidenceAnswer,evidenceDependencies,citedEvidence,curre
 import {RouterHandoff,type RouterDispatch} from './router-handoff.ts'
 import {blockedByRouterRecovery} from './router-operation-recovery.ts'
 import {isRouterRead} from './backends/opencode-read-recovery.ts'
+import {WorkspaceTerminals} from './workspace-terminals.ts'
+import {terminalInput,workspaceTerminalTool} from './terminal-contract.ts'
 import {setTimeout as delay} from 'node:timers/promises'
 import {randomUUID} from 'node:crypto'
 import {retainDeliveryReceipt} from './delivery-evidence.ts'
@@ -94,7 +96,7 @@ import {workerProfiles} from './worker-pool.ts'
 import {schedulerStatus,schedulerRoutingKind,schedulerRoutingKey,schedulerInteractiveJob,schedulerFollowupSlot,schedulerUserChatTurn} from './scheduler-status.ts'
 import {Heartbeat} from './heartbeat.ts'
 import type {WorkerProfile} from './backend-config.ts'
-import {mergeOptions} from './agent-options.ts'
+import {connectionDefaults,mergeOptions} from './agent-options.ts'
 import {agentOptionsSchema} from './backend-config.ts'
 import {WorkerManager,managementSpecs,type Delegation} from './worker-manager.ts'
 import {Delegations} from './delegation/manager.ts'
@@ -184,6 +186,7 @@ export class Runtime {
   }
   readonly chatSteering=new ChatWorkerSteering(this)
   readonly chatToolTurns=new Map<string,ChatToolTurn>()
+  readonly terminals:WorkspaceTerminals
   readonly direct:DirectHarness
   readonly chat:ChatSessions
   readonly heartbeat:Heartbeat
@@ -255,7 +258,7 @@ export class Runtime {
   private recoverAnsweredQuestionsOnResume=false
   readonly startupSourceIds:readonly string[]
   static async create(config:Config,options:{model?:Model;sources?:Source[];clock?:()=>number;browserDriver?:BrowserDriver;pluginActivation?:string;startupSourceIds?:readonly string[]}={}){loadMarketConfig(config,options.pluginActivation);return new Runtime(config,{...options,sourceRegistry:await SourceRegistry.load(config)})}
-  constructor(readonly config: Config, options: { model?: Model; sources?: Source[];sourceRegistry?:SourceRegistry;clock?:()=>number;browserDriver?:BrowserDriver;memoryEmbed?:EmbedMemory;memoryRerank?:import('./memory-rerank.ts').RerankMemory;pluginActivation?:string;startupSourceIds?:readonly string[] } = {}) {
+  constructor(readonly config: Config, options: { workspaceTerminals?: boolean; model?: Model; sources?: Source[];sourceRegistry?:SourceRegistry;clock?:()=>number;browserDriver?:BrowserDriver;memoryEmbed?:EmbedMemory;memoryRerank?:import('./memory-rerank.ts').RerankMemory;pluginActivation?:string;startupSourceIds?:readonly string[] } = {}) {
     this.clock=options.clock??Date.now
     this.startupSourceIds=Object.freeze([...(options.startupSourceIds??config.sources.map(s=>s.id))])
     if(config.sourcePlugins.length&&!options.sourceRegistry)throw Error('Use Runtime.create to load configured source plugins')
@@ -367,6 +370,8 @@ export class Runtime {
     this.manager=new WorkerManager(this)
     this.subscriptions=new SubscriptionAccounts(config.stateDir)
     this.chat=new ChatSessions(this)
+    this.terminals=new WorkspaceTerminals(config,s=>this.chat.terminalScope(s.conversation,s.owner),
+      options.workspaceTerminals!==false && config.work.sandboxDriver!=='disabled' && process.platform!=='win32')
     this.direct=new DirectHarness(this,request=>this.runModel(request),connectorJournal(this.store))
     this.heartbeat=new Heartbeat(this,this.clock)
     this.browser=new BrowserManager(this,options.browserDriver)
@@ -715,7 +720,7 @@ export class Runtime {
     enforceBudget()
     const profile=role==='router'?this.config.execution.router:context.workerId?workerProfiles(this.config).find(w=>w.id===context.workerId):undefined
     const backend=this.model instanceof BackendRegistry?this.model.definition(request.threadId?this.model.describe(request.threadId).id:request.backendId??this.model.selected(role)):undefined
-    const options=agentOptionsSchema.parse(mergeOptions(backend?.defaults,request.options??(profile?Object.fromEntries(Object.entries(profile).filter(([key])=>key in agentOptionsSchema.shape)):{})))
+    const options=agentOptionsSchema.parse(mergeOptions(connectionDefaults(backend?.defaults,request.directTurn),request.options??(profile?Object.fromEntries(Object.entries(profile).filter(([key])=>key in agentOptionsSchema.shape)):{})))
     if(role==='router'){options.toolConnections=[];request={...request,allowNativeTools:false}}
     const trigger=context.triggerId?this.store.triggers.get(context.triggerId):undefined
     if(request.allowNativeTools&&trigger?.text)request={...request,webEvidenceQuery:trigger.text.slice(0,4000)}
@@ -723,7 +728,7 @@ export class Runtime {
     const scopeId=manifest?.scopeId??(context.ticketId?this.scopes.ownership(context.ticketId)?.scopeId:undefined)??(context.triggerId?this.store.get<any>('router-route',context.triggerId)?.scopeId:undefined)
     if(scopeId)request={...request,contextBudget:scopeBudget(this.scopes.scope(scopeId).contextBytes)}
     if(role==='worker'&&context.ticketId&&!request.ephemeral){const run=this.store.get<Run>('run',context.ticketId);if(run)this.store.put('run',context.ticketId,{...run,agentOptions:options})}
-    if(request.onTool&&(role==='router'||role==='worker')&&this.chat.hasContext(context)){
+    if(!request.directTurn&&request.onTool&&(role==='router'||role==='worker')&&this.chat.hasContext(context)){
       const invoke=request.onTool
       request={...request,tools:[...(request.tools??[]),chatStatusTool,publicPlanTool],onTool:async(name,args,callId)=>{
         if(name!==chatStatusTool.name&&name!==publicPlanTool.name)return invoke(name,args,callId)
@@ -890,7 +895,7 @@ export class Runtime {
           onThread:id=>{threadId=id;this.usage.update(activity,{sessionKey:stableDigest([request.backendId,id])});this.store.put('model-session',id,{threadId:id,cwd:request.cwd,ephemeral:request.ephemeral??false,activity,...context,scopeId,contextId:manifest?.id,at:Date.now()});request.onThread?.(id)},
           onTurn:id=>{turnId=id;request.onTurn?.(id)},
         }
-        const recordInput=role==='router'
+        const recordInput=role==='router'||request.directTurn
           ? (prepared:ModelRequest)=>this.chat.recordContextInput(activity,attempt,prepared) : undefined
         let result:ModelResult
         if(this.model instanceof BackendRegistry)result=await this.model.run(activation,recordInput)
@@ -1000,7 +1005,7 @@ export class Runtime {
       this.chatSteering.shellCompleted(item,note.id)
     }
   }
-  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
+  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...(this.terminals.enabled?[workspaceTerminalTool]:[]),...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
   availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false,workspaceFiles=false,workspaceWrite=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean;workspaceFiles?:boolean;workspaceWrite?:boolean}={}){
     return workerSpecs.filter(s=>(!workspaceFileNames.has(s.name)||workspaceFiles&&(s.name!=='direct_edit'||workspaceWrite&&this.config.work.sandboxDriver!=='disabled'))&&
       (this.config.work.sandboxDriver!=='disabled'||s.name!=='superagent_shell')&&
@@ -1008,11 +1013,12 @@ export class Runtime {
       (!s.name.startsWith('github_')||this.config.work.network&&network&&(githubConnector||s.name===githubReadSpec.name)))
       .map(s=>!githubConnector&&s.name===githubReadSpec.name?githubPublicReadSpec:s)
   }
-  taskWorkerSpecs(options:{localOutputs:boolean;delegatedTask:boolean;builtInChat:boolean;managedGoal:boolean;workspaceBrowser:boolean;githubConnector:boolean;network:boolean;workspaceWrite?:boolean}){
+  taskWorkerSpecs(options:{localOutputs:boolean;delegatedTask:boolean;builtInChat:boolean;managedGoal:boolean;workspaceBrowser:boolean;workspaceTerminal?:boolean;githubConnector:boolean;network:boolean;workspaceWrite?:boolean}){
     return this.availableWorkerSpecs({...options,workspaceFiles:options.builtInChat&&!options.delegatedTask}).filter(s=>
       (s.name!=='superagent_artifact'||options.delegatedTask||options.localOutputs)&&
       (!['superagent_desktop','chat_artifact_open'].includes(s.name)||options.builtInChat)&&
       (s.name!=='chat_deliver_file'||options.builtInChat&&!options.managedGoal)&&
+      (s.name!=='workspace_terminal'||options.builtInChat&&options.workspaceTerminal)&&
       (s.name!=='workspace_browser'||options.builtInChat&&options.workspaceBrowser))
   }
   private async runAgent(item:WorkItem,signal:AbortSignal):Promise<{threadId:string;result:unknown}>{
@@ -1030,7 +1036,7 @@ export class Runtime {
       const inheritsParent=!this.config.execution.roles.subagent||backendId===parent?.backendId
       const options=inheritsParent?parent?.agentOptions:undefined
       const tools=this.availableWorkerSpecs({githubConnector:false,network:owner.network!==false})
-        .filter(s=>s.name!=='chat_deliver_file'&&s.name!=='workspace_browser'&&(item.connectorReads?.length||!['superagent_tools','superagent_tool'].includes(s.name)))
+        .filter(s=>s.name!=='chat_deliver_file'&&s.name!=='workspace_browser'&&s.name!=='workspace_terminal'&&(item.connectorReads?.length||!['superagent_tools','superagent_tool'].includes(s.name)))
       let result
       try{result=await this.runModel({activity:{ticketId:item.ticketId,agentId:item.id,workerId:parent?.workerId,sourceId:ticket.mandate.actor.source,triggerId:ticket.origin.triggerId},role:'subagent',allowNativeTools:this.config.work.network&&owner.network!==false,backendId,options:options??{},cwd:owner.cwd,sandbox:owner.sandbox,model:threadId?undefined:this.config.models.subagent??(inheritsParent?parent?.model??this.config.models.worker:undefined),threadId,title:'Subagent: '+ticket.title,schema:reportSchema,instructions,input,signal,managed:true,privateState:this.config.stateDir,attachments:this.chat.uploads.taskPaths(ticket.id),archiveOnComplete:true,tools,onTool:(name,args)=>this.workerTools.call(owner,name,args,undefined,undefined,signal,true),onThread:id=>{threadId=id;this.store.put('work',item.id,{...this.store.get<WorkItem>('work',item.id)!,threadId:id})},onCapabilities:cap=>this.store.put('capabilities',item.id,{ticketId:item.ticketId,agentId:item.id,...cap}),onActive:control=>{this.controls.set(key,control);this.controlRevisions.set(key,revision)}})}
       finally{this.controls.delete(key);this.controlRevisions.delete(key)}
@@ -1540,6 +1546,7 @@ export class Runtime {
     if(browserRun&&scoped&&admittedMandate?.strength==='explicit'&&!permissionId&&!fileReviewId&&!teamResultId)this.revalidateChatWorkerHolds(scoped)
     const replyPreferences = browserOwner ? chatReplyPreferences(this.store,browserOwner) : undefined
     const tools=(followups?followupSpecs:[...(candidates?candidateSpecs:[]),...managementSpecs,routerReadSpec,...artifactTools,
+      ...(browserRun && browserOwner && this.terminals.enabled && permissionActor() ? [workspaceTerminalTool] : []),
       ...(chatBinding?[chatReactionSpec,decisionTool,chatSendImagesTool]:[]),...(this.config.execution.teamTargets?.length?teamSpecs:[]),
       ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]:[])])
       .map(fullAccess?withoutPendingNotice:withPendingNotice)
@@ -1702,7 +1709,7 @@ export class Runtime {
       let hostRouted=false
       let issueEvidence:EvidencePlan|undefined,issuingBrief=false
       let suppliedSource:((workerId:string)=>string|undefined)|undefined
-      const callRouterTool=async(name:string,args:unknown):Promise<ToolResult>=>{
+      const callRouterTool=async(name:string,args:unknown,operation?:string):Promise<ToolResult>=>{
           try{
             controller.signal.throwIfAborted();candidates?.check()
             if(scoped)this.scopes.assertCurrent(scoped)
@@ -1721,6 +1728,14 @@ export class Runtime {
             this.goals.toolAllowed(triggerId,name,args)
             if(scoped)this.scopes.assertCurrent(scoped)
             if(packet)this.memory.validate(packet.manifest)
+            if(name===workspaceTerminalTool.name && browserRun && browserOwner){
+              validateReplyContext()
+              if(permissionActor()?.conversationId!==browserRun.conversationId)throw Error('The original Chat authority ended')
+              const scope=this.chat.terminalScope(browserRun.conversationId,browserOwner)
+              const result=await this.terminals.agent(scope,terminalInput.parse(args),operation,'primary',controller.signal)
+              validateReplyContext()
+              return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
+            }
             if(artifactTools.some(spec=>spec.name===name))
               return this.chat.artifactTool(triggerId,name,args,validateReplyContext,controller.signal)
             if(name===chatSendImagesTool.name&&chatBinding){
@@ -1850,7 +1865,7 @@ export class Runtime {
         if(!actor||!risk)return callRouterTool(name,args)
         validateReplyContext()
         this.proactive.toolAllowed(triggerId,name,args);this.goals.toolAllowed(triggerId,name,args)
-        return this.permissions.run(actor,name,input,risk,()=>callRouterTool(name,args),expectedId,authored.notice)
+        return this.permissions.run(actor,name,input,risk,id=>callRouterTool(name,args,id),expectedId,authored.notice)
       }
       const fileReviewReceipt=fileReviewId?this.chat.fileReviewOutcome(triggerId,fileReviewId):undefined
       const action=permissionId&&this.permissions.get(permissionId)
@@ -2579,6 +2594,7 @@ export class Runtime {
       const localNode=projectGoal?.nodes?.find(n=>n.ticketId===ticket.id)
       const localOutputs=!!localNode?.derivedFrom&&!!localNode.outputs?.length&&this.artifacts.canCapture(projectGoal)
       const specs=this.taskWorkerSpecs({localOutputs,delegatedTask:!!delegatedTask,builtInChat,managedGoal:!!projectGoal?.managed,workspaceWrite:owner.sandbox==='workspace-write',
+        workspaceTerminal:this.terminals.enabled&&builtInChat&&!delegatedTask&&!projectGoal?.managed&&!!this.chat.explicitWorkspaceTask(ticket.id),
         workspaceBrowser:builtInChat&&!!this.chat.taskWorkspaceBrowser(ticket.id),githubConnector:!!chatActor&&(this.github.taskConnection()?.state==='ready'),
         network:owner.network!==false&&!delegatedTask}).filter(s=>!workspaceFileNames.has(s.name)||!fileTools||fileTools.includes(s.name))
       if(chatDelivery)specs.push(chatSendImagesTool)
@@ -3238,6 +3254,7 @@ export class Runtime {
     this.closing = true
     this.chatSteering.revalidatePending()
     this.direct.close()
+    this.terminals.close()
     if (this.timer) clearInterval(this.timer)
     this.approvals.close()
     this.subscriptions.close()

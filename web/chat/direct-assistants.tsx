@@ -1,34 +1,8 @@
 import { useState } from 'react';
-import { Check, ChevronDown, GitFork, Loader2, Square, TriangleAlert } from 'lucide-react';
+import { ChevronDown, GitFork, Square } from 'lucide-react';
 import type { Localize } from './composer-commands.tsx';
 
-export type DirectAssistantRecord = {
-  id: string;
-  task: string;
-  template?: string;
-  state: string;
-  report?: string;
-  error?: string;
-};
-
-function stateMeta(state: string, L: Localize) {
-  switch (state) {
-    case 'starting':
-      return { tone: 'running', label: L('Starting', '启动中') };
-    case 'running':
-      return { tone: 'running', label: L('Working', '执行中') };
-    case 'completed':
-      return { tone: 'done', label: L('Completed', '已完成') };
-    case 'cancelled':
-      return { tone: 'idle', label: L('Stopped', '已停止') };
-    case 'failed':
-      return { tone: 'error', label: L('Failed', '失败') };
-    case 'interrupted':
-      return { tone: 'warning', label: L('Interrupted', '已中断') };
-    default:
-      return { tone: 'idle', label: state };
-  }
-}
+import type { DirectAssistant } from '../../src/direct-harness.ts';
 
 function AssistantRow({
   assistant,
@@ -36,19 +10,18 @@ function AssistantRow({
   onStop,
   L,
 }: {
-  assistant: DirectAssistantRecord;
+  assistant: DirectAssistant;
   canStop: boolean;
   onStop: () => Promise<void>;
   L: Localize;
 }) {
   const [open, setOpen] = useState(assistant.state === 'running' || assistant.state === 'failed');
   const [stopping, setStopping] = useState(false);
-  const meta = stateMeta(assistant.state, L);
   const isRunning = assistant.state === 'running' || assistant.state === 'starting';
-  const hasDetails = !!(assistant.report || assistant.error || assistant.template);
+  const hasDetails = !!(assistant.task || assistant.report || assistant.error);
 
   return (
-    <article className="da-card transcript-card" data-state={meta.tone}>
+    <article className="da-card transcript-card">
       <div className="da-head">
         <button
           type="button"
@@ -57,25 +30,14 @@ function AssistantRow({
           disabled={!hasDetails}
           onClick={() => hasDetails && setOpen((v) => !v)}
         >
-          <span className="da-icon" data-state={meta.tone} aria-hidden="true">
-            {meta.tone === 'running' ? (
-              <Loader2 size={14} className="spin" />
-            ) : meta.tone === 'done' ? (
-              <Check size={14} strokeWidth={2.5} />
-            ) : meta.tone === 'error' || meta.tone === 'warning' ? (
-              <TriangleAlert size={14} />
-            ) : (
-              <GitFork size={14} />
-            )}
+          <span className="da-icon" aria-hidden="true">
+            <GitFork size={14} />
           </span>
           <span className="da-title-wrap">
             <span className="da-title-row">
               <strong>{assistant.template || L('Sub-agent', '临时助手')}</strong>
-              <span className="da-state-pill" data-state={meta.tone}>
-                {meta.label}
-              </span>
             </span>
-            <span className="da-task">{assistant.task}</span>
+            <span className="da-task" data-open={open || undefined}>{assistant.task}</span>
           </span>
           {hasDetails && <ChevronDown size={15} className="da-chevron" data-open={open || undefined} aria-hidden="true" />}
         </button>
@@ -100,7 +62,7 @@ function AssistantRow({
         )}
       </div>
 
-      {hasDetails && (
+      {(assistant.report || assistant.error) && (
         <div className="da-fold" data-open={open || undefined} inert={!open} aria-hidden={!open}>
           <div>
             <div className="da-body">
@@ -124,7 +86,7 @@ export function DirectAssistantsStrip({
   onStop,
   L,
 }: {
-  assistants: DirectAssistantRecord[];
+  assistants: DirectAssistant[];
   canStop: boolean;
   onStop: (jobId: string) => Promise<void>;
   L: Localize;

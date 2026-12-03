@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   FileCode2,
   FolderOpen,
   GitCompareArrows,
+  GitFork,
   Globe,
   Maximize2,
   Minimize2,
@@ -15,23 +16,23 @@ import {
 } from 'lucide-react';
 import { BrowserPanel, type BrowserOpenRequest, type BrowserPageControls, type BrowserPageStrip } from '../browser.tsx';
 import { browserUrl } from '../browser-url.ts';
-import type { BenchRequest } from '../chat-workbench.tsx';
+import { AgentCheckpoints, type CheckpointPanelProps } from './AgentCheckpoints.tsx';
 import type { Localize } from '../composer-commands.tsx';
 import { SidebarSeparator } from '../sidebar-separator.tsx';
 import { displayFilePath, FileManager, type WorkFile } from '../workbench-files.tsx';
 import { FilePath } from '../worker-file-diff.tsx';
 import type { DiffTarget, WorkerReports } from '../worker-report-groups.ts';
-import { InteractiveTerminalTool } from './InteractiveTerminalTool.tsx';
 import { WorkerFileDiffCard } from './WorkerFileDiffCard.tsx';
-import { useSpotlight } from './use-spotlight.ts';
 import '../chat-workbench.css';
 
+const WorkspaceTerminal = lazy(() => import('../workspace-terminal.tsx'));
 const ICONS = {
   home: Plus,
   files: FolderOpen,
   terminal: TerminalSquare,
   diff: GitCompareArrows,
   browser: Globe,
+  checkpoints: GitFork,
 };
 type Tab = keyof typeof ICONS;
 type WebEntry = 'browser' | `web:${string}`;
@@ -39,31 +40,38 @@ type Entry = Tab | WebEntry;
 const isWeb = (key: Entry): key is WebEntry => key === 'browser' || key.startsWith('web:');
 const paneFor = (key: Entry): Tab => (isWeb(key) ? 'browser' : key);
 const webKey = (session: string, page: string): Entry => `web:${session}/${page}`;
-const TOOLS: Exclude<Tab, 'home'>[] = ['files', 'terminal', 'diff', 'browser'];
+const TOOLS: Exclude<Tab, 'home'>[] = ['files', 'terminal', 'diff', 'browser', 'checkpoints'];
 
-/**
- * Ported Lumina WorkspaceWorkbenchCard replacing ChatWorkbench:
- * 4-tile launcher + real FileManager + InteractiveTerminalTool + WorkerFileDiffCard + BrowserPanel.
- */
+export type BenchRequest = {
+  serial: number;
+  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal';
+  target?: DiffTarget;
+  browser?: BrowserOpenRequest;
+};
+
 export function WorkspaceWorkbenchCard({
   request,
   conversation,
   reports,
+  checkpoints,
   overlay,
   expanded,
   setExpanded,
   close,
   createConversation,
+  quoteTerminal,
   L,
 }: {
   request: BenchRequest | null;
   conversation?: string;
   reports: WorkerReports;
+  checkpoints: CheckpointPanelProps;
   overlay: boolean;
   expanded: boolean;
   setExpanded: (value: boolean) => void;
   close: () => void;
-  createConversation: () => Promise<void>;
+  createConversation: (tool?: 'browser'|'terminal') => Promise<void>;
+  quoteTerminal: (value:string) => void;
   L: Localize;
 }) {
   const [tabs, setTabs] = useState<Entry[]>(['home']);
@@ -73,14 +81,15 @@ export function WorkspaceWorkbenchCard({
   const [browserRequest, setBrowserRequest] = useState<BrowserOpenRequest>();
   const [browser, setBrowser] = useState<BrowserPageStrip>();
   const browserControls = useRef<BrowserPageControls>(null);
-  const [sourceFiles, setSourceFiles] = useState<WorkFile[]>([]);
+  const [{ files: sourceFiles }, setIndex] = useState<{ files: WorkFile[]; truncated: boolean }>({
+    files: [], truncated: false,
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
   const panel = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const tabPrefix = useId();
-  const spotlight = useSpotlight();
 
   const open = !!request;
 
@@ -90,6 +99,7 @@ export function WorkspaceWorkbenchCard({
     terminal: L('Terminal', '终端'),
     diff: L('Changes', '文件改动'),
     browser: L('Browser', '内置浏览器'),
+    checkpoints: L('Checkpoints', '检查点'),
   };
 
   const files = useMemo(() => {
@@ -152,8 +162,15 @@ export function WorkspaceWorkbenchCard({
     activate('browser', active === 'home');
   }
 
+  function selectEntry(entry: Entry) {
+    const page = pages.get(entry);
+    if (page && !page.active) browserControls.current?.select(page.id);
+    activate(paneFor(entry));
+  }
+
   function launch(tab: Tab) {
     if (tab === 'browser') browse();
+    else if (tab === 'terminal' && !conversation) void createConversation('terminal');
     else activate(tab, active === 'home');
   }
 
@@ -173,21 +190,41 @@ export function WorkspaceWorkbenchCard({
     setTabs(next);
     if (active === tab) {
       const target = next[Math.max(0, Math.min(index, next.length - 1))]!;
-      activate(paneFor(target));
+      selectEntry(target);
     }
   }
 
   useLayoutEffect(() => {
     if (!request) return;
-    if (request.kind === 'diff') {
-      activate('diff', active === 'home');
+    if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal') {
+      activate(request.kind, active === 'home');
     } else if (request.kind === 'browser') {
       browse(undefined, request.browser);
     }
   }, [request?.serial]);
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    const selected = panel.current?.querySelector<HTMLElement>('.ah-bench-tabs [aria-selected="true"]');
+    selected?.focus({preventScroll: true});
+    const strip = selected?.closest('.ah-bench-tabs');
+    if (selected && strip) {
+      const bounds = strip.getBoundingClientRect(), item = selected.getBoundingClientRect();
+      if (item.right > bounds.right) strip.scrollLeft += item.right - bounds.right;
+      else if (item.left < bounds.left) strip.scrollLeft += item.left - bounds.left;
+    }
+  }, [selectedKey, open, request?.serial]);
+
   useEffect(() => {
-    if (!open || !conversation) {
+    if (conversation) {
+      const key='roppo.terminal-view.'+conversation;
+      if (open && active==='terminal') sessionStorage.setItem(key,'1');
+      else sessionStorage.removeItem(key);
+    }
+  },[conversation,open,active]);
+  const needsFiles = open && (active === 'home' || active === 'files');
+  useEffect(() => {
+    if (!needsFiles || !conversation) {
       setLoading(false);
       setError(false);
       return;
@@ -200,8 +237,8 @@ export function WorkspaceWorkbenchCard({
     })
       .then(async (res) => {
         if (!res.ok) throw Error();
-        const result = (await res.json()) as { files: WorkFile[] };
-        if (!ctrl.signal.aborted) setSourceFiles(result.files);
+        const result = (await res.json()) as { files: WorkFile[]; truncated: boolean };
+        if (!ctrl.signal.aborted) setIndex(result);
       })
       .catch(() => {
         if (!ctrl.signal.aborted) setError(true);
@@ -210,7 +247,7 @@ export function WorkspaceWorkbenchCard({
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [open, conversation, reload]);
+  }, [needsFiles, conversation, reload]);
 
   const results = files.filter((f) => f.path.toLowerCase().includes(query.trim().toLowerCase()));
   const exactFile = results.find((f) =>
@@ -221,6 +258,17 @@ export function WorkspaceWorkbenchCard({
     ...tabs.filter((tab): tab is Exclude<Tab, 'browser'> => !isWeb(tab)),
     ...(hasBrowser ? (['browser'] as const) : []),
   ];
+
+  const fileStatus = !conversation ? (
+    <p className="bench-hint">{L('Open a conversation to browse its workspace.', '打开会话后即可浏览工作区。')}</p>
+  ) : error ? (
+    <p className="bench-hint" role="alert">
+      {L('Could not read workspace.', '未能读取工作区。')}{' '}
+      <button type="button" onClick={() => setReload((n) => n + 1)}>{L('Retry', '重试')}</button>
+    </p>
+  ) : loading && !sourceFiles.length ? (
+    <p className="bench-hint" role="status">{L('Loading files…', '读取文件中…')}</p>
+  ) : null;
 
   return (
     <aside
@@ -239,44 +287,78 @@ export function WorkspaceWorkbenchCard({
           e.preventDefault();
           e.stopPropagation();
           close();
+        } else if (e.key === 'Tab' && overlay && open && !document.querySelector('dialog[open]')) {
+          const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href],summary,[tabindex="0"]'))
+            .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
+          const first = items[0], last = items.at(-1);
+          if ((e.shiftKey && first === document.activeElement) || (!e.shiftKey && last === document.activeElement)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first)?.focus();
+          }
         }
       }}
     >
       {open && !expanded && !overlay && (
         <SidebarSeparator pane="workbench" controls="chat-workbench" label={L('Resize workbench', '调整工作台宽度')} />
       )}
-      <div
-        className="lg-spotlight ah-workbench"
-        onPointerMove={spotlight.onPointerMove}
-        onPointerLeave={spotlight.onPointerLeave}
-      >
+      <div className="ah-workbench">
         <header className="ah-bench-header">
-          <div className="ah-bench-tabs" role="tablist" aria-label={L('Workbench tabs', '工作台标签页')}>
+          <div className="ah-bench-tabs" role="tablist" aria-label={L('Workbench tabs', '工作台标签页')}
+            onKeyDown={e => {
+              if ((e.target as HTMLElement).role !== 'tab' || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+              e.preventDefault();
+              const enabled = tabs.filter(tab => !pages.has(tab) || pages.get(tab)?.active || browser?.editable);
+              const i = enabled.indexOf(selectedKey);
+              const next = e.key === 'Home' ? 0 : e.key === 'End' ? enabled.length - 1 :
+                (i + (e.key === 'ArrowRight' ? 1 : -1) + enabled.length) % enabled.length;
+              const nextTab = enabled[next];
+              if (nextTab) selectEntry(nextTab);
+            }}>
             {tabs.map((tab) => {
               const page = pages.get(tab);
               const pane = paneFor(tab);
               const Icon = ICONS[pane];
               const selected = selectedKey === tab;
               const label = page ? page.title || page.url : names[pane];
+              const canClose = tab !== 'home' && (!page || (!!browser && !browser.busy &&
+                (browser.editable || browser.nativeWindow || browser.pages.length === 1)));
+              const closeLabel = L('Close tab ', '关闭标签页 ') + label;
+              function dismissTab() {
+                if (!selected) document.getElementById(tabPrefix + selectedKey)?.focus({preventScroll:true});
+                if (page) browserControls.current?.close(page.id);
+                else closeTab(pane);
+              }
               return (
-                <div key={tab} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <div key={tab} className="ah-bench-tab-item" data-closable={canClose || undefined}>
                   <button
                     type="button"
                     role="tab"
                     id={tabPrefix + tab}
                     aria-selected={selected}
+                    aria-controls={tabPrefix + 'pane-' + pane}
+                    tabIndex={selected ? 0 : -1}
+                    disabled={!!page && !page.active && !browser?.editable}
                     className="ah-bench-tab"
-                    onClick={() => activate(pane)}
+                    title={label}
+                    onKeyDown={event => {
+                      if (event.key === 'Delete' && canClose) {
+                        event.preventDefault();
+                        dismissTab();
+                      }
+                    }}
+                    onClick={() => selectEntry(tab)}
                   >
                     <Icon size={13} />
                     <span>{label}</span>
                   </button>
-                  {selected && tab !== 'home' && (
+                  {canClose && (
                     <button
                       type="button"
-                      className="bench-close-tab"
-                      aria-label={L('Close tab', '关闭标签页')}
-                      onClick={() => (page ? browserControls.current?.close(page.id) : closeTab(pane))}
+                      className="ah-bench-tab-close"
+                      tabIndex={selected ? 0 : -1}
+                      title={closeLabel}
+                      aria-label={closeLabel}
+                      onClick={dismissTab}
                     >
                       <X size={12} />
                     </button>
@@ -328,7 +410,9 @@ export function WorkspaceWorkbenchCard({
 
         <div className="ah-bench-body">
           {panes.map((tab) => (
-            <div key={tab} className="bench-pane" role="tabpanel" hidden={tab !== active}>
+            <div key={tab} id={tabPrefix + 'pane-' + tab} className="bench-pane" role="tabpanel"
+              aria-labelledby={tabPrefix + (tab === 'browser' && browser && currentPage ? webKey(browser.id, currentPage.id) : tab)}
+              hidden={tab !== active}>
               {tab === 'home' && (
                 <div className="ah-bench-start">
                   <div className="ah-bench-start-inner">
@@ -412,40 +496,25 @@ export function WorkspaceWorkbenchCard({
                 </div>
               )}
 
-              {tab === 'files' &&
-                (error ? (
-                  <p className="bench-hint" role="alert">
-                    {L('Could not read workspace.', '未能读取工作区。')}{' '}
-                    <button type="button" onClick={() => setReload((n) => n + 1)}>
-                      {L('Retry', '重试')}
-                    </button>
-                  </p>
-                ) : loading && !files.length ? (
-                  <p className="bench-hint" role="status">
-                    {L('Loading files…', '读取文件中…')}
-                  </p>
-                ) : (
-                  <FileManager
-                    reloadToken={reload}
-                    files={files}
-                    conversation={conversation ?? ''}
-                    path={selection?.path}
-                    patch={selection?.patch}
-                    select={(path) => setSelection(path ? { path } : undefined)}
-                    reload={() => setReload((n) => n + 1)}
-                    L={L}
-                  />
-                ))}
-
-              {tab === 'terminal' && (
-                <InteractiveTerminalTool
-                  conversation={conversation}
-                  active={open && active === 'terminal'}
+              {tab === 'files' && (fileStatus ?? (
+                <FileManager
+                  reloadToken={reload}
                   files={files}
-                  filesAvailable={!error && !loading}
+                  conversation={conversation ?? ''}
+                  path={selection?.path}
+                  patch={selection?.patch}
+                  select={(path) => setSelection(path ? { path } : undefined)}
+                  reload={() => setReload((n) => n + 1)}
                   L={L}
                 />
-              )}
+              ))}
+
+              {tab === 'terminal' && open && active === tab && (conversation
+                ? <Suspense fallback={<div className="bench-reader-idle" role="status">{L('Opening terminal…','正在打开终端…')}</div>}>
+                    <WorkspaceTerminal conversation={conversation} quote={quoteTerminal} L={L}/>
+                  </Suspense>
+                : <div className="bench-reader-idle"><TerminalSquare size={25}/><button className="bench-launch-terminal"
+                    onClick={()=>void createConversation('terminal')}>{L('Open workspace terminal','打开工作区终端')}</button></div>)}
 
               {tab === 'diff' && (
                 <div className="bench-diffs" style={{ padding: 12 }}>
@@ -458,6 +527,12 @@ export function WorkspaceWorkbenchCard({
                     </div>
                   )}
                 </div>
+              )}
+
+              {tab === 'checkpoints' && (conversation
+                ? <AgentCheckpoints key={conversation} {...checkpoints} L={L} active={open && active === tab} />
+                : <div className="bench-reader-idle"><GitFork size={25} aria-hidden="true" />
+                    <span>{L('Start a conversation to see its checkpoints.', '开始对话后即可查看检查点。')}</span></div>
               )}
 
               {tab === 'browser' && open && (

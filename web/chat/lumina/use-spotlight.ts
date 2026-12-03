@@ -2,8 +2,8 @@ import { useCallback, type PointerEvent } from 'react';
 
 /**
  * Tracks pointer coordinates relative to an element and writes CSS custom
- * properties (--mx, --my, --spot-opacity) for crisp specular rim highlights
- * without triggering React re-renders.
+ * properties (--mx, --my, --spot-opacity) for Apple Liquid Glass specular
+ * rim highlights without causing React re-renders.
  */
 export function useSpotlight() {
   const onPointerMove = useCallback((e: PointerEvent<HTMLElement>) => {

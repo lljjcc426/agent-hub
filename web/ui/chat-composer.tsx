@@ -37,13 +37,22 @@ function SendMessage({ canSend, sending, shortcut, L, onClick }: {
   </button>
 }
 
+export type ComposerMenuAction = {
+  id: string
+  label: string
+  onChoose: () => void
+  checked?: boolean
+  disabled?: boolean
+}
+
 export type ComposerActionsProps = {
   L: Localize; visible: boolean; sending: boolean; mode?: Mode; usage: CurrentContext
   router: string; model?: string; modelBackend?: string; directModelPicker?: (close: () => void) => ReactNode
-  toolbarExtra?: ReactNode; uploadDisabled: boolean
+  extraActions?: ComposerMenuAction[]; uploadDisabled: boolean
   onContext?: () => void; saveMode: (next: Mode) => Promise<void>; onModelSaved: () => Promise<void>
   onUsageOpen?: () => void
   onCommitTrail?: (opener: HTMLElement | null) => void
+  onCheckpoints?: () => void
   onOpenDiff?: () => void
   onEnter: (text: string) => void
   sendShortcut?: SendShortcut
@@ -59,8 +68,8 @@ export type ComposerActionsProps = {
 }
 export type TextInputProps = Omit<ComponentPropsWithRef<'textarea'>, 'style'>
 
-export function ChatComposer({ L, visible, sending, mode, usage, router, model, modelBackend, directModelPicker, toolbarExtra, uploadDisabled,
-  onContext, onUsageOpen, saveMode, onModelSaved, onCommitTrail, onOpenDiff, onEnter, loadSkills, skill, onSkillChange,
+export function ChatComposer({ L, visible, sending, mode, usage, router, model, modelBackend, directModelPicker, extraActions, uploadDisabled,
+  onContext, onUsageOpen, saveMode, onModelSaved, onCommitTrail, onCheckpoints, onOpenDiff, onEnter, loadSkills, skill, onSkillChange,
   loadReferences, onReference, planDraft, onPlanDraft, planning, onDraftCleared,
   sendShortcut = 'enter', Input = 'textarea', value, setText, onSend, canSend, onAttach, modelStore }: ComposerActionsProps & {
   Input?: ComponentType<TextInputProps> | 'textarea'; value?: string; canSend: boolean
@@ -85,7 +94,7 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
   const slash = slashList && !closing
   const nested = page !== 'commands' && (source === 'slash' || source === 'plus')
   const query = menu?.query ?? ''
-  const extraCommands = {ref:!!loadReferences,plan:!!onPlanDraft&&!planning}
+  const extraCommands = {checkpoints:!!onCheckpoints,ref:!!loadReferences,plan:!!onPlanDraft&&!planning}
   const items = matchingCommands(query, L, !!onCommitTrail, showContext, slashList ? extraCommands : undefined)
   const skillItems = slashList && loadSkills ? catalog.items.filter(item =>
     item.name.toLowerCase().includes(query) || item.description?.toLowerCase().includes(query)
@@ -149,6 +158,9 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
     } else if (command === 'commits') {
       close(false)
       onCommitTrail?.(opener.current)
+    } else if (command === 'checkpoints') {
+      close(false)
+      onCheckpoints?.()
     } else if (command === 'diff') {
       setWorkerDiffPreference(true)
       close(false)
@@ -320,7 +332,7 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
       </div>}
       <Input ref={input} className="composer-input" rows={1} maxLength={100000}
         {...(value === undefined ? {} : {value, onChange: event => setText(event.currentTarget.value)})}
-        placeholder={L('Message ' + router + '…', '向 ' + router + ' 发送消息…')}
+        placeholder={L('Write a message…', '输入消息…')}
         aria-label={L('Message ' + router, '向 ' + router + ' 发送消息')}
         role={slash ? 'combobox' : undefined} aria-autocomplete={slash ? 'list' : undefined}
         aria-expanded={slash || undefined} aria-controls={slash ? listId : undefined}
@@ -381,7 +393,6 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
         aria-controls={source === 'permissions' ? paletteId : undefined} onClick={e => shortcut('permissions', e.currentTarget)}>
         <PolicyIcon size={15}/><span>{policyLabel}</span>
       </button>
-      {toolbarExtra}
       <div className="send-actions">
         {showContext && <button type="button" data-menu-trigger className="icon-button composer-context" aria-label={contextTitle}
           title={[contextTitle, readout.tokens].filter(Boolean).join(' · ')}
@@ -406,7 +417,7 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
             <strong>{page === 'permissions' ? L('How should Roppo ask for approval?', 'Roppo 应如何请求批准？') : title}</strong>
           </div>}
           {page === 'commands' && <CommandList items={items} skills={skillItems} empty={empty} slash={slashList} listId={listId} active={active}
-            uploadDisabled={uploadDisabled} mode={mode} L={L} onHighlight={highlightAt} onChoose={choose} onSkill={selectSkill}/>}
+            uploadDisabled={uploadDisabled} mode={mode} extras={!slashList ? extraActions : undefined} onExtra={action => {close(); action.onChoose()}} L={L} onHighlight={highlightAt} onChoose={choose} onSkill={selectSkill}/>}
           {page === 'permissions' && <ApprovalOptions mode={mode} L={L} onSave={saveMode} onClose={finish}/>}
           {page === 'model' && (directModelPicker ? directModelPicker(finish) : <RouterModelOptions store={modelStore} L={L} model={model} backend={modelBackend} onSaved={onModelSaved}
             onSaving={active => setModelWrites(count => count + (active ? 1 : -1))} onClose={finish} onBack={nested ? back : undefined}/>)}

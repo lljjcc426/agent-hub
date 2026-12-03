@@ -40,7 +40,7 @@ export function DirectModelPicker({
       .then((list) => {
         if (controller.signal.aborted) return;
         setConnections(list);
-        if (!selected && list[0]) {
+        if (list[0] && !list.some(connection => connection.backend === selected)) {
           setSelected(list[0].backend);
           setName(list[0].model ?? '');
         }
@@ -89,6 +89,7 @@ export function DirectModelPicker({
       <div className="direct-model-field">
         <span>{L('Model', '模型')}</span>
         <InputControl
+          aria-label={L('Model', '模型')}
           value={name}
           disabled={busy}
           placeholder={activeConn?.model || L('Connection default', '使用连接默认模型')}

@@ -1,0 +1,30 @@
+.work-terminal {
+  --term-bg:#fff; --term-fg:#263040; --term-cursor:#3565ae; --term-selection:#b8d1f0;
+  --term-black:#252a35; --term-muted:#657183; --term-red:#ae343e; --term-green:#277148;
+  --term-yellow:#85620f; --term-blue:#285cb0; --term-magenta:#844880; --term-cyan:#22717a; --term-white:#87909d;
+  position:relative; display:flex; flex:1; min-height:0; min-width:0; flex-direction:column; background:var(--term-bg); color:var(--c-text)
+}
+[data-theme=dark] .work-terminal, .dark .work-terminal {
+  --term-bg:#1a1d23; --term-fg:#d9dfe8; --term-cursor:#9bc4ff; --term-selection:#405976;
+  --term-black:#929dad; --term-muted:#9aa5b4; --term-red:#f18d97; --term-green:#87c79d;
+  --term-yellow:#e0c17e; --term-blue:#8eb7f5; --term-magenta:#cfa6dc; --term-cyan:#83c8cf; --term-white:#e1e7ef
+}
+.term-bar{height:42px;display:flex;align-items:center;gap:7px;padding:0 112px 0 13px;border-bottom:1px solid var(--c-line);flex:none;min-width:0}
+.term-folder,.term-select,.term-tools,.term-find,.term-notice{display:flex;align-items:center;gap:6px}
+.term-folder{font-size:12px;color:var(--c-muted);min-width:0}.term-folder svg{flex:none}.term-folder span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.term-select{position:relative;min-width:70px;max-width:48%;flex:none}.term-select select{height:30px;width:100%;padding:0 18px 0 5px;appearance:none;background:transparent;border:none;color:var(--c-text);font:inherit;font-size:12px;cursor:pointer}.term-select select option{background:var(--c-bg);color:var(--c-text)}.term-select svg{position:absolute;right:3px;pointer-events:none;color:var(--c-muted)}
+.work-terminal .term-icon,.term-menu summary{display:inline-grid;place-items:center;width:27px;height:28px;flex:none;padding:0;border:0;border-radius:6px;color:var(--c-muted);background:transparent;cursor:pointer}
+.term-icon:disabled{opacity:.45}.term-menu summary{list-style:none}.term-menu summary::-webkit-details-marker{display:none}.term-menu summary:hover{background:var(--c-soft)}
+.term-tools{position:absolute;top:7px;right:9px;gap:1px}.term-shell{margin:0 5px;color:var(--c-muted);font:11px Menlo,monospace}.term-menu{position:relative}
+.term-menu-content{position:absolute;right:0;top:31px;z-index:5;min-width:160px;padding:4px;background:var(--c-bg);border:1px solid var(--c-line);border-radius:8px;box-shadow:0 5px 18px #20283815}
+.term-menu-content button{width:100%;display:flex;align-items:center;gap:8px;text-align:start;background:transparent;color:var(--c-text);border:0;border-radius:4px;padding:7px;font:inherit;font-size:12px}
+.term-menu-content button:disabled{opacity:.4}.term-menu-content kbd{margin-inline-start:auto;font-size:11px;color:var(--c-muted)}
+.term-screen{flex:1;min-height:0;min-width:0;padding:12px 6px 7px 13px;overflow:hidden}.term-screen .xterm{height:100%}.term-screen .xterm-helper-textarea:focus-visible{outline:0}
+.term-find{padding:5px 10px;border-bottom:1px solid var(--c-line);font-size:12px;color:var(--c-muted)}.term-find input{flex:1;min-width:0;background:transparent;border:0;color:var(--c-text);font:inherit}
+.term-notice{padding:5px 13px;font-size:12px;color:var(--c-muted);background:var(--c-side)}.term-notice button{background:transparent;border:0;color:var(--c-accent,var(--c-text));font:inherit}
+.term-history{flex:1;min-height:0;overflow:auto;padding:14px;color:var(--c-text);font-size:12px}
+.term-history header,.term-history nav{display:flex;align-items:center;gap:8px}.term-history header{justify-content:space-between}
+.term-history select{display:block;max-width:100%;margin:10px 0;padding:6px 8px;border:1px solid var(--c-line);border-radius:6px;background:var(--c-bg);color:inherit;font:inherit}
+.term-history p,.term-history small{color:var(--c-muted)}.term-history pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 Menlo,monospace}.term-history-command{font-weight:600}
+.term-history nav button,.term-history p button{padding:4px 7px;background:transparent;color:inherit;border:1px solid var(--c-line);border-radius:5px;font:inherit}
+@container bench (max-width:410px){.term-folder{display:none}.term-shell{margin:0 3px}}

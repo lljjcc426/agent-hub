@@ -362,6 +362,7 @@ export function AgentHandoff({
 }
 
 export interface CallEntry {
+  icon?: ReactNode
   id: string
   name: string
   summary: string
@@ -399,7 +400,7 @@ export function ToolCallCard({
           arrival={c.arrival}
           title={
             <span className="rp-call-heading">
-              {c.status === 'done' ? (
+              {c.icon ?? (c.status === 'done' ? (
                 <Check size={15} />
               ) : c.status === 'error' ? (
                 <CircleAlert size={15} />
@@ -407,10 +408,10 @@ export function ToolCallCard({
                 <Pause size={15} />
               ) : (
                 <i className="rp-live-dot" data-working="true" />
-              )}
+              ))}
               <span>
                 <b>{c.name}</b>
-                <small>{c.summary}</small>
+                {c.summary && <small>{c.summary}</small>}
               </span>
               <time>{[c.timestamp, c.elapsed].filter(Boolean).join(' · ')}</time>
             </span>

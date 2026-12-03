@@ -23,15 +23,43 @@ import {blockedByRouterRecovery} from '../src/router-operation-recovery.ts'
 const roots:string[]=[],hosts:Runtime[]=[],servers:Server[]=[]
 afterEach(async()=>{for(const s of servers.splice(0)){s.closeAllConnections();await new Promise<void>(r=>s.close(()=>r()))}for(const h of hosts.splice(0))await h.close();for(const p of roots.splice(0))rmSync(p,{recursive:true,force:true})})
 const report={state:'ready',summary:'Worker checked the evidence',reply:'Worker result',question:null,askedBy:null,handbacks:[]}
-function fixture(run?:(r:ModelRequest)=>Promise<unknown>,writable=false){
+function fixture(run?:(r:ModelRequest)=>Promise<unknown>,writable=false,separateWorkspace=false){
   const root=mkdtempSync(join(tmpdir(),'roppo-chat-'));roots.push(root)
-  const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:writable?(process.platform==='darwin'?'seatbelt':'bubblewrap'):'disabled'},execution:{router:{mode:'host',model:'router-one',effort:'medium'},management:{enabled:true},workers:[{id:'research',label:'Research',backend:'codex'},{id:'review',label:'Review',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator'],...(writable?{sandbox:'workspace-write'}:{})}]})
+  const cwd=separateWorkspace?join(root,'project'):root
+  if(separateWorkspace)mkdirSync(cwd)
+  const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:writable?(process.platform==='darwin'?'seatbelt':'bubblewrap'):'disabled'},execution:{router:{mode:'host',model:'router-one',effort:'medium'},management:{enabled:true},workers:[{id:'research',label:'Research',backend:'codex'},{id:'review',label:'Review',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],...(writable?{sandbox:'workspace-write'}:{})}]})
   const calls:ModelRequest[]=[]
   const model={async run(r:ModelRequest){calls.push(r);const threadId=r.threadId??randomUUID(),turnId=randomUUID();r.onThread?.(threadId);r.onTurn?.(turnId);return {threadId,turnId,text:JSON.stringify(run?await run(r):{reply:'Router reply: '+JSON.parse(r.input).trigger.text})}}}
   const h=new Runtime(config,{model});hosts.push(h)
   return {h,config,model,calls,root}
 }
 const send=(h:Runtime,id:string,text='Hello Router',clientMessageId=randomUUID())=>h.chat.send(id,'owner',{text,clientMessageId})
+it.skipIf(process.platform!=='darwin')('lets the PA read the user terminal and start a separate terminal for the same chat',async()=>{
+  let verified=false
+  const {h}=fixture(async r=>{
+    const call=async(args:unknown)=>{
+      const result=await r.onTool!('workspace_terminal',args,randomUUID())
+      if(!result.success)throw Error(result.contentItems[0]?.text)
+      return JSON.parse(result.contentItems[0]!.text!)
+    }
+    expect((await call({action:'read'})).text).toContain('PA=323')
+    const session=await call({action:'open',label:'review'})
+    await call({action:'run',sessionId:session.id,command:'echo PA_RESULT=$((7*11))'})
+    await expect.poll(async()=>(await call({action:'read',sessionId:session.id})).text).toContain('PA_RESULT=77')
+    verified=true
+    return {reply:'Verified.'}
+  },true,true)
+  const chat=h.chat.create('owner')
+  h.chat.setApprovalMode('owner','full')
+  const scope=await h.chat.prepareTerminal(chat.id,'owner')
+  const user=h.terminals.open(scope,'user',randomUUID())
+  h.terminals.write(scope,user.id,'echo PA=$((17*19))\r',randomUUID())
+  await expect.poll(()=>h.terminals.agent(scope,{action:'read'})).toMatchObject({text:expect.stringContaining('PA=323')})
+  send(h,chat.id,'Read my terminal and start a separate shell for your check.')
+  await settle(h,()=>verified)
+  expect(h.terminals.list(scope).selectedId).toBe(user.id)
+})
+
 it('requires two planning answers and the latest proposal confirmation before admitting work',async()=>{
   const {h,calls}=fixture(async request=>{
     const input=JSON.parse(request.input)
@@ -2510,4 +2538,80 @@ it.each([true,false])('answers an explicit question once with a text-only recove
  expect(calls).toBe(2);expect(answer).toHaveLength(1)
  expect(answer[0]!.text).toBe(replies?'在，我收到了。':'我在，已收到你这条消息。')
  expect(f.h.store.tickets.list()).toHaveLength(0)
+})
+
+it('continues a personal assistant checkpoint in its own discussion and retains the personal hub',async()=>{
+  const {h,calls,root}=fixture()
+  const project=join(root,'workspace')
+  mkdirSync(project)
+  h.config.sources[0]!.cwd=project
+  const owner='owner', original=h.chat.space(owner,true,'team').conversation!
+  const first=send(h,original.id,'before this checkpoint').runId
+  await settle(h,()=>h.chat.view(original.id,owner).messages.some(m=>m.runId===first&&m.role==='assistant'&&m.status==='complete'))
+  const point=h.chat.checkpoints(original.id,owner).records.at(-1)!
+  const later=send(h,original.id,'later message belongs only to the original').runId
+  await settle(h,()=>h.chat.view(original.id,owner).messages.some(m=>m.runId===later&&m.role==='assistant'&&m.status==='complete'))
+  const child=h.chat.forkCheckpoint(original.id,owner,point.id,randomUUID())
+  expect(child.executionMode).toBe('team')
+  expect(h.chat.space(owner,true,'team').conversation?.id).toBe(original.id)
+  expect(h.chat.workbenchRoot(child.id,owner)).toBe(h.chat.workbenchRoot(original.id,owner))
+  const run=send(h,child.id,'a fresh instruction').runId
+  await settle(h,()=>h.chat.view(child.id,owner).messages.some(m=>m.runId===run&&m.role==='assistant'&&m.status==='complete'))
+  const request=calls.find(r=>JSON.parse(r.input).trigger?.id===run)!
+  const payload=JSON.parse(request.input)
+  expect(request.threadId).toBeUndefined()
+  expect(payload.chat.checkpointContext.records.map((p:{text:string})=>p.text)).toEqual(['before this checkpoint','Router reply: before this checkpoint'])
+  expect(request.input).not.toContain('later message belongs only to the original')
+  h.chat.update(original.id,owner,{archived:true})
+  expect(h.chat.space(owner).conversation).toBeNull()
+  expect(h.chat.space(owner,true,'team').conversation?.id).not.toBe(child.id)
+})
+
+it('pages checkpoints with tied timestamps, filters internal events and preserves the selected historical prefix',()=>{
+  const {h}=fixture(),owner='owner',source=h.chat.create(owner)
+  const at=1710000000000
+  const put=(id:string,sequence:number,extra:Record<string,unknown>={})=>h.store.put('chat-message',id,{
+    id,sequence,conversationId:source.id,runId:'pagination',role:'user',status:'complete',text:id,createdAt:at,...extra,
+  })
+  const ids=Array.from({length:136},(_,i)=>'point-'+i)
+  h.store.atomic(()=>{
+    ids.forEach((id,i)=>put(id,i))
+    put('still-drafting',137,{role:'assistant',status:'streaming'})
+    put('commentary',138,{role:'assistant',commentary:true})
+    put('worker:failure:hidden',139,{role:'assistant'})
+    put('stream-ended-later',140,{role:'assistant',createdAt:at-1000,checkpointAt:at+1000})
+  })
+  const first=h.chat.checkpoints(source.id,owner)
+  expect(first.records).toHaveLength(60)
+  expect(first.records.at(-1)?.text).toBe('stream-ended-later')
+  const second=h.chat.checkpoints(source.id,owner,first.before)
+  const third=h.chat.checkpoints(source.id,owner,second.before)
+  expect(third.before).toBeUndefined()
+  expect([...third.records,...second.records,...first.records].map(p=>p.text)).toEqual([...ids,'stream-ended-later'])
+  const child=h.chat.forkCheckpoint(source.id,owner,'m:point-109',randomUUID())
+  const secondChild=h.chat.forkCheckpoint(source.id,owner,'m:point-109',randomUUID())
+  expect(secondChild.title).toBe(child.title+' (2)')
+  expect(h.chat.checkpoints(source.id,owner).branches.map(b=>b.id)).toEqual([child.id,secondChild.id])
+  const origin=h.chat.checkpointOrigin(child.id,owner)!
+  expect(origin.truncated).toBe(true)
+  expect(origin.records.map(p=>p.text)).toEqual(ids.slice(10,110))
+  // Later source activity can never extend the frozen prefix, even with an old timestamp.
+  put('new-source-message',141,{createdAt:at-2000})
+  expect(h.chat.checkpointOrigin(child.id,owner)).toEqual(origin)
+  put('point-98',98,{text:'changed since the fork'})
+  expect(()=>h.chat.checkpointOrigin(child.id,owner)).toThrow('selected checkpoint')
+})
+
+it('keeps the eventual content of an older streamed reply out of an intervening checkpoint',()=>{
+  const {h}=fixture(),owner='owner',source=h.chat.create(owner)
+  const runId='legacy',conversationId=source.id
+  h.store.put('chat-message','request',{conversationId,runId,id:'request',role:'user',sequence:1,createdAt:100,text:'Read the file'})
+  h.store.put('chat-message','reply:legacy',{conversationId,runId,id:'reply:legacy',role:'assistant',sequence:2,
+    createdAt:111,status:'complete',text:'Eventual reply with future context'})
+  h.store.put('chat-call','model',{conversationId,runId,id:'model',kind:'direct',name:'direct',
+    startedAt:110,endedAt:210,state:'completed'})
+  h.store.put('chat-call','read',{conversationId,runId,id:'read',kind:'tool',name:'direct_read',
+    startedAt:120,endedAt:130,state:'completed',trace:{kind:'read',label:'note.txt'}})
+  const child=h.chat.forkCheckpoint(source.id,owner,'t:read',randomUUID())
+  expect(h.chat.checkpointOrigin(child.id,owner)?.records.map(point=>point.text)).toEqual(['Read the file','note.txt'])
 })

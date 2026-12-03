@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {hostPrivateFiles} from './private-files.ts'
 export type SandboxDriver='codex'|'seatbelt'|'bubblewrap'|'disabled'
-export interface CommandSpec {sandboxDriver?:SandboxDriver;codex:string;cwd:string;sandbox:'read-only'|'workspace-write';privateState?:string;privatePaths?:string[];network:boolean;gitDirectory?:string;attachments?:string[];writablePaths?:string[];command:string;scratch:string}
+export interface CommandSpec {sandboxDriver?:SandboxDriver;codex:string;cwd:string;sandbox:'read-only'|'workspace-write';privateState?:string;privatePaths?:string[];network:boolean;gitDirectory?:string;attachments?:string[];writablePaths?:string[];command:string;scratch:string;interactive?:boolean}
 const canon=(p:string)=>existsSync(p)?realpathSync(p):resolve(p)
 const q=(p:string)=>JSON.stringify(canon(p))
 const nested=(parent:string,p:string)=>{const r=relative(canon(parent),canon(p));return !!r&&r!=='..'&&!r.startsWith('..'+sep)&&!r.startsWith(sep)}
@@ -35,6 +35,8 @@ export function sandboxCommand(s:CommandSpec,platform=process.platform):{command
   if(platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
   const reads=['/System','/usr','/bin','/sbin','/opt/homebrew','/private/etc','/dev/null','/dev/random','/dev/urandom',...developerReads,s.cwd,s.scratch,...(s.gitDirectory?[s.gitDirectory]:[]),...(s.attachments??[]),...(s.writablePaths??[])].filter(existsSync)
   const rules=['(version 1)','(deny default)','(import "system.sb")','(allow process-exec process-fork)','(allow signal (target self) (target children))','(allow sysctl-read)','(allow file-read-metadata)','(allow file-read* '+reads.map(p=>'(subpath '+q(p)+')').join(' ')+')','(allow file-write* (literal "/dev/null") (subpath '+q(s.scratch)+')'+(s.sandbox==='workspace-write'?' (subpath '+q(s.cwd)+')':'')+(s.writablePaths??[]).map(p=>' (subpath '+q(p)+')').join('')+')']
+  // Grant terminal ioctls only on this forkpty slave and its controlling-tty alias.
+  if(s.interactive)rules.push('(allow file-read-data (literal "/dev"))','(allow file-read* file-write* file-ioctl (literal (param "ROPPO_TTY")) (literal "/dev/tty"))')
   // Keep the granted directory itself in place across managed commands. Its contents remain writable.
   rules.push('(deny file-write-unlink (literal '+q(s.cwd)+'))')
   if(s.network){
@@ -50,10 +52,16 @@ export function sandboxCommand(s:CommandSpec,platform=process.platform):{command
    rules.push('(deny file-read* file-write* '+(exceptions.length?'(require-all '+hidden+' '+exceptions.join(' ')+')':hidden)+')')
   }
   for(const p of s.privatePaths??[])rules.push('(deny file-read* file-write* (literal '+q(p)+'))')
-  return {command:'/usr/bin/sandbox-exec',args:['-p',rules.join('\n'),...shell],profile:rules.join('\n'),developerBin}
+  const profile=rules.join('\n'),args=['-p',profile,...shell]
+  if(s.interactive){
+   // Only the PTY child can discover its assigned device. Workspace input never enters this launcher.
+   return {command:'/bin/sh',args:['-c','tty=$(/usr/bin/tty) || exit 1; exec /usr/bin/sandbox-exec -D "ROPPO_TTY=$tty" "$@"','roppo-pty',...args],profile,developerBin}
+  }
+  return {command:'/usr/bin/sandbox-exec',args,profile,developerBin}
  }
  if(platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
- const args=['--die-with-parent','--new-session','--unshare-all',...(s.network?['--share-net']:[]),'--proc','/proc','--dev','/dev','--tmpfs','/tmp']
+ // A forkpty already provides a private controlling terminal and session for interactive shells.
+ const args=['--die-with-parent',...(s.interactive?[]:['--new-session']),'--unshare-all',...(s.network?['--share-net']:[]),'--proc','/proc','--dev','/dev','--tmpfs','/tmp']
  // Construct a minimal mount namespace rather than exposing the user's home.
  const mounts=new Set<string>()
  for(const p of ['/usr','/bin','/sbin','/lib','/lib64','/etc','/opt',s.cwd,s.scratch,...(s.gitDirectory?[s.gitDirectory]:[]),...(s.attachments??[]),...(s.writablePaths??[])])if(existsSync(p))for(const target of new Set([resolve(p),canon(p)]))if(!mounts.has(target)){mounts.add(target);args.push(p===s.cwd&&s.sandbox==='workspace-write'||p===s.scratch||s.writablePaths?.includes(p)?'--bind':'--ro-bind',canon(p),target)}

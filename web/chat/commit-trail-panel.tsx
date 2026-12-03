@@ -71,7 +71,7 @@ export default function CommitTrailPanel({load, active, L, locale}: {
   const commits = visible ? data.commits?.map(commit=>viewCommit(commit,L,dates)) ?? [] : []
   return <div className="commit-tray-content" aria-busy={pending}>
     <div className="commit-tray-controls">
-      <h3>{L('Commit trail','提交轨迹')}</h3>
+      {data?.repository && data.repositories.length===1 && <span className="commit-tray-repository">{data.repositories[0]?.label}</span>}
       {!!data?.repository && data.repositories.length>1 && <SelectField label={L('Choose repository','选择仓库')}
         value={pending ? target.repository??data.repository : data.repository} onChange={event=>select({repository:event.target.value})}>
         {data.repositories.map(repo=><option key={repo.id} value={repo.id}>{repo.label}</option>)}
@@ -83,7 +83,6 @@ export default function CommitTrailPanel({load, active, L, locale}: {
       <Button onClick={()=>{setTarget({});retry()}}>{L('Retry','重试')}</Button>
     </div> : pending && !visible ? <p className="pending-empty" role="status">{L('Loading commits…','正在读取提交记录…')}</p>
       : data?.repository && visible ? <>
-        {data.repositories.length===1 && <p className="commit-tray-repository">{data.repositories[0]?.label}</p>}
         <CommitTrail key={data.repository+':'+data.branch} branch={data.branch || L('No branch','暂无分支')}
           branches={data.branches??[]} commits={commits} hasMore={data.hasMore} L={L}
           onBranchChange={branch=>select({repository:data.repository,branch})}/>

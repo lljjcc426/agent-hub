@@ -24,6 +24,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
+import { permissionCard } from '../src/chat-permissions.ts'
 import { planChatHistory } from '../src/history-cleanup.ts'
 import { fileDigest, listPage, listInput, searchFiles, searchInput } from '../src/direct-files.ts'
 import { parseArgs } from '../src/terminal/main.ts'
@@ -121,6 +122,30 @@ it('keeps the user in control of assistant access and permits a single answer on
     expect(f.h.work.list('direct:'+run)).toHaveLength(0)
   }
   expect(f.calls).toHaveLength(2)
+})
+
+it('reads the ordinary chat window and each assistant from its own model call', async () => {
+  const f = fixture(async request => {
+    if (request.role === 'subagent') {
+      request.onUsage?.({id:'child',inputTokens:25,contextWindowTokens:1024})
+      return 'Child checked'
+    }
+    request.onUsage?.({id:'first',inputTokens:23,cachedInputTokens:0})
+    await use(request,'direct_delegate',{tasks:[{task:'Check independently',files:[]}]})
+    request.onModel?.('provider-resolved-model-name')
+    request.onUsage?.({id:'last',inputTokens:120,cachedInputTokens:30,contextWindowTokens:8192})
+    return 'Both done'
+  })
+  const run = f.send('Ask an assistant', true)
+  await f.settle(run)
+  const root = f.h.chat.contextUsage(f.c.id, 'owner')
+  expect(root).toMatchObject({inputTokens:120,cachedInputTokens:30,capacity:8192,previous:false,composition:{tools:expect.any(Number)}})
+  const child = f.h.chat.teamContext(f.c.id, 'owner').find(row => row.role === 'subagent')
+  expect(child).toMatchObject({agentId:f.h.direct.assistants(run)[0]!.id,inputTokens:25,cachedInputTokens:null,capacity:1024,composition:{system:expect.any(Number)}})
+  const other = f.h.chat.create('owner',undefined,'direct')
+  expect(f.h.chat.contextUsage(other.id,'owner')).toMatchObject({inputTokens:null,cachedInputTokens:null,composition:null})
+  expect(f.h.chat.teamContext(other.id,'owner')).toHaveLength(0)
+  expect(() => f.h.chat.contextUsage(other.id,'owner',root.activity!)).toThrow('Context record not found')
 })
 
 it('explains how to delegate without files in the tool description and missing-file response', async () => {
@@ -306,6 +331,64 @@ it('forwards an older background conflict while the parent is waiting on a diffe
   await f.settle(run)
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('final')
 })
+it.skipIf(process.platform !== 'darwin')('reads the selected terminal and opens an agent PTY through direct tool dispatch', async () => {
+  const f = fixture(async r => {
+    const terminal = (input: unknown) => use(r, 'workspace_terminal', input)
+    const visible = await terminal({action:'read'})
+    expect(visible.text).toContain('DIRECT=221')
+    const session = await terminal({action:'open',label:'tests'})
+    const result = await terminal({action:'run',sessionId:session.id,command:'printf "done" > direct-result'})
+    expect(result.id).toBe(session.id)
+    return 'Finished.'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const scope = await f.h.chat.prepareTerminal(f.c.id,'owner')
+  const user = f.h.terminals.open(scope,'user',randomUUID())
+  f.h.terminals.write(scope,user.id,'echo DIRECT=$((13*17))\r',randomUUID())
+  await f.wait(() => f.h.terminals.list(scope).sessions.length===1)
+  await expect.poll(async()=>await f.h.terminals.agent(scope,{action:'read'})).toMatchObject({text:expect.stringContaining('DIRECT=221')})
+  await f.settle(f.send('Read the terminal and run a check in your own terminal'))
+  await expect.poll(()=>existsSync(join(f.cwd,'direct-result'))).toBe(true)
+  expect(f.h.terminals.list(scope).selectedId).toBe(user.id)
+})
+
+it.skipIf(process.platform === 'win32')('prepares one managed workspace when the terminal opens before the first direct turn', async () => {
+  const f=fixture(async r=>{
+    const file=await use(r,'direct_read',{path:'prepared.txt'})
+    expect(file.text).toContain('prepared once')
+    return 'Workspace checked.'
+  }, cwd=>({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',
+    workspace:{mode:'directory',prepare:{command:'/bin/sh',args:['-c','echo "prepared once" >> prepared.txt']}}}]}))
+  const [one,two]=await Promise.all([f.h.chat.prepareTerminal(f.c.id,'owner'),f.h.chat.prepareTerminal(f.c.id,'owner')])
+  expect(one.cwd).toBe(two.cwd)
+  expect(one.cwd).not.toBe(f.cwd)
+  expect(f.h.chat.workbenchRoot(f.c.id,'owner')).toBe(one.cwd)
+  expect(readFileSync(join(one.cwd,'prepared.txt'),'utf8')).toBe('prepared once\n')
+  await f.settle(f.send('Read the prepared file'))
+  expect(f.h.chat.workbenchRoot(f.c.id,'owner')).toBe(one.cwd)
+})
+
+it.skipIf(process.platform !== 'darwin')('honors a denied terminal command without touching the user session or the filesystem', async () => {
+  let dispatched = true
+  const f = fixture(async r => {
+    const opened=await use(r,'workspace_terminal',{action:'open',label:'review'})
+    const result=await r.onTool!('workspace_terminal',{action:'run',sessionId:opened.id,command:'touch must-not-exist'},randomUUID())
+    dispatched=result.success
+    return 'Checked permission.'
+  })
+  const run=f.send('Use a separate review terminal')
+  const next=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
+  await f.wait(()=>next()?.facts.action==='open')
+  expect(f.h.terminals.list(f.h.chat.terminalScope(f.c.id,'owner')).sessions).toHaveLength(0)
+  f.h.chat.answerApproval(f.c.id,'owner',next()!.id,'accept')
+  await f.wait(()=>next()?.facts.action==='run')
+  expect(next()!.facts.command).toBe('touch must-not-exist')
+  f.h.chat.answerApproval(f.c.id,'owner',next()!.id,'decline')
+  await f.settle(run)
+  expect(dispatched).toBe(false)
+  expect(existsSync(join(f.cwd,'must-not-exist'))).toBe(false)
+})
+
 it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
   const f = fixture(async (r) => {
     expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(false)
@@ -320,6 +403,13 @@ it('runs independent of the Router and Worker pool, preserves its model session,
     return 'Answer ' + JSON.parse(r.input).message
   })
   expect(f.h.chat.readiness().ready).toBe(false)
+  expect(f.h.chat.readiness('direct').ready).toBe(true)
+  const settings = f.h.settings.current()
+  expect(f.h.chat.directModels(undefined, 'owner').map(choice => choice.backend)).toContain('codex')
+  const chosen = f.h.chat.chooseDirectModel(undefined, 'owner', { backendId: 'codex', model: 'only-this-thread' })
+  expect(chosen).toMatchObject({executionMode: 'direct', model: 'only-this-thread'})
+  expect(f.h.chat.view(f.c.id, 'owner').readiness.model).not.toBe('only-this-thread')
+  expect(f.h.settings.current()).toEqual(settings)
   const id = randomUUID(),
     a = f.send('first', undefined, id),
     b = f.send('second')
@@ -350,6 +440,8 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
   const f = fixture(async (r) => {
     if (r.role === 'subagent') {
       expect(r.tools?.map((t) => t.name)).not.toContain('superagent_shell')
+      expect(r.instructions).toContain('temporary assistant')
+      expect(r.instructions).not.toMatch(/superagent_status|Lifecycle states|multi-agent workspace/)
       const file = await use(r, 'direct_read', { path: 'dirty.txt' })
       expect(file.text).toBe('uncommitted')
       if (r.tools?.some((t) => t.name === 'direct_propose'))
@@ -549,8 +641,8 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
     )
     const port = (server.address() as { port: number }).port
     const f = fixture(undefined, {
-      backends: { localapi: { kind, baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'fixture' } },
-      execution: { backend: 'localapi', router: { mode: 'client' }, workers: [] }
+      backends: { localapi: { kind, baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'fixture', defaults: { prompt: 'SHARED_PERSONA_CANARY' } } },
+      execution: { backend: 'localapi', direct: { prompt: 'DIRECT_PROFILE_CANARY' }, router: { mode: 'client', prompt: 'TEAM_ROUTER_CANARY' }, workers: [] }
     })
     writeFileSync(join(f.cwd, 'sample.txt'), 'actual file body')
     await f.settle(f.send('inspect sample', true))
@@ -559,8 +651,18 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
     expect(JSON.stringify(bodies[0].tools)).toContain('read_artifact')
     expect(JSON.stringify(bodies[2].messages ?? bodies[2].input)).toContain('Use a proposal ID returned in this run')
     expect(bodies[0].response_format).toBeUndefined()
+    for (const body of bodies) {
+      const instructions = body.instructions ?? body.system ?? body.messages[0].content
+      expect(instructions).toContain('general-purpose assistant')
+      expect(instructions).toContain('DIRECT_PROFILE_CANARY')
+      expect(instructions).not.toMatch(/SHARED_PERSONA_CANARY|TEAM_ROUTER_CANARY|superagent_status|Lifecycle states/)
+      expect(JSON.stringify(body.tools)).not.toContain('superagent_status')
+      expect(JSON.stringify(body.tools)).toContain('direct_delegate')
+    }
     expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
     expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('Observed sample')
+    await f.settle(f.send('Answer without assistants'))
+    expect(JSON.stringify(bodies.at(-1).tools)).not.toMatch(/superagent_status|direct_delegate/)
     expect(parseArgs(['--mode', 'direct', '--subagents', '-p', 'inspect'])).toMatchObject({
       mode: 'direct',
       subagents: true
@@ -580,6 +682,7 @@ it('lets the parent work during a background review and joins the exact snapshot
       return (await use(r, 'direct_read', { path: 'file.txt' })).text
     }
     const input = JSON.parse(r.input)
+    if (!input.allowSubagents && !input.completed) return 'Independent follow-up'
     if (input.completed) {
       expect(input.completed[0].result.report).toBe('before')
       return 'review incorporated'
@@ -608,11 +711,29 @@ it('lets the parent work during a background review and joins the exact snapshot
     }
   })
   writeFileSync(join(f.cwd, 'file.txt'), 'before')
-  await f.settle(f.send('check background', true))
+  const firstRun = f.send('check background', true)
+  await f.settle(firstRun)
   const view = f.h.chat.view(f.c.id, 'owner')
   expect(view.messages.at(-1)?.text).toBe('review incorporated')
   expect(view.assistants[0]).toMatchObject({ state: 'completed', report: 'before' })
   expect(f.calls.filter((r) => r.role === 'subagent')).toHaveLength(1)
+  const followUp = f.send('Independent follow-up')
+  await f.settle(followUp)
+  const next = f.h.chat.view(f.c.id, 'owner')
+  expect(next.assistants).toHaveLength(0)
+  const assistantReports = (page: typeof next) => page.messages.filter(m => m.assistants?.length)
+  const firstUser = next.messages.find(m => m.id === 'user:' + firstRun)!
+  expect(assistantReports(next)).toMatchObject([
+    {id: firstUser.id, assistants: [{ task: 'Check original', report: 'before' }]}
+  ])
+  const nextUser = next.messages.find(m => m.id === 'user:' + followUp)!
+  expect(assistantReports(f.h.chat.view(f.c.id, 'owner', nextUser.sequence))).toEqual([firstUser])
+  expect(assistantReports(f.h.chat.view(f.c.id, 'owner', firstUser.sequence))).toEqual([])
+  expect(assistantReports(f.h.chat.view(f.c.id, 'owner', undefined, undefined, undefined, followUp))).toEqual([])
+  const other = f.h.chat.create('owner', undefined, 'direct')
+  expect(assistantReports(f.h.chat.view(other.id, 'owner'))).toEqual([])
+  expect(() => f.h.chat.view(other.id, 'owner', undefined, undefined, undefined, firstRun)).toThrow('Run not found')
+  expect(() => f.h.chat.view(f.c.id, 'other')).toThrow('Conversation not found')
 })
 it('stops a selected assistant, enforces turn ownership and allows the parent to finish', async () => {
   const f = fixture(async (r) => {
@@ -744,7 +865,7 @@ it.runIf(process.platform === 'darwin')(
       const { revision } = await use(r, 'direct_read', { path: 'value.txt' })
       const edit = await r.onTool!(
         'direct_edit',
-        { path: 'value.txt', revision, oldText: 'original', newText: 'proposal' },
+        { path: 'value.txt', revision, oldText: 'original', newText: 'proposed\nreplacement\n' },
         randomUUID()
       )
       expect(edit.success).toBe(false)
@@ -755,6 +876,7 @@ it.runIf(process.platform === 'darwin')(
     const run = f.send('edit the file'),
       pending = () => f.h.permissions.forChat(f.c.id).find((a) => a.phase === 'pending')
     await f.wait(() => !!pending())
+    expect(permissionCard(pending()!).facts).toMatchObject({ path: 'value.txt', oldLines: '1', newLines: '2' })
     writeFileSync(join(f.cwd, 'value.txt'), 'concurrent edit')
     f.h.chat.answerApproval(f.c.id, 'owner', pending()!.id, 'accept')
     await f.settle(run)
@@ -839,6 +961,53 @@ it('pages retained receipts in the same Chat and refuses another conversation or
     clientMessageId: randomUUID()
   }).runId
   await f.settle(run)
+})
+
+it('forks at a completed tool receipt with a fresh model session and the same live managed workspace', async () => {
+  const f = fixture(async request => {
+    const data = JSON.parse(request.input)
+    if (data.message === 'inspect') {
+      writeFileSync(join(request.cwd, 'note.txt'), 'as it was then')
+      await use(request, 'direct_read', {path:'note.txt'})
+      return 'reply after the selected receipt'
+    }
+    if (data.message === 'continue') return (await use(request, 'direct_read', {path:'note.txt'})).text
+    return 'later reply'
+  }, cwd => ({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'directory'}}]}))
+  await f.settle(f.send('inspect'))
+  const point = f.h.chat.checkpoints(f.c.id,'owner').records.find(p=>p.tool?.name==='direct_read')!
+  expect(point.tool?.receipt).toEqual({kind:'bytes',count:14})
+  await f.settle(f.send('newer context is outside the fork'))
+  const root = f.h.chat.workbenchRoot(f.c.id,'owner')
+  writeFileSync(join(root,'note.txt'),'current uncommitted workspace contents')
+  const operation = randomUUID()
+  const fork = f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation)
+  expect(f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation).id).toBe(fork.id)
+  expect(fork.id).not.toBe(f.c.id)
+  expect(fork.executionMode).toBe('direct')
+  expect(f.h.chat.workbenchRoot(fork.id,'owner')).toBe(root)
+  expect(f.h.chat.view(fork.id,'owner').messages).toEqual([])
+  expect(f.h.chat.checkpoints(f.c.id,'owner').branches).toEqual([
+    expect.objectContaining({id:fork.id,parent:point.id})
+  ])
+  expect(()=>f.h.chat.forkCheckpoint(f.c.id,'other',point.id,randomUUID())).toThrow()
+  expect(()=>f.h.chat.forkCheckpoint(fork.id,'owner',point.id,randomUUID())).toThrow()
+  expect(()=>f.h.chat.checkpointOrigin(fork.id,'other')).toThrow()
+  const first = f.h.chat.checkpoints(f.c.id,'owner').records[0]!
+  expect(()=>f.h.chat.forkCheckpoint(f.c.id,'owner',first.id,operation)).toThrow('another checkpoint')
+  await f.settle(f.h.chat.send(fork.id,'owner',{text:'continue',clientMessageId:randomUUID()}).runId)
+  const request=f.calls.at(-1)!
+  expect(request.threadId).toBeUndefined()
+  expect(request.cwd).toBe(root)
+  const history=JSON.parse(request.input).checkpointContext.records
+  expect(history.map((p:{text:string})=>p.text)).toEqual(['inspect','note.txt'])
+  expect(f.h.chat.view(fork.id,'owner').messages.at(-1)?.text).toBe('current uncommitted workspace contents')
+  const tip=f.h.chat.checkpoints(fork.id,'owner').records.at(-1)!
+  const nested=f.h.chat.forkCheckpoint(fork.id,'owner',tip.id,randomUUID())
+  const nestedOrigin=f.h.chat.checkpointOrigin(nested.id,'owner')!
+  expect(nestedOrigin.records.map(p=>p.text)).toContain('inspect')
+  expect(nestedOrigin.records.map(p=>p.text)).not.toContain('newer context is outside the fork')
+  expect(f.h.chat.workbenchRoot(nested.id,'owner')).toBe(root)
 })
 
 it('holds pre-crash queued turns of the interrupted session once and accepts a new user turn after the hold', async () => {

@@ -1,4 +1,5 @@
-import { ArrowUpRight, Box, Check, ChevronRight, CircleGauge, ClipboardList, GitCommitHorizontal, GitCompareArrows, Hand, Paperclip, Quote, ShieldCheck, ShieldOff, SlidersHorizontal } from 'lucide-react'
+import { ArrowUpRight, Box, Check, ChevronRight, CircleGauge, ClipboardList, GitBranch, GitCommitHorizontal, GitCompareArrows, Hand, Paperclip, Quote, ShieldCheck, ShieldOff, SlidersHorizontal } from 'lucide-react'
+import type { ComposerMenuAction } from '../ui/chat-composer.tsx'
 import { useId, useState } from 'react'
 import type { ChatSpace } from './chat-settings.tsx'
 import type { CurrentContext } from './context-card.tsx'
@@ -11,6 +12,7 @@ export const commands = [
   { id: 'permissions', title: (L: Localize) => L('Approval policy', '审批策略'), Icon: ShieldCheck },
   { id: 'context', title: (L: Localize) => L('Context usage', '上下文用量'), Icon: CircleGauge },
   { id: 'commits', title: (L: Localize) => L('Commit trail', '提交轨迹'), Icon: GitCommitHorizontal },
+  { id: 'checkpoints', title: (L: Localize) => L('Checkpoints', '检查点'), Icon: GitBranch },
   { id: 'diff', title: (L: Localize) => L('File changes', '文件改动'), Icon: GitCompareArrows },
   { id: 'ref', title: (L: Localize) => L('Reference a message', '引用消息'), Icon: Quote },
   { id: 'plan', title: (L: Localize) => L('Plan before executing', '先规划再执行'), Icon: ClipboardList },
@@ -18,9 +20,9 @@ export const commands = [
 export type ChatCommand = (typeof commands)[number]['id']
 export type Mode = ChatSpace['approvalMode']
 
-export function matchingCommands(query: string, L: Localize, commits = false, context = true, extras?: {ref:boolean;plan:boolean}) {
+export function matchingCommands(query: string, L: Localize, commits = false, context = true, extras?: {ref:boolean;plan:boolean;checkpoints?:boolean}) {
   return commands.filter(command => (commits || command.id !== 'commits') &&
-    (context || command.id !== 'context') && (extras?.ref || command.id !== 'ref') && (extras?.plan || command.id !== 'plan') &&
+    (extras?.checkpoints || command.id !== 'checkpoints') && (context || command.id !== 'context') && (extras?.ref || command.id !== 'ref') && (extras?.plan || command.id !== 'plan') &&
     (command.id.startsWith(query) || command.title(L).toLowerCase().includes(query)))
 }
 
@@ -28,7 +30,9 @@ export function approvalLabel(mode: Mode, L: Localize) {
   return mode === 'full' ? L('Full access', '无需审批') : L('Request approval', '请求批准')
 }
 
-export function CommandList({ items, skills, empty, active, slash, listId, uploadDisabled, mode, L, onHighlight, onChoose, onSkill }: {
+export function CommandList({ items, skills, empty, active, slash, listId, uploadDisabled, mode, extras, onExtra, L, onHighlight, onChoose, onSkill }: {
+  extras?: ComposerMenuAction[]
+  onExtra?: (action: ComposerMenuAction) => void
   items: readonly (typeof commands)[number][]
   skills: readonly ChatSkill[]
   empty?: string
@@ -52,9 +56,14 @@ export function CommandList({ items, skills, empty, active, slash, listId, uploa
         onClick={() => onChoose(id)}>
         <Icon size={16}/><span>{title(L)}</span>
         {slash ? <small>/{id}</small> : id === 'permissions' && mode && <small data-mode={mode}>{approvalLabel(mode, L)}</small>}
-        {id !== 'attach' && id !== 'commits' && id !== 'plan' && id !== 'diff' && <ChevronRight size={13} className="palette-trailing"/>}
+        {id !== 'attach' && id !== 'commits' && id !== 'checkpoints' && id !== 'plan' && id !== 'diff' && <ChevronRight size={13} className="palette-trailing"/>}
       </button>
     ))}
+    {extras?.map(action => <button key={action.id} type="button" className="palette-row"
+      role={action.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={action.checked}
+      disabled={action.disabled} onClick={() => onExtra?.(action)}>
+      <span>{action.label}</span>{action.checked && <Check size={15} aria-hidden="true"/>}
+    </button>)}
     {!!skills.length && <div role="group" aria-label={L('Skills','技能')}>
       <div className="palette-group-label" aria-hidden>{L('Skills','技能')}</div>
       {skills.map((skill, position) => {

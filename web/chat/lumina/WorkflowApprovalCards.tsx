@@ -2,7 +2,6 @@ import { Check, CircleHelp, ClipboardList, FileText, ShieldCheck, X } from 'luci
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { InputControl } from '../../ui/controls.tsx';
 import type { Localize } from '../composer-commands.tsx';
-import { useSpotlight } from './use-spotlight.ts';
 
 export type ApprovalResult = 'approved' | 'denied' | 'answered' | 'closed';
 export type ApprovalKind = 'permission' | 'choice' | 'file' | 'plan';
@@ -31,7 +30,7 @@ export function WorkflowApprovalStatus({ label, state }: { label: string; state?
 
 /**
  * Ported Lumina WorkflowApprovalCards unified frame:
- * Solid opaque spotlight card + kicker header + status badge + emerald shockwave on resolve.
+ * Solid opaque card + kicker header + status badge + emerald shockwave on resolve.
  */
 export function WorkflowApprovalCard({
   kind,
@@ -55,7 +54,6 @@ export function WorkflowApprovalCard({
   const labelId = useId();
   const prevResult = useRef<ApprovalResult | undefined>(result);
   const [shockwave, setShockwave] = useState(false);
-  const spotlight = useSpotlight();
 
   useEffect(() => {
     if (!prevResult.current && result && (result === 'approved' || result === 'answered')) {
@@ -85,15 +83,13 @@ export function WorkflowApprovalCard({
 
   return (
     <section
-      className={`lg-glass lg-spotlight ah-transcript-card roppo-ui ${
+      className={`lg-glass ah-transcript-card roppo-ui ${
         !result ? 'ah-glass-elevated' : shockwave ? 'km-shockwave-pop' : ''
       }`}
       data-workflow-id={id}
       data-kind={kind}
       data-result={result ?? 'pending'}
       aria-labelledby={labelId}
-      onPointerMove={spotlight.onPointerMove}
-      onPointerLeave={spotlight.onPointerLeave}
     >
       <header className="ah-card-kicker-head">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>

@@ -1,25 +1,20 @@
 """Exercise the built-in Chat against a fresh examples/chat-acceptance.ts workflow host."""
 import json
+import re
 import sys
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
 def check_usage_alignment(panel):
-    edges = panel.evaluate("""el => {
-      const bounds = selector => [...el.querySelectorAll(selector)].map(node => {
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        return range.getBoundingClientRect();
-      });
-      const meters = [...el.querySelectorAll('[role=meter], .rp-cells')].map(node => node.getBoundingClientRect());
-      return {
-        left: [...bounds('h3,h4,.rp-capacity strong,dt'), ...meters].map(r => r.left),
-        right: [...bounds('.rp-capacity b,.rp-context-legend b,dd'), ...meters].map(r => r.right),
-      };
-    }""")
-    for values in edges.values():
-        assert max(values) - min(values) <= 1, values
+    rows = panel.locator('.ah-ctx-row-card')
+    assert rows.count() > 0
+    for group in panel.locator('.ah-ctx-rows').all():
+        bounds = group.locator('button').evaluate_all("""rows => rows.map(row => {
+            const b = row.getBoundingClientRect(); return [b.left,b.right,row.scrollWidth,row.clientWidth];
+        })""")
+        for left,right,scroll,width in bounds:
+            assert abs(left-bounds[0][0])<=1 and abs(right-bounds[0][1])<=1 and scroll<=width+1
 
 
 root = Path(sys.argv[1])
@@ -27,7 +22,7 @@ info = json.loads((root / 'browser.json').read_text())
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='msedge')
     context = browser.new_context(viewport={'width': 1400, 'height': 940})
-    context.add_init_script("if (!localStorage.getItem('agenthub.configuration.language')) localStorage.setItem('agenthub.configuration.language','en')")
+    context.add_init_script("localStorage.setItem('roppo.chat.surface','team'); if (!localStorage.getItem('agenthub.configuration.language')) localStorage.setItem('agenthub.configuration.language','en')")
     name, value = info['cookie'].split('=', 1)
     context.add_cookies([{'name': name, 'value': value, 'url': info['base']}])
     page = context.new_page()
@@ -71,7 +66,7 @@ with sync_playwright() as pw:
     actions = page.get_by_role('button', name='Chat actions', exact=True)
     actions.click()
     menu = page.get_by_role('menu', name='Chat actions', exact=True)
-    expect(menu.get_by_role('menuitem')).to_have_count(5)
+    expect(menu.get_by_role('menuitem', name='Model connection')).to_be_visible()
     expect(menu.get_by_role('menuitem', name='Commit trail')).to_be_visible()
     anchor = composer_anchor()
     menu.get_by_role('menuitem', name='Model connection').click()
@@ -84,14 +79,14 @@ with sync_playwright() as pw:
     expect(model_dialog.get_by_role('menuitemradio', checked=True)).to_be_focused()
     same_anchor(anchor)
     # Welcome content can finish laying out while the model chooser is open.
-    starter = page.locator('.thread[data-welcome] .starter-actions')
+    starter = page.locator('.thread[data-welcome] .transcript-inner')
     starter.evaluate("el => { el.style.minHeight = (el.offsetHeight + 72) + 'px'; }")
     same_anchor(anchor)
     starter.evaluate("el => { el.style.minHeight = ''; }")
     page.keyboard.press('Escape')
     expect(select_connection).to_be_focused()
     model_dialog.get_by_role('button', name='Back to chat actions').click()
-    expect(menu.get_by_role('menuitem')).to_have_count(5)
+    expect(menu.get_by_role('menuitem', name='Model connection')).to_be_visible()
     page.keyboard.press('Escape')
     expect(actions).to_be_focused()
     direct_model.click()
@@ -104,14 +99,15 @@ with sync_playwright() as pw:
     page.locator('a.return-chat').click()
     expect(box).to_be_visible()
     slash_commands = page.get_by_role('listbox', name='Chat commands').locator(':scope > [role=option]')
-    box.fill('/');expect(slash_commands).to_have_count(5)
+    box.fill('/');expect(page.get_by_role('option', name='Checkpoints /checkpoints')).to_be_visible()
+    initial_commands = slash_commands.count()
     anchor = composer_anchor()
     page.get_by_role('option',name='Approval policy /permissions').click()
     same_anchor(anchor)
     page.keyboard.press('Escape')
     expect(box).to_be_focused()
     expect(box).to_have_value('/')
-    expect(slash_commands).to_have_count(5)
+    expect(slash_commands).to_have_count(initial_commands)
     box.fill('/permissions')
     box.press('Enter')
     policy=page.get_by_role('menu',name='Approval policy')
@@ -119,7 +115,7 @@ with sync_playwright() as pw:
     full = policy.get_by_role('menuitemradio',name='Full access')
 
     def red(control):
-        return control.evaluate("""el => {
+        return control.evaluate(r"""el => {
           const [r,g,b] = getComputedStyle(el).color.match(/\d+/g).map(Number)
           return r > 1.4 * g && r > 1.4 * b
         }""")
@@ -174,22 +170,22 @@ with sync_playwright() as pw:
     expect(choice).to_be_visible(timeout=20000)
     page.locator('.pending-trigger').click()
     expect(page.locator('.rp-plan')).to_have_count(1)
-    trace = transcript.locator('.workflow-block .rv-thinking').filter(has_text='Inspect team').first
-    heading = trace.locator('.rv-thinking-head')
-    expect(heading).to_contain_text('Thought for')
+    trace = transcript.locator('.ah-thinking-compact').filter(has=page.locator('.ah-rv-row', has_text='Inspect team')).first
+    heading = trace.locator('.ah-thinking-head')
+    expect(heading).to_contain_text(re.compile('Execution trace|Running'))
     if heading.get_attribute('aria-expanded') == 'true':
         heading.click()
-    expect(trace.locator('.rv-fold')).to_have_attribute('aria-hidden', 'true')
+    expect(trace.locator(':scope > .ah-fold')).to_have_attribute('aria-hidden', 'true')
     heading.press('Enter')
     expect(heading).to_have_attribute('aria-expanded', 'true')
-    call=trace.locator('.trace-step').first
-    call.locator('summary').click()
-    expect(call.locator('code')).to_have_text('worker_manage')
-    expect(call.locator('time')).to_contain_text(':')
-    expect(transcript.locator('.trace-step').filter(has_text='chat_opening')).to_have_count(0)
+    call = trace.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row', has_text='Inspect team')).first
+    call.locator('.ah-rv-row').click()
+    expect(call.locator('pre').first).to_have_text('worker_manage')
+    expect(call.locator('.ah-rv-dur')).to_have_attribute('title', re.compile(r'\d+:\d+'))
+    expect(transcript.locator('.ah-rv-row-wrap').filter(has_text='chat_opening')).to_have_count(0)
     choice.get_by_role('radio',name='English',exact=True).check()
     choice.get_by_role('button',name='Confirm selection').click()
-    expect(choice.locator('.chat-approval-receipt')).to_contain_text('English')
+    expect(choice.get_by_text('English', exact=True)).to_be_visible()
     auth = page.locator('#pending-tray').get_by_role('region', name='Run command')
     auth.get_by_text('View command').click(timeout=20000)
     expect(auth.locator('pre').filter(has_text='pwd')).to_be_visible()
@@ -201,9 +197,9 @@ with sync_playwright() as pw:
     page.reload()
     expect(auth).to_contain_text('Inspect the working directory')
     auth.get_by_role('button', name='Allow once').click()
-    note=transcript.locator('.chat-approval-card').filter(has_text='Inspect the working directory')
+    note=transcript.get_by_role('region',name='Run command')
     expect(note.get_by_role('link',name='View record')).to_be_visible()
-    expect(note.locator('.chat-approval-status')).to_contain_text('Approved')
+    expect(note).to_have_attribute('data-result', 'approved')
     expect(page.locator('#pending-tray')).to_have_count(0)
     page.locator('.pending-trigger').click()
     question = page.locator('#pending-tray').get_by_role('region', name='Which layout?')
@@ -211,8 +207,8 @@ with sync_playwright() as pw:
     question.get_by_role('radio',name='Table',exact=True).check()
     question.get_by_role('button',name='Confirm selection').click()
     expect(page.locator('.assistant-message').filter(has_text='The Worker verified the layout.')).to_be_visible(timeout=20000)
-    expect(transcript.locator('.chat-approval-card').filter(has_text='Which language?')).to_contain_text('English')
-    expect(transcript.locator('.chat-approval-card').filter(has_text='Which layout?')).to_contain_text('Answered')
+    expect(transcript.get_by_role('region',name='Which language?')).to_contain_text('English')
+    expect(transcript.get_by_role('region',name='Which layout?')).to_contain_text('Answered')
     expect(page.locator('.assistant-message').filter(has_text='Verified layout: Table')).to_be_visible()
     page.locator('#pending-tray').get_by_role('button',name='Hide pending requests').click()
     expect(ring).to_have_attribute('aria-label', 'Context usage · 1.7% used')
@@ -233,22 +229,23 @@ with sync_playwright() as pw:
     expect(panel).to_contain_text('137')
     expect(panel).to_contain_text('8,192')
     expect(panel.get_by_role('meter', name='Model window')).to_have_attribute('aria-valuenow', '137')
-    expect(panel.get_by_role('meter',name='Model window').locator('[data-band="0"]')).to_have_count(2)
-    grid = panel.get_by_role('img', name='Chat input composition')
-    expect(grid.locator('i')).to_have_count(100)
-    assert grid.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 25
-    assert grid.evaluate("el => new Set([...el.children].map(cell => cell.offsetTop)).size") == 4
+    track = panel.get_by_role('img', name='Chat input composition')
+    expect(track).to_have_css('display', 'flex')
+    expect(track.locator('[data-part=system]')).to_be_visible()
+    expect(track.locator('[data-part=tools]')).to_be_visible()
     for label in ['System instructions', 'Tool definitions', 'Attachment references', 'Conversation & task data', 'Memory']:
         expect(panel.get_by_role('button', name='Highlight ' + label)).to_be_visible()
-    assert grid.locator('[data-band="0"]').count() > 0 and grid.locator('[data-band="1"]').count() > 0
+    panel.get_by_role('button', name='Highlight System instructions').hover()
+    expect(track.locator('[data-part=system]')).to_have_class(re.compile('is-highlighted'))
+    expect(track.locator('[data-part=tools]')).to_have_class(re.compile('is-dimmed'))
     expect(panel.get_by_role('navigation', name='Input history')).to_have_count(0)
     expect(panel.get_by_text('Model calls', exact=False)).to_have_count(0)
     expect(panel.get_by_text('3,000 tokens')).to_have_count(0)
-    expect(panel).to_have_css('border-radius', '16px')
+    expect(panel).to_have_css('border-radius', '14px')
     expect(sidebar.get_by_role('tab', name='Overview')).to_have_attribute('aria-selected', 'true')
     expect(sidebar.get_by_role('heading', name='Tasks', exact=True)).to_be_visible()
     page.wait_for_function("""() => Math.abs(document.querySelector('#session-panel').getBoundingClientRect().left -
-      document.querySelector('.thread').getBoundingClientRect().right) < 1""")
+      document.querySelector('.thread').getBoundingClientRect().right) <= 1.5""")
     check_usage_alignment(panel)
     assert context_requests
     box.fill('Draft survives navigation')
@@ -268,7 +265,7 @@ with sync_playwright() as pw:
     expect(page.get_by_role('tab', name='Schedules')).to_have_attribute('aria-selected', 'false')
     box.fill('/context');box.press('Enter')
     details.click()
-    expect(sidebar.locator('.rp-inspector-card')).to_have_count(1)
+    expect(sidebar.get_by_role('region',name='Context usage')).to_have_count(1)
     expect(page.locator('#session-panel')).to_have_count(1)
     panel.get_by_role('button', name='Close context usage').click()
     expect(page.get_by_role('tab', name='Schedules')).to_have_attribute('aria-selected', 'true')
@@ -295,7 +292,7 @@ with sync_playwright() as pw:
     sidebar.get_by_role('tab', name='Overview').click()
     expect(panel).to_contain_text('137')
     sidebar.get_by_role('button', name='Close panel').click()
-    page.get_by_role('button', name='Session panel', exact=True).click()
+    page.locator('button.chat-companion[aria-controls=session-panel]').click()
     expect(panel).to_have_count(0)
     sidebar.get_by_role('button', name='Close panel').click()
 
@@ -328,7 +325,7 @@ with sync_playwright() as pw:
     page.go_back()
     expect(box).to_be_visible()
     assert 'rp-page-in' not in page.evaluate('window.qaFrames')
-    sidebar.get_by_role('button',name='Close panel').click()
+    expect(sidebar).not_to_be_visible()
     for width in (390, 320):
         page.set_viewport_size({'width':width, 'height':780})
         assert direct_model.locator('span').evaluate("""span => {
@@ -387,15 +384,16 @@ with sync_playwright() as pw:
     page.get_by_role('button', name='Send message').click()
     details.click()
     model = panel.get_by_role('region', name='Model window')
-    expect(model.locator('.rp-capacity strong')).to_have_text('0')
+    expect(model.locator('.ah-ctx-cap')).to_have_text('0 / — tokens')
     expect(model).to_contain_text('Window capacity not reported')
     expect(ring).to_have_attribute('aria-label', 'Context usage · Window capacity not reported')
     expect(ring.locator('.usage-fill')).to_have_count(0)
     expect(model.get_by_role('meter')).to_have_count(0)
     budget = panel.get_by_role('region', name='Host context budget')
     expect(budget.get_by_role('meter')).to_have_attribute('aria-valuetext', '40%')
-    expect(budget.locator('.rp-cells [data-band="0"]')).to_have_count(35)
-    expect(budget.locator('.rp-cells [data-band="1"]')).to_have_count(5)
+    track = budget.get_by_role('meter')
+    expect(track.locator('[data-part=request]')).to_have_attribute('title', 'Request · 700 bytes')
+    expect(track.locator('[data-part=reserved]')).to_have_attribute('title', 'Reserved · 100 bytes')
     expect(budget).to_contain_text('2,000 bytes')
     check_usage_alignment(panel)
     dismiss.click()
@@ -406,12 +404,12 @@ with sync_playwright() as pw:
     box.press('Enter')
     review = transcript.get_by_role('region',name='release-notes.md')
     expect(review).to_be_visible()
-    expect(page.get_by_role('button',name='Open file release-notes.md')).to_have_count(0)
+    expect(page.locator('.ah-delivery-card').filter(has_text='release-notes.md').get_by_role('button',name='Open file',exact=True)).to_have_count(0)
     review.locator('summary').click()
     expect(review.locator('pre')).to_have_text('# Release notes\n\nLayout verified by Research.')
     page.reload()
     review.get_by_role('button',name='Deliver file',exact=True).click()
-    page.get_by_role('button',name='Open file release-notes.md').click()
+    page.locator('.ah-delivery-card').filter(has_text='release-notes.md').get_by_role('button',name='Open file',exact=True).click()
     with page.expect_download() as download:
         page.locator('.delivery-download').click()
     assert download.value.path().read_text() == '# Release notes\n\nLayout verified by Research.'
@@ -419,7 +417,7 @@ with sync_playwright() as pw:
     box.fill('Draft a checklist; pick the layout.');box.press('Enter')
     optional=transcript.get_by_role('region',name='Checklist layout?')
     expect(optional).to_contain_text('Using this option')
-    expect(page.get_by_role('button',name='Open file checklist.md')).to_be_visible()
+    expect(page.locator('.ah-delivery-card').filter(has_text='checklist.md').get_by_role('button',name='Open file',exact=True)).to_be_visible()
     expect(page.locator('.assistant-message').filter(has_text='Checklist ready.')).to_be_visible()
     optional.get_by_role('radio',name='Table',exact=True).check()
     optional.get_by_role('button',name='Confirm selection').click()

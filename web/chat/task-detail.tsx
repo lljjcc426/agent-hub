@@ -3,7 +3,6 @@ import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleAlert, Clock3, FileTex
 import { taskCallLimit, type TaskExecutionCall, type TaskExecutionDetail, type TaskExecutionEvent } from '../../src/chat-task-detail.ts'
 import type { AcceptanceRetryResult } from '../../src/goal-acceptance.ts'
 import { Button, IconButton } from '../ui/controls.tsx'
-import { taskStatus } from '../ui/task-activity.tsx'
 import { AgentIdentity } from '../ui/work.tsx'
 import type { Localize } from './composer-commands.tsx'
 import { toolLabel, toolStatus } from './tool-trace.tsx'
@@ -58,8 +57,8 @@ function eventLabel(event: TaskExecutionEvent, L: Localize) {
     case 'received': return L('Message received','收到消息')
     case 'started': return L('Started work','开始处理')
     case 'plan': return L('Plan updated','更新任务计划')
-    case 'report': return event.state ? taskStatus(event.state,L) : L('Worker report','任务汇报')
-    case 'closed': return taskStatus(event.state ?? 'completed',L)
+    case 'report': return L('Worker report','任务汇报')
+    case 'closed': return L('Task closed','任务关闭')
     case 'result': return L('Result shared in Chat','结果已发到对话')
     case 'files': return L('Files delivered','文件已交付')
     case 'reply': return L('Sent a reply','发出回复')
@@ -253,9 +252,6 @@ function TaskRecord({record, locale, L, agentName, selectAgent, retryAcceptance,
   return <>
     <div className="task-run-title">
       <h3>{activity.title || L('Task','任务')}</h3>
-      <span className="task-run-status" data-problem={problems.has(activity.state) || undefined} role="status">
-        {taskStatus(activity.state,L)}
-      </span>
     </div>
     {(activity.objective || activity.nextAction) && <p className="task-run-note">{activity.objective || activity.nextAction}</p>}
     {activity.tickets.map(ticket=>ticket.expiredReview&&<ExpiredReview key={ticket.id} ticketId={ticket.id} reviewId={ticket.expiredReview}
@@ -310,14 +306,14 @@ function TaskRecord({record, locale, L, agentName, selectAgent, retryAcceptance,
       {showAllButton('progress',entries.length,progressListId)}
       {!!activity.steps.length && <div className="task-run-plan">
         <h4>{L('Task plan','任务计划')}</h4><ol>{activity.steps.map(step => <li key={step.id}>{step.title}
-          {step.state && <small>{taskStatus(step.state,L)}</small>}</li>)}</ol>
+          </li>)}</ol>
       </div>}
       {!!activity.tickets.length && <div className="task-run-plan">
         <h4>{L('Assigned work','分派记录')}</h4>
         {activity.tickets.map(ticket => <div key={ticket.id} className="task-run-ticket">
           {ticket.title !== activity.title && <strong>{ticket.title}</strong>}
           <button type="button" className="task-run-link" onClick={() => selectAgent(ticket.workerId)}>
-            {agentName(ticket.workerId)} · {taskStatus(ticket.expiredReview?'review_expired':ticket.reviewing?'reviewing':ticket.state,L)} <ArrowRight size={13} aria-hidden="true"/>
+            {agentName(ticket.workerId)} <ArrowRight size={13} aria-hidden="true"/>
           </button>
           {(ticket.question || ticket.summary) && <p>{ticket.question || ticket.summary}</p>}
         </div>)}

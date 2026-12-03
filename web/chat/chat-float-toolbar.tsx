@@ -30,6 +30,8 @@ export function ChatFloatStartToolbar({
         <button
           type="button"
           className="icon-button ah-chat-float-btn"
+          aria-controls="workspace-rail"
+          aria-expanded={false}
           aria-label={L('Open workspace sidebar', '展开工作台边栏')}
           title={L('Open workspace sidebar', '展开工作台边栏')}
           onClick={onExpandRail}
@@ -57,27 +59,27 @@ export function ChatFloatStartToolbar({
 export function ChatFloatEndToolbar({
   L,
   trayButtonRef,
-  activityButtonRef,
+  commitButtonRef,
   workbenchButtonRef,
   trayVisible,
-  activityTrayVisible,
+  commitTrailVisible,
   workbenchOpen,
   pendingCount,
   onToggleTray,
-  onToggleActivity,
+  onToggleCommits,
   onToggleWorkbench,
   inline = false,
 }: {
   L: Localize;
   trayButtonRef: RefObject<HTMLButtonElement | null>;
-  activityButtonRef: RefObject<HTMLButtonElement | null>;
+  commitButtonRef: RefObject<HTMLButtonElement | null>;
   workbenchButtonRef: RefObject<HTMLButtonElement | null>;
   trayVisible: boolean;
-  activityTrayVisible: boolean;
+  commitTrailVisible: boolean;
   workbenchOpen: boolean;
   pendingCount: number;
   onToggleTray: () => void;
-  onToggleActivity: () => void;
+  onToggleCommits: () => void;
   onToggleWorkbench: () => void;
   inline?: boolean;
 }) {
@@ -101,14 +103,14 @@ export function ChatFloatEndToolbar({
         )}
       </button>
       <button
-        ref={activityButtonRef}
+        ref={commitButtonRef}
         type="button"
-        className={'icon-button ah-chat-float-btn' + (activityTrayVisible ? ' selected' : '')}
-        aria-label={L('Work activity', '工作动态')}
-        title={L('Work activity', '工作动态')}
-        aria-expanded={activityTrayVisible}
+        className={'icon-button ah-chat-float-btn' + (commitTrailVisible ? ' selected' : '')}
+        aria-label={L('Commit trail', '提交轨迹')}
+        title={L('Commit trail', '提交轨迹')}
+        aria-expanded={commitTrailVisible}
         aria-controls="activity-tray"
-        onClick={onToggleActivity}
+        onClick={onToggleCommits}
       >
         <GitCommitHorizontal size={19} aria-hidden="true" />
       </button>

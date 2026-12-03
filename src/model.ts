@@ -27,6 +27,8 @@ export interface ModelRequest {
   onHarnessActivation?:(activation:import('./backends/harness-turn-store.ts').HarnessActivation)=>void
   directCodeMode?:boolean
   readDirectPage?:(args:unknown)=>Promise<{success:boolean;contentItems:ToolContent[]}>
+  /** Refresh older native threads when their active direct instructions have changed. */
+  refreshDirectInstructions?:boolean
   /** A tool-free API read of material supplied in this message. */
   suppliedText?:true
   validateSuppliedRead?:()=>void

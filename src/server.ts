@@ -80,6 +80,7 @@ import {accountPage} from './ui/account.ts'
 import {chatPage,chatAsset} from './ui/chat-page.ts'
 import {ChatError} from './chat.ts'
 import {listWorkbenchFiles,readWorkbenchFile} from './chat-workbench-files.ts'
+import {chatTerminalRequest,terminalPath} from './chat-terminal-http.ts'
 import {openWorkerPatch,sendWorkerPatch,revealLocalFile,revealRetainedDelivery,sendRetainedDelivery} from './chat-file-http.ts'
 import {heartbeatChange} from './heartbeat.ts'
 import {changeChatPersonalization,chatPersonalizationChange} from './chat-personalization.ts'
@@ -91,6 +92,7 @@ import {WebhookError} from './webhook-protocol.ts'
 import {enabledView,viewCatalog,viewArtifactReference,viewVersion} from './workspace-view-package.ts'
 import {viewQuerySchema,workspaceViewData} from './workspace-view-data.ts'
 
+const directModelChoice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional()}).strict()
 const chatTimeZone = z.string().max(100).transform(value => validTimeZone(value) ? value : undefined).optional()
 const approvalIdSchema = z.union([z.string().uuid(),z.string().regex(/^permission:[a-f0-9]{64}$/)])
 
@@ -809,6 +811,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined)
         send(res,200,{...runtime.chat.readiness(mode),...(options.configurationPreview?{ready:false,code:'preview_restricted'}:{}),user:account.status(req).user??null});return
       }
+      if(path==='/api/chat/direct-models'){
+        if(req.method==='GET'){send(res,200,runtime.chat.directModels(undefined,owner));return}
+        if(req.method==='POST'){send(res,201,runtime.chat.chooseDirectModel(undefined,owner,directModelChoice.parse(await operatorBody(req))));return}
+      }
       if(path==='/api/chat/personalization'&&req.method==='POST'){
         const input=chatPersonalizationChange.parse(await operatorBody(req))
         send(res,200,changeChatPersonalization(runtime.store,owner,input));return
@@ -847,6 +853,14 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       if(path==='/api/chat/conversations'){
         if(req.method==='GET'){send(res,200,{conversations:runtime.chat.list(owner,query.get('archived')==='true')});return}
         if(req.method==='POST'){const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined);const from=query.get('from');send(res,201,from?runtime.chat.createRelated(owner,z.string().uuid().parse(from),mode??'team'):runtime.chat.create(owner,undefined,mode));return}
+      }
+      const terminal=path.match(terminalPath)
+      if(terminal){
+        const localTerminal=local&&!options.configurationPreview&&!req.headers.forwarded&&!req.headers['x-forwarded-for']&&!req.headers['x-real-ip']&&
+          (req.method==='GET'||req.headers.origin===requestOrigin)
+        const result=await chatTerminalRequest(runtime,req,res,terminal,owner,localTerminal,query,()=>operatorBody(req),()=>requireCurrentOperator(req))
+        if(!res.destroyed)send(res,200,result)
+        return
       }
       const workbench=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/(files|file|reveal|jobs)$/)
       if(workbench){
@@ -929,16 +943,27 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           res.end(req.method==='HEAD'?undefined:readFileSync(file.path));return
         }
       }
-      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|file-reviews))?$/)
+      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(checkpoints|checkpoint-origin|assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|file-reviews))?$/)
       if(match){
         const id=match[1]!,action=match[2]
+        if(action==='checkpoints'){
+          const point=z.string().min(3).max(640)
+          if(req.method==='GET'){
+            send(res,200,runtime.chat.checkpoints(id,owner,point.optional().parse(query.get('before')??undefined)));return
+          }
+          if(req.method==='POST'){
+            const input=z.object({point,operationId:z.string().uuid()}).strict().parse(await operatorBody(req))
+            send(res,201,runtime.chat.forkCheckpoint(id,owner,input.point,input.operationId));return
+          }
+        }
+        if(action==='checkpoint-origin'&&req.method==='GET'){send(res,200,runtime.chat.checkpointOrigin(id,owner));return}
         if(action==='assistants'&&req.method==='POST'){
           const input=z.object({runId:z.string().min(1).max(600),jobId:z.string().min(1).max(200)}).strict().parse(await operatorBody(req))
           send(res,200,await runtime.chat.stopAssistant(id,owner,input.runId,input.jobId));return
         }
         if(action==='model'&&req.method==='GET'){send(res,200,runtime.chat.directModels(id,owner));return}
         if(action==='model'&&req.method==='POST'){
-          const choice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional()}).strict().parse(await operatorBody(req))
+          const choice=directModelChoice.parse(await operatorBody(req))
           send(res,200,runtime.chat.chooseDirectModel(id,owner,choice));return
         }
         if(action==='approval-history'&&req.method==='GET'){

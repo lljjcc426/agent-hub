@@ -199,7 +199,7 @@ export class CodexModel implements Model {
         if(request.privateState)filesystem[request.privateState]='deny'
         for(const path of request.attachments??[])filesystem[path]='read'
         for(const path of hostPrivateFiles())filesystem[path]='deny'
-        isolated={...managedContext,web_search:search,mcp_servers:mcp,plugins:Object.fromEntries(Object.keys(effective.plugins??{}).map(name=>[name,{enabled:false}])),features:managedFeatures,default_permissions:'superagent-managed',permissions:{'superagent-managed':{extends:request.sandbox==='workspace-write'?':workspace':':read-only',filesystem,network:{enabled:false}}}}
+        isolated={...managedContext,...(request.directTurn&&request.role==='subagent'?{project_doc_max_bytes:0}:{}),web_search:search,mcp_servers:mcp,plugins:Object.fromEntries(Object.keys(effective.plugins??{}).map(name=>[name,{enabled:false}])),features:managedFeatures,default_permissions:'superagent-managed',permissions:{'superagent-managed':{extends:request.sandbox==='workspace-write'?':workspace':':read-only',filesystem,network:{enabled:false}}}}
       }
       // Codex can expose either an orchestration cell or flat tools for the same CLI.
       // Keep the choice conditional on the surface the model actually received.
@@ -240,7 +240,8 @@ export class CodexModel implements Model {
       request.signal?.throwIfAborted()
       if(request.managed&&request.directTurn&&request.threadId){
         const names=request.tools?.map(tool=>tool.name)??[]
-        const text='Current direct turn tools: '+names.join(', ')+'. '+(names.includes('direct_delegate')?'The user authorized temporary assistants this turn. Use the current MCP bridge when a temporary assistant is requested.':'Complete this turn without temporary assistants.')
+        const currentPolicy=request.refreshDirectInstructions?'Current workspace assistant instructions for this and subsequent turns supersede earlier host role and status guidance.\n'+developerInstructions+'\n':''
+        const text=currentPolicy+'Current direct turn tools: '+names.join(', ')+'. '+(names.includes('direct_delegate')?'The user authorized temporary assistants this turn. Use the current MCP bridge when a temporary assistant is requested.':'Complete this turn without temporary assistants.')
         if(request.contextBudget)context.message('developer',text)
         check('refresh')
         await client.call('thread/inject_items',{threadId,items:[{type:'message',role:'developer',content:[{type:'input_text',text}]}]})

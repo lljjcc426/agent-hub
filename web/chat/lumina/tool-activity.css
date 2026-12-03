@@ -1,0 +1,174 @@
+.ah-thinking-head {
+  position: relative;
+  z-index: 2;
+  border: 0;
+  display: flex;
+  width: 100%;
+  height: 31px;
+  padding: 0 11px;
+  align-items: center;
+  gap: 7px;
+  background: var(--lum-surface-inset);
+  box-shadow: inset 0 -0.5px 0 var(--lum-rim);
+  color: var(--lum-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.ah-thinking-head:hover {
+  background: var(--lum-surface-inset-hover);
+}
+
+.ah-thinking-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.ah-thinking-elapsed {
+  color: var(--lum-ink-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.ah-rv-steps.ah-rv-steps-compact {
+  padding: 4px 5px 5px;
+  gap: 1px;
+}
+
+.ah-rv-row-wrap {
+  position: relative;
+}
+
+.ah-rv-row-wrap:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 12.5px;
+  top: 19px;
+  bottom: -6px;
+  width: 1px;
+  background: var(--lum-rim);
+  pointer-events: none;
+}
+
+.ah-rv-row {
+  position: relative;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  height: 25px;
+  padding: 0 6px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--lum-ink);
+  transition: background 150ms ease;
+}
+
+.ah-rv-row:hover {
+  background: var(--lum-surface-inset);
+}
+
+.ah-rv-row-wrap.is-open .ah-rv-row {
+  background: var(--lum-surface-inset);
+}
+
+.ah-rv-icon {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--lum-ink-tertiary);
+}
+
+.ah-rv-icon.is-done {
+  color: var(--lum-emerald);
+}
+
+.ah-rv-icon.is-running {
+  color: var(--lum-blue);
+}
+
+.ah-rv-icon.is-failed {
+  color: var(--lum-rose);
+}
+
+.ah-rv-action {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--lum-ink);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ah-rv-row.is-working .ah-rv-action {
+  color: var(--lum-ink);
+}
+
+.ah-rv-target {
+  font-family: var(--lum-font-mono);
+  font-size: 11px;
+  color: var(--lum-ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.ah-rv-dur {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--lum-ink-tertiary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ah-rv-dur.is-running {
+  color: var(--lum-blue);
+}
+
+.ah-rv-detail {
+  margin: 2px 6px 4px 27px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--lum-code-bg);
+  box-shadow: inset 0 0 0 0.5px var(--lum-rim);
+  font-family: var(--lum-font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--lum-ink-secondary);
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+.ah-transcript-card.ah-thinking-compact { width: 100%; max-width: 480px; border-radius: 12px; overflow: hidden; }
+.ah-thinking-head .rv-thought-pulse { width: 13px; height: 13px; gap: 1.8px; }
+.ah-thinking-head .rv-thought-pulse i { width: 2px; height: 5px; }
+.ah-thinking-head .rv-thought-pulse i:nth-child(2) { height: 9px; }
+.ah-thinking-head .trace-chevron { flex-shrink: 0; color: var(--lum-ink-tertiary); }
+.ah-rv-steps-compact { list-style: none; margin: 0; max-height: min(58dvh, 480px); overflow-y: auto; overscroll-behavior: contain; }
+.ah-rv-action { min-width: 0; max-width: 65%; overflow: hidden; text-overflow: ellipsis; }
+.ah-rv-detail dl { margin: 0; }
+.ah-rv-detail dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; }
+.ah-rv-detail dt { font-weight: 550; }
+.ah-rv-detail dd { min-width: 0; margin: 0; }
+.ah-rv-detail pre { margin: 0; color: inherit; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ah-rv-detail .copy-button { width: 23px; height: 23px; }
+@media (prefers-reduced-motion: reduce) {
+  .ah-thinking-compact *, .ah-thinking-compact::after { animation: none; transition: none; }
+}
+:root[data-appearance-motion='on'] .ah-thinking-compact *, :root[data-appearance-motion='on'] .ah-thinking-compact::after { animation: none; transition: none; }

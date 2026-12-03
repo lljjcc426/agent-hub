@@ -12,6 +12,12 @@ function leaf(path: string | undefined) {
 export function toolTrace(name: string, args: unknown): ToolTrace | undefined {
   if (!args || typeof args !== 'object') return
   const input = args as Record<string, unknown>
+  if (name === 'direct_read' || name === 'direct_edit' || name === 'direct_propose' || name === 'direct_deliver') {
+    return { kind: name === 'direct_read' ? 'read' : 'resource', label: leaf(typeof input.path === 'string' ? input.path : undefined) }
+  }
+  if (name === 'direct_search' || name === 'direct_list') {
+    return { kind: name === 'direct_search' ? 'search' : 'resource', label: leaf(typeof input.directory === 'string' ? input.directory : undefined) }
+  }
   if (name === 'superagent_read' || name === 'router_read') {
     const resource = String(input.resource ?? '')
     return /^(files|image)\//.test(resource) ? { kind: 'read', label: leaf(resource) } : { kind: 'resource' }
@@ -66,4 +72,19 @@ export function toolTrace(name: string, args: unknown): ToolTrace | undefined {
       ? program
       : undefined
   return { kind: 'command', label }
+}
+
+export type ToolReceipt = { kind: 'files' | 'matches' | 'bytes'; count: number }
+
+/** Keep only the count from this returned page. File contents, search hits and full results stay with the caller. */
+export function toolReceipt(name: string, content?: readonly { type: string; text?: string }[]): ToolReceipt | undefined {
+  if (name !== 'direct_list' && name !== 'direct_search' && name !== 'direct_read') return
+  const item = content?.[0]
+  if (item?.type !== 'inputText' || !item.text) return
+  try {
+    const page = JSON.parse(item.text)
+    if (name === 'direct_list' && Array.isArray(page?.files)) return { kind: 'files', count: page.files.length }
+    if (name === 'direct_search' && Array.isArray(page?.matches)) return { kind: 'matches', count: page.matches.length }
+    if (name === 'direct_read' && typeof page?.text === 'string') return { kind: 'bytes', count: Buffer.byteLength(page.text) }
+  } catch { /* Results from older tools may be plain text. */ }
 }

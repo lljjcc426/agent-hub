@@ -37,6 +37,7 @@ versions and integrity hashes are retained in package-lock.json.
   No paid Affect UI component source is included.
 - Chat uses assistant-ui, React, Lucide, and Vite. Versions, attribution, and
   bundled notices are recorded in [docs/THIRD_PARTY_CHAT.md](docs/THIRD_PARTY_CHAT.md).
+- Workspace terminals use xterm.js and its official addons for rendering, search and replay, and node-pty for the native PTY. Both projects distribute their MIT notices with the installed packages. [xterm.js](https://github.com/xtermjs/xterm.js) · [node-pty](https://github.com/microsoft/node-pty)
 - Browser execution uses agent-browser (Apache-2.0) and ws (MIT). See
   [docs/THIRD_PARTY_BROWSER.md](docs/THIRD_PARTY_BROWSER.md).
 - The MCP SDK and other installed dependencies retain the licenses shipped

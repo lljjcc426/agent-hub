@@ -1,198 +1,118 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, Loader2, Search, Terminal, TriangleAlert } from 'lucide-react';
-import type { ChatRunState, ChatSessions } from '../../../src/chat.ts';
-import { toolLabel } from '../tool-trace.tsx';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Check, ChevronDown, ListChecks, Loader2, TriangleAlert } from 'lucide-react';
+import type { ChatSessions } from '../../../src/chat.ts';
+import { CopyButton } from '../copy-button.tsx';
 import { useSpotlight } from './use-spotlight.ts';
+import { activeCallDuration } from '../companion-state.ts';
+import type { Localize } from '../composer-commands.tsx';
+import { toolLabel, toolStatus } from '../tool-trace.tsx';
+import './tool-activity.css';
 
-type Localize = (en: string, zh: string) => string;
 type ChatCall = ReturnType<ChatSessions['view']>['calls'][number];
 
-export function ThinkingActivityCard({
-  calls,
-  runState,
-  L,
-  actor,
-  live: streamLive,
-}: {
-  calls: ChatCall[];
-  runState?: ChatRunState;
-  L: Localize;
-  locale: string;
-  arrival?: boolean | string;
-  live: boolean;
-  actor: (id?: string) => string;
-}) {
-  const isRunning =
-    streamLive &&
-    (runState === 'running' ||
-      runState === 'queued' ||
-      calls.some((c) => c.state === 'running'));
-  const [expanded, setExpanded] = useState(isRunning || calls.length <= 4);
-  const [openStep, setOpenStep] = useState<string | null>(() => {
-    const active = calls.findLast((c) => c.state === 'running');
-    return active?.id ?? calls.at(-1)?.id ?? null;
+function timeFormatters(lang: string) {
+  const clock = new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const unit = (unit: 'millisecond' | 'second') => new Intl.NumberFormat(lang, {
+    style: 'unit', unit, unitDisplay: 'narrow', maximumFractionDigits: 1,
   });
-  const [now, setNow] = useState(() => Date.now());
+  const milliseconds = unit('millisecond');
+  const seconds = unit('second');
+  return { clock, duration: (ms: number) => ms < 1000 ? milliseconds.format(ms) : seconds.format(ms / 1000) };
+}
+
+function callReceipt(call: ChatCall, L: Localize) {
+  if (call.permission) return toolStatus(call, L);
+  if (call.receipt) {
+    const {kind, count} = call.receipt;
+    if (kind === 'files') return L(`Returned ${count} file paths on this page.`, `本页返回 ${count} 个文件路径。`);
+    if (kind === 'matches') return L(`Returned ${count} matches on this page.`, `本页找到 ${count} 个匹配位置。`);
+    if (kind === 'bytes') return L(`Read ${count} bytes.`, `读取了 ${count} 字节。`);
+  }
+  if (call.state === 'failed') return L('The tool reported a failure.', '工具调用失败。');
+  if (call.state === 'interrupted') return L('The call ended before a result was recorded.', '调用中断，未收到结果。');
+  if (call.state === 'running') return L('Waiting for the tool to return.', '正在等待工具返回。');
+  return L('The tool returned successfully.', '工具调用成功。');
+}
+
+function toolDetails(call: ChatCall, actor: (id: string) => string, time: ReturnType<typeof timeFormatters>, L: Localize) {
+  const details: [string, string][] = [[L('Tool', '工具'), call.name]];
+  if (call.trace?.label) {
+    details.push([call.trace.kind === 'command' ? L('Command', '命令') : L('Target', '目标'), call.trace.label]);
+  }
+  if (call.target) details.push([L('Recipient', '接收方'), actor(call.target)]);
+  details.push([L('Receipt', '调用回执'), callReceipt(call, L)]);
+  if (call.webBatch?.items.length) {
+    const pages = call.webBatch.items.map((page, index) => {
+      const outcome = page.reused ? L('Reused', '已复用') : page.status === 'completed' ? L('Fetched', '已获取') :
+        page.status === 'skipped' ? L('Skipped', '已跳过') : L('Fetch failed', '获取失败');
+      return [L('Page ' + (index + 1), '网页 ' + (index + 1)), outcome, page.httpStatus && 'HTTP ' + page.httpStatus,
+        time.duration(page.endedAt - page.startedAt)].filter(Boolean).join(' · ');
+    });
+    details.push([L('Page results', '抓取结果'), pages.join('\n')]);
+  }
+  return details;
+}
+
+export function ThinkingActivityCard({ calls, L, lang, actor, arrival }: {
+  calls: ChatCall[];
+  L: Localize;
+  lang: string;
+  actor: (id: string) => string;
+  arrival?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const [openStep, setOpenStep] = useState<string>();
+  const contentId = useId();
+  const time = useMemo(() => timeFormatters(lang), [lang]);
   const spotlight = useSpotlight();
-
+  const steps = calls.filter(call => call.kind === 'tool' || call.status);
+  const running = steps.some(call => call.state === 'running');
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!isRunning) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 200);
+    if (!running) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(timer);
-  }, [isRunning]);
-
-  const elapsedSec = useMemo(() => {
-    if (!calls.length) return 0;
-    const firstStart = Math.min(...calls.map((c) => c.startedAt || now));
-    const lastEnd = isRunning
-      ? now
-      : Math.max(...calls.map((c) => c.endedAt ?? c.startedAt ?? firstStart));
-    return Math.max(0.1, (lastEnd - firstStart) / 1000);
-  }, [calls, isRunning, now]);
-
-  const steps = useMemo(
-    () =>
-      calls.map((call) => {
-        const label = toolLabel(call, L);
-        const statusText = typeof call.status === 'string' ? call.status : (call.status as { text?: string } | undefined)?.text ?? '';
-        const nameLower = (call.name || '').toLowerCase();
-        const kind =
-          nameLower.includes('search') || nameLower.includes('grep') || nameLower.includes('find')
-            ? ('search' as const)
-            : ('tool' as const);
-        return {
-          id: call.id,
-          actor: actor(call.workerId),
-          action: statusText || label || call.name,
-          kind,
-          state: call.state,
-          detail: [call.name, label, statusText].filter(Boolean).join(' · '),
-        };
-      }),
-    [calls, L, actor],
-  );
-
+  }, [running]);
   if (!steps.length) return null;
-
-  return (
-    <div
-      className={`lg-glass lg-spotlight km-sheen-host ah-transcript-card ${isRunning ? 'ah-glass-elevated' : ''}`}
-      onPointerMove={spotlight.onPointerMove}
-      onPointerLeave={spotlight.onPointerLeave}
-    >
-      {isRunning && <span className="km-sheen-beam" aria-hidden="true" />}
-      <div className="ah-card-kicker-head">
-        <button
-          type="button"
-          style={{
-            border: 0,
-            background: 'transparent',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: 0,
-            cursor: 'pointer',
-            fontWeight: 600,
-            fontSize: 13,
-            color: 'inherit',
-            flex: 1,
-            minWidth: 0,
-            textAlign: 'left',
-          }}
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-        >
-          <span className={`rv-thought-pulse ${isRunning ? 'is-running' : ''}`} aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span style={{ whiteSpace: 'nowrap' }}>
-            {isRunning
-              ? L('Thinking & running…', '正在思考与执行…')
-              : L(`Thought process · ${steps.length} steps`, `思考与工具调用 · ${steps.length} 步`)}
-          </span>
-          <span
-            className="tabular"
-            style={{
-              marginLeft: 'auto',
-              color: 'var(--lum-ink-tertiary)',
-              fontSize: 12,
-              fontWeight: 480,
-            }}
-          >
-            {elapsedSec < 60 ? `${elapsedSec.toFixed(1)}s` : `${Math.round(elapsedSec)}s`}
-          </span>
-          <ChevronDown
-            size={14}
-            className={`trace-chevron ${expanded ? 'is-open' : ''}`}
-            style={{ color: 'var(--lum-ink-tertiary)', flexShrink: 0 }}
-          />
-        </button>
-      </div>
-
-      <div className="ah-fold" data-open={expanded}>
-        <div>
-          <div className="ah-rv-steps">
-            {steps.map((step) => {
-              const isWorking = step.state === 'running';
-              const isFailed = step.state === 'failed';
-              const isOpen = openStep === step.id;
-              return (
-                <div key={step.id} className="ah-rv-step">
-                  <span
-                    className={`ah-rv-mark ${
-                      isWorking ? 'is-running' : isFailed ? 'is-failed' : 'is-done'
-                    }`}
-                  >
-                    {isWorking ? (
-                      <Loader2 size={12} className="spin-icon" />
-                    ) : isFailed ? (
-                      <TriangleAlert size={11} />
-                    ) : step.kind === 'search' ? (
-                      <Search size={11} />
-                    ) : (
-                      <Check size={12} />
-                    )}
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <button
-                      type="button"
-                      style={{
-                        border: 0,
-                        background: 'transparent',
-                        width: '100%',
-                        padding: '2px 0 4px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        fontSize: 12.5,
-                        color: 'var(--lum-ink)',
-                      }}
-                      onClick={() => setOpenStep(isOpen ? null : step.id)}
-                    >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        <strong style={{ fontWeight: 580 }}>{step.actor}</strong>：{step.action}
-                      </span>
-                      <Terminal size={12} style={{ color: 'var(--lum-ink-tertiary)', flexShrink: 0 }} />
-                    </button>
-                    <div className="ah-fold" data-open={isOpen}>
-                      <div>
-                        <pre className="trace-code-block" style={{ marginBottom: 4 }}>
-                          {step.detail}
-                        </pre>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  const elapsed = activeCallDuration(steps, now);
+  const title = running ? L('Running', '正在执行') : L('Execution trace', '执行轨迹');
+  return <section className={'lg-glass lg-spotlight km-sheen-host ah-transcript-card ah-thinking-compact tool-record' + (running ? ' ah-glass-elevated' : '')}
+    data-arrival={arrival} {...spotlight}>
+    {running && <span className="km-sheen-beam" aria-hidden="true"/>}
+    <button type="button" className="ah-thinking-head tool-record-summary" aria-expanded={expanded} aria-controls={contentId}
+      onClick={() => setExpanded(value => !value)}>
+      <span className={'rv-thought-pulse' + (running ? ' is-running' : '')} aria-hidden="true"><i/><i/><i/></span>
+      <span className="ah-thinking-title">{title} · {L(steps.length + (steps.length === 1 ? ' step' : ' steps'), steps.length + ' 步')}</span>
+      <span className="ah-thinking-elapsed">{time.duration(elapsed)}</span>
+      <ChevronDown size={13} className={'trace-chevron' + (expanded ? ' is-open' : '')} aria-hidden="true"/>
+    </button>
+    <div id={contentId} className="ah-fold" data-open={expanded} inert={!expanded} aria-hidden={!expanded}><div>
+      <ol className="ah-rv-steps ah-rv-steps-compact">{steps.map(call => {
+        const tool = call.kind === 'tool';
+        const working = call.state === 'running';
+        const failed = call.state === 'failed' || call.state === 'interrupted';
+        const open = openStep === call.id;
+        const action = tool ? toolLabel(call, L) : call.status!.label;
+        const target = call.trace?.label || (call.target && actor(call.target)) || (call.workerId && actor(call.workerId));
+        const Icon = working ? Loader2 : failed ? TriangleAlert : tool ? Check : ListChecks;
+        const detailId = contentId + '-' + call.id;
+        const details: [string, string][] = tool ? toolDetails(call, actor, time, L) : [[L('Activity', '活动'), call.status!.label]];
+        return <li className={'ah-rv-row-wrap' + (open ? ' is-open' : '')} key={call.id}>
+          <button type="button" className={'ah-rv-row' + (working ? ' is-working' : '')}
+            aria-expanded={open} aria-controls={detailId} onClick={() => setOpenStep(open ? undefined : call.id)}>
+            <span className={'ah-rv-icon ' + (working ? 'is-running' : failed ? 'is-failed' : 'is-done')} aria-label={toolStatus(call,L)}>
+              <Icon size={12} className={working ? 'spin-icon' : ''} aria-hidden="true"/></span>
+            <span className="ah-rv-action" title={action}>{action}</span><span className="ah-rv-target" title={target || undefined}>{target}</span>
+            <span className={'ah-rv-dur' + (working ? ' is-running' : '')} title={time.clock.format(call.startedAt)}>
+              {working || call.endedAt != null ? time.duration(Math.max(0, (call.endedAt ?? now) - call.startedAt)) : '—'}</span>
+          </button>
+          <div id={detailId} className="ah-fold" data-open={open} inert={!open} aria-hidden={!open}><div>
+            <div className="ah-rv-detail"><dl>{details.map(([name,value]) => <div key={name}><dt>{name}</dt><dd><pre>{value}</pre></dd>
+              <CopyButton value={value} label={L('Copy ' + name.toLowerCase(),'复制' + name)} L={L}/></div>)}</dl></div>
+          </div></div>
+        </li>;
+      })}</ol>
+    </div></div>
+  </section>;
 }

@@ -11,6 +11,7 @@ export interface ChatInputSize {
 
 interface FileRef {id:string;name?:string}
 interface InputEnvelope {
+  attachments?: FileRef[]
   trigger?: {meta?: {attachments?: FileRef[]}}
   messages?: {meta?: {attachments?: FileRef[]}}[]
   conversation?: {history?: {attachments?: FileRef[]}[]}
@@ -45,6 +46,7 @@ export function measureChatInput({instructions, schema, tools, input}: Pick<Mode
   if (envelope.memory) size.memory = valueBytes(envelope.memory)
   const files = new Map<string,ChatInputSize['files'][number]>()
   const add = (ref:FileRef) => {
+    if (!ref || typeof ref.id !== 'string') return
     const length = valueBytes(ref)
     const id = ref.id.replace(/^asset\//,'')
     const file = files.get(id) ?? {id,name:ref.name ?? id,bytes:0}
@@ -52,6 +54,7 @@ export function measureChatInput({instructions, schema, tools, input}: Pick<Mode
     files.set(id,file)
     size.attachments += length
   }
+  if (Array.isArray(envelope.attachments)) envelope.attachments.forEach(add)
   envelope.trigger?.meta?.attachments?.forEach(add)
   envelope.messages?.forEach(message => message.meta?.attachments?.forEach(add))
   envelope.conversation?.history?.forEach(message => message.attachments?.forEach(add))

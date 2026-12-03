@@ -12,6 +12,12 @@ export function mergeParameters(base:Record<string,unknown>={},override:Record<s
 }
 function isRecord(v:unknown):v is Record<string,unknown>{return !!v&&typeof v==='object'&&!Array.isArray(v)}
 export function mergeOptions(base:AgentOptions={},override:AgentOptions={}):AgentOptions{return {...structuredClone(base),...structuredClone(override),parameters:mergeParameters(base.parameters,override.parameters),...((base.browser||override.browser)?{browser:{...base.browser,...override.browser}}:{})}}
+/** The connection can set execution defaults. Only the direct profile supplies a direct turn's voice and instructions. */
+export function connectionDefaults(defaults:AgentOptions|undefined,directTurn?:boolean):AgentOptions|undefined{
+ if(!defaults||!directTurn)return defaults
+ const {prompt,persona,...execution}=defaults
+ return execution
+}
 function effortGroup(kind:ApiDefinition['kind']){
  return kind==='openai-responses'?'reasoning':kind==='anthropic'?'output_config':undefined
 }

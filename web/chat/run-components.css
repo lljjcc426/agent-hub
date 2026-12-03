@@ -20,14 +20,12 @@
   gap: 6px;
   margin-bottom: 8px;
 }
-.commit-tray-controls h3 { margin: 0; font-size: 13px; }
 .commit-tray-controls .rp-select-field { min-width: 0; max-width: 75%; }
 .commit-tray-content .pending-empty { padding: 8px 2px 10px; }
 .commit-tray-content .pending-empty a { text-decoration: underline; text-underline-offset: .2em; }
 .commit-tray-content .rv-commit-trail { --rv-commit-row-h: 34px; }
 .commit-tray-content .rv-commits-scroll { max-height: min(44dvh, 330px); }
 .commit-tray-repository {
-  margin: -3px 0 7px;
   color: var(--rp-muted);
   font-size: 11px;
   overflow-wrap: anywhere;

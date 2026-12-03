@@ -75,7 +75,7 @@ export function ChatExample({openFile, showTime, messages, addMessage, hasSample
       {id: 'reply', text: reply, role: 'assistant' as const, speaker: {id: 'router', label: 'Router'}}] : []),
     ...messages.map(m => ({...m, role: 'user' as const, attachments: m.attachment ? [{name: m.attachment.name}] : []})),
   ].map(m => ({...m, reactions: reactions[m.id]}))
-  const usage: CurrentContext = hasSample ? {data: {activity: null, at: null, model, inputTokens: 6400,
+  const usage: CurrentContext = hasSample ? {data: {activity: null, at: null, model, inputTokens: 6400, cachedInputTokens: null,
     capacity: 32000, budget: null, composition: null, previous: false}} : {empty: true}
 
   function send() {

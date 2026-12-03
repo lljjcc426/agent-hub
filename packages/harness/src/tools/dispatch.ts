@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 interface WaitingCall {
   shared: boolean
   start(): void
@@ -35,7 +37,8 @@ export class ToolDispatch {
           this.admit()
         }
       }
-      this.waiting.push({ shared, start, reject })
+      // Queued work must keep the submitting task's signal and resource provenance when another task releases it.
+      this.waiting.push({ shared, start: AsyncLocalStorage.bind(start), reject })
       this.signal?.addEventListener('abort', this.abortQueued, { once: true })
       this.admit()
     })

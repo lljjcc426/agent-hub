@@ -1,3 +1,4 @@
+import {fileURLToPath} from 'node:url'
 import {afterEach,expect,it} from 'vitest'
 import {mkdtempSync,mkdirSync,writeFileSync,symlinkSync,rmSync,readFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
@@ -117,15 +118,23 @@ it('serves workspace metadata only to the operator, resolves real content and ke
   const {readFileSync}=await import('node:fs')
   const config=configSchema.parse({stateDir:join(home,'state'),port:0,sources:[source],
     backends:{api:{kind:'openai-chat',baseUrl:'http://127.0.0.1:4100',model:'fixture',headers:{'X-Internal':'private-header'}}},
-    execution:{backend:'api',router:{backend:'api',tools:['router_read']},workers:[{id:'reviewer',backend:'api',tools:[]}]},
+    execution:{backend:'api',direct:{toolConnections:['docs']},router:{backend:'api',tools:['router_read']},workers:[{id:'reviewer',backend:'api',tools:[]}]},
+    toolConnections:{docs:{transport:{kind:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs',import.meta.url)),join(home,'calls')]},allowedTools:['echo']}},
     prompts:{skills:{summary:'Use verified totals.'}}})
-  const service=await serve(new Runtime(config,{model:{async run(){throw Error('Unexpected model call')}}}),{clientHome:home})
+  const host=new Runtime(config,{model:{async run(){throw Error('Unexpected model call')}}})
+  Object.defineProperty(host,'toolConnections',{get(){throw Error('Operator inventory used the Worker MCP executor')}})
+  const service=await serve(host,{clientHome:home})
   try{
     const endpoint=service.url+'/api/capability-library',headers={authorization:'Bearer '+readFileSync(service.tokenPath,'utf8').trim()}
     expect((await fetch(endpoint)).status).toBe(401)
     const snapshot=await (await fetch(endpoint,{headers})).json()
     expect(JSON.stringify(snapshot)).not.toMatch(/private-header|Use verified totals/)
     expect(snapshot.items.some((i:any)=>i.name==='AgentHub MCP'&&i.tools.some((t:any)=>t.name==='worker_manage'))).toBe(true)
+    const docs=snapshot.items.find((i:any)=>i.name==='docs')
+    expect(docs).toMatchObject({roles:['Direct'],tools:[{name:'echo'}]})
+    const inspected=await (await fetch(endpoint+'?id='+docs.id+'&inspect=1',{headers})).json()
+    expect(inspected).toMatchObject({status:'connected',tools:[{name:'echo'}]})
+    expect((await (await fetch(service.url+'/api/connectors',{headers})).json()).tools).toMatchObject([{id:'docs',authorization:'requires_direct_or_worker_grant'}])
     const skill=snapshot.items.find((i:any)=>i.name==='summary')
     expect(skill.sourceGroup).toBe('Roppo')
     expect(await (await fetch(endpoint+'?id='+skill.id,{headers})).json()).toMatchObject({body:'Use verified totals.',sourceGroup:skill.sourceGroup})

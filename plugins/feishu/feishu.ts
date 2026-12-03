@@ -1,4 +1,4 @@
-import { feishuReplyUuid, feishuThreadConnection, type ConnectorConnection, type Json } from '#roppo-harness'
+import { ConnectorManager, feishuReplyUuid, feishuThreadConnection, type ConnectorConnection, type Json, type ToolContext } from '#roppo-harness'
 import {record,records,recordPages} from '../records.ts'
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {createInterface} from 'node:readline'
@@ -9,7 +9,7 @@ import {readFileSync,statSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import type {ApiSample} from '../../src/api-usage.ts'
-import { MessageSource, UncertainDelivery, bodyDigest, type SourceContext } from '../../src/sources.ts'
+import { MessageSource, UncertainDelivery, bodyDigest, type DeliveryBinding, type DeliveryReceipt, type SourceContext } from '../../src/sources.ts'
 import type { SourceConfig } from '../../src/config.ts'
 import type { Trigger, OutboundMessage } from '../../src/vendor/dsh-core/index.ts'
 import type { WSClient } from '@larksuiteoapi/node-sdk'
@@ -394,7 +394,15 @@ export class FeishuSource extends MessageSource {
     if(!threadId)return {items:[],has_more:false}
     return this.api('GET','im/v1/messages?container_id_type=thread&container_id='+encodeURIComponent(threadId)+'&page_size='+Math.min(pageSize,50)+(cursor?'&page_token='+encodeURIComponent(cursor):''),undefined,signal)
   }
-  async read(request:{resource:string;trigger?:Trigger;pageSize:number}){
+  async read(request:{resource:string;trigger?:Trigger;pageSize:number;authorize?:()=>void}):Promise<any>{
+    const {trigger} = request
+    if(request.resource !== 'message' || !trigger) return this.readResource(request)
+    const principal=bodyDigest([trigger.source,trigger.actor])
+    const authorize=()=>{request.authorize?.();if(!this.config.enabled||!this.config.capabilities.resources)throw Error('Feishu reads are disabled')}
+    const connection=this.threadConnection(trigger,{principal,revision:trigger.id,authorize})
+    return this.boundAction(connection,'message_read',trigger.id)
+  }
+  private async readResource(request:{resource:string;trigger?:Trigger;pageSize:number}){
     const trigger=request.trigger
     if(!trigger||trigger.source!==this.config.id||typeof trigger.meta.messageId!=='string')throw Error('An anchored Feishu trigger is required')
     await this.verifiedAccount(this.sourceContext,true)
@@ -446,17 +454,37 @@ export class FeishuSource extends MessageSource {
     return this.config.feishu!.cli?this.api('GET','typed/threads/'+encodeURIComponent(thread.slice(separator+1))):this.api('GET','im/v1/messages/'+encodeURIComponent(thread.slice(separator+1)))
   }
   /** The caller resolves an admitted trigger and supplies the same current authority used by the host. */
-  threadConnection(trigger:Trigger,grant:{principal:string;revision:string;allowReply?:boolean;authorize:NonNullable<ConnectorConnection['authorize']>}):ConnectorConnection{
+  threadConnection(trigger:Trigger,grant:{principal:string;revision:string;allowReply?:boolean;queuedText?:string;authorize:NonNullable<ConnectorConnection['authorize']>}):ConnectorConnection{
     const anchor=structuredClone(trigger),channel=anchor.channel
     if(anchor.source!==this.config.id||typeof anchor.meta.messageId!=='string'||typeof anchor.meta.chat!=='string')throw Error('An admitted Feishu message is required')
     if(grant.allowReply&&(!channel||channel.source!==anchor.source||channel.address.chat!==anchor.meta.chat||channel.address.messageId!==anchor.meta.messageId))throw Error('Feishu reply anchor mismatch')
     return feishuThreadConnection({id:'feishu',principal:grant.principal,revision:bodyDigest([grant.revision,anchor.source,anchor.id,channel]),authorize:grant.authorize,
-      read:async()=>JSON.parse(JSON.stringify(await this.read({resource:'message',trigger:anchor,pageSize:1}))) as Json,
-      ...(grant.allowReply&&channel&&{reply:(text:string,ctx:{operationId:string;signal:AbortSignal})=>this.sendReply({id:ctx.operationId,channel,text,kind:'reply'},ctx.signal)}),
+      read:async()=>JSON.parse(JSON.stringify(await this.readResource({resource:'message',trigger:anchor,pageSize:1}))) as Json,
+      queuedText:grant.queuedText,
+      ...(grant.allowReply&&channel&&{reply:(text:string,ctx:ToolContext)=>this.sendReply({id:ctx.operationId,channel,text,kind:'reply'},ctx.signal,()=>grant.authorize('reply',{text},ctx))}),
     })
   }
-  async deliver(message:OutboundMessage):Promise<void>{ await this.sendReply(message) }
-  private async sendReply(message:OutboundMessage,signal?:AbortSignal){
+  private boundAction(connection:ConnectorConnection,tool:string,operationId:string) {
+    const manager = new ConnectorManager()
+    manager.register(connection)
+    const scope = manager.bind(connection.principal,[{connection:connection.id, tool}])
+    const scopeId=connection.revision
+    return scope.tools[0]!.execute({}, { principal:connection.principal, runId:scopeId, taskId:scopeId,
+      operationId, signal:this.sourceContext?.signal ?? new AbortController().signal })
+  }
+  async deliver(message:OutboundMessage,binding?:DeliveryBinding):Promise<void|DeliveryReceipt>{
+    const principal=bodyDigest([this.config.id,message.channel]), revision=bodyDigest([message.id,message.channel,message.text])
+    const authorize=()=>{binding?.authorize();if(!this.config.enabled||!this.config.capabilities.replies)throw Error('Feishu replies are disabled')}
+    const grant={principal,revision,authorize,queuedText:message.text,allowReply:true}
+    const anchor=binding?.trigger
+    const connection=anchor ? this.threadConnection(anchor,grant) : feishuThreadConnection({
+      id:'feishu',...grant,reply:(_text,ctx)=>this.sendReply(message,ctx.signal,authorize),
+    })
+    const result=await this.boundAction(connection,'reply',message.id)
+    if(result && typeof result==='object' && !Array.isArray(result) && typeof result.messageId==='string')
+      return {providerAccepted:true,messageId:message.id,remoteMessageId:result.messageId,thread:message.channel.thread,contentDigest:bodyDigest(message.text)}
+  }
+  private async sendReply(message:OutboundMessage,signal?:AbortSignal,beforeSend?:()=>void|Promise<void>){
     const id=message.channel.address.messageId
     if(!id||!this.permitted(message.channel.address.chat!))throw Error('Feishu reply is outside configured chats')
     await this.verifiedAccount(this.sourceContext,true)
@@ -466,6 +494,7 @@ export class FeishuSource extends MessageSource {
     if(original.chat_id!==chat||message.channel.source!==this.config.id||
         (direct?(!actor||this.fromMessage(original,chat)?.actor.id!==actor):message.channel.thread!==chat+':'+root))throw Error('Feishu reply destination does not match its authorized thread')
     const uuid=feishuReplyUuid(message.id)
+    await beforeSend?.()
     signal?.throwIfAborted()
     try{
       const response=await this.api('POST','im/v1/messages/'+encodeURIComponent(id)+'/reply',{msg_type:'text',content:JSON.stringify({text:message.text}),reply_in_thread:!direct,uuid},signal)

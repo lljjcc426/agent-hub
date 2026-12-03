@@ -25,6 +25,8 @@ export interface ModelRequest {
   /** Host identity shared across tool loops, child executions and parent continuations. */
   harnessTask?:import('#roppo-harness').HarnessTaskRef
   onHarnessActivation?:(activation:import('./backends/harness-turn-store.ts').HarnessActivation)=>void
+  directCodeMode?:boolean
+  readDirectPage?:(args:unknown)=>Promise<{success:boolean;contentItems:ToolContent[]}>
   /** A tool-free API read of material supplied in this message. */
   suppliedText?:true
   validateSuppliedRead?:()=>void

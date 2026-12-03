@@ -88,11 +88,11 @@ it('shares authenticated REST and native MCP reads and serves subsequent pages f
  vi.stubGlobal('fetch',fetcher)
  const host=hostFor({async run(){throw Error('Unexpected turn')}})
  legacyConnection(host)
- const inspect=vi.spyOn(host.toolConnections,'inspectManaged').mockResolvedValue([{
+ const inspect=vi.spyOn(host.connectorMcp,'inspectManaged').mockResolvedValue([{
   name:'pull_request_read',annotations:{readOnlyHint:true},
   inputSchema:{type:'object',properties:{owner:{type:'string'},repo:{type:'string'}}},
  }])
- const invoke=vi.spyOn(host.toolConnections,'invokeManaged').mockImplementation(async(_id,_config,_headers,_tool,_input,authorize)=>{
+ const invoke=vi.spyOn(host.connectorMcp,'invokeManaged').mockImplementation(async(_id,_config,_headers,_tool,_input,authorize)=>{
   authorize()
   return {result:{content:[{type:'text',text:diff}]}}
  })
@@ -203,10 +203,10 @@ it('shares cooldown between MCP and REST and advertises only usable GitHub actio
  vi.stubGlobal('fetch',fetcher)
  const host=hostFor({async run(){throw Error('Unexpected turn')}})
  legacyConnection(host)
- vi.spyOn(host.toolConnections,'inspectManaged').mockResolvedValue([{
+ vi.spyOn(host.connectorMcp,'inspectManaged').mockResolvedValue([{
   name:'pull_request_read',annotations:{readOnlyHint:true},inputSchema:{type:'object'},
  }])
- const invoke=vi.spyOn(host.toolConnections,'invokeManaged').mockResolvedValue({
+ const invoke=vi.spyOn(host.connectorMcp,'invokeManaged').mockResolvedValue({
   result:{isError:true,content:[{type:'text',text:'HTTP 429: rate limit'}]},
  })
  const githubTools=host.availableWorkerSpecs({githubConnector:false}).filter(s=>s.name.startsWith('github_'))
@@ -584,7 +584,7 @@ it('uses the selected CLI login without saving its token and probes repository w
   return url.pathname==='/user'?json({login:'fixture-user'}):json([])
  })
  const host=hostFor({async run(){throw Error('Unexpected turn')}})
- vi.spyOn(host.toolConnections,'inspectManaged').mockResolvedValue([{name:'add_issue_comment',inputSchema:{type:'object'}}])
+ vi.spyOn(host.connectorMcp,'inspectManaged').mockResolvedValue([{name:'add_issue_comment',inputSchema:{type:'object'}}])
  const authorize=()=>{}
  await expect(host.github.connect({source:'cli',account:'another-user'},authorize)).rejects.toMatchObject({code:'auth_required'})
  expect(host.github.snapshot()).toEqual({status:'disconnected'})
@@ -639,8 +639,8 @@ it('separates GitHub tool reads from writes and returns real provider errors for
   {name:'pull_request_read',annotations:{readOnlyHint:true},inputSchema:target},
   {name:'actions_run_trigger',annotations:{readOnlyHint:false},inputSchema:target},
  ]
- const inspect=vi.spyOn(host.toolConnections,'inspectManaged').mockResolvedValue(tools)
- const invoke=vi.spyOn(host.toolConnections,'invokeManaged').mockImplementation(async(_id,_config,_headers,_tool,args,beforeSend)=>{
+ const inspect=vi.spyOn(host.connectorMcp,'inspectManaged').mockResolvedValue(tools)
+ const invoke=vi.spyOn(host.connectorMcp,'invokeManaged').mockImplementation(async(_id,_config,_headers,_tool,args,beforeSend)=>{
   expect(args).toMatchObject({owner:'fixture',repo:'project',method:'get_files',pullNumber:1})
   beforeSend()
   return {result:{content:[{type:'text',text:'[{"filename":"src/main.ts"}]'}]}}

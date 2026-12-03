@@ -1,3 +1,4 @@
+import {directConnectionEnabled} from './connector-config.ts'
 import {chatStatusTool} from './chat-status.ts'
 import {codeModeTool} from './code-mode.ts'
 import {evidenceTools} from './goal-evidence.ts'
@@ -59,6 +60,7 @@ function hostEntries(host:Runtime,owner:string,bridgeTools:CapabilityTool[]){
   for(const [id,c] of Object.entries(config.toolConnections)){
     const t=c.transport
     const roles=workers.filter(w=>w.state!=='retiring'&&w.state!=='paused'&&assigned(w,w.backend,'toolConnections')?.includes(id)&&(t.kind!=='cli-mcp'||t.workers.includes(w.id))).map(w=>w.id)
+    if(directConnectionEnabled(config,id))roles.unshift('Direct')
     let valid=c.enabled
     if(valid&&t.kind==='cli-mcp')try{verifyCliMcpGrant(t,c.allowedTools)}catch{valid=false}
     put('Roppo','connection/'+id,{kind:t.kind==='plugin'?'tool':'mcp',name:c.label??id,sourceGroup:t.kind==='cli-mcp'?clientGroup(t.cli==='claude'?'claude-code':t.cli):undefined,status:!c.enabled?'disabled':valid?'configured':'unavailable',tools:c.allowedTools.map(name=>({name})),facts:[id,t.kind,...(t.kind==='cli-mcp'?[t.cli,t.server]:[])],roles,inspectable:valid})
@@ -186,7 +188,7 @@ export class CapabilityLibrary {
       const item={...fields,sourceGroup:groupOf(entry)}
       if(opts.inspect&&item.inspectable){
         const key=Object.keys(host.config.toolConnections).find(id=>identifier('Roppo',item.kind,'connection/'+id)===item.id)
-        if(key)try{return {...item,tools:(await host.toolConnections.inspect(key)).map(toolInfo),status:'connected'}}catch{return {...item,status:'unavailable'}}
+        if(key)try{return {...item,tools:(await host.connectorMcp.inspectConfigured(host,key)).map(toolInfo),status:'connected'}}catch{return {...item,status:'unavailable'}}
       }
       const body=content?.()
       return {...item,body,...(content&&body===undefined?{status:'unavailable'}:{})}

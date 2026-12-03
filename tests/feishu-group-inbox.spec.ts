@@ -92,7 +92,10 @@ it('replies once per authorized private message in its own session across restar
   expect(f.pending()).toEqual([])
   expect(f.received()).toEqual(['om_first'])
   await untilReplies(1)
+  const recorded=f.host.store.list('delivery-provider-receipt')
+  expect(recorded).toMatchObject([{providerAccepted:true,remoteMessageId:'om_response'}])
   await f.restart()
+  expect(f.host.store.list('delivery-provider-receipt')).toEqual(recorded)
   await f.live('om_second','oc_private',dm)
   await untilReplies(2)
   expect(f.requests).toHaveLength(2)
@@ -106,6 +109,23 @@ it('replies once per authorized private message in its own session across restar
   expect(f.host.routerIngress.authority(trigger.id).strength).toBe('explicit')
   f.host.updateSettings(f.host.settings.current().revision,{sources:f.host.config.sources.map(s=>({...s,allowedActors:[]}))})
   expect(()=>f.host.routerIngress.authority(trigger.id)).toThrow()
+})
+
+it('keeps the real outbox uncertain after an accepted reply loses its acknowledgement',async()=>{
+  const f=await fixture(true)
+  await f.live('om_lost_outbox','oc_private',{chat_type:'p2p'})
+  await expect.poll(async()=>{
+    await f.host.tick()
+    return f.host.store.deliveries().map(message=>message.status)
+  }).toContain('uncertain')
+  const message=f.host.store.deliveries().find(m=>m.status==='uncertain')!
+  const {feishuReplyUuid}=await import('#roppo-harness')
+  expect(f.replies).toMatchObject([{path:'im/v1/messages/om_lost_outbox/reply',body:{uuid:feishuReplyUuid(message.id)}}])
+  await f.restart()
+  await f.host.tick()
+  expect(f.host.store.deliveries().find(m=>m.id===message.id)?.status).toBe('uncertain')
+  expect(f.host.store.list('delivery-provider-receipt')).toEqual([])
+  expect(f.replies).toHaveLength(1)
 })
 
 it('waits two minutes from the first message across a restart and leaves an empty inbox idle',async()=>{

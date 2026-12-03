@@ -38,6 +38,7 @@ export interface SourceContext {
 /** Optional provider acknowledgement, not proof of observation or reading. */
 export const deliveryReceiptSchema=z.object({providerAccepted:z.literal(true),messageId:z.string().min(1).max(300),remoteMessageId:z.string().min(1).max(300),thread:z.string().min(1).max(300),contentDigest:z.string().regex(/^[a-f0-9]{64}$/)}).strict()
 export type DeliveryReceipt=z.infer<typeof deliveryReceiptSchema>
+export interface DeliveryBinding { trigger?: Trigger; authorize(): void }
 export interface Source {
   observeApi?(observer:(sample:import('./api-usage.ts').ApiSample)=>void):void
   workflowState?(target:import('./workflow-actions.ts').StatusTarget):Promise<import('./workflow-actions.ts').TransitionView>
@@ -45,7 +46,7 @@ export interface Source {
   readonly code?:import('./repository-source.ts').RepositoryAccess
   config: SourceConfig
   trigger(input: Incoming, actor: string, human?: boolean): Trigger
-  deliver(message: OutboundMessage): Promise<void|DeliveryReceipt>
+  deliver(message: OutboundMessage, binding?: DeliveryBinding): Promise<void|DeliveryReceipt>
   idempotencyKey?(trigger:Trigger):string
   poll?(context: SourceContext): Promise<void>
   validThread?(thread:string):boolean
@@ -61,7 +62,7 @@ export interface Source {
   start?(context:SourceContext):void|Promise<void>
   close?():Promise<void>
   context?(thread: string): Promise<unknown>
-  read?(request:{resource:string;trigger?:Trigger;pageSize:number}):Promise<any>
+  read?(request:{resource:string;trigger?:Trigger;pageSize:number;authorize?:()=>void}):Promise<any>
 }
 export class UncertainDelivery extends Error {}
 /** Additional sources implement this interface, without modifying the domain. */

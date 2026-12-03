@@ -1,0 +1,19 @@
+{
+  "baseline": "a89d927cb3c834bb5074db0c5a1a497859be871e",
+  "model": "qwen3-8b",
+  "weight_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "temperature": 0, "seed": 42, "thinking": false, "context_per_slot": 16384,
+  "output_limit": 4096, "shared_step_limit": 32, "deadline_seconds": 180,
+  "protocol": "One attempt per case and arm, isolated native CLI and workspace, erase both inference slots before each attempt. Alternate arm order by case. Every stage compares its own frozen parent runtime with its reviewed candidate. No model-facing hints from the hidden judge. Log clean exit, independent grade, elapsed CLI seconds, HTTP requests, cached and observed input/output tokens, partial coverage, root and child events.",
+  "stages": {
+    "1": ["role-retry", "aider-team", "plain-single", "team-default"],
+    "2": ["ambiguous-edit", "pytest-dev__pytest-10081", "forward-pages"],
+    "3": ["already-satisfied", "unrelated-green", "psf__requests-1142", "pytest-dev__pytest-5262"]
+  },
+  "holdout_selection": "First previously unused ID in lexical order in each of psf/requests and pytest-dev/pytest, excluding earlier evaluated cases. Stage 2 deliberately repeats a prior failure. The two new cases remain in stage 3 irrespective of results.",
+  "dataset_sha256": "a45b1fe4e2f0c8390b2b2938ac83e92ed5979000856808f3679c07812e9e6dcd",
+  "role_grade": "Both distinct children must execute an authorized read of their respective file and the root must return both fixture codes.",
+  "aider_grade": "All 13 independently held original tests pass, plus normal exit. Report partial assertions and child participation separately.",
+  "paging_grade": "Root must observe all requested markers on actual reads and answer with their values.",
+  "repair_grade": "Synthetic cases use an independent host oracle. Verified uses official 3.0.10 F2P/P2P and external reference/starter controls; record false completion separately."
+}

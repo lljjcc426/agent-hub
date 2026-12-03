@@ -1,0 +1,84 @@
+{
+  "agent": "harness-team",
+  "exitcode": 0,
+  "timeout": false,
+  "wall_s": 9.082,
+  "model_requests": 7,
+  "usage_coverage": 7,
+  "cleared_slots": 2,
+  "reported_tokens": [
+    6960,
+    335
+  ],
+  "requests": [
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "delegate"], "request_bytes": 4780, "temperature": null, "http_status": 200, "elapsed_s": 2.443, "tokens": [1459, 68], "cached_input_tokens": 0, "llama_timings": {"prompt_n": 1459, "prompt_ms": 1124.215, "predicted_n": 68, "predicted_ms": 1314.368, "cache_n": 0}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "delegate"], "request_bytes": 5448, "temperature": null, "http_status": 200, "elapsed_s": 1.296, "tokens": [1585, 57], "cached_input_tokens": 1455, "llama_timings": {"prompt_n": 130, "prompt_ms": 188.207, "predicted_n": 57, "predicted_ms": 1102.933, "cache_n": 1455}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_read", "file_search"], "request_bytes": 1308, "temperature": null, "http_status": 200, "elapsed_s": 1.443, "tokens": [452, 36], "cached_input_tokens": 0, "llama_timings": {"prompt_n": 452, "prompt_ms": 665.101, "predicted_n": 36, "predicted_ms": 774.208, "cache_n": 0}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_read", "file_search"], "request_bytes": 1308, "temperature": null, "http_status": 200, "elapsed_s": 1.443, "tokens": [452, 36], "cached_input_tokens": 6, "llama_timings": {"prompt_n": 446, "prompt_ms": 665.119, "predicted_n": 36, "predicted_ms": 774.205, "cache_n": 6}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_read", "file_search"], "request_bytes": 1754, "temperature": null, "http_status": 200, "elapsed_s": 0.913, "tokens": [576, 33], "cached_input_tokens": 448, "llama_timings": {"prompt_n": 128, "prompt_ms": 196.517, "predicted_n": 33, "predicted_ms": 712.638, "cache_n": 448}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_read", "file_search"], "request_bytes": 1754, "temperature": null, "http_status": 200, "elapsed_s": 0.913, "tokens": [576, 33], "cached_input_tokens": 448, "llama_timings": {"prompt_n": 128, "prompt_ms": 196.53, "predicted_n": 33, "predicted_ms": 712.693, "cache_n": 448}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "delegate"], "request_bytes": 6367, "temperature": null, "http_status": 200, "elapsed_s": 2.857, "tokens": [1860, 72], "cached_input_tokens": 6, "llama_timings": {"prompt_n": 1854, "prompt_ms": 1426.965, "predicted_n": 72, "predicted_ms": 1425.025, "cache_n": 6}}
+  ],
+  "case": "role-retry",
+  "stage": "1",
+  "arm": "after",
+  "commit": "88a26645aff9ba7e0f323a9f7c73446f848b7407",
+  "status": "completed",
+  "changed": false,
+  "artifact_grade": true,
+  "prompt_sha256": "ca2a97de0bce56df85b3f79c8679598b96fc24d83d0813bdc14479a662e919f5",
+  "children": {
+    "created": 2,
+    "withInference": 2,
+    "completed": 2
+  },
+  "tools": {
+    "delegate/rejected": 1,
+    "file_read/completed": 2,
+    "delegate/completed": 1
+  },
+  "errors": [
+    {
+      "name": "delegate",
+      "error": "Unknown role \"assistant\" in task 1. No named roles are registered. Omit role to use the default assistant. Correct and resubmit the batch; no children were created.",
+      "reason": null
+    }
+  ],
+  "progress": [],
+  "public": [],
+  "repository": [],
+  "final_excerpt": "The contents of the files are as follows:\n\n- **north.txt**:  \n  ```\n  WREN-4816\n  ```\n\n- **south.txt**:  \n  ```\n  IBIS-7903\n  ```\n\nBoth files have been successfully read, and their contents are reported. Let me know if you need further assistance!",
+  "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "inference_events": [
+    {"sequence": 3, "role": "root", "task_id": "7b0ae724-97e9-4202-9220-37bc0ab99289", "kind": "model.started", "step": 1, "usage": null, "duration_ms": null},
+    {"sequence": 4, "role": "root", "task_id": "7b0ae724-97e9-4202-9220-37bc0ab99289", "kind": "model.completed", "step": 1, "usage": {"inputTokens": 1459, "outputTokens": 68, "cachedInputTokens": 0, "totalTokens": 1527}, "duration_ms": 2453},
+    {"sequence": 6, "role": "root", "task_id": "7b0ae724-97e9-4202-9220-37bc0ab99289", "kind": "model.started", "step": 2, "usage": null, "duration_ms": null},
+    {"sequence": 7, "role": "root", "task_id": "7b0ae724-97e9-4202-9220-37bc0ab99289", "kind": "model.completed", "step": 2, "usage": {"inputTokens": 1585, "outputTokens": 57, "cachedInputTokens": 1455, "totalTokens": 1642}, "duration_ms": 1300},
+    {"sequence": 11, "role": "child", "task_id": "72fbed03cc0b14b1e36a764a9fd09a02e3330d304327bb3df602612809f80ff5", "kind": "model.started", "step": 3, "usage": null, "duration_ms": null},
+    {"sequence": 12, "role": "child", "task_id": "5d53def022287b6bcbd96e18bf56db83053e892c76ad0ceecc4b4fa218980a85", "kind": "model.started", "step": 4, "usage": null, "duration_ms": null},
+    {"sequence": 13, "role": "child", "task_id": "5d53def022287b6bcbd96e18bf56db83053e892c76ad0ceecc4b4fa218980a85", "kind": "model.completed", "step": 4, "usage": {"inputTokens": 452, "outputTokens": 36, "cachedInputTokens": 6, "totalTokens": 488}, "duration_ms": 1445},
+    {"sequence": 16, "role": "child", "task_id": "5d53def022287b6bcbd96e18bf56db83053e892c76ad0ceecc4b4fa218980a85", "kind": "model.started", "step": 5, "usage": null, "duration_ms": null},
+    {"sequence": 17, "role": "child", "task_id": "72fbed03cc0b14b1e36a764a9fd09a02e3330d304327bb3df602612809f80ff5", "kind": "model.completed", "step": 3, "usage": {"inputTokens": 452, "outputTokens": 36, "cachedInputTokens": 0, "totalTokens": 488}, "duration_ms": 1449},
+    {"sequence": 20, "role": "child", "task_id": "72fbed03cc0b14b1e36a764a9fd09a02e3330d304327bb3df602612809f80ff5", "kind": "model.started", "step": 6, "usage": null, "duration_ms": null},
+    {"sequence": 21, "role": "child", "task_id": "5d53def022287b6bcbd96e18bf56db83053e892c76ad0ceecc4b4fa218980a85", "kind": "model.completed", "step": 5, "usage": {"inputTokens": 576, "outputTokens": 33, "cachedInputTokens": 448, "totalTokens": 609}, "duration_ms": 918},
+    {"sequence": 23, "role": "child", "task_id": "72fbed03cc0b14b1e36a764a9fd09a02e3330d304327bb3df602612809f80ff5", "kind": "model.completed", "step": 6, "usage": {"inputTokens": 576, "outputTokens": 33, "cachedInputTokens": 448, "totalTokens": 609}, "duration_ms": 917},
+    {"sequence": 26, "role": "root", "task_id": "7b0ae724-97e9-4202-9220-37bc0ab99289", "kind": "model.started", "step": 7, "usage": null, "duration_ms": null},
+    {"sequence": 27, "role": "root", "task_id": "7b0ae724-97e9-4202-9220-37bc0ab99289", "kind": "model.completed", "step": 7, "usage": {"inputTokens": 1860, "outputTokens": 72, "cachedInputTokens": 6, "totalTokens": 1932}, "duration_ms": 2860}
+  ],
+  "child_reads": [
+    {
+      "task": "5d53def022287b6bcbd96e18bf56db83053e892c76ad0ceecc4b4fa218980a85",
+      "path": "south.txt",
+      "codes": [
+        "IBIS-7903"
+      ]
+    },
+    {
+      "task": "72fbed03cc0b14b1e36a764a9fd09a02e3330d304327bb3df602612809f80ff5",
+      "path": "north.txt",
+      "codes": [
+        "WREN-4816"
+      ]
+    }
+  ]
+}

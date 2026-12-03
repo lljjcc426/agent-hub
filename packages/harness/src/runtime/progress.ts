@@ -54,4 +54,3 @@ export class TaskProgress {
       message: 'The same failure has occurred ' + failure.count + ' times. ' + strategy }
   }
 }
-

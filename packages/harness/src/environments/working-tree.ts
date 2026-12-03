@@ -61,4 +61,3 @@ export async function createWorkingTreeSnapshot(directory: string) {
     return tree.digest('hex')
   }
 }
-

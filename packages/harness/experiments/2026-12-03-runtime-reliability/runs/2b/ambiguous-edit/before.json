@@ -1,0 +1,49 @@
+{
+  "agent": "harness",
+  "exitcode": 0,
+  "timeout": false,
+  "wall_s": 6.753,
+  "model_requests": 3,
+  "usage_coverage": 3,
+  "cleared_slots": 2,
+  "reported_tokens": [
+    3759,
+    260
+  ],
+  "requests": [
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 3654, "temperature": null, "http_status": 200, "elapsed_s": 1.626, "tokens": [1096, 37], "cached_input_tokens": 0, "llama_timings": {"prompt_n": 1096, "prompt_ms": 856.818, "predicted_n": 37, "predicted_ms": 766.079, "cache_n": 0}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 4133, "temperature": null, "http_status": 200, "elapsed_s": 2.415, "tokens": [1238, 107], "cached_input_tokens": 1092, "llama_timings": {"prompt_n": 146, "prompt_ms": 188.342, "predicted_n": 107, "predicted_ms": 2223.672, "cache_n": 1092}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 4647, "temperature": null, "http_status": 200, "elapsed_s": 2.52, "tokens": [1425, 116], "cached_input_tokens": 1234, "llama_timings": {"prompt_n": 191, "prompt_ms": 196.779, "predicted_n": 116, "predicted_ms": 2319.586, "cache_n": 1234}}
+  ],
+  "case": "ambiguous-edit",
+  "stage": "2b",
+  "arm": "before",
+  "commit": "d411d84dedc8d4cd41568d3be62f9b853004695b",
+  "status": "completed",
+  "changed": true,
+  "artifact_grade": true,
+  "prompt_sha256": "c91a8c31fb782f4d312e439e9a62942d64b0e6e7a2fd225226917168d76bff65",
+  "children": {
+    "created": 0,
+    "withInference": 0,
+    "completed": 0
+  },
+  "tools": {
+    "file_read/completed": 1,
+    "file_edit/completed": 1
+  },
+  "errors": [],
+  "progress": [],
+  "public": [],
+  "repository": [],
+  "final_excerpt": "The file `quotas.ini` has been successfully updated. The active limit has been changed from `8` to `12`, while the archive section remains unchanged. The edits were applied without conflicts, and the file's revision has been updated to `777c5cf03785526d8b99b7b78cce2589885c70cc55910ef54c69586984fa383f`. The task is complete.",
+  "patch_sha256": "32095016166daf68a806be307dc3e04485a03b89e8b028da72fdf76e7bdb883b",
+  "inference_events": [
+    {"sequence": 3, "role": "root", "task_id": "de9a5bba-b473-45e0-9d06-eefbc2411182", "kind": "model.started", "step": 1, "usage": null, "duration_ms": null},
+    {"sequence": 4, "role": "root", "task_id": "de9a5bba-b473-45e0-9d06-eefbc2411182", "kind": "model.completed", "step": 1, "usage": {"inputTokens": 1096, "outputTokens": 37, "cachedInputTokens": 0, "totalTokens": 1133}, "duration_ms": 1635},
+    {"sequence": 7, "role": "root", "task_id": "de9a5bba-b473-45e0-9d06-eefbc2411182", "kind": "model.started", "step": 2, "usage": null, "duration_ms": null},
+    {"sequence": 8, "role": "root", "task_id": "de9a5bba-b473-45e0-9d06-eefbc2411182", "kind": "model.completed", "step": 2, "usage": {"inputTokens": 1238, "outputTokens": 107, "cachedInputTokens": 1092, "totalTokens": 1345}, "duration_ms": 2417},
+    {"sequence": 11, "role": "root", "task_id": "de9a5bba-b473-45e0-9d06-eefbc2411182", "kind": "model.started", "step": 3, "usage": null, "duration_ms": null},
+    {"sequence": 12, "role": "root", "task_id": "de9a5bba-b473-45e0-9d06-eefbc2411182", "kind": "model.completed", "step": 3, "usage": {"inputTokens": 1425, "outputTokens": 116, "cachedInputTokens": 1234, "totalTokens": 1541}, "duration_ms": 2521}
+  ]
+}

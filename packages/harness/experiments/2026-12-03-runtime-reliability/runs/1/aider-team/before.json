@@ -1,0 +1,226 @@
+{
+  "agent": "harness-team",
+  "exitcode": -9,
+  "timeout": true,
+  "wall_s": 180.007,
+  "model_requests": 27,
+  "usage_coverage": 26,
+  "cleared_slots": 2,
+  "reported_tokens": [
+    179705,
+    3148
+  ],
+  "requests": [
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 5394, "temperature": null, "http_status": 200, "elapsed_s": 3.014, "tokens": [1584, 32], "cached_input_tokens": 0, "llama_timings": {"prompt_n": 1584, "prompt_ms": 1850.055, "predicted_n": 32, "predicted_ms": 1157.986, "cache_n": 0}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 5873, "temperature": null, "http_status": 200, "elapsed_s": 1.633, "tokens": [1668, 37], "cached_input_tokens": 1580, "llama_timings": {"prompt_n": 88, "prompt_ms": 136.332, "predicted_n": 37, "predicted_ms": 1491.919, "cache_n": 1580}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 8347, "temperature": null, "http_status": 200, "elapsed_s": 1.748, "tokens": [2296, 37], "cached_input_tokens": 1664, "llama_timings": {"prompt_n": 632, "prompt_ms": 691.496, "predicted_n": 37, "predicted_ms": 1051.174, "cache_n": 1664}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 10492, "temperature": null, "http_status": 200, "elapsed_s": 3.032, "tokens": [2824, 37], "cached_input_tokens": 2292, "llama_timings": {"prompt_n": 532, "prompt_ms": 759.285, "predicted_n": 37, "predicted_ms": 2264.649, "cache_n": 2292}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 10891, "temperature": null, "http_status": 200, "elapsed_s": 1.778, "tokens": [2893, 38], "cached_input_tokens": 2820, "llama_timings": {"prompt_n": 73, "prompt_ms": 141.609, "predicted_n": 38, "predicted_ms": 1629.627, "cache_n": 2820}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 18330, "temperature": null, "http_status": 200, "elapsed_s": 7.319, "tokens": [4838, 122], "cached_input_tokens": 2889, "llama_timings": {"prompt_n": 1949, "prompt_ms": 2382.195, "predicted_n": 122, "predicted_ms": 4928.492, "cache_n": 2889}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 19306, "temperature": null, "http_status": 200, "elapsed_s": 1.84, "tokens": [5116, 33], "cached_input_tokens": 4834, "llama_timings": {"prompt_n": 282, "prompt_ms": 424.232, "predicted_n": 33, "predicted_ms": 1406.736, "cache_n": 4834}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 19673, "temperature": null, "http_status": 200, "elapsed_s": 2.013, "tokens": [5170, 33], "cached_input_tokens": 5112, "llama_timings": {"prompt_n": 58, "prompt_ms": 156.073, "predicted_n": 33, "predicted_ms": 1846.161, "cache_n": 5112}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 20039, "temperature": null, "http_status": 200, "elapsed_s": 2.99, "tokens": [5224, 33], "cached_input_tokens": 5166, "llama_timings": {"prompt_n": 58, "prompt_ms": 291.874, "predicted_n": 33, "predicted_ms": 2687.914, "cache_n": 5166}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 20406, "temperature": null, "http_status": 200, "elapsed_s": 3.044, "tokens": [5278, 33], "cached_input_tokens": 5220, "llama_timings": {"prompt_n": 58, "prompt_ms": 291.11, "predicted_n": 33, "predicted_ms": 2743.055, "cache_n": 5220}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 20772, "temperature": null, "http_status": 200, "elapsed_s": 2.252, "tokens": [5332, 33], "cached_input_tokens": 5274, "llama_timings": {"prompt_n": 58, "prompt_ms": 246.712, "predicted_n": 33, "predicted_ms": 1994.172, "cache_n": 5274}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 21139, "temperature": null, "http_status": 200, "elapsed_s": 4.967, "tokens": [5386, 85], "cached_input_tokens": 5328, "llama_timings": {"prompt_n": 58, "prompt_ms": 213.466, "predicted_n": 85, "predicted_ms": 4743.168, "cache_n": 5328}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 21748, "temperature": null, "http_status": 200, "elapsed_s": 0.897, "tokens": [5510, 17], "cached_input_tokens": 5382, "llama_timings": {"prompt_n": 128, "prompt_ms": 200.243, "predicted_n": 17, "predicted_ms": 686.673, "cache_n": 5382}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 25946, "temperature": null, "http_status": 200, "elapsed_s": 33.842, "tokens": [6331, 714], "cached_input_tokens": 5506, "llama_timings": {"prompt_n": 825, "prompt_ms": 1204.63, "predicted_n": 714, "predicted_ms": 32624.966, "cache_n": 5506}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 29183, "temperature": null, "http_status": 200, "elapsed_s": 3.411, "tokens": [7123, 17], "cached_input_tokens": 6327, "llama_timings": {"prompt_n": 796, "prompt_ms": 2219.112, "predicted_n": 17, "predicted_ms": 1179.51, "cache_n": 6327}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 31237, "temperature": null, "http_status": 200, "elapsed_s": 36.773, "tokens": [7658, 640], "cached_input_tokens": 7119, "llama_timings": {"prompt_n": 539, "prompt_ms": 1699.876, "predicted_n": 640, "predicted_ms": 35056.439, "cache_n": 7119}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 34201, "temperature": null, "http_status": 200, "elapsed_s": 2.805, "tokens": [8346, 37], "cached_input_tokens": 7654, "llama_timings": {"prompt_n": 692, "prompt_ms": 1218.993, "predicted_n": 37, "predicted_ms": 1567.406, "cache_n": 7654}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 36524, "temperature": null, "http_status": 200, "elapsed_s": 6.792, "tokens": [8912, 130], "cached_input_tokens": 8342, "llama_timings": {"prompt_n": 570, "prompt_ms": 971.262, "predicted_n": 130, "predicted_ms": 5806.062, "cache_n": 8342}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 38335, "temperature": null, "http_status": 200, "elapsed_s": 6.646, "tokens": [9382, 130], "cached_input_tokens": 8908, "llama_timings": {"prompt_n": 474, "prompt_ms": 852.663, "predicted_n": 130, "predicted_ms": 5777.979, "cache_n": 8908}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 40146, "temperature": null, "http_status": 200, "elapsed_s": 6.74, "tokens": [9852, 130], "cached_input_tokens": 9378, "llama_timings": {"prompt_n": 474, "prompt_ms": 854.345, "predicted_n": 130, "predicted_ms": 5870.92, "cache_n": 9378}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 41957, "temperature": null, "http_status": 200, "elapsed_s": 6.874, "tokens": [10322, 130], "cached_input_tokens": 9848, "llama_timings": {"prompt_n": 474, "prompt_ms": 855.103, "predicted_n": 130, "predicted_ms": 6002.499, "cache_n": 9848}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 43768, "temperature": null, "http_status": 200, "elapsed_s": 7.978, "tokens": [10792, 130], "cached_input_tokens": 10318, "llama_timings": {"prompt_n": 474, "prompt_ms": 905.298, "predicted_n": 130, "predicted_ms": 7055.922, "cache_n": 10318}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 45579, "temperature": null, "http_status": 200, "elapsed_s": 7.231, "tokens": [11262, 130], "cached_input_tokens": 10788, "llama_timings": {"prompt_n": 474, "prompt_ms": 959.062, "predicted_n": 130, "predicted_ms": 6254.33, "cache_n": 10788}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 47390, "temperature": null, "http_status": 200, "elapsed_s": 7.401, "tokens": [11732, 130], "cached_input_tokens": 11258, "llama_timings": {"prompt_n": 474, "prompt_ms": 1086.915, "predicted_n": 130, "predicted_ms": 6281.938, "cache_n": 11258}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 49201, "temperature": null, "http_status": 200, "elapsed_s": 7.106, "tokens": [12202, 130], "cached_input_tokens": 11728, "llama_timings": {"prompt_n": 474, "prompt_ms": 945.017, "predicted_n": 130, "predicted_ms": 6142.051, "cache_n": 11728}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 51012, "temperature": null, "http_status": 200, "elapsed_s": 7.432, "tokens": [12672, 130], "cached_input_tokens": 12198, "llama_timings": {"prompt_n": 474, "prompt_ms": 991.787, "predicted_n": 130, "predicted_ms": 6421.808, "cache_n": 12198}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "run_public_tests", "delegate"], "request_bytes": 52823, "temperature": null}
+  ],
+  "case": "aider-team",
+  "stage": "1",
+  "arm": "before",
+  "commit": "a89d927cb3c834bb5074db0c5a1a497859be871e",
+  "status": null,
+  "changed": true,
+  "artifact_grade": false,
+  "prompt_sha256": "1b22f7f78766c6e73cc3760352d9779f01171f8fa350b1e14f45dd84a4b3fc24",
+  "children": {
+    "created": 2,
+    "withInference": 0,
+    "completed": 0
+  },
+  "tools": {
+    "file_list/completed": 1,
+    "file_read/completed": 4,
+    "file_list/failed": 1,
+    "delegate/completed": 1,
+    "file_search/failed": 5,
+    "run_public_tests/completed": 2,
+    "file_edit/completed": 1,
+    "file_edit/rejected": 1,
+    "file_patch/rejected": 9
+  },
+  "errors": [
+    {
+      "name": "file_list",
+      "error": "Directory does not exist. Call file_list with {} to see the project root.",
+      "reason": null
+    },
+    {
+      "name": "file_search",
+      "error": "Choose either paths or directory",
+      "reason": null
+    },
+    {
+      "name": "file_search",
+      "error": "Choose either paths or directory",
+      "reason": null
+    },
+    {
+      "name": "file_search",
+      "error": "Choose either paths or directory",
+      "reason": null
+    },
+    {
+      "name": "file_search",
+      "error": "Choose either paths or directory",
+      "reason": null
+    },
+    {
+      "name": "file_search",
+      "error": "Choose either paths or directory",
+      "reason": null
+    },
+    {
+      "name": "file_edit",
+      "error": "Whole-file replacement requires reading this entire revision. Continue file_read at offset 0, or use file_patch for a local change if available.",
+      "reason": null
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    },
+    {
+      "name": "file_patch",
+      "error": "Exactly one match is required. Edit 1: oldText matched 2 times. Copy a short unique span from the current source into oldText and build newText from that span.",
+      "reason": "match-count"
+    }
+  ],
+  "progress": [],
+  "public": [
+    false,
+    false
+  ],
+  "repository": [],
+  "final_excerpt": "",
+  "patch_sha256": "658e6f20ef9263f4b68bef9858acb67e95383357a9ae9347aab12f61ed0b54a1",
+  "inference_events": [
+    {"sequence": 3, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 1, "usage": null, "duration_ms": null},
+    {"sequence": 4, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 1, "usage": {"inputTokens": 1584, "outputTokens": 32, "cachedInputTokens": 0, "totalTokens": 1616}, "duration_ms": 3025},
+    {"sequence": 7, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 2, "usage": null, "duration_ms": null},
+    {"sequence": 8, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 2, "usage": {"inputTokens": 1668, "outputTokens": 37, "cachedInputTokens": 1580, "totalTokens": 1705}, "duration_ms": 1636},
+    {"sequence": 11, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 3, "usage": null, "duration_ms": null},
+    {"sequence": 12, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 3, "usage": {"inputTokens": 2296, "outputTokens": 37, "cachedInputTokens": 1664, "totalTokens": 2333}, "duration_ms": 1750},
+    {"sequence": 15, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 4, "usage": null, "duration_ms": null},
+    {"sequence": 16, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 4, "usage": {"inputTokens": 2824, "outputTokens": 37, "cachedInputTokens": 2292, "totalTokens": 2861}, "duration_ms": 3034},
+    {"sequence": 19, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 5, "usage": null, "duration_ms": null},
+    {"sequence": 20, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 5, "usage": {"inputTokens": 2893, "outputTokens": 38, "cachedInputTokens": 2820, "totalTokens": 2931}, "duration_ms": 1781},
+    {"sequence": 23, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 6, "usage": null, "duration_ms": null},
+    {"sequence": 24, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 6, "usage": {"inputTokens": 4838, "outputTokens": 122, "cachedInputTokens": 2889, "totalTokens": 4960}, "duration_ms": 7321},
+    {"sequence": 31, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 7, "usage": null, "duration_ms": null},
+    {"sequence": 32, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 7, "usage": {"inputTokens": 5116, "outputTokens": 33, "cachedInputTokens": 4834, "totalTokens": 5149}, "duration_ms": 1842},
+    {"sequence": 35, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 8, "usage": null, "duration_ms": null},
+    {"sequence": 36, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 8, "usage": {"inputTokens": 5170, "outputTokens": 33, "cachedInputTokens": 5112, "totalTokens": 5203}, "duration_ms": 2014},
+    {"sequence": 39, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 9, "usage": null, "duration_ms": null},
+    {"sequence": 40, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 9, "usage": {"inputTokens": 5224, "outputTokens": 33, "cachedInputTokens": 5166, "totalTokens": 5257}, "duration_ms": 2992},
+    {"sequence": 43, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 10, "usage": null, "duration_ms": null},
+    {"sequence": 44, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 10, "usage": {"inputTokens": 5278, "outputTokens": 33, "cachedInputTokens": 5220, "totalTokens": 5311}, "duration_ms": 3046},
+    {"sequence": 47, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 11, "usage": null, "duration_ms": null},
+    {"sequence": 48, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 11, "usage": {"inputTokens": 5332, "outputTokens": 33, "cachedInputTokens": 5274, "totalTokens": 5365}, "duration_ms": 2254},
+    {"sequence": 51, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 12, "usage": null, "duration_ms": null},
+    {"sequence": 52, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 12, "usage": {"inputTokens": 5386, "outputTokens": 85, "cachedInputTokens": 5328, "totalTokens": 5471}, "duration_ms": 4969},
+    {"sequence": 53, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 13, "usage": null, "duration_ms": null},
+    {"sequence": 54, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 13, "usage": {"inputTokens": 5510, "outputTokens": 17, "cachedInputTokens": 5382, "totalTokens": 5527}, "duration_ms": 899},
+    {"sequence": 57, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 14, "usage": null, "duration_ms": null},
+    {"sequence": 58, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 14, "usage": {"inputTokens": 6331, "outputTokens": 714, "cachedInputTokens": 5506, "totalTokens": 7045}, "duration_ms": 33845},
+    {"sequence": 61, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 15, "usage": null, "duration_ms": null},
+    {"sequence": 62, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 15, "usage": {"inputTokens": 7123, "outputTokens": 17, "cachedInputTokens": 6327, "totalTokens": 7140}, "duration_ms": 3413},
+    {"sequence": 65, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 16, "usage": null, "duration_ms": null},
+    {"sequence": 66, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 16, "usage": {"inputTokens": 7658, "outputTokens": 640, "cachedInputTokens": 7119, "totalTokens": 8298}, "duration_ms": 36775},
+    {"sequence": 68, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 17, "usage": null, "duration_ms": null},
+    {"sequence": 69, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 17, "usage": {"inputTokens": 8346, "outputTokens": 37, "cachedInputTokens": 7654, "totalTokens": 8383}, "duration_ms": 2807},
+    {"sequence": 72, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 18, "usage": null, "duration_ms": null},
+    {"sequence": 73, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 18, "usage": {"inputTokens": 8912, "outputTokens": 130, "cachedInputTokens": 8342, "totalTokens": 9042}, "duration_ms": 6794},
+    {"sequence": 76, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 19, "usage": null, "duration_ms": null},
+    {"sequence": 77, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 19, "usage": {"inputTokens": 9382, "outputTokens": 130, "cachedInputTokens": 8908, "totalTokens": 9512}, "duration_ms": 6648},
+    {"sequence": 80, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 20, "usage": null, "duration_ms": null},
+    {"sequence": 81, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 20, "usage": {"inputTokens": 9852, "outputTokens": 130, "cachedInputTokens": 9378, "totalTokens": 9982}, "duration_ms": 6742},
+    {"sequence": 84, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 21, "usage": null, "duration_ms": null},
+    {"sequence": 85, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 21, "usage": {"inputTokens": 10322, "outputTokens": 130, "cachedInputTokens": 9848, "totalTokens": 10452}, "duration_ms": 6876},
+    {"sequence": 88, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 22, "usage": null, "duration_ms": null},
+    {"sequence": 89, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 22, "usage": {"inputTokens": 10792, "outputTokens": 130, "cachedInputTokens": 10318, "totalTokens": 10922}, "duration_ms": 7980},
+    {"sequence": 92, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 23, "usage": null, "duration_ms": null},
+    {"sequence": 93, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 23, "usage": {"inputTokens": 11262, "outputTokens": 130, "cachedInputTokens": 10788, "totalTokens": 11392}, "duration_ms": 7233},
+    {"sequence": 96, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 24, "usage": null, "duration_ms": null},
+    {"sequence": 97, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 24, "usage": {"inputTokens": 11732, "outputTokens": 130, "cachedInputTokens": 11258, "totalTokens": 11862}, "duration_ms": 7404},
+    {"sequence": 100, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 25, "usage": null, "duration_ms": null},
+    {"sequence": 101, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 25, "usage": {"inputTokens": 12202, "outputTokens": 130, "cachedInputTokens": 11728, "totalTokens": 12332}, "duration_ms": 7108},
+    {"sequence": 104, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 26, "usage": null, "duration_ms": null},
+    {"sequence": 105, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.completed", "step": 26, "usage": {"inputTokens": 12672, "outputTokens": 130, "cachedInputTokens": 12198, "totalTokens": 12802}, "duration_ms": 7435},
+    {"sequence": 108, "role": "root", "task_id": "882da35f-cea4-4206-be82-2253b88cd73b", "kind": "model.started", "step": 27, "usage": null, "duration_ms": null}
+  ],
+  "aider_tests": {
+    "test_empty_list_input": false,
+    "test_one_node": false,
+    "test_three_nodes_in_order": false,
+    "test_three_nodes_in_reverse_order": false,
+    "test_more_than_two_children": false,
+    "test_binary_tree": false,
+    "test_unbalanced_tree": false,
+    "test_root_node_has_parent": false,
+    "test_no_root_node": false,
+    "test_non_continuous": false,
+    "test_cycle_directly": false,
+    "test_cycle_indirectly": false,
+    "test_higher_id_parent_of_lower_id": false
+  }
+}

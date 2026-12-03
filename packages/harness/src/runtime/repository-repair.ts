@@ -53,4 +53,3 @@ export function repositoryAcceptance(policy: RepositoryRepairPolicy, log: Execut
   }
   return { capture, check }
 }
-

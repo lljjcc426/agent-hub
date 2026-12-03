@@ -1,0 +1,566 @@
+{
+  "case": "pytest-dev__pytest-10081",
+  "revision": "911690b008a8173404e7c19529cc90cdc4d2dfca",
+  "arm": "pilot",
+  "model": "qwen3-8b",
+  "prompt_sha256": "5d556c6c4f38e9e001ff4e9e2d7fbb69b8247ad2ebf9ff82d771e38dcee80b37",
+  "cleared_slots": 2,
+  "exitcode": 1,
+  "timeout": false,
+  "seconds": 53.898,
+  "changed": true,
+  "submission_sha256": "f7cf3a74e4544c648f095d4c729566ab42a187f899e64d157b2580326e6fbe9d",
+  "submission_bytes": 765,
+  "verdict": {
+    "patch_is_None": false,
+    "patch_exists": true,
+    "patch_successfully_applied": true,
+    "resolved": false,
+    "tests_status": {
+      "FAIL_TO_PASS": {
+        "success": [],
+        "failure": [
+          "testing/test_unittest.py::test_pdb_teardown_skipped_for_classes[@unittest.skip]"
+        ]
+      },
+      "PASS_TO_PASS": {
+        "success": [
+          "testing/test_unittest.py::test_simple_unittest",
+          "testing/test_unittest.py::test_runTest_method",
+          "testing/test_unittest.py::test_isclasscheck_issue53",
+          "testing/test_unittest.py::test_setup",
+          "testing/test_unittest.py::test_setUpModule",
+          "testing/test_unittest.py::test_setUpModule_failing_no_teardown",
+          "testing/test_unittest.py::test_new_instances",
+          "testing/test_unittest.py::test_function_item_obj_is_instance",
+          "testing/test_unittest.py::test_teardown",
+          "testing/test_unittest.py::test_teardown_issue1649",
+          "testing/test_unittest.py::test_unittest_skip_issue148",
+          "testing/test_unittest.py::test_method_and_teardown_failing_reporting",
+          "testing/test_unittest.py::test_setup_failure_is_shown",
+          "testing/test_unittest.py::test_setup_setUpClass",
+          "testing/test_unittest.py::test_fixtures_setup_setUpClass_issue8394",
+          "testing/test_unittest.py::test_setup_class",
+          "testing/test_unittest.py::test_testcase_adderrorandfailure_defers[Error]",
+          "testing/test_unittest.py::test_testcase_adderrorandfailure_defers[Failure]",
+          "testing/test_unittest.py::test_testcase_custom_exception_info[Error]",
+          "testing/test_unittest.py::test_testcase_custom_exception_info[Failure]",
+          "testing/test_unittest.py::test_testcase_totally_incompatible_exception_info",
+          "testing/test_unittest.py::test_module_level_pytestmark",
+          "testing/test_unittest.py::test_djangolike_testcase",
+          "testing/test_unittest.py::test_unittest_not_shown_in_traceback",
+          "testing/test_unittest.py::test_unorderable_types",
+          "testing/test_unittest.py::test_unittest_typerror_traceback",
+          "testing/test_unittest.py::test_unittest_expected_failure_for_failing_test_is_xfail[pytest]",
+          "testing/test_unittest.py::test_unittest_expected_failure_for_failing_test_is_xfail[unittest]",
+          "testing/test_unittest.py::test_unittest_expected_failure_for_passing_test_is_fail[pytest]",
+          "testing/test_unittest.py::test_unittest_expected_failure_for_passing_test_is_fail[unittest]",
+          "testing/test_unittest.py::test_unittest_setup_interaction[return]",
+          "testing/test_unittest.py::test_unittest_setup_interaction[yield]",
+          "testing/test_unittest.py::test_non_unittest_no_setupclass_support",
+          "testing/test_unittest.py::test_no_teardown_if_setupclass_failed",
+          "testing/test_unittest.py::test_cleanup_functions",
+          "testing/test_unittest.py::test_issue333_result_clearing",
+          "testing/test_unittest.py::test_unittest_raise_skip_issue748",
+          "testing/test_unittest.py::test_unittest_skip_issue1169",
+          "testing/test_unittest.py::test_class_method_containing_test_issue1558",
+          "testing/test_unittest.py::test_usefixtures_marker_on_unittest[builtins.object]",
+          "testing/test_unittest.py::test_usefixtures_marker_on_unittest[unittest.TestCase]",
+          "testing/test_unittest.py::test_testcase_handles_init_exceptions",
+          "testing/test_unittest.py::test_error_message_with_parametrized_fixtures",
+          "testing/test_unittest.py::test_setup_inheritance_skipping[test_setup_skip.py-1",
+          "testing/test_unittest.py::test_setup_inheritance_skipping[test_setup_skip_class.py-1",
+          "testing/test_unittest.py::test_setup_inheritance_skipping[test_setup_skip_module.py-1",
+          "testing/test_unittest.py::test_BdbQuit",
+          "testing/test_unittest.py::test_exit_outcome",
+          "testing/test_unittest.py::test_trace",
+          "testing/test_unittest.py::test_pdb_teardown_skipped_for_functions[@unittest.skip]",
+          "testing/test_unittest.py::test_pdb_teardown_skipped_for_functions[@pytest.mark.skip]",
+          "testing/test_unittest.py::test_pdb_teardown_skipped_for_classes[@pytest.mark.skip]",
+          "testing/test_unittest.py::test_async_support",
+          "testing/test_unittest.py::test_do_class_cleanups_on_success",
+          "testing/test_unittest.py::test_do_class_cleanups_on_setupclass_failure",
+          "testing/test_unittest.py::test_do_class_cleanups_on_teardownclass_failure",
+          "testing/test_unittest.py::test_do_cleanups_on_success",
+          "testing/test_unittest.py::test_do_cleanups_on_setup_failure",
+          "testing/test_unittest.py::test_do_cleanups_on_teardown_failure",
+          "testing/test_unittest.py::test_traceback_pruning",
+          "testing/test_unittest.py::test_raising_unittest_skiptest_during_collection",
+          "testing/test_unittest.py::test_plain_unittest_does_not_support_async"
+        ],
+        "failure": [
+          "testing/test_unittest.py::test_pdb_teardown_called"
+        ]
+      },
+      "FAIL_TO_FAIL": {
+        "success": [],
+        "failure": []
+      },
+      "PASS_TO_FAIL": {
+        "success": [],
+        "failure": []
+      }
+    }
+  },
+  "usage": {
+    "requests": 24,
+    "coverage": 23,
+    "known_input": 150562,
+    "known_output": 1043,
+    "known_cached_input": 135476,
+    "known_total": 151605,
+    "known_uncached_total": 16129,
+    "total": null,
+    "uncached_total": null
+  },
+  "roles": {
+    "parent": {
+      "requests": 24,
+      "coverage": 23,
+      "known_input": 150562,
+      "known_output": 1043,
+      "known_cached_input": 135476,
+      "failure": []
+    }
+  },
+  "requests": [
+    {
+      "request_bytes": 8120,
+      "http_status": 200,
+      "elapsed_s": 2.346,
+      "tokens": [
+        2233,
+        27
+      ],
+      "cached_input_tokens": 0
+    },
+    {
+      "request_bytes": 8509,
+      "http_status": 200,
+      "elapsed_s": 0.428,
+      "tokens": [
+        2292,
+        16
+      ],
+      "cached_input_tokens": 2229
+    },
+    {
+      "request_bytes": 9914,
+      "http_status": 200,
+      "elapsed_s": 0.902,
+      "tokens": [
+        2577,
+        27
+      ],
+      "cached_input_tokens": 2288
+    },
+    {
+      "request_bytes": 10303,
+      "http_status": 200,
+      "elapsed_s": 0.517,
+      "tokens": [
+        2636,
+        20
+      ],
+      "cached_input_tokens": 2573
+    },
+    {
+      "request_bytes": 10656,
+      "http_status": 200,
+      "elapsed_s": 0.462,
+      "tokens": [
+        2688,
+        16
+      ],
+      "cached_input_tokens": 2632
+    },
+    {
+      "request_bytes": 12061,
+      "http_status": 200,
+      "elapsed_s": 0.896,
+      "tokens": [
+        2973,
+        27
+      ],
+      "cached_input_tokens": 2684
+    },
+    {
+      "request_bytes": 15025,
+      "http_status": 200,
+      "elapsed_s": 2.091,
+      "tokens": [
+        4198,
+        42
+      ],
+      "cached_input_tokens": 2969
+    },
+    {
+      "request_bytes": 16108,
+      "http_status": 200,
+      "elapsed_s": 0.929,
+      "tokens": [
+        4478,
+        26
+      ],
+      "cached_input_tokens": 4194
+    },
+    {
+      "request_bytes": 18809,
+      "http_status": 200,
+      "elapsed_s": 2.102,
+      "tokens": [
+        5605,
+        42
+      ],
+      "cached_input_tokens": 4474
+    },
+    {
+      "request_bytes": 19799,
+      "http_status": 200,
+      "elapsed_s": 1.098,
+      "tokens": [
+        5874,
+        31
+      ],
+      "cached_input_tokens": 5601
+    },
+    {
+      "request_bytes": 20196,
+      "http_status": 200,
+      "elapsed_s": 0.708,
+      "tokens": [
+        5937,
+        25
+      ],
+      "cached_input_tokens": 5870
+    },
+    {
+      "request_bytes": 20566,
+      "http_status": 200,
+      "elapsed_s": 0.5,
+      "tokens": [
+        5994,
+        16
+      ],
+      "cached_input_tokens": 5933
+    },
+    {
+      "request_bytes": 21971,
+      "http_status": 200,
+      "elapsed_s": 1.339,
+      "tokens": [
+        6279,
+        42
+      ],
+      "cached_input_tokens": 5990
+    },
+    {
+      "request_bytes": 22961,
+      "http_status": 200,
+      "elapsed_s": 1.079,
+      "tokens": [
+        6548,
+        31
+      ],
+      "cached_input_tokens": 6275
+    },
+    {
+      "request_bytes": 23358,
+      "http_status": 200,
+      "elapsed_s": 0.642,
+      "tokens": [
+        6611,
+        22
+      ],
+      "cached_input_tokens": 6544
+    },
+    {
+      "request_bytes": 25941,
+      "http_status": 200,
+      "elapsed_s": 1.309,
+      "tokens": [
+        7147,
+        28
+      ],
+      "cached_input_tokens": 6607
+    },
+    {
+      "request_bytes": 28650,
+      "http_status": 200,
+      "elapsed_s": 2.338,
+      "tokens": [
+        8276,
+        42
+      ],
+      "cached_input_tokens": 7143
+    },
+    {
+      "request_bytes": 29887,
+      "http_status": 200,
+      "elapsed_s": 5.716,
+      "tokens": [
+        8574,
+        216
+      ],
+      "cached_input_tokens": 8272
+    },
+    {
+      "request_bytes": 30917,
+      "http_status": 200,
+      "elapsed_s": 0.826,
+      "tokens": [
+        8874,
+        17
+      ],
+      "cached_input_tokens": 8570
+    },
+    {
+      "request_bytes": 36051,
+      "http_status": 200,
+      "elapsed_s": 6.123,
+      "tokens": [
+        10369,
+        165
+      ],
+      "cached_input_tokens": 8870
+    },
+    {
+      "request_bytes": 41764,
+      "http_status": 200,
+      "elapsed_s": 2.639,
+      "tokens": [
+        11953,
+        17
+      ],
+      "cached_input_tokens": 10365
+    },
+    {
+      "request_bytes": 46898,
+      "http_status": 200,
+      "elapsed_s": 5.688,
+      "tokens": [
+        13448,
+        131
+      ],
+      "cached_input_tokens": 11949
+    },
+    {
+      "request_bytes": 52433,
+      "http_status": 200,
+      "elapsed_s": 2.918,
+      "tokens": [
+        14998,
+        17
+      ],
+      "cached_input_tokens": 13444
+    },
+    {
+      "request_bytes": 57567,
+      "http_status": 400,
+      "elapsed_s": 0.017
+    }
+  ],
+  "tool_calls": [
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase",
+        "directory": "pytest"
+      },
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "a35813c72fa72129c01e24d1a60ffbc7abcb711bdfc24f34d0a3784929a7d8b6"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase",
+        "directory": "pytest"
+      },
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.failed",
+      "arguments": {
+        "directory": "pytest"
+      },
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "a35813c72fa72129c01e24d1a60ffbc7abcb711bdfc24f34d0a3784929a7d8b6"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "unittest.TestCase",
+        "directory": "src"
+      },
+      "output_sha256": "03716030e9f80994dd1abc39b85b9cec39561b409bed6bf722501fecdbe896ce",
+      "hit_count": 14
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/_pytest/unittest.py",
+        "startLine": 186,
+        "lineCount": 10
+      },
+      "output_sha256": "0197ce98806e37d0b9fcd7f8e68b76ac4b9ec04d604849bb04d2ac1475ad8430"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "tearDown",
+        "directory": "src"
+      },
+      "output_sha256": "f283532d7bbd25141bf77ea29c4b3eb1570404922dae69dcc50fdb0550ee0194",
+      "hit_count": 13
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/_pytest/unittest.py",
+        "startLine": 199,
+        "lineCount": 10
+      },
+      "output_sha256": "a0a39cc21c47e9b4da5f8e17a07ba7a7af1218f876f6c4ef0f6249aec4dc9190"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "tearDown",
+        "directory": "src/_pytest/unittest.py"
+      },
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.failed",
+      "arguments": {
+        "directory": "src/_pytest/unittest.py"
+      },
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "a35813c72fa72129c01e24d1a60ffbc7abcb711bdfc24f34d0a3784929a7d8b6"
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/_pytest/unittest.py",
+        "startLine": 199,
+        "lineCount": 10
+      },
+      "output_sha256": "a0a39cc21c47e9b4da5f8e17a07ba7a7af1218f876f6c4ef0f6249aec4dc9190"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "tearDown",
+        "directory": "src/_pytest/unittest.py"
+      },
+      "error": "Directory does not exist. Call file_list with {} to see the project root."
+    },
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.completed",
+      "arguments": {
+        "directory": "src/_pytest"
+      },
+      "output_sha256": "fcfc98a05a1334e2c8d0212555706657f61fabb52528427ee6e046286995f375"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "tearDown",
+        "directory": "src/_pytest"
+      },
+      "output_sha256": "f283532d7bbd25141bf77ea29c4b3eb1570404922dae69dcc50fdb0550ee0194",
+      "hit_count": 13
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/_pytest/unittest.py",
+        "startLine": 313,
+        "lineCount": 10
+      },
+      "output_sha256": "a7d482b15dd30f3cafb947baf505a155623d72bc93c4a3db2709eb8696df7db9"
+    },
+    {
+      "role": "parent",
+      "name": "file_patch",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/_pytest/unittest.py",
+        "edits": [
+          {
+            "oldText": "3cb987ac1ad74ead259a476a4e4844fe32ff0d24d753f33cb4dd7ac5422a24ae",
+            "newText": "ef81a9375287816feb990968e9ec25884db1423d215b123e062b1ffe7389b3a0"
+          }
+        ]
+      },
+      "output_sha256": "94cc068b9acd69ec32be9c0e8898910d4e09a69dd914b23fd2beed714a383316"
+    },
+    {
+      "role": "parent",
+      "name": "run_public_tests",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "baf469f1131115ead791236c78ac179bd24fad3434fae9df2d67be2db5cac7cc"
+    },
+    {
+      "role": "parent",
+      "name": "run_public_tests",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "e0e69bad4e2a42f91380937fd45f6f7c9f53643729180662907e5546e0078fa6"
+    },
+    {
+      "role": "parent",
+      "name": "run_public_tests",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "0b9115dc8d7057cac609b76567f8ea621ca9076c42f7eb2eba3d3af26ceffcc3"
+    }
+  ]
+}

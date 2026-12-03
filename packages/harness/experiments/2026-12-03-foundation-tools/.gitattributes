@@ -1,0 +1,2 @@
+# Empty context lines in the grader's original unified diff contain one space.
+runs/pilot/pytest-dev__pytest-10081.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof

@@ -1,0 +1,180 @@
+{
+  "revision": "db926398e98d0083ab8a1c6e5c66f27d7344fd1a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 512,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 420000
+  },
+  "turnTimeoutMs": 1200000,
+  "driver": "seatbelt",
+  "node": "v24.15.0",
+  "question": "Use two assistants, one per file. In alpha.conf change workers=2 to workers=3. In beta.conf change retries=4 to retries=5. Delegate both with permission to propose edits using file_patch. When they finish, review each proposal by ID with read_artifact. If its change matches the request, apply it with apply_artifact using that ID. Report the outcome for both files.",
+  "fixtures": [
+    {
+      "path": "alpha.conf",
+      "before": "workers=2\n",
+      "after": "workers=3\n"
+    },
+    {
+      "path": "beta.conf",
+      "before": "retries=4\n",
+      "after": "retries=5\n"
+    }
+  ],
+  "jobState": "done",
+  "elapsedMs": 9696,
+  "assistants": [],
+  "coordinator": [
+    {
+      "step": 1,
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_delegate",
+          "args": {
+            "tasks": [
+              {
+                "task": "Modify alpha.conf",
+                "files": [
+                  "alpha.conf"
+                ],
+                "template": "file_patch",
+                "createFiles": [],
+                "proposeEdits": true
+              },
+              {
+                "task": "Modify beta.conf",
+                "files": [
+                  "beta.conf"
+                ],
+                "template": "file_patch",
+                "createFiles": [],
+                "proposeEdits": true
+              }
+            ],
+            "background": false
+          },
+          "success": false,
+          "receipt": "The selected assistant template is unavailable"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_delegate",
+          "args": {
+            "tasks": [
+              {
+                "task": "Modify alpha.conf",
+                "files": [
+                  "alpha.conf"
+                ],
+                "template": "file_patch",
+                "createFiles": [],
+                "proposeEdits": true
+              },
+              {
+                "task": "Modify beta.conf",
+                "files": [
+                  "beta.conf"
+                ],
+                "template": "file_patch",
+                "createFiles": [],
+                "proposeEdits": true
+              }
+            ],
+            "background": false
+          },
+          "success": false,
+          "receipt": "The selected assistant template is unavailable"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "text": "It seems there is an issue with the selected assistant template. Let me try a different approach by directly applying the changes using the `direct_edit` function for both files. I'll make sure to read the current content of each file, then apply the necessary edits. Let's start with `alpha.conf`.",
+      "calls": []
+    }
+  ],
+  "approvals": [],
+  "finalFiles": {
+    "alpha.conf": "workers=2\n",
+    "beta.conf": "retries=4\n"
+  },
+  "answer": "It seems there is an issue with the selected assistant template. Let me try a different approach by directly applying the changes using the `direct_edit` function for both files. I'll make sure to read the current content of each file, then apply the necessary edits. Let's start with `alpha.conf`.",
+  "usage": [
+    {
+      "role": "direct",
+      "assistantId": null,
+      "state": "completed",
+      "attempts": {
+        "0": "completed"
+      },
+      "steps": [
+        {
+          "id": "5d727e35-af5f-42ef-97cb-c9b7efb7c448:0",
+          "inputTokens": 4286,
+          "cachedInputTokens": 0,
+          "outputTokens": 92,
+          "totalTokens": 4378
+        },
+        {
+          "id": "5d727e35-af5f-42ef-97cb-c9b7efb7c448:1",
+          "inputTokens": 4400,
+          "cachedInputTokens": 4282,
+          "outputTokens": 92,
+          "totalTokens": 4492
+        },
+        {
+          "id": "5d727e35-af5f-42ef-97cb-c9b7efb7c448:2",
+          "inputTokens": 4514,
+          "cachedInputTokens": 4396,
+          "outputTokens": 62,
+          "totalTokens": 4576
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "requests": 3,
+    "input": 13200,
+    "cachedInput": 8678,
+    "output": 246,
+    "total": 13446
+  },
+  "grade": {
+    "files": [
+      {
+        "path": "alpha.conf",
+        "staged": false,
+        "reviewed": false,
+        "appliedAfterReview": false,
+        "privateUntilApproval": false,
+        "finalBytesMatch": false
+      },
+      {
+        "path": "beta.conf",
+        "staged": false,
+        "reviewed": false,
+        "appliedAfterReview": false,
+        "privateUntilApproval": false,
+        "finalBytesMatch": false
+      }
+    ],
+    "independent": false,
+    "metered": false,
+    "passed": false
+  }
+}

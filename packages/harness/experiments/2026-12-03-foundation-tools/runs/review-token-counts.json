@@ -1,0 +1,161 @@
+{
+  "fixture": "two files, two distant edits each",
+  "metric": "Qwen GGUF tokens in separate argument and receipt JSON values",
+  "before": {
+    "calls": [
+      {
+        "args": {
+          "ids": [
+            "cache",
+            "queue"
+          ]
+        },
+        "receipt": {
+          "items": [
+            {
+              "id": "cache",
+              "path": "cache.conf",
+              "change": {
+                "start": 8,
+                "oldLength": 3108,
+                "newLength": 3126,
+                "before": "old_0\nunchanged_setting_0 = default\nunchanged_setting_1 = default\nunchanged_setting_2 = default\nunchanged_setting_3 = default\nunchanged_setting_4 = default\nunchanged_setting_5 = default\nunchanged_setting_6 = default\nunchanged_setting_7 = de",
+                "after": "proposed_cache\nunchanged_setting_0 = default\nunchanged_setting_1 = default\nunchanged_setting_2 = default\nunchanged_setting_3 = default\nunchanged_setting_4 = default\nunchanged_setting_5 = default\nunchanged_setting_6 = default\nunchanged_setti",
+                "leadingContext": "first = ",
+                "trailingContext": "\n"
+              },
+              "previewTruncated": true
+            },
+            {
+              "id": "queue",
+              "path": "queue.conf",
+              "change": {
+                "start": 8,
+                "oldLength": 3108,
+                "newLength": 3126,
+                "before": "old_1\nunchanged_setting_0 = default\nunchanged_setting_1 = default\nunchanged_setting_2 = default\nunchanged_setting_3 = default\nunchanged_setting_4 = default\nunchanged_setting_5 = default\nunchanged_setting_6 = default\nunchanged_setting_7 = de",
+                "after": "proposed_queue\nunchanged_setting_0 = default\nunchanged_setting_1 = default\nunchanged_setting_2 = default\nunchanged_setting_3 = default\nunchanged_setting_4 = default\nunchanged_setting_5 = default\nunchanged_setting_6 = default\nunchanged_setti",
+                "leadingContext": "first = ",
+                "trailingContext": "\n"
+              },
+              "previewTruncated": true
+            }
+          ]
+        },
+        "argument_tokens": 7,
+        "receipt_tokens": 378
+      },
+      {
+        "args": {
+          "ids": [
+            "cache",
+            "queue"
+          ],
+          "view": "file",
+          "offset": 3113,
+          "limit": 28
+        },
+        "receipt": {
+          "items": [
+            {
+              "id": "cache",
+              "path": "cache.conf",
+              "text": "last = accepted_cache\n",
+              "offset": 3113,
+              "nextOffset": null
+            },
+            {
+              "id": "queue",
+              "path": "queue.conf",
+              "text": "last = accepted_queue\n",
+              "offset": 3113,
+              "nextOffset": null
+            }
+          ]
+        },
+        "argument_tokens": 23,
+        "receipt_tokens": 62
+      }
+    ],
+    "token_sum": 470
+  },
+  "after": {
+    "calls": [
+      {
+        "args": {
+          "ids": [
+            "cache",
+            "queue"
+          ]
+        },
+        "receipt": {
+          "items": [
+            {
+              "id": "cache",
+              "path": "cache.conf",
+              "hunks": [
+                {
+                  "oldStart": 1,
+                  "oldLines": 2,
+                  "newStart": 1,
+                  "newLines": 2,
+                  "lines": [
+                    "-first = old_0",
+                    "+first = proposed_cache",
+                    " unchanged_setting_0 = default"
+                  ]
+                },
+                {
+                  "oldStart": 101,
+                  "oldLines": 2,
+                  "newStart": 101,
+                  "newLines": 2,
+                  "lines": [
+                    " unchanged_setting_99 = default",
+                    "-last = old_0",
+                    "+last = accepted_cache"
+                  ]
+                }
+              ],
+              "totalHunks": 2,
+              "nextOffset": null
+            },
+            {
+              "id": "queue",
+              "path": "queue.conf",
+              "hunks": [
+                {
+                  "oldStart": 1,
+                  "oldLines": 2,
+                  "newStart": 1,
+                  "newLines": 2,
+                  "lines": [
+                    "-first = old_1",
+                    "+first = proposed_queue",
+                    " unchanged_setting_0 = default"
+                  ]
+                },
+                {
+                  "oldStart": 101,
+                  "oldLines": 2,
+                  "newStart": 101,
+                  "newLines": 2,
+                  "lines": [
+                    " unchanged_setting_99 = default",
+                    "-last = old_1",
+                    "+last = accepted_queue"
+                  ]
+                }
+              ],
+              "totalHunks": 2,
+              "nextOffset": null
+            }
+          ]
+        },
+        "argument_tokens": 7,
+        "receipt_tokens": 228
+      }
+    ],
+    "token_sum": 235
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "model": "qwen3-8b",
+  "weights": "Qwen3-8B-Q4_K_M.gguf",
+  "weights_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "llama_cpp": "0.9.0-dev c1a4feb",
+  "hardware": "Apple M5 Pro, 48 GiB",
+  "os": "macOS 26.6 arm64",
+  "alias": "qwen3-8b",
+  "context": 32768,
+  "slots": 2,
+  "temperature": 0,
+  "seed": 42,
+  "thinking": "off",
+  "cache_ram": 0,
+  "cli_max_output_tokens": 4096,
+  "cli_max_model_steps": 32,
+  "cli_wall_seconds": 180,
+  "runtime_node": "v24.15.0",
+  "cli_builds": {
+    "before": {
+      "commit": "a89d927cb3c834bb5074db0c5a1a497859be871e",
+      "dist_tree_sha256": "d9a549ed0851160e333d980e6cb090e7008931b73c766f8572252f70d6f2271a"
+    },
+    "pilot": {
+      "commit": "911690b008a8173404e7c19529cc90cdc4d2dfca",
+      "dist_tree_sha256": "f3dfa02811c59574748a11f0373f56da31d637a561dc2f47b46fbab77c38a3ba"
+    },
+    "after": {
+      "commit": "6289454b5b787ea9334d9c2dd6bc614bf7bc8aee",
+      "dist_tree_sha256": "406b21ba482e57d085e7879c355eb8ab79dffd00f2f82d37f79a47194f8eabc5"
+    },
+    "integrated": {
+      "commit": "dd2990129d468abe16505ae81f7a3ec3e313b3dd",
+      "dist_tree_sha256": "cd822ecd16cd5390a85191ff25ac2da121dc48da46c9bb8c934f040f147c908a"
+    },
+    "delivery": {
+      "commit": "6fbafd0262cb53c5538554f5afdc9e8d2d0c3e42",
+      "dist_tree_sha256": "09f60228abd7550c61d9bc34abcf15c04c5b5aa2fc9995809e02d207049e0c3d"
+    }
+  },
+  "bench_commit": "6289454b5b787ea9334d9c2dd6bc614bf7bc8aee",
+  "aider_commit": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+  "verified_parquet_sha256": "a45b1fe4e2f0c8390b2b2938ac83e92ed5979000856808f3679c07812e9e6dcd",
+  "swebench": "3.0.10",
+  "inputs": {
+    "pallets__flask-5014": {
+      "base_commit": "7ee9ceb71e868944a46e1ff00b506772a53a4f1d",
+      "tar_gz_sha256": "b1a4c83b7d12981b81e5f8d2028a73eacfbd153f4e425504c254a6f177b99997",
+      "image": "swebench/sweb.eval.x86_64.pallets_1776_flask-5014@sha256:eaf597005c159361cb8ee26018fb3741b320f331065f0c95726d83ccf2f1fba4",
+      "public_module": "tests/test_blueprints.py"
+    },
+    "pytest-dev__pytest-10081": {
+      "base_commit": "da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea",
+      "tar_gz_sha256": "e65773d2b2377dc6c53a265de1795cb630af778b06121354f0036204add83bb3",
+      "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10081@sha256:58951c0d236ade36cd508d48e87819c488ed28c60abda963f8d4df99d89c030c",
+      "public_module": "testing/test_unittest.py"
+    }
+  }
+}

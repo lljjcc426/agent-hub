@@ -1,0 +1,324 @@
+{
+  "case": "pallets__flask-5014",
+  "revision": "dd2990129d468abe16505ae81f7a3ec3e313b3dd",
+  "arm": "integrated",
+  "model": "qwen3-8b",
+  "prompt_sha256": "60a76ee88e70890a24f37e13b23ca34507497b1ca5fdb41ab2a0153e2b30d5c4",
+  "cleared_slots": 2,
+  "exitcode": 1,
+  "timeout": false,
+  "seconds": 30.726,
+  "changed": false,
+  "submission_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "submission_bytes": 0,
+  "verdict": {
+    "resolved": false,
+    "reason": "empty submission"
+  },
+  "usage": {
+    "requests": 13,
+    "coverage": 12,
+    "known_input": 98836,
+    "known_output": 493,
+    "known_cached_input": 83177,
+    "known_total": 99329,
+    "known_uncached_total": 16152,
+    "total": null,
+    "uncached_total": null
+  },
+  "roles": {
+    "parent": {
+      "requests": 13,
+      "coverage": 12,
+      "known_input": 98836,
+      "known_output": 493,
+      "known_cached_input": 83177,
+      "failure": []
+    }
+  },
+  "requests": [
+    {
+      "request_bytes": 5233,
+      "http_status": 200,
+      "elapsed_s": 1.856,
+      "tokens": [
+        1562,
+        32
+      ],
+      "cached_input_tokens": 0
+    },
+    {
+      "request_bytes": 10072,
+      "http_status": 200,
+      "elapsed_s": 2.772,
+      "tokens": [
+        3740,
+        41
+      ],
+      "cached_input_tokens": 1558
+    },
+    {
+      "request_bytes": 11149,
+      "http_status": 200,
+      "elapsed_s": 1.201,
+      "tokens": [
+        4020,
+        42
+      ],
+      "cached_input_tokens": 3736
+    },
+    {
+      "request_bytes": 15401,
+      "http_status": 200,
+      "elapsed_s": 2.781,
+      "tokens": [
+        5818,
+        42
+      ],
+      "cached_input_tokens": 4016
+    },
+    {
+      "request_bytes": 16399,
+      "http_status": 200,
+      "elapsed_s": 1.233,
+      "tokens": [
+        6069,
+        42
+      ],
+      "cached_input_tokens": 5814
+    },
+    {
+      "request_bytes": 20651,
+      "http_status": 200,
+      "elapsed_s": 3.031,
+      "tokens": [
+        7867,
+        42
+      ],
+      "cached_input_tokens": 6065
+    },
+    {
+      "request_bytes": 21743,
+      "http_status": 200,
+      "elapsed_s": 1.383,
+      "tokens": [
+        8145,
+        42
+      ],
+      "cached_input_tokens": 7863
+    },
+    {
+      "request_bytes": 25995,
+      "http_status": 200,
+      "elapsed_s": 3.311,
+      "tokens": [
+        9943,
+        42
+      ],
+      "cached_input_tokens": 8141
+    },
+    {
+      "request_bytes": 27087,
+      "http_status": 200,
+      "elapsed_s": 1.485,
+      "tokens": [
+        10221,
+        42
+      ],
+      "cached_input_tokens": 9939
+    },
+    {
+      "request_bytes": 31339,
+      "http_status": 200,
+      "elapsed_s": 3.582,
+      "tokens": [
+        12019,
+        42
+      ],
+      "cached_input_tokens": 10217
+    },
+    {
+      "request_bytes": 35591,
+      "http_status": 200,
+      "elapsed_s": 3.817,
+      "tokens": [
+        13817,
+        42
+      ],
+      "cached_input_tokens": 12015
+    },
+    {
+      "request_bytes": 39843,
+      "http_status": 200,
+      "elapsed_s": 4.072,
+      "tokens": [
+        15615,
+        42
+      ],
+      "cached_input_tokens": 13813
+    },
+    {
+      "request_bytes": 44095,
+      "http_status": 400,
+      "elapsed_s": 0.01
+    }
+  ],
+  "tool_calls": [
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "output_sha256": "5741ac6629266fd21f615662f8de6a9b33e97f293e14c9adc21910e1f1ca1ca2",
+      "hit_count": 25
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/flask/app.py",
+        "startLine": 985,
+        "lineCount": 10
+      },
+      "output_sha256": "0fbca9b5a7bd3ce511c66b9b4e4220ee94a67e6149af5267b8d5197b21273ddf"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src/flask/blueprints.py"
+        ],
+        "directory": "src/flask/blueprints.py"
+      },
+      "output_sha256": "d889de09d9203cad4d78ae376e5c5625088359deacc478f3f90a2592f8a0a508",
+      "hit_count": 21
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/flask/blueprints.py",
+        "startLine": 117,
+        "lineCount": 10
+      },
+      "output_sha256": "011ee1cff518628af59d6d21253646b6c1995ef8fd30bd465c688ec34b5c910b"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src/flask/blueprints.py"
+        ],
+        "directory": "src/flask/blueprints.py"
+      },
+      "output_sha256": "d889de09d9203cad4d78ae376e5c5625088359deacc478f3f90a2592f8a0a508",
+      "hit_count": 21
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/flask/blueprints.py",
+        "startLine": 251,
+        "lineCount": 10
+      },
+      "output_sha256": "74ca274c6bf6bf5e06091602acd089ff9377312537c9ad4f2417c9328a1834f3"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src/flask/blueprints.py"
+        ],
+        "directory": "src/flask/blueprints.py"
+      },
+      "output_sha256": "d889de09d9203cad4d78ae376e5c5625088359deacc478f3f90a2592f8a0a508",
+      "hit_count": 21
+    },
+    {
+      "role": "parent",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "src/flask/blueprints.py",
+        "startLine": 251,
+        "lineCount": 10
+      },
+      "output_sha256": "74ca274c6bf6bf5e06091602acd089ff9377312537c9ad4f2417c9328a1834f3"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src/flask/blueprints.py"
+        ],
+        "directory": "src/flask/blueprints.py"
+      },
+      "output_sha256": "d889de09d9203cad4d78ae376e5c5625088359deacc478f3f90a2592f8a0a508",
+      "hit_count": 21
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src/flask/blueprints.py"
+        ],
+        "directory": "src/flask/blueprints.py"
+      },
+      "output_sha256": "d889de09d9203cad4d78ae376e5c5625088359deacc478f3f90a2592f8a0a508",
+      "hit_count": 21
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src/flask/blueprints.py"
+        ],
+        "directory": "src/flask/blueprints.py"
+      },
+      "output_sha256": "d889de09d9203cad4d78ae376e5c5625088359deacc478f3f90a2592f8a0a508",
+      "hit_count": 21
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "src/flask/blueprints.py"
+        ],
+        "directory": "src/flask/blueprints.py"
+      },
+      "output_sha256": "d889de09d9203cad4d78ae376e5c5625088359deacc478f3f90a2592f8a0a508",
+      "hit_count": 21
+    }
+  ]
+}

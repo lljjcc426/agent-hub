@@ -9,6 +9,7 @@ import {delimiter,resolve} from 'node:path'
 import {z} from 'zod'
 import {configSchema,type Config} from './config.ts'
 import type {Runtime} from './runtime.ts'
+import {githubRepository} from './github-read.ts'
 import {Onboarding,OnboardingError,setupWorkspace} from './onboarding.ts'
 import {clientIds,clientInfo,clientConfig,type ClientId,type ClientOptions} from './clients.ts'
 import {inspectClient,installEntryClient} from './client-setup.ts'
@@ -94,7 +95,8 @@ export class EntrySetup {
    if(!sources.length)checks.push({id:'credentials',status:'required',code:'wecom_create_smart_bot'})
    for(const source of sources){try{const identity=await host.sources.get(source.id)?.identity?.();checks.push({id:'identity:'+source.id,status:identity?.verified?'ok':'pending',code:identity?.verified?'wecom_authenticated':'wecom_connection_pending'})}catch{checks.push({id:'credentials:'+source.id,status:'required',code:'wecom_credentials_required'})}}
   }else{
-   try{await exec('gh',['auth','status'],{encoding:'utf8',timeout:10000,maxBuffer:100000});checks.push({id:'identity',status:'ok',code:'github_signed_in'})}catch{checks.push({id:'identity',status:'required',code:'github_sign_in_required'})}
+   const connected=host.github.snapshot().status==='connected'
+   checks.push({id:'identity',status:connected?'ok':'required',code:connected?'github_signed_in':'github_sign_in_required'})
   }
   for(const source of this.sourceIds(id))if(source.enabled&&!source.allowedActors.length)checks.push({id:'members:'+source.id,status:'required',code:'allow_observed_sender'})
   return {entryId:id,checks,choices}
@@ -120,8 +122,12 @@ export class EntrySetup {
    fields={wecom:{botIdEnv:prefix+'_BOT',secretEnv:prefix+'_SECRET',chats:input.scopeIds,directMessages:true}}
   }else{
    if(!input.repository)throw new OnboardingError('repository_required','Choose the GitHub repository to connect.')
-   const repository=input.repository.replace(/^https:\/\/github\.com\//,'').replace(/\/$/,'')
-   fields={repository,github:{transport:'gh',gh:'gh',command:input.command}}
+   const repository=githubRepository(input.repository)
+   if(!repository)throw new OnboardingError('repository_required','Choose a GitHub repository using owner/name.',400)
+   const account=host.github.snapshot().account,grant=account && host.github.issueBinding(account)
+   if(!grant)throw new OnboardingError('github_sign_in_required','Authorize GitHub in Connectors and enable task networking first.',409)
+   // Older hosts see an external credential that has never been provisioned.
+   fields={repository,github:{transport:'http',tokenEnv:'ROPPO_GITHUB_OAUTH_EVENT_ONLY',command:input.command},options:{githubOAuthGrant:grant}}
   }
   const source=configSchema.shape.sources.element.parse({id,kind:input.entryId,cwd,sandbox:'read-only',workspace:{mode:'source'},allowedActors:input.actors,...fields})
   const plan=this.deployment.sourcePlan(input.revision,source,credentials)

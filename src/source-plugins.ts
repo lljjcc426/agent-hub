@@ -3,6 +3,7 @@ import {isAbsolute} from 'node:path'
 import type {Config,SourceConfig} from './config.ts'
 import {MessageSource,type Source} from './sources.ts'
 import githubPlugin from '../plugins/github/index.ts'
+import {GithubSource,type GithubApi} from '../plugins/github/github.ts'
 import feishuPlugin from '../plugins/feishu/index.ts'
 import {WecomSource} from './connectors/wecom.ts'
 import {DingtalkSource} from './connectors/dingtalk.ts'
@@ -52,11 +53,11 @@ export class SourceRegistry {
     }
     this.plugins.set(plugin.kind,plugin)
   }
-  create(config:SourceConfig){
+  create(config:SourceConfig,githubApi?:GithubApi):Source{
     const plugin=this.plugins.get(config.kind)
     if(!plugin)throw Error('Unknown source kind '+config.kind+'; register its sourcePlugins module or use kind webhook')
     plugin.validate?.(config)
-    const source=plugin.create(config)
+    const source=plugin===githubPlugin && githubApi ? new GithubSource(config,githubApi) : plugin.create(config)
     if(source.config!==config||typeof source.trigger!=='function'||typeof source.deliver!=='function')throw Error('Invalid source implementation: '+config.kind)
     return source
   }

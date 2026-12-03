@@ -103,7 +103,7 @@ npm ci
 ./start.sh
 ```
 
-Create your account to open **Conversations**. A new personal workspace uses your signed-in local Codex CLI with `gpt-6.2-sol` and medium reasoning. Task networking and Worker assignments are enabled. For private repositories, connect your GitHub CLI account once under **Settings → Connectors → GitHub**. Approve file writes, pushes and pull requests in the chat. The launcher keeps your installation in `~/.agent-hub`.
+Create your account to open **Conversations**. A new personal workspace uses your signed-in local Codex CLI with `gpt-6.2-sol` and medium reasoning. Task networking and Worker assignments are enabled. Under **Settings → Connectors → GitHub**, authorize Roppo on GitHub. Normal chats can then use repositories available to the authorized account. Approve file writes, pushes and pull requests in the chat. The launcher keeps your installation in `~/.agent-hub`.
 
 Prefer Docker? With Docker and Compose running:
 

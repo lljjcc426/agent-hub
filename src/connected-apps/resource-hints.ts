@@ -28,21 +28,24 @@ export function suggestedAppRead(text: string, targets: Target[]): Hint | undefi
         .map((u) => /^\/([^/]+\/[^/]+)\/(pull|issues)\/(\d+)(?:\/|$)/.exec(u.pathname))
         .filter((m) => m !== null)
       if (links.length) {
-        for (const m of links)
-          if (githubRepository(m[1]!) === t.resource)
-            add(t, m[2] === 'pull' ? 'pull_get' : 'issue_get', { number: Number(m[3]) })
+        for (const m of links) {
+          const repository = githubRepository(m[1]!)
+          if (repository && (!t.resource || repository === t.resource))
+            add(t, m[2] === 'pull' ? 'pull_get' : 'issue_get', { number: Number(m[3]), ...(!t.resource && {repository}) })
+        }
         continue
       }
       const mentioned = [
         ...prompt.matchAll(/(?:^|[^\w.\/-])([A-Z0-9][A-Z0-9_.-]*\/[A-Z0-9_.-]+)(?=$|[^A-Z0-9_.\/-])/gi),
       ].map((m) => m[1]!.toLowerCase().replace(/\.$/, ''))
-      if (mentioned.length && !mentioned.includes(t.resource)) continue
+      const repositories = [...new Set(mentioned.map(name => githubRepository(name)).filter(Boolean))]
+      if (t.resource ? mentioned.length && !mentioned.includes(t.resource) : repositories.length !== 1) continue
       for (const m of prompt.matchAll(
         /(?:\b(pull\s+request|PR|issue)\b|(合并请求|拉取请求|议题))\s*#\s*(\d+)\b/gi,
       )) {
         const n = Number(m[3])
         if (n > 0 && n <= 2147483647)
-          add(t, /issue|议题/i.test(m[1] ?? m[2]!) ? 'issue_get' : 'pull_get', { number: n })
+          add(t, /issue|议题/i.test(m[1] ?? m[2]!) ? 'issue_get' : 'pull_get', { number: n, ...(!t.resource && {repository:repositories[0]!}) })
       }
     } else if (kind === 'linear') {
       for (const m of prompt.matchAll(/\b[A-Z][A-Z0-9_]{1,30}-[1-9]\d{0,9}\b/g))

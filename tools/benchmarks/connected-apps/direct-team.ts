@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util'
 import { ConnectorManager } from '#roppo-harness'
 import { Runtime } from '../../../src/runtime.ts'
 import { configSchema } from '../../../src/config.ts'
-import { managedConnections, prepareManagedConfig } from '../../../src/managed-config.ts'
+import { seedGithubGrant } from '../../../tests/fixtures/github-oauth.ts'
 import { communicationAppKinds } from '../../../src/connected-apps/communications-auth.ts'
 import type { ModelRequest } from '../../../src/model.ts'
 import { digest, openTokenizer } from './measure.ts'
@@ -173,17 +173,7 @@ async function capture(team: boolean, multipleApps: boolean, route: Route) {
     { model: { run } },
   )
   try {
-    const rev = randomUUID(),
-      key = 'AGENTHUB_SETUP_GITHUB_ACCESS_' + rev.replaceAll('-', '').toUpperCase()
-    const saved = prepareManagedConfig(
-      h.config.stateDir,
-      rev,
-      managedConnections(h.config.stateDir),
-      { [key]: 'fixture-token' },
-      true,
-    )
-    h.store.put('github-access', 'current', { id: rev, account: 'reader', tools: [], checkedAt: Date.now() })
-    saved.finish()
+    seedGithubGrant(h, 'reader', 'fixture-token')
     h.connectedApps.save('owner', 'github', repository, 0)
     if (multipleApps) {
       for (const kind of communicationAppKinds) {

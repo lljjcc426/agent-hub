@@ -248,8 +248,8 @@ export class WorkManager {
   return this.view(this.store.get<WorkItem>('work',item.id)!)
  }
  /** Wait on actual agent transitions. Ordinary successes are delivered together. */
- async waitAgents(owner: WorkOwner, groups: readonly (readonly string[])[], signal: AbortSignal, urgent: (item: WorkItem) => boolean) {
-  const keys = [...new Set(groups.flat())]
+ async waitAgents(owner: WorkOwner, groups: readonly (readonly string[])[], signal: AbortSignal, urgent: (item: WorkItem) => boolean, watchUrgent: Iterable<string> = []) {
+  const keys = [...new Set([...groups.flat(), ...watchUrgent])]
   if (!keys.length) return []
   let changed: (() => void) | undefined
   const notify = () => changed?.()

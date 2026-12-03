@@ -642,7 +642,7 @@ export class DirectHarness {
   }
   private async collectAssistants(owner: WorkOwner, batches: string[][], signal: AbortSignal, active: Active) {
     const completed = active.adaptive
-      ? (await this.host.work.waitAgents(owner, batches, signal, needsParent)).map(job => this.receipt(owner, job))
+      ? (await this.host.work.waitAgents(owner, batches, signal, needsParent, active.outstanding)).map(job => this.receipt(owner, job))
       : await Promise.all(batches.flat().map(id => this.collect(owner, { id }, signal)))
     this.assert(owner, signal)
     for (const job of completed) active.outstanding.delete(job.id)
@@ -666,7 +666,8 @@ export class DirectHarness {
     const grouped = new Set(batches.flat())
     for (const id of ids) if (!grouped.has(id)) batches.push([id])
     const completed = await this.collectAssistants(owner, batches, signal, active)
-    return { completed, commands: completed.some(needsParent) ? [] : await collectCommands() }
+    const actNow = completed.some(needsParent) || (completed.length > 0 && active.outstanding.size > 0)
+    return { completed, commands: actNow ? [] : await collectCommands() }
   }
   private async delegate(owner: WorkOwner, args: unknown, signal: AbortSignal) {
     const { run } = this.context(owner.assignmentId)
@@ -727,8 +728,13 @@ export class DirectHarness {
     if (active.adaptive) active.batches.set(JSON.stringify(ids), ids)
     if (background && !active.joining) return response(jobs)
     const completed = await this.collectAssistants(owner, [ids], signal, active)
+    if (!active.adaptive) return response(completed)
     const byId = new Map(completed.map(job => [job.id, job]))
-    return response(jobs.map(job => byId.get(job.id) ?? { ...job, pending: true }))
+    const requested = new Set(ids)
+    return response([
+      ...jobs.map(job => byId.get(job.id) ?? { ...job, pending: true }),
+      ...completed.filter(job => !requested.has(job.id)).map(job => ({ ...job, fromBackground: true }))
+    ])
   }
   async child(item: WorkItem, signal: AbortSignal) {
     const owner: WorkOwner = {

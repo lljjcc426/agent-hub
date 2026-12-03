@@ -17,6 +17,19 @@ function fixture(timeout=2000,capture=false){
  return {manager,store,owner,wakes,cwd,root,patches}
 }
 async function settle(f:ReturnType<typeof fixture>,id:string){for(let i=0;i<200;i++){await f.manager.tick();const item=f.store.get<any>('work',id);if(!['running','starting'].includes(item.state))return item;await new Promise(r=>setTimeout(r,25))}throw Error('Managed process did not finish')}
+it('releases grouped waits on cancellation and denies jobs belonging to another owner', async () => {
+ const {manager,owner}=fixture()
+ const job=await manager.agent(owner,'slow','wait-test')
+ const controller=new AbortController()
+ await expect(manager.waitAgents({...owner,ticketId:'other'},[[job.id]],controller.signal,()=>false)).rejects.toThrow('outside')
+ const waiting=manager.waitAgents(owner,[[job.id]],controller.signal,()=>false)
+ controller.abort(Error('parent cancelled'))
+ await expect(waiting).rejects.toThrow('parent cancelled')
+ expect(manager.read(owner,job.id).state).toBe('running')
+ await manager.stop(owner,job.id)
+ const result=await manager.waitAgents(owner,[[job.id]],new AbortController().signal,()=>false)
+ expect(result).toMatchObject([{id:job.id,state:'cancelled'}])
+})
 it('pages a large UTF-8 log through a code point split across disk blocks',()=>{
  const f=fixture(),id='unicode-log',file=join(f.manager.directory,id+'.output')
  const item={...f.owner,id,kind:'shell' as const,state:'completed' as const,createdAt:0,notify:'held' as const}

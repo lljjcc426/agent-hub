@@ -127,3 +127,29 @@ test('identical simultaneous assistant searches share one scan; scope changes an
   await b.file_search({query:'hit'})
   assert.equal(scans,3)
 })
+
+test('killing the trusted CLI host stops the owned process before it can write again', { skip: process.platform === 'win32' }, async t => {
+  const { spawn } = await import('node:child_process')
+  const { once } = await import('node:events')
+  const { mkdir, access } = await import('node:fs/promises')
+  const root = await mkdtemp(join(tmpdir(),'command-parent-')), project = join(root,'project')
+  await mkdir(project)
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const module = new URL('../dist/executors/local-commands.js',import.meta.url).href
+  const program = `import {localCommands} from ${JSON.stringify(module)};
+    const host=await localCommands(process.argv[1],process.argv[2]);
+    await host.tools[0].execute({command:"printf yes > ready; while [ ! -e release ]; do sleep .03; done; printf bad > leaked"},
+      {principal:'p',runId:'r',taskId:'r',operationId:'op',signal:new AbortController().signal});
+    setInterval(()=>{},1000)`
+  const parent=spawn(process.execPath,['--input-type=module','-e',program,project,join(root,'journal')],{stdio:'ignore'})
+  const exited=once(parent,'exit')
+  t.after(()=>parent.kill('SIGKILL'))
+  let ready=false
+  for(let i=0;i<100;i++){try{await access(join(project,'ready'));ready=true;break}catch{} await new Promise(r=>setTimeout(r,20))}
+  assert.equal(ready,true)
+  parent.kill('SIGKILL');await exited
+  await new Promise(r=>setTimeout(r,650))
+  await writeFile(join(project,'release'),'ok')
+  await new Promise(r=>setTimeout(r,120))
+  await assert.rejects(access(join(project,'leaked')))
+})

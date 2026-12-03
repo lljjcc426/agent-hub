@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, writeFileSync, writeSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { basename, dirname, join } from 'node:path'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import { createSandboxTools, type SandboxJob } from '../environments/sandbox.js'
@@ -64,7 +65,10 @@ export async function localCommands(workspace: string, directory: string) {
       writeFileSync(meta(id), JSON.stringify(info), { flag: 'wx', mode: 0o600 })
       const fd = openSync(log(id), 'wx', 0o600)
       const env = { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: process.env.TMPDIR, SystemRoot: process.env.SystemRoot }
-      const child = spawn(launch.command, launch.args, { cwd, env, detached: !windows, stdio: [mode ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
+      const host = fileURLToPath(new URL('./local-command-host.cjs', import.meta.url))
+      const child = spawn(process.execPath, [host, launch.command, ...launch.args], {
+        cwd, env, detached: !windows, stdio: [mode ? 'pipe' : 'ignore', 'pipe', 'pipe', 'ipc'],
+      })
       let retained = 0, timer: NodeJS.Timeout | undefined, failed = false
       const cap = 1024 * 1024
       const append = (chunk: Buffer) => {
@@ -77,7 +81,10 @@ export async function localCommands(workspace: string, directory: string) {
       child.stdin?.on('error', () => {})
       child.once('error', err => { failed = true; append(Buffer.from(err.message)) })
       const kill = (signal: NodeJS.Signals) => {
-        if (child.pid) try { windows ? child.kill(signal) : process.kill(-child.pid, signal) }
+        if (child.pid) try {
+          if (windows) spawnSync(join(process.env.SystemRoot!, 'System32', 'taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+          else process.kill(-child.pid, signal)
+        }
         catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e }
       }
       const stop = () => {

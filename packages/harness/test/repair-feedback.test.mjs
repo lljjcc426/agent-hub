@@ -186,7 +186,7 @@ test('repeat feedback follows failed call order and is replayed once across reco
   let interrupt = true
   const provider = { id: 'recover', step({ messages }) {
     const last = messages.at(-1)
-    const search = i => call('s' + i, 'file_search', { query: String(i), directory: '', paths: ['notes'] }).calls[0]
+    const search = i => call('s' + i, 'file_search', { query: String(i) + '\n', directory: '', paths: ['notes'] }).calls[0]
     if (last.role === 'user') return { text: '', calls: [search(1), search(2), search(3)] }
     if (last.callId === 's3') {
       const receipts = messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content))

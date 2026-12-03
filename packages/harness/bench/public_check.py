@@ -54,7 +54,7 @@ export PATH=/opt/miniconda3/envs/testbed/bin:$PATH
 export PYTHONPATH=/testbed/src
 export PYTHONDONTWRITEBYTECODE=1
 python -m pytest -q --tb=short "$3"
-""", "public", args.base, args.test.split("/")[0], args.test]
+""", "public", args.base, args.test.split("::", 1)[0].split("/")[0], args.test]
         patch = working_diff(project)
     try:
         return subprocess.run(cmd, input=patch, timeout=52).returncode

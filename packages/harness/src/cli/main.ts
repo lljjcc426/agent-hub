@@ -5,6 +5,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { parseArgs } from 'node:util'
 import { localCommands } from '../executors/local-commands.js'
 import { createPublicTestCommand } from '../executors/public-test-command.js'
+import { createWorkingTreeSnapshot } from '../environments/working-tree.js'
+import type { RepositoryRepairPolicy } from '../contracts/index.js'
 import { createWorkspace } from '../environments/workspace.js'
 import { createModelProvider, defaultModelBaseUrl, parseModelProtocol } from '../providers/model-provider.js'
 import { capabilities, wireEvent } from '../contracts/protocol.js'
@@ -38,6 +40,7 @@ Results and events are JSON. Ctrl-C cancels the run.
 Files are exposed only with --workspace. --write enables version-checked edits.
 --shell with --workspace and --write enables host commands for trusted projects, with optional interactive stdin/PTY.
 --public-test-command JSON configures a fixed argv to run public tests in a trusted workspace; --public-test-timeout-ms defaults to 60000.
+--repair-check-command JSON enables repository acceptance in a trusted Git root. The host issue probe must be read-only: exit 0 for satisfied, 1 for reproduced, and 2+ for an unavailable check.
 --delegate enables assistants on selected snapshots. With --write they can propose file changes.`
 
 // An embedded host supplies its own instructions. The interactive and batch CLI share this workspace contract.
@@ -128,6 +131,7 @@ export async function main(args: string[]): Promise<number> {
         resume: { type: 'boolean' },
         'output-schema': { type: 'string' },
         'extended-files': { type: 'boolean' },
+        'repair-check-command': { type: 'string' },
         'public-test-command': { type: 'string' },
         'public-test-timeout-ms': { type: 'string' },
         session: { type: 'string' },
@@ -162,6 +166,7 @@ export async function main(args: string[]): Promise<number> {
             'resume',
             'output-schema',
             'extended-files',
+            'repair-check-command',
             'public-test-command',
             'public-test-timeout-ms',
             'depth',
@@ -310,6 +315,21 @@ export async function main(args: string[]): Promise<number> {
     const publicTests = values['public-test-command'] === undefined ? undefined : await createPublicTestCommand(
       values.workspace!, JSON.parse(values['public-test-command']), Number(values['public-test-timeout-ms'] ?? 60_000),
     )
+    let repositoryRepair: RepositoryRepairPolicy | undefined
+    if (values['repair-check-command'] !== undefined) {
+      if (!values.workspace) throw new Error('Repository repair requires a workspace')
+      const check = await createPublicTestCommand(values.workspace, JSON.parse(values['repair-check-command']))
+      repositoryRepair = {
+        id: 'git-working-tree/v1/' + check.id,
+        snapshot: await createWorkingTreeSnapshot(values.workspace),
+        async verify(context) {
+          const result = await check.run(context)
+          if (result.exitCode !== 0 && result.exitCode !== 1)
+            throw new Error('Repository issue check unavailable: ' + result.output)
+          return result
+        },
+      }
+    }
     const outputSchema = values['output-schema']
       ? JSON.parse(await readFile(values['output-schema'], 'utf8'))
       : undefined
@@ -323,6 +343,7 @@ export async function main(args: string[]): Promise<number> {
         provider,
         childProvider,
         publicTests,
+        repositoryRepair,
         store,
         principal,
         outputSchema,

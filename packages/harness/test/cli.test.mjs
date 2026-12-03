@@ -224,3 +224,16 @@ test('an undeclared role is corrected before allocating children for synchronous
     assert.equal(rows.filter(row=>row.type==='task.started').length,2)
   }
 })
+
+test('CLI binds a fixed repository issue probe and rejects unavailable checks before inference', async t => {
+  const h = await fixture(t, () => message('already meets the requirement'))
+  await exec('git', ['init','-q',h.workspace])
+  await writeFile(join(h.workspace,'settings'), 'strict')
+  const command = script => ['--workspace',h.workspace,'--repair-check-command',JSON.stringify([process.execPath,'-e',script]),'verify']
+  const run = await h.cli('run', ...command("process.exit(require('fs').readFileSync('settings','utf8')==='strict'?0:1)"))
+  assert.equal(run.status,'completed')
+  const events = await h.cli('events',run.runId)
+  assert.ok(events.some(e => e.type === 'repository.already-satisfied'))
+  await assert.rejects(h.cli('run', ...command('process.exit(2)')), /failed|Command failed/i)
+  assert.equal(h.requests(),1)
+})

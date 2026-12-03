@@ -181,6 +181,7 @@ def setup(agent, project, state, url, options, prompt):
         delegation = ["--delegate"] if agent == "harness-team" else []
         extra = ["--extended-files"] if getattr(options, "harness_extended_files", False) else []
         public = getattr(options, "public_test_command", None)
+        extra.extend(getattr(options, "harness_args", []))
         if public:
             extra += ["--public-test-command", json.dumps(public)]
         return [shutil.which("node"), str(options.cli), "run", *delegation, *extra, "--workspace", str(project),

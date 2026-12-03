@@ -1,0 +1,85 @@
+{
+  "1": {
+    "tests": 146,
+    "pass": 146,
+    "fail": 0,
+    "skipped": 0
+  },
+  "2": {
+    "tests": 149,
+    "pass": 149,
+    "fail": 0,
+    "skipped": 0
+  },
+  "3": {
+    "tests": 155,
+    "pass": 155,
+    "fail": 0,
+    "skipped": 0
+  },
+  "2b": {
+    "tests": 158,
+    "pass": 158,
+    "fail": 0,
+    "skipped": 0
+  },
+  "packed": {
+    "node": "v22.19.0",
+    "tests": 5,
+    "pass": 5,
+    "fail": 0,
+    "skipped": 0
+  },
+  "clean_builds": {
+    "490f3f62aea9da00ef25db0083766df75ac5eff8": "1e5f07dce147cd3843740be7d44139335335fc060bbc9c2770522b0807089dde",
+    "88a26645aff9ba7e0f323a9f7c73446f848b7407": "5a9e937bba32555940ea29a5cb2b3e74d00215caabbb09ad34accacef30a6484",
+    "a89d927cb3c834bb5074db0c5a1a497859be871e": "d9a549ed0851160e333d980e6cb090e7008931b73c766f8572252f70d6f2271a",
+    "d284f5c9bbfac534ace05cb0e1042eed1822792f": "5df475102821d5b122744b67ce4e5f8fb5de781f0d11d438f902bb4ed1b7af09",
+    "d411d84dedc8d4cd41568d3be62f9b853004695b": "f0ad118de251477e829d15ed7a8b4b16a48d5fda8de27e724d5994fd964532a6"
+  },
+  "weights_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "issue_probe_preflight": [
+    {
+      "case": "psf__requests-1142",
+      "check": "public-starter",
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "case": "psf__requests-1142",
+      "check": "issue-starter",
+      "expected": 1,
+      "observed": 1
+    },
+    {
+      "case": "psf__requests-1142",
+      "check": "issue-reference",
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "case": "pytest-dev__pytest-10081",
+      "check": "public-starter",
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "case": "pytest-dev__pytest-5262",
+      "check": "public-starter",
+      "expected": 0,
+      "observed": 0
+    },
+    {
+      "case": "pytest-dev__pytest-5262",
+      "check": "issue-starter",
+      "expected": 1,
+      "observed": 1
+    },
+    {
+      "case": "pytest-dev__pytest-5262",
+      "check": "issue-reference",
+      "expected": 0,
+      "observed": 0
+    }
+  ]
+}

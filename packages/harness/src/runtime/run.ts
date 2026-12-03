@@ -1,7 +1,8 @@
 import { PublicTestGate, publicTestName } from './public-tests.js'
+import { TaskProgress, type ToolReceipt } from './progress.js'
 import { FileReadCoverage } from './file-read-coverage.js'
 import { createHash } from 'node:crypto'
-import { ToolNotExecutedError } from '../contracts/errors.js'
+import { ToolNotExecutedError, ToolArgumentError } from '../contracts/errors.js'
 import { inferenceRunner } from './inference.js'
 import type {
   Json,
@@ -96,6 +97,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   options = {
     ...options,
     limits: options.limits && { ...options.limits },
+    repositoryRepair: options.repositoryRepair && {
+      id: options.repositoryRepair.id,
+      snapshot: options.repositoryRepair.snapshot.bind(options.repositoryRepair),
+      verify: options.repositoryRepair.verify.bind(options.repositoryRepair),
+    },
     publicTests: options.publicTests && { id: options.publicTests.id, run: options.publicTests.run.bind(options.publicTests) },
     approvals: options.approvals && {
       tools: [...options.approvals.tools],
@@ -148,7 +154,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       'Delegate a batch of tasks. Each receives its prompt and selected files. Optional key and after declare dependencies. writeFiles permits private proposals only. Return all reports.',
     inputSchema: delegateSchema,
   }
-  const validateDelegate = compile(delegateSchema)
+  const validateDelegate = compile(delegationSchema())
   if (options.resume && !store.takeOver) throw new Error('This store does not support recovery')
   const claim = options.resume
     ? store.takeOver!(principal, requestId, fingerprint)
@@ -355,7 +361,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return reports
   }
 
-  async function callTool(task: Task, call: ToolCall): Promise<string> {
+  async function callTool(task: Task, call: ToolCall, withheld?: string): Promise<ToolReceipt> {
     const op = stableId(runId, task.id, call.id),
       key = 'tool/' + op
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
@@ -394,7 +400,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       observeTest(String(previous.content), true)
       if (task.workspace && Array.isArray(previous.changes))
         task.workspace.restore(previous.changes as JsonObject[])
-      if (coordination?.name === 'spawn_tasks') spawn()
+      // Successful spawn receipts contain task IDs. A rejected batch has no work to restore.
+      if (coordination?.name === 'spawn_tasks' && Array.isArray(JSON.parse(String(previous.content)))) spawn()
       if (!task.depth && typeof previous.sessionContent === 'string') sessionToolText.set(call.id, previous.sessionContent)
       if (previous.canPageReports === true) task.canPageReports = true
       if (coordination && Array.isArray(previous.observed))
@@ -403,19 +410,19 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           previous.observed.map((taskId) => ({ taskId })),
         )
       if (tool?.fileOperation === 'page-read') task.fileReads.observe(call.arguments, String(previous.content))
-      return String(previous.content)
+      return { content: String(previous.content), outcome: previous.outcome as string | undefined, checkFailure: previous.checkFailure === true }
     }
     const sessionReport = !!options.sessionId && !task.depth && compactReports
     let sessionContent: string | undefined
     const intent = { ...details, effect, inputDigest: digest, taskId: task.id }
-    const done = (content: string, type: string, data: JsonObject, observed?: JsonObject[]) => {
+    const done = (content: string, type: string, data: JsonObject, observed?: JsonObject[], checkFailure = false) => {
       const changes = task.workspace && effect === 'write' ? task.workspace.changes() : undefined
       log.commit(
         key,
         {
           ...intent,
           phase: 'done',
-          content,
+          content, outcome: type, ...(checkFailure && { checkFailure }),
           ...(changes && { changes }),
           ...(sessionContent !== undefined && { sessionContent }),
           ...(coordination || delegating ? { canPageReports: !!task.canPageReports } : {}),
@@ -427,7 +434,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (sessionContent !== undefined) sessionToolText.set(call.id, sessionContent)
       if (observed) team.observed(task.id, observed)
       observeTest(content, false)
-      return content
+      return { content, outcome: type, checkFailure }
     }
     const unknown = (message: string): never => {
       if (!previous?.unknown)
@@ -440,6 +447,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     }
     if (previous && effect === 'write' && !task.workspace)
       return unknown('Recovered a write intent without a result')
+    if (withheld === call.name) {
+      const error = 'This tool is paused for this turn after repeated failures. Choose another offered action.'
+      return done(JSON.stringify({ error, executed: false }), 'tool.rejected', { error })
+    }
     let args: JsonObject
     let readRequest: ArtifactRead | undefined
     let proposedFile: JsonObject | undefined
@@ -448,20 +459,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (!tool && !delegating && !coordination && !artifact)
         throw new Error('Tool is not available to this task')
       args = parseArgs(call)
-      if ((delegating || coordination?.name === 'spawn_tasks') && Array.isArray(args.tasks)) {
-        for (const task of args.tasks) {
-          if (task && typeof task === 'object' && !Array.isArray(task) && typeof task.role === 'string' && !roles.has(task.role))
-            throw new Error('unknown_role: Omit role for the default assistant.' + (roles.size ? ' Available: ' + [...roles.keys()].join(', ') : ''))
-        }
-      }
       if (tool && !tool.validate(args)) throw schemaError(tool.validate)
       if (
-        (delegating && !validateDelegate(args)) ||
-        (coordination && !compile(coordination.inputSchema)(args))
+        ((delegating || coordination?.name === 'spawn_tasks') && !validateDelegate(args)) ||
+        (coordination && coordination.name !== 'spawn_tasks' && !compile(coordination.inputSchema)(args))
       )
         throw new Error('Arguments do not match the tool schema')
       if (tool?.fileOperation === 'whole-file-edit') task.fileReads.requireWholeFile(args)
-      if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args)
+      if (delegating || coordination?.name === 'spawn_tasks') parseDelegation(args, roles)
       if (artifact) {
         if (call.name === 'read_artifact') {
           readRequest = artifactReader.parse(args)
@@ -484,7 +489,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       }
     } catch (error) {
       const message = errorMessage(error)
-      return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', { error: message })
+      return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', { error: message }, undefined, true)
     }
     task.signal.throwIfAborted()
     const filePatch = call.name === 'file_patch' || tool?.fileOperation === 'file-patch'
@@ -598,7 +603,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           const rejection = { error: message, executed: false, ...(error.details && { diagnostic: error.details }) }
           const bounded = boundedResult(rejection)
           const receipt = bounded.bytes <= maxResultBytes ? rejection : { error: message, executed: false }
-          return done(JSON.stringify(receipt), 'tool.rejected', receipt)
+          return done(JSON.stringify(receipt), 'tool.rejected', receipt, undefined, error instanceof ToolArgumentError || !!error.details)
         }
         if (effect === 'write') return unknown(message)
         task.signal.throwIfAborted()
@@ -609,7 +614,19 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return delegating || coordination ? execute() : io.run(effect === 'read', execute)
   }
 
-  async function appendResults(task: Task, calls: ToolCall[], messages: Message[]) {
+  async function appendResults(task: Task, calls: ToolCall[], messages: Message[], progress: TaskProgress, withheld?: string) {
+    function append(call: ToolCall, receipt: ToolReceipt) {
+      const operation = task.tools.get(call.name)?.fileOperation
+      const hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
+      let content = receipt.content
+      if (hint) {
+        const op = stableId(runId, task.id, call.id), key = 'progress/' + op
+        if (!log.read(key)) log.commit(key, hint, { taskId: task.id, type: 'task.progress_hint',
+          data: { name: call.name, operationId: op, ...hint } })
+        content = JSON.stringify({ ...JSON.parse(content), runtimeHint: hint.message })
+      }
+      messages.push({ role: 'tool', callId: call.id, content })
+    }
     let index = 0
     while (index < calls.length) {
       task.signal.throwIfAborted()
@@ -617,15 +634,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       while (index < calls.length && task.tools.get(calls[index]!.name)?.effect === 'read') index++
       if (index > first) {
         const reads = calls.slice(first, index)
-        const results = await Promise.allSettled(reads.map((call) => callTool(task, call)))
+        const results = await Promise.allSettled(reads.map((call) => callTool(task, call, withheld)))
         for (const [i, r] of results.entries()) {
           if (r.status === 'rejected') throw r.reason
-          messages.push({ role: 'tool', callId: reads[i]!.id, content: r.value })
+          append(reads[i]!, r.value)
         }
       } else {
         const call = calls[index++]!
-        const content = await callTool(task, call)
-        messages.push({ role: 'tool', callId: call.id, content })
+        append(call, await callTool(task, call, withheld))
       }
     }
   }
@@ -643,6 +659,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     }
     const seen = new Set<string>(),
       consumed = new Set<string>()
+    const progress = new TaskProgress()
     let repairs = 0
     for (let turn = 0; turn < task.maxSteps; turn++) {
       task.signal.throwIfAborted()
@@ -659,6 +676,17 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         ? [...tools.filter(t => t.name !== reportReader.name), reportReader]
         : tools
       const visibleTools = hasProposals && !task.depth ? [...roundTools, ...proposalTools(task)] : roundTools
+      const suggested = progress.takeAlternative()
+      const strategyKey = 'strategy/' + task.id + '/' + turn
+      let withheld = (suggested || options.resume ? log.read(strategyKey)?.name : undefined) as string | undefined
+      if (!withheld && !saved?.reply && suggested && turn + 1 < task.maxSteps &&
+          visibleTools.some(tool => tool.name === suggested) && visibleTools.some(tool => tool.name !== suggested)) {
+        withheld = suggested
+        log.commit(strategyKey, { name: withheld }, { taskId: task.id, type: 'task.strategy_changed',
+          data: { name: withheld, turn, reason: 'repeated tool failure' } })
+      }
+      if (withheld) messages.push({ role: 'user', content: withheld +
+        ' is paused for this turn after repeated failures. Use a different offered action to make progress, or give a short revised plan. The tool returns on the following turn.' })
       const reply = await infer({
         taskId: task.id,
         turn,
@@ -666,7 +694,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         signal: task.signal,
         reserveParent: task.depth > 0,
         taskLimit: task.roleLimit,
-        tools: visibleTools,
+        tools: withheld ? visibleTools.filter(tool => tool.name !== withheld) : visibleTools,
         messages,
         notes,
         seen,
@@ -680,7 +708,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         ...(reply.providerState && { providerState: reply.providerState }),
       })
       if (reply.calls.length) {
-        await appendResults(task, reply.calls, messages)
+        await appendResults(task, reply.calls, messages, progress, withheld)
+        continue
+      }
+      if (withheld) {
+        messages.push({ role: 'user', content: 'Continue the task with your revised plan. Your original tools are available again.' })
         continue
       }
       const joinKey = 'join/' + task.id + '/' + turn
@@ -751,6 +783,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
                 }),
               ]
             : []),
+          ...(options.repositoryRepair ? ['repository-repair', options.repositoryRepair.id] : []),
           ...(options.publicTests ? [publicTestName, options.publicTests.id] : []),
           ...(options.approvals ? [canonical([...new Set(options.approvals.tools)].sort())] : []),
         ),

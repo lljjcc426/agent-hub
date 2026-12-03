@@ -6,6 +6,7 @@ export function runMetrics(store: RunStore, principal: string, runId: string) {
   if (!run) throw new Error('Run not found')
   const tasks = new Set<string>(),
     attempts = new Set<string>()
+  const childrenCreated = new Set<string>(), childrenInferred = new Set<string>(), childrenCompleted = new Set<string>()
   const inference = {
     started: 0,
     completed: 0,
@@ -29,6 +30,11 @@ export function runMetrics(store: RunStore, principal: string, runId: string) {
     for (const event of events) {
       after = event.sequence
       if (event.type === 'task.started') tasks.add(event.taskId)
+      if (event.taskId !== runId) {
+        if (event.type === 'task.started') childrenCreated.add(event.taskId)
+        if (event.type === 'model.started') childrenInferred.add(event.taskId)
+        if (event.type === 'task.completed') childrenCompleted.add(event.taskId)
+      }
       if (typeof event.data.attemptId === 'string') attempts.add(event.data.attemptId)
       if (event.type === 'model.started') {
         inference.started++
@@ -77,5 +83,6 @@ export function runMetrics(store: RunStore, principal: string, runId: string) {
     }
     if (events.length < 500) break
   }
-  return { runId, eventsThrough: after, tasks: tasks.size, observedAttempts: attempts.size, inference, tools }
+  const children = { created: childrenCreated.size, withInference: childrenInferred.size, completed: childrenCompleted.size }
+  return { runId, children, eventsThrough: after, tasks: tasks.size, observedAttempts: attempts.size, inference, tools }
 }

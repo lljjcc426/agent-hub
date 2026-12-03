@@ -1,5 +1,6 @@
 import type { ValidateFunction } from 'ajv'
 import type { RunOptions, JsonObject } from '../contracts/index.js'
+import { repositoryAcceptance } from './repository-repair.js'
 import { stableId, type ExecutionLog } from './journal.js'
 
 interface AcceptanceTask {
@@ -14,8 +15,10 @@ interface AcceptanceTask {
  * accept an earlier answer merely because a later turn has since corrected the project files. */
 export function outputAcceptance(options: RunOptions, log: ExecutionLog, runId: string) {
   const principal = options.principal
+  const repository = options.repositoryRepair && repositoryAcceptance(options.repositoryRepair, log, principal, runId)
   let initialRevisions: JsonObject = {}
   async function captureBaseline(rootSignal: AbortSignal) {
+    await repository?.capture(rootSignal)
     const changedFiles = options.deliverables?.filter((item) => item.changed).map((item) => item.path)
     if (changedFiles?.length) {
       const previous = log.read('deliverable-baseline')
@@ -105,6 +108,10 @@ export function outputAcceptance(options: RunOptions, log: ExecutionLog, runId: 
             { taskId: task.id, type: 'artifacts.accepted', data: { files: manifest } },
           )
       }
+      if (feedback) log.commit(verdictKey, { feedback })
+    }
+    if (!feedback && task.root && repository) {
+      feedback = await repository.check(turn, task.signal)
       if (feedback) log.commit(verdictKey, { feedback })
     }
     return feedback

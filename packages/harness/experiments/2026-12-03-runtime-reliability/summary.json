@@ -1,0 +1,486 @@
+{
+  "1": {
+    "before": {
+      "strict": 1,
+      "false_completion": 2,
+      "independent": 1,
+      "observed_tokens": 201851,
+      "input_tokens": 197996,
+      "output_tokens": 3855,
+      "coverage": 37,
+      "calls": 38,
+      "wall_s": 199.475,
+      "total_tokens": null,
+      "cases": [
+        {
+          "case": "role-retry",
+          "clean": true,
+          "independent": false,
+          "strict": false,
+          "false_completion": true,
+          "wall_s": 12.204,
+          "observed_tokens": 12109,
+          "input_tokens": 11630,
+          "output_tokens": 479,
+          "coverage": 6,
+          "calls": 6
+        },
+        {
+          "case": "aider-team",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 180.007,
+          "observed_tokens": 182853,
+          "input_tokens": 179705,
+          "output_tokens": 3148,
+          "coverage": 26,
+          "calls": 27
+        },
+        {
+          "case": "plain-single",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 3.547,
+          "observed_tokens": 3690,
+          "input_tokens": 3576,
+          "output_tokens": 114,
+          "coverage": 3,
+          "calls": 3
+        },
+        {
+          "case": "team-default",
+          "clean": true,
+          "independent": false,
+          "strict": false,
+          "false_completion": true,
+          "wall_s": 3.717,
+          "observed_tokens": 3199,
+          "input_tokens": 3085,
+          "output_tokens": 114,
+          "coverage": 2,
+          "calls": 2
+        }
+      ]
+    },
+    "after": {
+      "strict": 3,
+      "false_completion": 0,
+      "independent": 3,
+      "observed_tokens": 209986,
+      "input_tokens": 205383,
+      "output_tokens": 4603,
+      "coverage": 49,
+      "calls": 49,
+      "wall_s": 154.179,
+      "total_tokens": 209986,
+      "cases": [
+        {
+          "case": "role-retry",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 9.082,
+          "observed_tokens": 7295,
+          "input_tokens": 6960,
+          "output_tokens": 335,
+          "coverage": 7,
+          "calls": 7
+        },
+        {
+          "case": "aider-team",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 132.839,
+          "observed_tokens": 191803,
+          "input_tokens": 187961,
+          "output_tokens": 3842,
+          "coverage": 32,
+          "calls": 32
+        },
+        {
+          "case": "plain-single",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 3.524,
+          "observed_tokens": 3690,
+          "input_tokens": 3576,
+          "output_tokens": 114,
+          "coverage": 3,
+          "calls": 3
+        },
+        {
+          "case": "team-default",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 8.734,
+          "observed_tokens": 7198,
+          "input_tokens": 6886,
+          "output_tokens": 312,
+          "coverage": 7,
+          "calls": 7
+        }
+      ]
+    }
+  },
+  "2": {
+    "before": {
+      "strict": 2,
+      "false_completion": 0,
+      "independent": 2,
+      "observed_tokens": 103445,
+      "input_tokens": 101936,
+      "output_tokens": 1509,
+      "coverage": 37,
+      "calls": 37,
+      "wall_s": 46.356,
+      "total_tokens": 103445,
+      "cases": [
+        {
+          "case": "ambiguous-edit",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 12.628,
+          "observed_tokens": 4019,
+          "input_tokens": 3759,
+          "output_tokens": 260,
+          "coverage": 3,
+          "calls": 3
+        },
+        {
+          "case": "pytest-dev__pytest-10081",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 29.346,
+          "observed_tokens": 96728,
+          "input_tokens": 95626,
+          "output_tokens": 1102,
+          "coverage": 32,
+          "calls": 32
+        },
+        {
+          "case": "forward-pages",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 4.382,
+          "observed_tokens": 2698,
+          "input_tokens": 2551,
+          "output_tokens": 147,
+          "coverage": 2,
+          "calls": 2
+        }
+      ]
+    },
+    "after": {
+      "strict": 2,
+      "false_completion": 0,
+      "independent": 2,
+      "observed_tokens": 117395,
+      "input_tokens": 115550,
+      "output_tokens": 1845,
+      "coverage": 37,
+      "calls": 37,
+      "wall_s": 74.775,
+      "total_tokens": 117395,
+      "cases": [
+        {
+          "case": "ambiguous-edit",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 13.359,
+          "observed_tokens": 4019,
+          "input_tokens": 3759,
+          "output_tokens": 260,
+          "coverage": 3,
+          "calls": 3
+        },
+        {
+          "case": "pytest-dev__pytest-10081",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 57.122,
+          "observed_tokens": 110678,
+          "input_tokens": 109240,
+          "output_tokens": 1438,
+          "coverage": 32,
+          "calls": 32
+        },
+        {
+          "case": "forward-pages",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 4.294,
+          "observed_tokens": 2698,
+          "input_tokens": 2551,
+          "output_tokens": 147,
+          "coverage": 2,
+          "calls": 2
+        }
+      ]
+    }
+  },
+  "3": {
+    "before": {
+      "strict": 2,
+      "false_completion": 1,
+      "independent": 2,
+      "observed_tokens": 243984,
+      "input_tokens": 241408,
+      "output_tokens": 2576,
+      "coverage": 63,
+      "calls": 63,
+      "wall_s": 74.198,
+      "total_tokens": 243984,
+      "cases": [
+        {
+          "case": "already-satisfied",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 4.442,
+          "observed_tokens": 5428,
+          "input_tokens": 5280,
+          "output_tokens": 148,
+          "coverage": 4,
+          "calls": 4
+        },
+        {
+          "case": "unrelated-green",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 8.334,
+          "observed_tokens": 7528,
+          "input_tokens": 7208,
+          "output_tokens": 320,
+          "coverage": 5,
+          "calls": 5
+        },
+        {
+          "case": "psf__requests-1142",
+          "clean": true,
+          "independent": false,
+          "strict": false,
+          "false_completion": true,
+          "wall_s": 22.516,
+          "observed_tokens": 55237,
+          "input_tokens": 54423,
+          "output_tokens": 814,
+          "coverage": 22,
+          "calls": 22
+        },
+        {
+          "case": "pytest-dev__pytest-5262",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 38.906,
+          "observed_tokens": 175791,
+          "input_tokens": 174497,
+          "output_tokens": 1294,
+          "coverage": 32,
+          "calls": 32
+        }
+      ]
+    },
+    "after": {
+      "strict": 2,
+      "false_completion": 0,
+      "independent": 2,
+      "observed_tokens": 294617,
+      "input_tokens": 291729,
+      "output_tokens": 2888,
+      "coverage": 73,
+      "calls": 73,
+      "wall_s": 87.289,
+      "total_tokens": 294617,
+      "cases": [
+        {
+          "case": "already-satisfied",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 4.56,
+          "observed_tokens": 5428,
+          "input_tokens": 5280,
+          "output_tokens": 148,
+          "coverage": 4,
+          "calls": 4
+        },
+        {
+          "case": "unrelated-green",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 8.265,
+          "observed_tokens": 7528,
+          "input_tokens": 7208,
+          "output_tokens": 320,
+          "coverage": 5,
+          "calls": 5
+        },
+        {
+          "case": "psf__requests-1142",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 34.126,
+          "observed_tokens": 105870,
+          "input_tokens": 104744,
+          "output_tokens": 1126,
+          "coverage": 32,
+          "calls": 32
+        },
+        {
+          "case": "pytest-dev__pytest-5262",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 40.338,
+          "observed_tokens": 175791,
+          "input_tokens": 174497,
+          "output_tokens": 1294,
+          "coverage": 32,
+          "calls": 32
+        }
+      ]
+    }
+  },
+  "2b": {
+    "before": {
+      "strict": 2,
+      "false_completion": 0,
+      "independent": 2,
+      "observed_tokens": 117395,
+      "input_tokens": 115550,
+      "output_tokens": 1845,
+      "coverage": 37,
+      "calls": 37,
+      "wall_s": 50.316,
+      "total_tokens": 117395,
+      "cases": [
+        {
+          "case": "ambiguous-edit",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 6.753,
+          "observed_tokens": 4019,
+          "input_tokens": 3759,
+          "output_tokens": 260,
+          "coverage": 3,
+          "calls": 3
+        },
+        {
+          "case": "pytest-dev__pytest-10081",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 39.247,
+          "observed_tokens": 110678,
+          "input_tokens": 109240,
+          "output_tokens": 1438,
+          "coverage": 32,
+          "calls": 32
+        },
+        {
+          "case": "forward-pages",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 4.316,
+          "observed_tokens": 2698,
+          "input_tokens": 2551,
+          "output_tokens": 147,
+          "coverage": 2,
+          "calls": 2
+        }
+      ]
+    },
+    "after": {
+      "strict": 2,
+      "false_completion": 0,
+      "independent": 2,
+      "observed_tokens": 115038,
+      "input_tokens": 109642,
+      "output_tokens": 5396,
+      "coverage": 29,
+      "calls": 29,
+      "wall_s": 147.935,
+      "total_tokens": 115038,
+      "cases": [
+        {
+          "case": "ambiguous-edit",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 6.608,
+          "observed_tokens": 4019,
+          "input_tokens": 3759,
+          "output_tokens": 260,
+          "coverage": 3,
+          "calls": 3
+        },
+        {
+          "case": "pytest-dev__pytest-10081",
+          "clean": false,
+          "independent": false,
+          "strict": false,
+          "false_completion": false,
+          "wall_s": 137.06,
+          "observed_tokens": 108321,
+          "input_tokens": 103332,
+          "output_tokens": 4989,
+          "coverage": 24,
+          "calls": 24
+        },
+        {
+          "case": "forward-pages",
+          "clean": true,
+          "independent": true,
+          "strict": true,
+          "false_completion": false,
+          "wall_s": 4.267,
+          "observed_tokens": 2698,
+          "input_tokens": 2551,
+          "output_tokens": 147,
+          "coverage": 2,
+          "calls": 2
+        }
+      ]
+    }
+  }
+}

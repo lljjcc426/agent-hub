@@ -3,7 +3,7 @@ import { matchesGlob } from 'node:path'
 import { hitContext, lineSpan, searchMatcher } from './text-location.js'
 import { patchMismatch } from './patch-diagnostic.js'
 import { builtinFileTool } from '../contracts/file-operation.js'
-import { ToolNotExecutedError } from '../contracts/errors.js'
+import { ToolNotExecutedError, ToolArgumentError } from '../contracts/errors.js'
 import {
   directoryValue,
   fields,
@@ -80,7 +80,7 @@ async function* scopedFiles(load: Load, list: HarnessTool | undefined, snapshot:
     for (const path of ordered) if (within(path, directory)) yield { path, exact: true }
     return
   }
-  if (!list && !selected.length) throw new Error('Choose the files to search')
+  if (!list && !selected.length) throw new ToolArgumentError('Choose the files to search')
   const seen = new Set<string>(), traversed: string[] = []
   for (const scope of selected.length ? selected : [directory]) {
     // Intersect two subtrees before accessing either one. Disjoint inputs produce an empty page.
@@ -132,9 +132,9 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
       fields(args, Object.keys(properties))
       const { paths, query } = args
       if (typeof query !== 'string' || !query.length || query.length > 1024 || /[\r\n]/u.test(query))
-        throw new Error('Choose a non-empty single-line query')
+        throw new ToolArgumentError('Choose a non-empty single-line query')
       if (paths !== undefined && (!Array.isArray(paths) || paths.length > 24))
-        throw new Error('Choose a non-empty single-line query and 1–24 files')
+        throw new ToolArgumentError('Choose a non-empty single-line query and 1–24 files')
       const root = directoryValue(args.directory)
       const match = searchMatcher(query, args.regex === true)
       const radius = integer(args.contextLines, 0, 0, 3)
@@ -288,7 +288,7 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
         fields(args, ['path', 'revision', 'edits'])
         const path = pathValue(args.path)
         if (!Array.isArray(args.edits) || !args.edits.length || args.edits.length > 32)
-          throw new Error('Choose between 1 and 32 edits')
+          throw new ToolArgumentError('Choose between 1 and 32 edits')
         context.signal.throwIfAborted()
         const source = await load(path, context)
         const edits = args.edits.map((item) => {

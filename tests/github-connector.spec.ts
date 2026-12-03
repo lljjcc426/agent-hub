@@ -7,6 +7,8 @@ import {afterEach,expect,it,vi} from 'vitest'
 import {Runtime} from '../src/runtime.ts'
 import {configSchema} from '../src/config.ts'
 import {GithubReader} from '../src/github-read.ts'
+import {developmentConnection} from '../src/connected-apps/development.ts'
+import {ConnectorManager} from '#roppo-harness'
 import {githubRateLimitDelay} from '../src/github-errors.ts'
 import {loadManagedConfig,managedConnections,managedSecrets,prepareManagedConfig,recoverManagedFiles} from '../src/managed-config.ts'
 import {serve} from '../src/server.ts'
@@ -705,4 +707,123 @@ it('uses one connected Git approval when a Chat worker requests a plain private 
  await waitFor(()=>host.permissions.get(approval!.id)?.phase==='complete')
  expect(execute).toHaveBeenCalledTimes(1)
  expect(host.permissions.forChat(chat.id)).toHaveLength(1)
+})
+
+it('retains verified REST access when the optional write MCP is unavailable and distinguishes rejected comments',async()=>{
+ const fetcher=vi.fn<typeof fetch>().mockImplementation(async(input,init)=>{
+  const url=new URL(String(input))
+  if(url.pathname==='/user')return json({login:'fixture-user'})
+  expect(url.pathname).toBe('/repos/'+repository+'/issues/7/comments')
+  expect(init?.method).toBe('POST')
+  return json({message:'Forbidden'},403)
+ })
+ vi.stubGlobal('fetch',fetcher)
+ const host=hostFor({async run(){throw Error('Unexpected turn')}})
+ host.config.work.network=true
+ vi.spyOn(host.connectorMcp,'inspectManaged').mockRejectedValue(Error('Provider unreachable'))
+ const linked=await host.github.connect({token},()=>{})
+ expect(linked).toMatchObject({account:'fixture-user',tools:[],taskAccess:'ready'})
+ await expect(host.github.prepare('github_write',{repository,action:'comment',number:7,body:'Fixture'})).rejects.toMatchObject({code:'unsupported'})
+ const revision=host.github.issueBinding('fixture-user')!
+ const signal=new AbortController().signal
+ await expect(host.github.boundComment('fixture-user',revision,repository,7,'Fixture',signal)).rejects.toMatchObject({name:'ToolNotExecutedError'})
+ await expect(host.github.boundRepositoryRead('fixture-user',revision,repository,'/../../user',signal)).rejects.toMatchObject({code:'invalid_request'})
+ expect(fetcher).toHaveBeenCalledTimes(2)
+})
+
+it('constructs repository file GETs from validated path segments and keeps the ref in the query string',async()=>{
+ const calls:string[]=[]
+ vi.stubGlobal('fetch',async(input:RequestInfo|URL)=>{
+  const url=new URL(String(input))
+  calls.push(url.pathname)
+  expect(url.pathname).toBe('/repos/fixture/project/contents/src/a%20%23b%3F.ts')
+  expect(url.searchParams.get('ref')).toBe('fix/123')
+  return json({type:'file'})
+ })
+ const host=hostFor({async run(){throw Error('Unexpected turn')}})
+ host.config.work.network=true
+ legacyConnection(host)
+ const account='fixture-user',revision=host.github.issueBinding(account)!,signal=new AbortController().signal
+ await host.github.boundRepositoryFile(account,revision,repository,'src/a #b?.ts','fix/123',signal)
+ for (const path of ['/a','../a','a//b','a/%2F/file','a/../b','a\\b'])
+  await expect(host.github.boundRepositoryFile(account,revision,repository,path,undefined,signal)).rejects.toMatchObject({code:'invalid_request'})
+ expect(calls).toHaveLength(1)
+})
+
+it.each([403,404])('revalidates a protected bound PR before releasing retained evidence, and evicts it on HTTP %i',async(status)=>{
+ const etags:(string|null)[]=[],privateTag='"private-version-1"'
+ vi.stubGlobal('fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+  expect(String(input)).toBe('https://api.github.com/repos/'+repository+'/pulls/7')
+  const h=new Headers(init?.headers)
+  expect(h.get('authorization')).toBe('Bearer '+token)
+  etags.push(h.get('if-none-match'))
+  if(etags.length===1)return Response.json({number:7,title:'Private work',base:{sha},head:{sha:mergeSha}},
+   {headers:{etag:privateTag,'cache-control':'private, max-age=600'}})
+  if(etags.length===2)return new Response(null,{status:304})
+  return Response.json({message:status===403?'Forbidden':'Not Found'},{status})
+ })
+ const host=hostFor({async run(){throw Error('Unexpected turn')}})
+ host.config.work.network=true
+ legacyConnection(host)
+ const app=developmentConnection(host,'github','actor',repository)!,manager=new ConnectorManager()
+ manager.register(app)
+ const [tool]=manager.bind('actor',[{connection:app.id,tool:'pull_get',where:{number:7}}]).tools
+ const signal=new AbortController().signal,ctx={principal:'actor',taskId:'pr',operationId:'verify',runId:'run',signal}
+ const value=await tool!.execute({number:7},ctx)
+ expect(value).toMatchObject({number:7,title:'Private work'})
+ const proof=app.accessResource!('pull_get',{number:7},value)!
+ await app.verifyResource!('pull_get',proof,signal)
+ expect(etags).toEqual([null,privateTag])
+ const expected={code:status===403?'access_denied':'not_found'}
+ await expect(app.verifyResource!('pull_get',proof,signal)).rejects.toMatchObject(expected)
+ await expect(tool!.execute({number:7},ctx)).rejects.toMatchObject(expected)
+ expect(etags).toEqual([null,privateTag,privateTag,null])
+})
+
+it('rechecks a bound GET at most once after pre-header ECONNRESET within the original deadline and never replays a write',async()=>{
+ const reset=()=>new TypeError('fetch failed',{cause:Object.assign(Error(),{code:'ECONNRESET'})})
+ const calls:{method:string;etag:string|null;signal:AbortSignal|null|undefined}[]=[]
+ vi.stubGlobal('fetch',async(_input:RequestInfo|URL,init?:RequestInit)=>{
+  calls.push({method:init?.method??'GET',etag:new Headers(init?.headers).get('if-none-match'),signal:init?.signal})
+  if(calls.length===1)return Response.json({number:7,title:'Private work',base:{sha},head:{sha:mergeSha}},{headers:{etag:'"rev"'}})
+  if(calls.length===3)return new Response(null,{status:304})
+  throw reset()
+ })
+ const host=hostFor({async run(){throw Error('Unexpected turn')}})
+ host.config.work.network=true
+ legacyConnection(host)
+ const account='fixture-user',revision=host.github.issueBinding(account)!,signal=new AbortController().signal
+ const read=()=>host.github.boundRepositoryRead(account,revision,repository,'/pulls/7',signal)
+ expect(await read()).toMatchObject({title:'Private work'})
+ expect(await read()).toMatchObject({title:'Private work'})
+ expect(calls.slice(1,3).map(c=>c.etag)).toEqual(['"rev"','"rev"'])
+ expect(calls[1]!.signal).toBe(calls[2]!.signal)
+ await expect(read()).rejects.toMatchObject({code:'unavailable'})
+ expect(calls).toHaveLength(5)
+ await expect(host.github.boundComment(account,revision,repository,7,'Approved',signal)).rejects.toThrow()
+ expect(calls.filter(c=>c.method==='POST')).toHaveLength(1)
+})
+
+it('rechecks live authorization and stops the GET retry if the grant changes after a reset',async()=>{
+ const check=vi.fn(),denied=Error('revoked')
+ const fetcher=vi.fn(async()=>{
+  check.mockImplementation(()=>{throw denied})
+  throw new TypeError('fetch failed',{cause:Object.assign(Error(),{code:'ECONNRESET'})})
+ })
+ const reader=new GithubReader(fetcher)
+ await expect(reader.readRest('repos/fixture/project/pulls/7',token,{fresh:true,retryReadOnReset:true,check})).rejects.toBe(denied)
+ expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('does not retry a DNS error, an HTTP denial or an error after response headers',async()=>{
+ const options={fresh:true,retryReadOnReset:true}
+ for(const reply of [
+  async()=>{throw new TypeError('fetch failed',{cause:Object.assign(Error(),{code:'ENOTFOUND'})})},
+  async()=>Response.json({message:'Forbidden'},{status:403}),
+  async()=>new Response(new ReadableStream({start(controller){controller.error(new TypeError('body failed',{cause:Object.assign(Error(),{code:'ECONNRESET'})}))}})),
+ ]){
+  const fetcher=vi.fn(reply),reader=new GithubReader(fetcher)
+  await expect(reader.readRest('repos/fixture/project/pulls/7',token,options)).rejects.toThrow()
+  expect(fetcher).toHaveBeenCalledTimes(1)
+ }
 })

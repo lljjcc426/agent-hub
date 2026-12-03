@@ -1,3 +1,4 @@
+import {containsAppAccess} from './connected-apps/visibility.ts'
 import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {lstat,open,type FileHandle} from 'node:fs/promises'
@@ -19,7 +20,7 @@ import type {Delegation} from './worker-manager.ts'
 
 type Input={resource:string;offset:number;limit:number;pageSize:number;cursor?:string}
 type Access=ChatReadContext&{after:number;pending:Set<string>}
-type Receipt={id:string;activity?:string;ticketId?:string;assignmentId?:string;contextId?:string;at:number;tool?:string;result:ToolResult}
+type Receipt={connectorAccess?:{connection:string}[];id:string;activity?:string;ticketId?:string;assignmentId?:string;contextId?:string;at:number;tool?:string;result:ToolResult}
 type CallOrigin={conversationId:string;runId:string;ticketId?:string}
 type ToolCall=CallOrigin&{id:string;name:string;kind:string;state:string;startedAt:number;endedAt?:number;action?:string;target?:string}
 type ReceiptMetadata=Omit<Receipt,'result'>
@@ -63,6 +64,7 @@ export class ChatHistoryResources {
     return (!prior||at>prior.at)&&this.host.chat.retained.taskAllowed(c,c.chat,ticketId)
   }
   private receiptContext(c:Access,r:ReceiptMetadata){
+    if(containsAppAccess(r.connectorAccess))throw unavailable()
     const origin=r.activity&&this.host.store.get<CallOrigin>('chat-call',r.activity)
     if(!origin||origin.ticketId!==r.ticketId||origin.conversationId!==c.chat.id||!this.runAllowed(c,origin.runId)||
       !this.taskAllowed(c,r.ticketId,r.at)||this.host.memory.cleanup.blocked('chat-call',r.activity!,origin)||
@@ -99,7 +101,7 @@ export class ChatHistoryResources {
     const {target,action,branch,sha}=a.facts
     return {tool:a.tool,action,target,branch,sha,ticketId:a.actor.ticketId,at:a.createdAt,
       state:a.phase==='complete'&&a.receipt?(a.receipt.success?'succeeded':'failed'):a.phase,
-      ...(includeResult&&a.receipt?{result:operationResult(a.receipt)}:{})}
+      ...(includeResult&&a.receipt&&!a.facts.connection?.startsWith('app:')?{result:operationResult(a.receipt)}:{})}
   }
   private call(c:Access,id:string,call=this.host.store.get<ToolCall>('chat-call',id)){
     if(!call||call.kind!=='tool'||call.conversationId!==c.chat.id||!this.runAllowed(c,call.runId)||

@@ -1,0 +1,50 @@
+{
+  "measuredAt": "2026-12-03T14:37:40.599Z",
+  "url": "https://github.com/github/github-mcp-server/pull/4017",
+  "official": {
+    "version": "GitHub MCP Server\nVersion: 2.3.0\nCommit: c6b62954c062b3ad779f4e208716e09cb4a723e0\nBuild Date: 2026-11-24T15:18:37Z",
+    "sha256": "4d7072dd50e048ce78d919d0d45f66237157d66a3ec67ec8cf2ab137b6f20fc8"
+  },
+  "tokenizer": {
+    "model": "qwen3-8b",
+    "vocabularySize": 151936,
+    "build": "b1-c1a4feb",
+    "addSpecial": false
+  },
+  "method": "Authenticated public PR reads per connector with up to three independent attempts. The official MCP text is measured as delivered and the Roppo tool result as compact JSON, before result-retention envelopes. Excludes input, tool selection, latency and billing. Compares the number, title, base SHA and head SHA for this public PR. Official get returns additional fields.",
+  "sameFacts": true,
+  "results": [
+    {
+      "operation": "pull_request_read(method=get)",
+      "success": true,
+      "attempts": [
+        "success"
+      ],
+      "facts": {
+        "number": 4017,
+        "title": "build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui",
+        "base": "9b7b2007fe2062f6ecc4e39b25404eac60f5f5da",
+        "head": "75433e24adc91eea11c97350c49a7cf1682546e5"
+      },
+      "utf8Bytes": 15170,
+      "tokens": 6776,
+      "contentSha256": "f545d7d473cf398635ed7847adc47287083cd30b4f9d77296a7b0a4ad27aadc8"
+    },
+    {
+      "operation": "github__pull_get",
+      "success": true,
+      "attempts": [
+        "success"
+      ],
+      "facts": {
+        "number": 4017,
+        "title": "build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui",
+        "base": "9b7b2007fe2062f6ecc4e39b25404eac60f5f5da",
+        "head": "75433e24adc91eea11c97350c49a7cf1682546e5"
+      },
+      "utf8Bytes": 486,
+      "tokens": 219,
+      "contentSha256": "c6b5d950a554a201cefbfa368b50629575f2d4f75a8bc7b744fa6c21c6be1dc8"
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import {WSClient, decryptFile, type WSClientOptions} from '@wecom/aibot-node-sdk
 import {createHash} from 'node:crypto'
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs'
 import {join,basename} from 'node:path'
-import {MessageSource,UncertainDelivery,bodyDigest,type Incoming,type SourceContext} from '../sources.ts'
+import {MessageSource,UncertainDelivery,bodyDigest,type Incoming,type DeliveryBinding,type SourceContext} from '../sources.ts'
 import type {SourceConfig} from '../config.ts'
 import type {Trigger,OutboundMessage} from '../vendor/dsh-core/index.ts'
 import {captureOfficeGroup} from '../office-groups.ts'
@@ -39,6 +39,7 @@ export const downloadWecom:Download=async(raw,key,hosts,signal)=>{
 export class WecomSource extends MessageSource {
  private client?:WecomTransport
  private ctx?:SourceContext
+ private accountKey?:string
  private authenticated=false
  private closing=false
  private abort=new AbortController()
@@ -53,11 +54,15 @@ export class WecomSource extends MessageSource {
  validThread(thread:string){
   try{const [kind,...parts]=thread.split(':'),id=decodeURIComponent(parts.join(':'));return valid(id)&&(kind==='single'?this.options.directMessages:kind==='group'&&this.permitted(id))}catch{return false}
  }
- async identity(){if(!process.env[this.options.secretEnv]?.trim())throw Error('Missing WeCom secret environment variable');return {id:this.botId,type:'bot',verified:this.authenticated}}
+ accountCurrent(){
+  return !this.closing&&(!this.accountKey||this.accountKey===bodyDigest([process.env[this.options.botIdEnv]?.trim(),process.env[this.options.secretEnv]?.trim()]))
+ }
+ async identity(){if(!process.env[this.options.secretEnv]?.trim())throw Error('Missing WeCom secret environment variable');return {id:this.botId,type:'bot',verified:this.authenticated&&this.accountCurrent()}}
  start(ctx:SourceContext){
   if(this.closing)return;this.ctx=ctx;if(this.client)return
   const secret=process.env[this.options.secretEnv];if(!secret?.trim()){this.health('credentials-required');return}
   try{
+   this.accountKey=bodyDigest([this.botId,secret.trim()])
    const client=this.client=this.factory({botId:this.botId,secret:secret.trim(),wsUrl:this.options.wsUrl,wsOptions:{maxPayload:1_000_000,followRedirects:false},requestTimeout:5000,maxReconnectAttempts:-1,maxAuthFailureAttempts:3,logger:{debug(){},info(){},warn(){},error(){}}})
    for(const r of ctx.store.list<Inbox>('wecom-inbox').filter(r=>r.trigger.source===this.config.id)){
     if(r.trigger.meta.chatType==='group'&&this.options.otherChats==='mentions')this.discovered.add(String(r.trigger.meta.chat))
@@ -82,7 +87,7 @@ export class WecomSource extends MessageSource {
  }
  async receiveFrame(frame:any){
   const ctx=this.ctx,body=frame?.body
-  if(!ctx||!this.config.enabled||this.closing||!this.authenticated||body?.aibotid!==this.botId||!valid(body.msgid)||!valid(body.from?.userid)||!valid(frame.headers?.req_id))return
+  if(!ctx||!this.config.enabled||!this.accountCurrent()||!this.authenticated||body?.aibotid!==this.botId||!valid(body.msgid)||!valid(body.from?.userid)||!valid(frame.headers?.req_id))return
   const group=body.chattype==='group',single=body.chattype==='single'
   if(!group&&!single||single&&!this.options.directMessages||group&&!valid(body.chatid))return
   const chat=group?body.chatid:body.from.userid
@@ -138,7 +143,7 @@ export class WecomSource extends MessageSource {
   * A feed never extends the provider's active-send window or creates an @ mention. */
  observe(input:Incoming,actor:string,human:boolean){
   const ctx=this.ctx,chat=input.scope
-  if(!ctx||!this.config.enabled||this.closing)return {disposition:'unavailable'}
+  if(!ctx||!this.config.enabled||!this.accountCurrent())return {disposition:'unavailable'}
   if(!valid(chat)||input.thread!=='group:'+encodeURIComponent(chat)||!input.at)throw Error('A scoped WeCom message is required')
   if(!this.permitted(chat))return {disposition:'ignored'}
   const key=this.config.id+':'+digest(input.id)
@@ -169,14 +174,15 @@ export class WecomSource extends MessageSource {
   const data=readFileSync(a.path);if(data.length>8_000_000)throw Error('WeCom attachment exceeds 8 MB')
   return a.kind==='image'?imageResource(data):{kind:'file',name:a.name,data:data.toString('base64')}
  }
- async deliver(message:OutboundMessage){
-  if(!this.config.enabled||!this.ctx||!this.client||!this.authenticated)throw Error('WeCom connection is not ready; nothing was sent')
+ async deliver(message:OutboundMessage,binding?:DeliveryBinding){
+  if(!this.config.enabled||!this.ctx||!this.client||!this.authenticated||!this.accountCurrent())throw Error('WeCom connection is not ready; nothing was sent')
   const r=this.ctx.store.get<Inbox>('wecom-inbox',message.channel.address.messageKey??'')
   if(!r||r.trigger.source!==this.config.id||r.trigger.channel?.thread!==message.channel.thread||r.trigger.channel.address.chat!==message.channel.address.chat)throw Error('WeCom delivery is outside the original conversation')
   if(!this.validThread(r.trigger.threads[0]?.id??''))throw Error('WeCom conversation is no longer configured; nothing was sent')
   const latest=Math.max(...this.ctx.store.list<Inbox>('wecom-inbox').filter(x=>x.trigger.source===this.config.id&&x.trigger.channel?.thread===r.trigger.channel!.thread&&x.trigger.addressed==='direct').map(x=>x.receivedAt))
   if(Date.now()-latest>23.9*3600000)throw Error('WeCom active-message window expired; ask a person to send a fresh message before retrying')
   if(Buffer.byteLength(message.text)>20000)throw Error('WeCom reply exceeds the text limit; shorten it or deliver an artifact')
+  binding?.authorize();binding?.signal?.throwIfAborted()
   try{await this.client.sendMessage(String(r.trigger.meta.chat),{msgtype:'markdown',markdown:{content:message.text}})}catch{throw new UncertainDelivery('WeCom send outcome unknown; check the conversation before an explicit retry')}
  }
  async close(){this.closing=true;this.abort.abort();this.client?.disconnect();await Promise.allSettled([...this.pending]);this.authenticated=false;this.health('stopped');this.ctx=undefined}

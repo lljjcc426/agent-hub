@@ -1,9 +1,10 @@
-import { ConnectorManager, feishuReplyUuid, feishuThreadConnection, type ConnectorConnection, type Json, type ToolContext } from '#roppo-harness'
+import { ConnectorManager, InFlight, feishuReplyUuid, feishuThreadConnection, type ConnectorConnection, type Json, type ToolContext } from '#roppo-harness'
 import {record,records,recordPages} from '../records.ts'
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {imageResource} from '../../src/resources.ts'
 import { larkRequest } from './lark-cli.ts'
+import { readFeishuWorkspace, type FeishuWorkspaceRequest } from '../../src/connected-apps/china-feishu.ts'
 import { createHash } from 'node:crypto'
 import {readFileSync,statSync} from 'node:fs'
 import {homedir} from 'node:os'
@@ -36,6 +37,7 @@ export class FeishuSource extends MessageSource {
   private accessToken=''
   private expiresAt=0
   private tokenCredentialKey=''
+  private readonly tokenRequests=new InFlight<void>()
   private apiObserver?:(sample:ApiSample)=>void
   private identityCache?:{key:string;until:number;value:{id:string;type:string;verified:boolean}}
   private identityPending?:{key:string;value:Promise<{id:string;type:string;verified:boolean}>}
@@ -58,6 +60,13 @@ export class FeishuSource extends MessageSource {
     const request=api??(config.feishu.cli?larkRequest(config.feishu.cli):this.request.bind(this))
     this.api=api||config.feishu.cli?async(method,path,body,signal)=>this.measured(method,path,config.feishu!.cli?'cli-operation':'http-request',()=>request(method,path,body,signal)):request
   }
+  /** Ordinary Chat receives a single operator-selected resource, read as the configured app. */
+  readWorkspace:FeishuWorkspaceRequest = async (target,action,args,signal) => {
+    if(this.closing||!this.config.enabled||!this.config.capabilities.resources||this.config.resourceAccess?.files===false)
+      throw Error('Feishu workspace access ended')
+    await this.verifiedAccount(this.sourceContext)
+    return readFeishuWorkspace(target,action,args,signal,this.api)
+  }
   observeApi(observer:(sample:ApiSample)=>void){this.apiObserver=observer}
   private report(sample:ApiSample){try{this.apiObserver?.(sample)}catch{/* Telemetry must never turn a completed reply into a retry. */}}
   private async measured<T>(method:string,path:string,measurement:ApiSample['measurement'],work:()=>Promise<T>){const started=performance.now();let ok=false;try{const result=await work();ok=true;return result}finally{this.report({method,path,measurement,ok,durationMs:performance.now()-started})}}
@@ -71,16 +80,27 @@ export class FeishuSource extends MessageSource {
     if(tokenKey!==this.tokenCredentialKey){this.expiresAt=0;this.tokenCredentialKey=tokenKey}
     if(Date.now()>=this.expiresAt){
       if(!appId||!secret)throw Error('Feishu app credentials are not configured')
-      const started=performance.now();let ok=false,token:any
-      try{const response=await fetch(base+'auth/v3/tenant_access_token/internal',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({app_id:appId,app_secret:secret}),signal:deadline()});token=await response.json();if(!response.ok||token.code!==0||!token.tenant_access_token)throw Error('Feishu tenant authentication failed');ok=true}
-      finally{this.report({method:'POST',path:'auth/v3/tenant_access_token/internal',measurement:'http-request',ok,durationMs:performance.now()-started})}
-      if(!current())throw Error('Feishu credentials changed during authentication')
-      this.accessToken=token.tenant_access_token;this.expiresAt=Date.now()+Math.max(1,token.expire-60)*1000
+      await this.tokenRequests.read(tokenKey,deadline(),async authSignal=>{
+        const started=performance.now()
+        let ok=false
+        try{
+          const response=await fetch(base+'auth/v3/tenant_access_token/internal',{method:'POST',redirect:'error',
+            headers:{'content-type':'application/json'},body:JSON.stringify({app_id:appId,app_secret:secret}),signal:authSignal})
+          const token=await response.json()
+          if(!response.ok||token.code!==0||typeof token.tenant_access_token!=='string'||!token.tenant_access_token||!Number.isFinite(token.expire))
+            throw Error('Feishu tenant authentication failed')
+          authSignal.throwIfAborted()
+          if(!current())throw Error('Feishu credentials changed during authentication')
+          this.accessToken=token.tenant_access_token
+          this.expiresAt=Date.now()+Math.max(1,token.expire-60)*1000
+          ok=true
+        }finally{this.report({method:'POST',path:'auth/v3/tenant_access_token/internal',measurement:'http-request',ok,durationMs:performance.now()-started})}
+      })
     }
     if(!current())throw Error('Feishu credentials changed during authentication')
     const accessToken=this.accessToken
     return this.measured(method,path,'http-request',async()=>{
-    const response=await fetch(base+path,{method,headers:{authorization:'Bearer '+accessToken,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:deadline()})
+    const response=await fetch(base+path,{method,redirect:'error',headers:{authorization:'Bearer '+accessToken,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:deadline()})
     if(!current())throw Error('Feishu credentials changed during request')
     if(path.includes('/resources/')&&response.ok){if(Number(response.headers.get('content-length')??0)>8000000)throw Error('Resource exceeds 8 MB');const data=Buffer.from(await response.arrayBuffer());if(data.length>8000000)throw Error('Resource exceeds 8 MB');return {binary:data.toString('base64'),mimeType:response.headers.get('content-type')}}
     const result=await response.json() as any
@@ -376,10 +396,12 @@ export class FeishuSource extends MessageSource {
     }
     await this.refreshKnown(ctx,activeRoots)
   }
-  private async one(messageId:string,eventChat?:string){
+  private async one(messageId:string,eventChat?:string,signal?:AbortSignal){
+    signal?.throwIfAborted()
     if(!/^om_[A-Za-z0-9_-]+$/.test(messageId))throw Error('Invalid Feishu message id')
     await this.verifiedAccount(this.sourceContext)
-    const data=await this.api('GET','im/v1/messages/'+encodeURIComponent(messageId))
+    const data=await this.api('GET','im/v1/messages/'+encodeURIComponent(messageId),undefined,signal)
+    signal?.throwIfAborted()
     const item=(data.items??data.messages??[]).find((x:any)=>x.message_id===messageId)
     if(!item||!this.permitted(item.chat_id)&&!(eventChat&&item.chat_id===eventChat))throw Error('Message is outside configured chats or unavailable')
     if(this.sourceContext&&this.permitted(item.chat_id)){
@@ -394,7 +416,13 @@ export class FeishuSource extends MessageSource {
     if(!threadId)return {items:[],has_more:false}
     return this.api('GET','im/v1/messages?container_id_type=thread&container_id='+encodeURIComponent(threadId)+'&page_size='+Math.min(pageSize,50)+(cursor?'&page_token='+encodeURIComponent(cursor):''),undefined,signal)
   }
-  async read(request:{resource:string;trigger?:Trigger;pageSize:number;authorize?:()=>void}):Promise<any>{
+  async read(request:{resource:string;trigger?:Trigger;pageSize:number;authorize?:()=>void;signal?:AbortSignal}):Promise<any>{
+    if(request.signal){
+      request.signal.throwIfAborted();request.authorize?.()
+      const answer=await this.readResource(request)
+      request.signal.throwIfAborted();request.authorize?.()
+      return answer
+    }
     const {trigger} = request
     if(request.resource !== 'message' || !trigger) return this.readResource(request)
     const principal=bodyDigest([trigger.source,trigger.actor])
@@ -402,11 +430,11 @@ export class FeishuSource extends MessageSource {
     const connection=this.threadConnection(trigger,{principal,revision:trigger.id,authorize})
     return this.boundAction(connection,'message_read',trigger.id)
   }
-  private async readResource(request:{resource:string;trigger?:Trigger;pageSize:number}){
+  private async readResource(request:{resource:string;trigger?:Trigger;pageSize:number;signal?:AbortSignal}){
     const trigger=request.trigger
     if(!trigger||trigger.source!==this.config.id||typeof trigger.meta.messageId!=='string')throw Error('An anchored Feishu trigger is required')
     await this.verifiedAccount(this.sourceContext,true)
-    const source=await this.one(trigger.meta.messageId)
+    const source=await this.one(trigger.meta.messageId,undefined,request.signal)
     if(source.chat_id!==trigger.meta.chat)throw Error('Source chat changed')
     const [section,cursor]=request.resource.split('/')
     const view=(x:any)=>({id:x.message_id,from:x.sender?.id??x.sender?.open_bot_id,at:x.create_time,text:x.body?.content??x.content??'',reply_to:x.parent_id,root:x.root_id,thread:x.thread_id,bot:x.sender?.sender_type!=='user',deleted:x.deleted,url:x.message_app_link})
@@ -436,7 +464,7 @@ export class FeishuSource extends MessageSource {
       const content=String(source.body?.content??source.content??'')
       const keys=new Set(content.match(/(?:img|file)_[A-Za-z0-9_-]+/g)??[])
       if(!cursor||!keys.has(cursor))throw Error('Resource key was not returned in this source message')
-      const data=await this.api('GET','im/v1/messages/'+source.message_id+'/resources/'+cursor+'?type='+(section==='image'?'image':'file'))
+      const data=await this.api('GET','im/v1/messages/'+source.message_id+'/resources/'+cursor+'?type='+(section==='image'?'image':'file'),undefined,request.signal)
       const bytes=Buffer.from(data.binary,'base64');if(bytes.length>8000000)throw Error('Resource exceeds 8 MB')
       if(section==='image')return imageResource(bytes)
       let name=cursor;try{name=JSON.parse(content).file_name??cursor}catch{}
@@ -477,8 +505,17 @@ export class FeishuSource extends MessageSource {
     const authorize=()=>{binding?.authorize();if(!this.config.enabled||!this.config.capabilities.replies)throw Error('Feishu replies are disabled')}
     const grant={principal,revision,authorize,queuedText:message.text,allowReply:true}
     const anchor=binding?.trigger
+    if(binding?.signal){
+      authorize()
+      if(!anchor?.channel||anchor.source!==this.config.id||anchor.channel.thread!==message.channel.thread||anchor.channel.source!==message.channel.source||anchor.channel.address.messageId!==message.channel.address.messageId||anchor.channel.address.chat!==message.channel.address.chat||
+          anchor.meta.chat!==message.channel.address.chat||anchor.meta.messageId!==message.channel.address.messageId)
+        throw Error('Feishu reply anchor mismatch')
+      const result=await this.sendReply(message,binding.signal,authorize)
+      if(!result.messageId)throw new UncertainDelivery('Feishu reply has no provider message ID')
+      return {providerAccepted:true,messageId:message.id,remoteMessageId:result.messageId,thread:message.channel.thread,contentDigest:bodyDigest(message.text)}
+    }
     const connection=anchor ? this.threadConnection(anchor,grant) : feishuThreadConnection({
-      id:'feishu',...grant,reply:(_text,ctx)=>this.sendReply(message,ctx.signal,authorize),
+      id:'feishu',...grant,reply:(_text,ctx)=>this.sendReply(message,binding?.signal ?? ctx.signal,authorize),
     })
     const result=await this.boundAction(connection,'reply',message.id)
     if(result && typeof result==='object' && !Array.isArray(result) && typeof result.messageId==='string')
@@ -488,10 +525,10 @@ export class FeishuSource extends MessageSource {
     const id=message.channel.address.messageId
     if(!id||!this.permitted(message.channel.address.chat!))throw Error('Feishu reply is outside configured chats')
     await this.verifiedAccount(this.sourceContext,true)
-    const original=await this.one(id),chat=message.channel.address.chat!,root=original.root_id??original.message_id
+    const original=await this.one(id,undefined,signal),chat=message.channel.address.chat!,root=original.root_id??original.message_id
     const direct=message.channel.thread===feishuDirectThread(chat)
     const actor=direct?this.directActor(chat):undefined
-    if(original.chat_id!==chat||message.channel.source!==this.config.id||
+    if(original.deleted||original.chat_id!==chat||message.channel.source!==this.config.id||
         (direct?(!actor||this.fromMessage(original,chat)?.actor.id!==actor):message.channel.thread!==chat+':'+root))throw Error('Feishu reply destination does not match its authorized thread')
     const uuid=feishuReplyUuid(message.id)
     await beforeSend?.()

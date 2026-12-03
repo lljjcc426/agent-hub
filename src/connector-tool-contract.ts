@@ -14,6 +14,10 @@ export const connectionCatalogInput = z
       (x.offset === undefined || (!!x.connection && !x.query && !x.tool)),
     'Select a connection for an exact tool or a catalog page',
   )
+export const directConnectionCatalogInput = connectionCatalogInput
+  .safeExtend({includeSchema:z.boolean().optional()})
+  .refine(x=>!x.includeSchema || !!x.query,'Supply query to request a matching schema')
+
 export const connectionCallInput = z
   .object({
     connection: z.string(),

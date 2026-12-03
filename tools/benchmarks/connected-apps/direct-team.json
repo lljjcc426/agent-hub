@@ -1,0 +1,1367 @@
+{
+  "measuredAt": "2026-12-03T15:02:33.995Z",
+  "tokenizer": {
+    "model": "qwen3-8b",
+    "vocabularySize": 151936,
+    "build": "b1-c1a4feb",
+    "addSpecial": false,
+    "parseSpecial": true
+  },
+  "method": "Controlled tool-call replay. Real ordinary-mode host and Harness run the scripted catalog, combined-search and adaptive calls to completion on a fixed four-field projection of public PR 4017. Each alternative retains the same nonconnector tools, role instructions, task, evidence and reports. Eager rewrites only the connector call and removes both discovery turns. Eager authorized exposes all actions granted to the primary including all its granted writes; both eager children receive exactly their single fixed read. Eager exact gives the primary an oracle-selected pull_get schema. Host enforcement and write approvals are unchanged. Reports include every full prompt prior to a model step, including the final answer step, across every actor. No generation, cached-token discount, billing, latency or quality inference. Host temp paths and v4 UUIDs are normalized across all arms. Adaptive requires the real host to supply and validate suggestedRead. The other arms remove that per-task hint and its instruction before measuring the template. Combined search uses one actual query with includeSchema. The three host routes execute fixture reads; eager counts are counterfactual token measurements.",
+  "source": {
+    "publicRead": "github-public-pr.json",
+    "fixtureSha256": "6b0eca3935e3315929d8a2433f86f9883bece5a63cef18c5b987e7c884f60d5f"
+  },
+  "tasks": [
+    {
+      "apps": [
+        "github"
+      ],
+      "task": "single_reader",
+      "query": "Read GitHub pull request #4017 in github/github-mcp-server and report its title, base SHA and head SHA.",
+      "verifiedFacts": {
+        "number": 4017,
+        "title": "build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui",
+        "base": "9b7b2007fe2062f6ecc4e39b25404eac60f5f5da",
+        "head": "75433e24adc91eea11c97350c49a7cf1682546e5"
+      },
+      "observedFixtureProviderReads": 1,
+      "relativeToEagerPercent": {
+        "progressive": {
+          "eager_authorized": 48.62,
+          "eager_exact": 120.11
+        },
+        "search_schema": {
+          "eager_authorized": 11.39,
+          "eager_exact": 64.98
+        },
+        "adaptive": {
+          "eager_authorized": -28.48,
+          "eager_exact": 5.92
+        }
+      },
+      "rows": [
+        {
+          "mode": "progressive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 3204
+                },
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 3351
+                },
+                {
+                  "next": "superagent_tool",
+                  "promptTokens": 3564
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3746
+                }
+              ],
+              "promptTokens": 13865
+            }
+          ],
+          "promptTokens": 13865,
+          "modelRounds": 4
+        },
+        {
+          "mode": "eager_authorized",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__issue_get",
+                "github__file_get",
+                "github__comment_create",
+                "github__pull_get",
+                "github__pull_files",
+                "github__commit_checks",
+                "github__commit_statuses",
+                "github__issue_comments",
+                "github__pull_list"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 4588
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4741
+                }
+              ],
+              "promptTokens": 9329
+            }
+          ],
+          "promptTokens": 9329,
+          "modelRounds": 2
+        },
+        {
+          "mode": "eager_exact",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 3073
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3226
+                }
+              ],
+              "promptTokens": 6299
+            }
+          ],
+          "promptTokens": 6299,
+          "modelRounds": 2
+        },
+        {
+          "mode": "search_schema",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 3204
+                },
+                {
+                  "next": "superagent_tool",
+                  "promptTokens": 3503
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3685
+                }
+              ],
+              "promptTokens": 10392
+            }
+          ],
+          "promptTokens": 10392,
+          "modelRounds": 3
+        },
+        {
+          "mode": "adaptive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tool",
+                  "promptTokens": 3245
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3427
+                }
+              ],
+              "promptTokens": 6672
+            }
+          ],
+          "promptTokens": 6672,
+          "modelRounds": 2
+        }
+      ]
+    },
+    {
+      "apps": [
+        "github"
+      ],
+      "task": "two_independent_readers",
+      "query": "Read GitHub pull request #4017 in github/github-mcp-server and report its title, base SHA and head SHA. Have two assistants independently read and verify all three facts.",
+      "verifiedFacts": {
+        "number": 4017,
+        "title": "build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui",
+        "base": "9b7b2007fe2062f6ecc4e39b25404eac60f5f5da",
+        "head": "75433e24adc91eea11c97350c49a7cf1682546e5"
+      },
+      "observedFixtureProviderReads": 2,
+      "relativeToEagerPercent": {
+        "progressive": {
+          "eager_authorized": 38.78,
+          "eager_exact": 72.78
+        },
+        "search_schema": {
+          "eager_authorized": 10.31,
+          "eager_exact": 37.34
+        },
+        "adaptive": {
+          "eager_authorized": -19.12,
+          "eager_exact": 0.7
+        }
+      },
+      "rows": [
+        {
+          "mode": "progressive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 4114
+                },
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 4261
+                },
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 4474
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4966
+                }
+              ],
+              "promptTokens": 17815
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            }
+          ],
+          "promptTokens": 21369,
+          "modelRounds": 8
+        },
+        {
+          "mode": "eager_authorized",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__issue_get",
+                "github__file_get",
+                "github__comment_create",
+                "github__pull_get",
+                "github__pull_files",
+                "github__commit_checks",
+                "github__commit_statuses",
+                "github__issue_comments",
+                "github__pull_list"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 5498
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 5990
+                }
+              ],
+              "promptTokens": 11488
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            }
+          ],
+          "promptTokens": 15398,
+          "modelRounds": 6
+        },
+        {
+          "mode": "eager_exact",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 3983
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4475
+                }
+              ],
+              "promptTokens": 8458
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            }
+          ],
+          "promptTokens": 12368,
+          "modelRounds": 6
+        },
+        {
+          "mode": "search_schema",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 4114
+                },
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 4413
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4905
+                }
+              ],
+              "promptTokens": 13432
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            }
+          ],
+          "promptTokens": 16986,
+          "modelRounds": 7
+        },
+        {
+          "mode": "adaptive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 4204
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4696
+                }
+              ],
+              "promptTokens": 8900
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            }
+          ],
+          "promptTokens": 12454,
+          "modelRounds": 6
+        }
+      ]
+    },
+    {
+      "apps": [
+        "github",
+        "slack",
+        "gmail",
+        "outlook"
+      ],
+      "task": "single_reader",
+      "query": "Read GitHub pull request #4017 in github/github-mcp-server and report its title, base SHA and head SHA.",
+      "verifiedFacts": {
+        "number": 4017,
+        "title": "build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui",
+        "base": "9b7b2007fe2062f6ecc4e39b25404eac60f5f5da",
+        "head": "75433e24adc91eea11c97350c49a7cf1682546e5"
+      },
+      "observedFixtureProviderReads": 1,
+      "relativeToEagerPercent": {
+        "progressive": {
+          "eager_authorized": -7.35,
+          "eager_exact": 119.32
+        },
+        "search_schema": {
+          "eager_authorized": -30.53,
+          "eager_exact": 64.44
+        },
+        "adaptive": {
+          "eager_authorized": -55.27,
+          "eager_exact": 5.9
+        }
+      },
+      "rows": [
+        {
+          "mode": "progressive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 3217
+                },
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 3349
+                },
+                {
+                  "next": "superagent_tool",
+                  "promptTokens": 3562
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3744
+                }
+              ],
+              "promptTokens": 13872
+            }
+          ],
+          "promptTokens": 13872,
+          "modelRounds": 4
+        },
+        {
+          "mode": "eager_authorized",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__issue_get",
+                "github__file_get",
+                "github__comment_create",
+                "github__pull_get",
+                "github__pull_files",
+                "github__commit_checks",
+                "github__commit_statuses",
+                "github__issue_comments",
+                "github__pull_list",
+                "slack__channels",
+                "slack__channel_history",
+                "slack__thread_get",
+                "slack__message_get",
+                "gmail__attachments_list",
+                "gmail__attachment_text",
+                "gmail__labels",
+                "gmail__search",
+                "gmail__message_get",
+                "gmail__thread_get",
+                "outlook__attachment_text",
+                "outlook__attachments_list",
+                "outlook__thread_get",
+                "outlook__folders",
+                "outlook__search",
+                "outlook__message_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 7410
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 7563
+                }
+              ],
+              "promptTokens": 14973
+            }
+          ],
+          "promptTokens": 14973,
+          "modelRounds": 2
+        },
+        {
+          "mode": "eager_exact",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 3086
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3239
+                }
+              ],
+              "promptTokens": 6325
+            }
+          ],
+          "promptTokens": 6325,
+          "modelRounds": 2
+        },
+        {
+          "mode": "search_schema",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 3217
+                },
+                {
+                  "next": "superagent_tool",
+                  "promptTokens": 3501
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3683
+                }
+              ],
+              "promptTokens": 10401
+            }
+          ],
+          "promptTokens": 10401,
+          "modelRounds": 3
+        },
+        {
+          "mode": "adaptive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tool",
+                  "promptTokens": 3258
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 3440
+                }
+              ],
+              "promptTokens": 6698
+            }
+          ],
+          "promptTokens": 6698,
+          "modelRounds": 2
+        }
+      ]
+    },
+    {
+      "apps": [
+        "github",
+        "slack",
+        "gmail",
+        "outlook"
+      ],
+      "task": "two_independent_readers",
+      "query": "Read GitHub pull request #4017 in github/github-mcp-server and report its title, base SHA and head SHA. Have two assistants independently read and verify all three facts.",
+      "verifiedFacts": {
+        "number": 4017,
+        "title": "build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui",
+        "base": "9b7b2007fe2062f6ecc4e39b25404eac60f5f5da",
+        "head": "75433e24adc91eea11c97350c49a7cf1682546e5"
+      },
+      "observedFixtureProviderReads": 2,
+      "relativeToEagerPercent": {
+        "progressive": {
+          "eager_authorized": 1.59,
+          "eager_exact": 72.47
+        },
+        "search_schema": {
+          "eager_authorized": -19.23,
+          "eager_exact": 37.12
+        },
+        "adaptive": {
+          "eager_authorized": -40.69,
+          "eager_exact": 0.69
+        }
+      },
+      "rows": [
+        {
+          "mode": "progressive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 4127
+                },
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 4259
+                },
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 4472
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4964
+                }
+              ],
+              "promptTokens": 17822
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            }
+          ],
+          "promptTokens": 21376,
+          "modelRounds": 8
+        },
+        {
+          "mode": "eager_authorized",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__issue_get",
+                "github__file_get",
+                "github__comment_create",
+                "github__pull_get",
+                "github__pull_files",
+                "github__commit_checks",
+                "github__commit_statuses",
+                "github__issue_comments",
+                "github__pull_list",
+                "slack__channels",
+                "slack__channel_history",
+                "slack__thread_get",
+                "slack__message_get",
+                "gmail__attachments_list",
+                "gmail__attachment_text",
+                "gmail__labels",
+                "gmail__search",
+                "gmail__message_get",
+                "gmail__thread_get",
+                "outlook__attachment_text",
+                "outlook__attachments_list",
+                "outlook__thread_get",
+                "outlook__folders",
+                "outlook__search",
+                "outlook__message_get"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 8320
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 8812
+                }
+              ],
+              "promptTokens": 17132
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            }
+          ],
+          "promptTokens": 21042,
+          "modelRounds": 6
+        },
+        {
+          "mode": "eager_exact",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 3996
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4488
+                }
+              ],
+              "promptTokens": 8484
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "github__pull_get"
+              ],
+              "rounds": [
+                {
+                  "next": "github__pull_get",
+                  "promptTokens": 901
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 1054
+                }
+              ],
+              "promptTokens": 1955
+            }
+          ],
+          "promptTokens": 12394,
+          "modelRounds": 6
+        },
+        {
+          "mode": "search_schema",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "superagent_tools",
+                  "promptTokens": 4127
+                },
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 4411
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4903
+                }
+              ],
+              "promptTokens": 13441
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            }
+          ],
+          "promptTokens": 16995,
+          "modelRounds": 7
+        },
+        {
+          "mode": "adaptive",
+          "actors": [
+            {
+              "actor": "primary",
+              "modelVisibleTools": [
+                "direct_list",
+                "direct_search",
+                "direct_read",
+                "direct_deliver",
+                "direct_attachment",
+                "superagent_read",
+                "superagent_job",
+                "superagent_tools",
+                "superagent_tool",
+                "superagent_browser",
+                "direct_delegate",
+                "read_artifact",
+                "superagent_status",
+                "superagent_plan",
+                "code_mode"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_delegate",
+                  "promptTokens": 4217
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 4709
+                }
+              ],
+              "promptTokens": 8926
+            },
+            {
+              "actor": "Reviewer A",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            },
+            {
+              "actor": "Reviewer B",
+              "modelVisibleTools": [
+                "direct_read",
+                "superagent_read",
+                "direct_connector_read"
+              ],
+              "rounds": [
+                {
+                  "next": "direct_connector_read",
+                  "promptTokens": 814
+                },
+                {
+                  "next": "final_answer",
+                  "promptTokens": 963
+                }
+              ],
+              "promptTokens": 1777
+            }
+          ],
+          "promptTokens": 12480,
+          "modelRounds": 6
+        }
+      ]
+    }
+  ]
+}

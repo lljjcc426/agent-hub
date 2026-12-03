@@ -42,7 +42,7 @@ const sourceSchema = z.object({
   listenScopes: z.array(z.string()).optional(),
   pollSeconds: z.number().min(1).default(60),
   github: z.object({ command: z.string().default('/agent'), receiveAll: z.boolean().default(false), gh: z.string().default('gh'),transport:z.enum(['http','gh']).default('http'),tokenEnv:z.string().optional() }).strict().optional(),
-  feishu: z.object({ cli: z.string().optional(), appIdEnv: z.string().optional(), appSecretEnv: z.string().optional(), verificationTokenEnv: z.string().optional(), chats: z.array(z.string()).min(1), mentionId: z.string().optional(), liveEvents:z.boolean().default(false),lifecycleEvents:z.boolean().default(true),historyCheckSeconds:z.number().int().min(5).max(86400).default(60),historyCheckLimit:z.number().int().min(1).max(100).default(20),otherChats:z.enum(['ignore','mentions']).default('ignore'),directMessages:z.boolean().default(false), command:z.string().default('/agent') }).strict().optional(),
+  feishu: z.object({ cli: z.string().optional(), appIdEnv: z.string().optional(), appSecretEnv: z.string().optional(), verificationTokenEnv: z.string().optional(), chats: z.array(z.string()), mentionId: z.string().optional(), liveEvents:z.boolean().default(false),lifecycleEvents:z.boolean().default(true),historyCheckSeconds:z.number().int().min(5).max(86400).default(60),historyCheckLimit:z.number().int().min(1).max(100).default(20),otherChats:z.enum(['ignore','mentions']).default('ignore'),directMessages:z.boolean().default(false), command:z.string().default('/agent') }).strict().optional(),
   wecom:z.object({
     botIdEnv:z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),secretEnv:z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
     wsUrl:z.string().url().default('wss://openws.work.weixin.qq.com').refine(s=>{const u=new URL(s);return !u.username&&!u.password&&!u.search&&!u.hash&&(u.protocol==='wss:'||u.protocol==='ws:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname))},'Use WSS or loopback WS with no URL credentials'),
@@ -61,6 +61,7 @@ const sourceSchema = z.object({
   if(s.kind==='local'&&!s.allowedActors.length)ctx.addIssue({code:'custom',message:'Local source requires an operator identity'})
   if(s.kind==='github'&&!s.repository)ctx.addIssue({code:'custom',message:'GitHub source requires repository'})
   if(s.kind==='feishu'&&(!s.feishu||(!s.feishu.cli&&(!s.feishu.appIdEnv||!s.feishu.appSecretEnv))))ctx.addIssue({code:'custom',message:'Feishu source requires CLI or app credential environment names'})
+  if(s.kind==='feishu'&&s.feishu&&!s.feishu.chats.length&&(s.feishu.cli||s.capabilities.events||s.capabilities.replies||!s.capabilities.resources||s.resourceAccess?.files===false))ctx.addIssue({code:'custom',path:['feishu','chats'],message:'Select groups for messaging or enable document-only access'})
   if(s.kind==='dingtalk'&&(!dingtalkBotSettings.safeParse(s.options.dingtalk).success||s.listenScopes===undefined))ctx.addIssue({code:'custom',message:'DingTalk source requires bot credentials and explicit group scopes'})
   if(s.kind==='wecom'&&!s.wecom)ctx.addIssue({code:'custom',message:'WeCom source requires smart-bot configuration'})
 })

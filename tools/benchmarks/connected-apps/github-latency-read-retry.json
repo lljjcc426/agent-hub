@@ -1,0 +1,1351 @@
+{
+  "measuredAt": "2026-12-03T15:13:46.335Z",
+  "url": "https://github.com/github/github-mcp-server/pull/4017",
+  "official": {
+    "version": "GitHub MCP Server\nVersion: 2.3.0\nCommit: c6b62954c062b3ad779f4e208716e09cb4a723e0\nBuild Date: 2026-11-24T15:18:37Z",
+    "sha256": "4d7072dd50e048ce78d919d0d45f66237157d66a3ec67ec8cf2ab137b6f20fc8"
+  },
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v24.15.0",
+    "nodeEnvironmentProxy": true,
+    "httpsProxyConfigured": true,
+    "httpProxyConfigured": true,
+    "noProxyConfigured": true,
+    "githubBypassConfigured": false
+  },
+  "method": "One local machine, one public PR, one existing gh identity. Establish one official read-only stdio session and one Roppo bound adapter, then do one untimed read per side (warmup outcomes shown, excluded from statistics). Alternate which side goes first and run the two reads serially in each pair. Each measured sample calls the adapter once; no benchmark-level retry or dropped failure. Time includes connector dispatch, network/stdio and result decoding to the four requested facts, excluding setup, tokenization and model inference. Percentiles use nearest rank. Sampling measures client-visible end-to-end invocations, not HTTP wire counts or the server cache policy. Outputs differ in size. Network/proxy conditions are shared and time dependent; this single-host sample does not establish service-wide latency or reliability.",
+  "requiredFields": [
+    "number",
+    "title",
+    "base.sha",
+    "head.sha"
+  ],
+  "warmup": {
+    "official": {
+      "ms": 3298.56,
+      "accepted": true,
+      "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+    },
+    "roppo": {
+      "ms": 2866.46,
+      "accepted": true,
+      "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+      "phases": [
+        {
+          "phase": "credential_cli_begin",
+          "atMs": 0.99
+        },
+        {
+          "phase": "credential_cli_ok",
+          "atMs": 36.51
+        },
+        {
+          "phase": "dispatch_queued",
+          "atMs": 36.93
+        },
+        {
+          "phase": "dispatch_started",
+          "atMs": 37.14
+        },
+        {
+          "phase": "fetch_begin",
+          "atMs": 37.32
+        },
+        {
+          "phase": "transport_request_created",
+          "atMs": 40.69
+        },
+        {
+          "phase": "transport_request_created",
+          "atMs": 40.97
+        },
+        {
+          "phase": "transport_headers",
+          "atMs": 2508.14,
+          "status": 200
+        },
+        {
+          "phase": "fetch_headers",
+          "atMs": 2510.98,
+          "status": 200
+        },
+        {
+          "phase": "transport_body_complete",
+          "atMs": 2861.09
+        }
+      ]
+    }
+  },
+  "summary": {
+    "samplesPerSide": 20,
+    "roppoTransport": {
+      "observedCalls": 20,
+      "fetchAttempts": 24,
+      "firstFetchReturnedSuccess": 16,
+      "retriedCalls": 4,
+      "recoveredCalls": 3,
+      "connectionResets": 4
+    },
+    "official": {
+      "attempted": 20,
+      "providerCallAccepted": 20,
+      "completedWithRequiredFields": 20,
+      "firstAttemptSuccessRate": 1,
+      "allAttemptsMs": {
+        "p50": 716.08,
+        "p95": 1514.65
+      },
+      "successfulAttemptsMs": {
+        "p50": 716.08,
+        "p95": 1514.65
+      }
+    },
+    "roppo": {
+      "attempted": 20,
+      "providerCallAccepted": 19,
+      "completedWithRequiredFields": 19,
+      "firstAttemptSuccessRate": 0.95,
+      "allAttemptsMs": {
+        "p50": 1415,
+        "p95": 8081.77
+      },
+      "successfulAttemptsMs": {
+        "p50": 1415,
+        "p95": 8081.77
+      }
+    },
+    "comparablePairs": 19,
+    "identicalPairs": 19,
+    "agreementAmongComparable": 1,
+    "bothSucceededAndMatchedRate": 0.95
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 689.06,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 676.91,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.47
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.53
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.58
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 1.05
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 676.26,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 676.39
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 676.55,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 2,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 716.08,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 6694.14,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.16
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.19
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.22
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.44
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.48
+          },
+          {
+            "phase": "transport_connect_error",
+            "atMs": 5003.91,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "transport_error",
+            "atMs": 5004.16,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_error",
+            "atMs": 5004.68,
+            "name": "TypeError"
+          },
+          {
+            "phase": "fetch_cause",
+            "atMs": 5004.69,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 5004.79
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5005.55
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5005.61
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 6693.47,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 6693.56
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 6693.96,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 3,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 755.94,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 783.35,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "credential_cli_begin",
+            "atMs": 0.24
+          },
+          {
+            "phase": "credential_cli_ok",
+            "atMs": 38.09
+          },
+          {
+            "phase": "dispatch_queued",
+            "atMs": 38.24
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 38.28
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 38.32
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 38.52
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 782.96,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 783.02
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 783.15,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 4,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 684.32,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 8081.77,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.13
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.15
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.17
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.34
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.38
+          },
+          {
+            "phase": "transport_connect_error",
+            "atMs": 5002.35,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "transport_error",
+            "atMs": 5002.37,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_error",
+            "atMs": 5002.49,
+            "name": "TypeError"
+          },
+          {
+            "phase": "fetch_cause",
+            "atMs": 5002.49,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 5002.53
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5002.8
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5002.84
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 8081.41,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 8081.47
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 8081.6,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 5,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 754.95,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 728,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "credential_cli_begin",
+            "atMs": 0.31
+          },
+          {
+            "phase": "credential_cli_ok",
+            "atMs": 36.65
+          },
+          {
+            "phase": "dispatch_queued",
+            "atMs": 36.85
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 36.88
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 36.91
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 37.05
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 727.69,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 727.76
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 727.87,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 6,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 696.45,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1783.11,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.12
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.14
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.16
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.3
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.32
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1782.77,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1782.84
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1782.97,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 7,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 799.32,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1620.29,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.15
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.18
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.28
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.62
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1619.94,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1620.02
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1620.15,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 8,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 652.85,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 754.04,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "credential_cli_begin",
+            "atMs": 0.23
+          },
+          {
+            "phase": "credential_cli_ok",
+            "atMs": 34
+          },
+          {
+            "phase": "dispatch_queued",
+            "atMs": 34.17
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 34.21
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 34.23
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 34.37
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 753.73,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 753.79
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 753.91,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 9,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 1514.65,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1555.02,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.16
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.19
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.21
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.31
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1554.72,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1554.78
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1554.89,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 10,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 666.01,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 6575.63,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.11
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.13
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.15
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.24
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.26
+          },
+          {
+            "phase": "transport_connect_error",
+            "atMs": 5001.66,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "transport_error",
+            "atMs": 5001.7,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_error",
+            "atMs": 5001.86,
+            "name": "TypeError"
+          },
+          {
+            "phase": "fetch_cause",
+            "atMs": 5001.87,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 5001.91
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5002.17
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5002.23
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 6574.4,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 6574.55
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 6574.94,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 11,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 714.62,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1415,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "credential_cli_begin",
+            "atMs": 0.8
+          },
+          {
+            "phase": "credential_cli_ok",
+            "atMs": 183.24
+          },
+          {
+            "phase": "dispatch_queued",
+            "atMs": 183.5
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 183.54
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 183.57
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 183.74
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1414.42,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1414.55
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1414.8,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 12,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 671.47,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 9000.92,
+        "accepted": false,
+        "error": "provider_or_network_error",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.19
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.22
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.23
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.46
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.53
+          },
+          {
+            "phase": "transport_connect_error",
+            "atMs": 5002.65,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "transport_error",
+            "atMs": 5002.67,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_error",
+            "atMs": 5002.81,
+            "name": "TypeError"
+          },
+          {
+            "phase": "fetch_cause",
+            "atMs": 5002.81,
+            "name": "Error",
+            "code": "ECONNRESET"
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 5002.85
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5003.18
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 5003.23
+          },
+          {
+            "phase": "fetch_error",
+            "atMs": 9000.62,
+            "name": "TimeoutError"
+          },
+          {
+            "phase": "adapter_error",
+            "atMs": 9000.85,
+            "name": "Error",
+            "code": "unavailable"
+          }
+        ]
+      },
+      "sameRequiredFields": null
+    },
+    {
+      "pair": 13,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 720.93,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1560.74,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "credential_cli_begin",
+            "atMs": 0.27
+          },
+          {
+            "phase": "credential_cli_ok",
+            "atMs": 40.65
+          },
+          {
+            "phase": "dispatch_queued",
+            "atMs": 40.79
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 40.81
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 40.84
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 40.98
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 41
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1560.35,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1560.4
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1560.5,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 14,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 650.67,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 4189.77,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.22
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.35
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.38
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.53
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.56
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 4189.39,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 4189.51
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 4189.63,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 15,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 660.58,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1674.88,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "credential_cli_begin",
+            "atMs": 0.26
+          },
+          {
+            "phase": "credential_cli_ok",
+            "atMs": 51.94
+          },
+          {
+            "phase": "dispatch_queued",
+            "atMs": 52.14
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 52.17
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 52.19
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 52.33
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 52.34
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1674.57,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1674.66
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1674.76,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 16,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 716.34,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 736.9,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.35
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.39
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.42
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.56
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 736.51,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 736.59
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 736.72,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 17,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 789.78,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1126.35,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.24
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.27
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.29
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.49
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1126.04,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1126.09
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1126.17,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 18,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 1715.75,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 721.48,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.11
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.13
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.15
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.26
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 720.95,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 721.03
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 721.18,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 19,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 955.83,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 746.27,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "credential_cli_begin",
+            "atMs": 0.22
+          },
+          {
+            "phase": "credential_cli_ok",
+            "atMs": 40.56
+          },
+          {
+            "phase": "dispatch_queued",
+            "atMs": 40.71
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 40.73
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 40.84
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 41.08
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 746,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 746.04
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 746.12,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 20,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 739.75,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1179.12,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8",
+        "phases": [
+          {
+            "phase": "dispatch_queued",
+            "atMs": 0.12
+          },
+          {
+            "phase": "dispatch_started",
+            "atMs": 0.14
+          },
+          {
+            "phase": "fetch_begin",
+            "atMs": 0.15
+          },
+          {
+            "phase": "transport_request_created",
+            "atMs": 0.24
+          },
+          {
+            "phase": "transport_headers",
+            "atMs": 1178.85,
+            "status": 304
+          },
+          {
+            "phase": "transport_body_complete",
+            "atMs": 1178.9
+          },
+          {
+            "phase": "fetch_headers",
+            "atMs": 1178.99,
+            "status": 304
+          }
+        ]
+      },
+      "sameRequiredFields": true
+    }
+  ]
+}

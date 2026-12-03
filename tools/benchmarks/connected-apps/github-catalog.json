@@ -1,0 +1,121 @@
+{
+  "measuredAt": "2026-12-03T14:44:12.542Z",
+  "source": "https://github.com/github/github-mcp-server",
+  "executable": {
+    "version": "GitHub MCP Server\nVersion: 2.3.0\nCommit: c6b62954c062b3ad779f4e208716e09cb4a723e0\nBuild Date: 2026-11-24T15:18:37Z",
+    "sha256": "4d7072dd50e048ce78d919d0d45f66237157d66a3ec67ec8cf2ab137b6f20fc8",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "tokenizer": {
+    "model": "qwen3-8b",
+    "vocabularySize": 151936,
+    "build": "b1-c1a4feb",
+    "addSpecial": false
+  },
+  "method": "UTF-8 compact JSON of equally shaped, name-sorted OpenAI function definitions only. No chat template, discovery round-trips, tool results or successful task completion measured.",
+  "official": [
+    {
+      "label": "default_read_only",
+      "args": [
+        "stdio",
+        "--read-only"
+      ],
+      "tools": 27,
+      "bytes": 28832,
+      "tokens": 6508,
+      "serializedSha256": "72b49203e147f207731d676270ae0b2e347e155402f941faa0b3b92648346c97",
+      "names": [
+        "get_commit",
+        "get_file_contents",
+        "get_label",
+        "get_latest_release",
+        "get_me",
+        "get_release_by_tag",
+        "get_tag",
+        "get_team_members",
+        "get_teams",
+        "issue_read",
+        "list_branches",
+        "list_commits",
+        "list_issue_fields",
+        "list_issue_types",
+        "list_issues",
+        "list_pull_requests",
+        "list_releases",
+        "list_repository_collaborators",
+        "list_tags",
+        "pull_request_read",
+        "search_code",
+        "search_commits",
+        "search_issues",
+        "search_pull_requests",
+        "search_repositories",
+        "search_users",
+        "ui_get"
+      ]
+    },
+    {
+      "label": "pull_requests_read_only",
+      "args": [
+        "stdio",
+        "--read-only",
+        "--toolsets=pull_requests"
+      ],
+      "tools": 3,
+      "bytes": 6077,
+      "tokens": 1335,
+      "serializedSha256": "6871d9e65a3f78af6f6f5dcd1d00a2340da2481574cbd2f9c5c4e9b9eed3350f",
+      "names": [
+        "list_pull_requests",
+        "pull_request_read",
+        "search_pull_requests"
+      ]
+    },
+    {
+      "label": "exact_pull_request_read",
+      "args": [
+        "stdio",
+        "--read-only",
+        "--tools=pull_request_read"
+      ],
+      "tools": 1,
+      "bytes": 2594,
+      "tokens": 561,
+      "serializedSha256": "81aa1a0faa0ede35dd9e79dd64c006f04b0d7bd96ec38f99b89b2e6a082c141f",
+      "names": [
+        "pull_request_read"
+      ]
+    }
+  ],
+  "adapterCatalog": [
+    {
+      "label": "all_github_reads",
+      "tools": 8,
+      "bytes": 4453,
+      "tokens": 1238,
+      "serializedSha256": "94d220720158642bbbd68f9fedcf3b6d3371b65b957bf997f70b5311b406a2e1",
+      "names": [
+        "github__commit_checks",
+        "github__commit_statuses",
+        "github__file_get",
+        "github__issue_comments",
+        "github__issue_get",
+        "github__pull_files",
+        "github__pull_get",
+        "github__pull_list"
+      ]
+    },
+    {
+      "label": "exact_pull_get",
+      "tools": 1,
+      "bytes": 573,
+      "tokens": 161,
+      "serializedSha256": "7fbcac3254b0b93b80ae75db28c13dfbbdc612c8942c462c8121b86233391573",
+      "names": [
+        "github__pull_get"
+      ]
+    }
+  ],
+  "scope": "Roppo rows measure granted GitHub action schemas before the ordinary-mode tool-discovery surface. pull_get provides PR summary and optional body; pull_request_read also offers other methods."
+}

@@ -22,6 +22,11 @@ export const githubRepositorySchema=z.string().max(250).refine(value=>!!githubRe
 const ref=z.string().min(1).max(300).regex(/^[^\s~^:?*\[\\]+$/).refine(value=>!value.includes('..')&&!value.startsWith('-')&&!value.split('/').some(part=>!part||part.startsWith('.')||part.endsWith('.lock')))
 export const githubRefSchema=ref
 const path=z.string().max(800).refine(value=>value===''||value.split('/').every(part=>part&&part!=='.'&&part!=='..'&&!/[\x00-\x1f\x7f\\]/.test(part)))
+// The repository contents endpoint accepts one exact path. Encode each component only after validation.
+export const githubFilePathSchema=z.string().min(1).max(1024).refine(value=>
+ !/\p{Surrogate}/u.test(value) && !/%[a-f0-9]{2}/i.test(value) &&
+ value.split('/').every(part=>part && part!=='.' && part!=='..' && !/[\x00-\x1f\x7f\\]/.test(part)),
+ 'Supply a repository-relative file path')
 const compareFileLimit=300
 const maxResponse=2_100_000
 const publicRepositoryReads=['overview','files','pull','pulls','issue','checks','branch'] as const
@@ -127,12 +132,12 @@ export class GithubReader {
   })
  }
 
- readRest(path:string,token:string|undefined,options:GithubReadOptions&Pick<ApiOptions,'format'>={}):Promise<any>{
+ readRest(path:string,token:string|undefined,options:GithubReadOptions&Pick<ApiOptions,'format'>&{retryReadOnReset?:boolean}={}):Promise<any>{
   const url=this.target(path),format=options.format??'json'
   const canonical=new URL(url)
   canonical.searchParams.sort()
   return this.cache.read(stableDigest([this.quota(token),'rest',canonical.href,format]),options,
-   (signal,check,previous)=>this.response(url,token,signal,{format,beforeSend:check},previous))
+   (signal,check,previous)=>this.response(url,token,signal,{format,beforeSend:check},previous,options.retryReadOnReset))
  }
 
  private async request(path:string,token:string|undefined,signal?:AbortSignal,options:ApiOptions={}):Promise<any>{
@@ -140,21 +145,31 @@ export class GithubReader {
  }
 
  private async response(url:URL,token:string|undefined,signal:AbortSignal|undefined,options:ApiOptions,
-  previous?:GithubReadResponse<any>):Promise<GithubReadResponse<any>>{
+  previous?:GithubReadResponse<any>,retryReadOnReset=false):Promise<GithubReadResponse<any>>{
   return this.schedule(token,signal,async()=>{
    let response:Response
-   options.beforeSend?.()
-   try{
-    const timeout=AbortSignal.timeout(token?9000:5000)
-    response=await this.fetcher(url,{redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout,
-     ...(options.method?{method:options.method,body:options.body===undefined?undefined:JSON.stringify(options.body)}:{}),headers:{
+   const timeout=AbortSignal.timeout(token?9000:5000)
+   const requestSignal=signal?AbortSignal.any([signal,timeout]):timeout
+   const init:RequestInit={redirect:'error',signal:requestSignal,
+    ...(options.method?{method:options.method,body:options.body===undefined?undefined:JSON.stringify(options.body)}:{}),headers:{
      accept:options.format==='diff'?'application/vnd.github.diff':options.format==='text'?'application/vnd.github.raw+json':'application/vnd.github+json',
      'x-github-api-version':'2022-11-28','user-agent':'Roppo',
      ...(token?{authorization:'Bearer '+token}:{}),
      ...(previous?.etag?{'if-none-match':previous.etag}:{}),
      ...(options.body!==undefined?{'content-type':'application/json'}:{}),
-    }})
-   }catch{signal?.throwIfAborted();throw new GithubError('unavailable')}
+    }}
+   for(let attempt=0;;attempt++){
+    options.beforeSend?.()
+    try{response=await this.fetcher(url,init);break}
+    catch(error){
+     signal?.throwIfAborted()
+     // Node fetch observed a reset before any response headers. One extra GET shares the original deadline.
+     const cause=error instanceof TypeError?error.cause:undefined
+     if(attempt!==0 || !retryReadOnReset || options.method || requestSignal.aborted ||
+       !cause || typeof cause!=='object' || !('code' in cause) || cause.code!=='ECONNRESET')throw new GithubError('unavailable')
+     this.assertQuota(this.quota(token))
+    }
+   }
    const unchanged=response.status===304&&previous?.etag
    if(!response.ok&&!unchanged){
     let error=githubHttpError(response.status,response.headers)

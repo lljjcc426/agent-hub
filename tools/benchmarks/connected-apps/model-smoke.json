@@ -1,0 +1,145 @@
+{
+  "measuredAt": "2026-12-03T15:03:26.686Z",
+  "model": "qwen3-8b",
+  "method": "Actual local model generations through Direct. Only non-streaming replies supply per-call usage in this recorder. GitHub transport returns the same public PR facts as github-public-pr.json. No service account, remote write, competitor inference or cached-token estimate.",
+  "trials": [
+    {
+      "sample": 1,
+      "mode": "single",
+      "state": "done",
+      "error": null,
+      "correct": true,
+      "actualAssistants": 0,
+      "verifiedReaders": 0,
+      "passed": true,
+      "providerRequests": 1,
+      "modelRequests": 2,
+      "elapsedMs": 4400,
+      "answer": "The exact PR title is: **build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui**\n\nThe full 40-character head SHA is: **75433e24adc91eea11c97350c49a7cf1682546e5**"
+    },
+    {
+      "sample": 1,
+      "mode": "two_assistants",
+      "state": "done",
+      "error": null,
+      "correct": true,
+      "actualAssistants": 2,
+      "verifiedReaders": 2,
+      "passed": true,
+      "providerRequests": 2,
+      "modelRequests": 6,
+      "elapsedMs": 14069,
+      "reportedNonStreamingUsage": [
+        {
+          "input": 986,
+          "output": 21
+        },
+        {
+          "input": 986,
+          "output": 21
+        },
+        {
+          "input": 1135,
+          "output": 160
+        },
+        {
+          "input": 1135,
+          "output": 160
+        }
+      ],
+      "answer": "The exact PR title is: **\"build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui\"**.\n\nThe full 40-character head SHA is: **75433e24adc91eea11c97350c49a7cf1682546e5**."
+    },
+    {
+      "sample": 2,
+      "mode": "single",
+      "state": "done",
+      "error": null,
+      "correct": true,
+      "actualAssistants": 0,
+      "verifiedReaders": 0,
+      "passed": true,
+      "providerRequests": 1,
+      "modelRequests": 2,
+      "elapsedMs": 4134,
+      "answer": "The exact PR title is: **build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui**\n\nThe full 40-character head SHA is: **75433e24adc91eea11c97350c49a7cf1682546e5**"
+    },
+    {
+      "sample": 2,
+      "mode": "two_assistants",
+      "state": "done",
+      "error": null,
+      "correct": true,
+      "actualAssistants": 2,
+      "verifiedReaders": 2,
+      "passed": true,
+      "providerRequests": 2,
+      "modelRequests": 6,
+      "elapsedMs": 14550,
+      "reportedNonStreamingUsage": [
+        {
+          "input": 986,
+          "output": 21
+        },
+        {
+          "input": 986,
+          "output": 21
+        },
+        {
+          "input": 1135,
+          "output": 160
+        },
+        {
+          "input": 1135,
+          "output": 160
+        }
+      ],
+      "answer": "The exact PR title is: **\"build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui\"**.\n\nThe full 40-character head SHA is: **75433e24adc91eea11c97350c49a7cf1682546e5**."
+    },
+    {
+      "sample": 3,
+      "mode": "single",
+      "state": "done",
+      "error": null,
+      "correct": true,
+      "actualAssistants": 0,
+      "verifiedReaders": 0,
+      "passed": true,
+      "providerRequests": 1,
+      "modelRequests": 2,
+      "elapsedMs": 4235,
+      "answer": "The exact PR title is: **build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui**\n\nThe full 40-character head SHA is: **75433e24adc91eea11c97350c49a7cf1682546e5**"
+    },
+    {
+      "sample": 3,
+      "mode": "two_assistants",
+      "state": "done",
+      "error": null,
+      "correct": true,
+      "actualAssistants": 2,
+      "verifiedReaders": 2,
+      "passed": true,
+      "providerRequests": 2,
+      "modelRequests": 6,
+      "elapsedMs": 14584,
+      "reportedNonStreamingUsage": [
+        {
+          "input": 986,
+          "output": 21
+        },
+        {
+          "input": 986,
+          "output": 21
+        },
+        {
+          "input": 1135,
+          "output": 160
+        },
+        {
+          "input": 1135,
+          "output": 160
+        }
+      ],
+      "answer": "The exact PR title is: **\"build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui\"**.\n\nThe full 40-character head SHA is: **75433e24adc91eea11c97350c49a7cf1682546e5**."
+    }
+  ]
+}

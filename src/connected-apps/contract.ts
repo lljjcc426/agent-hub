@@ -1,0 +1,23 @@
+import type { ConnectorConnection, Json, JsonObject } from '#roppo-harness'
+
+export interface AppConnection extends ConnectorConnection {
+  /** Opaque, host-only proof for the visible projection. Never sent to the model. */
+  accessResource?(tool: string, args: JsonObject, result?: Json): string | undefined
+  verifyResource?(tool: string, key: string, signal: AbortSignal): Promise<void>
+}
+export const appKinds = [
+  'github',
+  'linear',
+  'slack',
+  'gmail',
+  'outlook',
+  'notion',
+  'feishu',
+  'dingtalk',
+  'wecom',
+] as const
+export type AppKind = (typeof appKinds)[number]
+export const isCommunication = (kind: AppKind): kind is 'slack' | 'gmail' | 'outlook' =>
+  kind === 'slack' || kind === 'gmail' || kind === 'outlook'
+export const isDevelopment = (kind: AppKind): kind is 'github' | 'linear' | 'notion' =>
+  kind === 'github' || kind === 'linear' || kind === 'notion'

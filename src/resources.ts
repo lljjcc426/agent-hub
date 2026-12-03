@@ -1,3 +1,6 @@
+import {containsAppAccess,hasAppWork,visibleWork} from './connected-apps/visibility.ts'
+import type {WorkItem} from './work.ts'
+import type {ProductConnectorReceipt} from './connector-records.ts'
 import {connectorReceiptViews} from './connector-records.ts'
 import {ChatHistoryResources,privateChatResources} from './chat-history-resources.ts'
 import {phaseJobs} from './worker-phase.ts'
@@ -100,6 +103,8 @@ export class Resources {
   }
  }
  private authorizeReceipt(id:string,value:any,principal:Principal){
+   if(containsAppAccess(value?.connectorAccess))throw new ToolResourceUnavailable('Open this connected app result in its original Direct conversation')
+
    let source:ContextManifest|undefined
    if(!value||this.host.memory.cleanup.blocked('model-tool-receipt',id,value))throw new ToolResourceUnavailable('Tool receipt unavailable or deleted. Use the exact model-tool-receipt resource returned by the host; backend effect IDs are not readable resources.')
    if(principal.routerTriggerId){
@@ -216,6 +221,20 @@ export class Resources {
   const sourceResource=this.connectorResource(resource)
   const checkConnector=()=>{if(!sourceResource)return;const current=this.host.sources.get(sourceResource.sourceId)?.config;if(!current)throw Error('Source is unavailable');assertConnectorResourceAccess(current,sourceResource.operation)}
   checkConnector()
+  // Re-authorize before accessing old resource-page snapshots. These families can contain private app data.
+  const [family,key]=resource.split('/')
+  if(family==='tool-call'||family==='job'){
+   const protectedItem=family==='tool-call'
+    ? this.host.store.get<ProductConnectorReceipt>('tool-receipt',key??'')?.connection?.startsWith('app:')
+    : hasAppWork(this.host.store.get<WorkItem>('work',key??''))
+   // Once the authoritative record is deleted, its cached page must also become unreadable.
+   if(protectedItem!==false){
+    const view=await this.load(resource,principal,pageSize)
+    const cursor=stableDigest([resource,principal,signature,view])
+    if(input.cursor&&input.cursor!==cursor)throw Error('Resource access changed while paging')
+    return this.textPage(JSON.stringify(view),offset,limit,cursor,resource)
+   }
+  }
   const requestedCursor=input.cursor??uploadCursor
   if(requestedCursor){
    const cached=this.host.store.get<any>('resource-page',requestedCursor)
@@ -268,6 +287,7 @@ export class Resources {
   if(head==='tool-call'){
    const receipt=store.get<any>('tool-receipt',id!);if(!receipt)throw Error('Unknown tool call')
    if(p.ticketId&&receipt.ticketId!==this.ticket(p).id)throw Error('Tool call is outside this worker')
+   if(receipt.connection?.startsWith('app:'))return {id:receipt.id,state:receipt.state,connection:receipt.connection,tool:receipt.tool}
    return receipt
   }
   if(['tickets','triggers','threads','decisions'].includes(resource)){
@@ -322,8 +342,8 @@ export class Resources {
   if(head==='models'){
    this.admin(p);return this.host.model.catalog?this.host.model.catalog(id):{provider:id??'codex',model:this.host.config.model,roles:this.host.config.models,effort:this.host.config.effort}
   }
-  if(resource==='job-index'&&p.ticketId&&p.assignmentId)return phaseJobs(this.host.work.list(p.ticketId).filter(j=>!continuation?.priorJobs.includes(j.id)),{ticketId:p.ticketId,assignmentId:p.assignmentId,agentId:p.agentId})
-  if(resource==='jobs')return this.host.work.list(p.ticketId).filter(w=>!continuation?.priorJobs.includes(w.id)).filter(w=>!p.agentId||w.agentId===p.agentId).reverse().map(w=>({...w,resource:'job/'+w.id}))
+  if(resource==='job-index'&&p.ticketId&&p.assignmentId)return phaseJobs(this.host.work.list(p.ticketId).filter(j=>!continuation?.priorJobs.includes(j.id)).map(visibleWork),{ticketId:p.ticketId,assignmentId:p.assignmentId,agentId:p.agentId})
+  if(resource==='jobs')return this.host.work.list(p.ticketId).filter(w=>!continuation?.priorJobs.includes(w.id)).filter(w=>!p.agentId||w.agentId===p.agentId).reverse().map(w=>({...visibleWork(w),resource:'job/'+w.id}))
   if(head==='asset'){
    const asset=store.get<any>('asset',id!)
    if(asset?.kind==='chat-artifact-input'&&(!p.ticketId||!p.assignmentId||!this.host.chat.retained.canReadInput(asset,{ticketId:p.ticketId,assignmentId:p.assignmentId,agentId:p.agentId})))throw Error('Attachment is outside this reader')
@@ -337,7 +357,7 @@ export class Resources {
   }
   if(head==='job'){
    const item=store.get<any>('work',id!);if(!item||p.ticketId&&item.ticketId!==p.ticketId||p.agentId&&item.agentId!==p.agentId)throw Error('Work item is outside this reader')
-   return this.host.work.view(item)
+   return hasAppWork(item)?visibleWork(item):this.host.work.view(item)
   }
   if(['files','directory','image'].includes(head!)){
    if(!p.ticketId)throw Error('Local filesystem resources require an explicit task scope')

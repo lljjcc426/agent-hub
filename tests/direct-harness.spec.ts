@@ -1812,3 +1812,252 @@ it.runIf(process.platform === 'darwin')('rechecks a proposal connector after the
   expect(readFileSync(join(f.cwd,'note.txt'),'utf8')).toBe('before')
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('withheld')
 })
+
+async function bindTestGithub(h:Runtime) {
+  const {managedConnections,prepareManagedConfig}=await import('../src/managed-config.ts')
+  const dir=h.config.stateDir,revision=randomUUID(),account='repo-reader'
+  const key='AGENTHUB_SETUP_GITHUB_ACCESS_'+revision.replaceAll('-','').toUpperCase()
+  const saved=prepareManagedConfig(dir,revision,managedConnections(dir),{[key]:'fixture-token'},true)
+  h.store.put('github-access','current',{id:revision,account,tools:[],checkedAt:Date.now()})
+  saved.finish()
+  h.connectedApps.save('owner','github','fixture/project',0)
+}
+
+it('discovers app and MCP grants, assigns two fixed app reads, and rechecks the source before releasing either report',async()=>{
+  let reads=0,writerCalls=0
+  const original=globalThis.fetch
+  globalThis.fetch=async(input,init)=>{
+    expect(String(input)).toBe('https://api.github.com/repos/fixture/project/pulls/7')
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-token')
+    if(init?.method && init.method!=='GET')writerCalls++
+    reads++
+    await new Promise(resolve=>setTimeout(resolve,70))
+    return Response.json({number:7,title:'Release',base:{sha:'a'.repeat(40)},head:{sha:'b'.repeat(40)}})
+  }
+  cleanup.push(()=>{globalThis.fetch=original})
+  const f=fixture(async request=>{
+    const grant={connection:'app:github',tool:'pull_get',arguments:{number:7}}
+    if(request.role==='subagent') {
+      expect(request.tools!.map(t=>t.name)).not.toContain('superagent_tools')
+      expect(JSON.parse(request.input).assignedReads).toEqual([grant])
+      expect((await use(request,'direct_connector_read',{index:0})).title).toBe('Release')
+      return 'Release'
+    }
+    expect(JSON.parse(request.input).connectedApps).toEqual(['app:github'])
+    expect(request.tools!.map(t=>t.name)).not.toContain('github__pull_get')
+    const catalog=await use(request,'superagent_tools',{})
+    expect(catalog.map((app:{connection:string})=>app.connection).sort()).toEqual(['app:github','docs'])
+    expect((await use(request,'superagent_tools',{connection:grant.connection,tool:grant.tool}))[0].tools[0].inputSchema.required).toContain('number')
+    const reports=await use(request,'direct_delegate',{tasks:[{task:'Independently verify the PR',connectorReads:[grant]}],readers:2})
+    expect(reports,JSON.stringify(reports)).toMatchObject([{result:{report:'Release'}},{result:{report:'Release'}}])
+    expect((await request.onTool!('direct_delegate',{tasks:[{task:'forbidden',files:[],connectorReads:[{...grant,tool:'comment_create',arguments:{number:7,body:'hello'}}]}]},'invalid')).success).toBe(false)
+    f.h.connectedApps.remove('owner',grant.connection,1)
+    expect((await request.onTool!('superagent_job',{id:reports[0].id,action:'report'},'stale')).success).toBe(false)
+    return 'verified'
+  },cwd=>({...mcpSettings(cwd,['echo']),work:{sandboxDriver:'disabled',network:true}}))
+  disableWorkerToolPath(f.h)
+  await bindTestGithub(f.h)
+  expect(f.h.connectedApps.settings('another-user').bindings).toEqual([])
+  await f.settle(f.send('Read the same PR independently',true))
+  const receipts=f.h.store.list<{agentId:string;state:string}>('tool-receipt')
+  expect(receipts.map(r=>r.state)).toEqual(['complete','complete'])
+  expect(new Set(receipts.map(r=>r.agentId)).size).toBe(2)
+  expect(reads).toBe(2) // one shared read, one shared revalidation before returning both reports
+  expect(writerCalls).toBe(0)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified')
+})
+
+it('asks once for a connected app write and releases a replay only while the selected repository is still visible',async()=>{
+  let posts=0,reads=0,denied=false
+  const original=globalThis.fetch
+  globalThis.fetch=async(input,init)=>{
+    expect(String(input)).toContain('/repos/fixture/project/issues/7/comments')
+    if(init?.method==='POST') {posts++;return Response.json({id:2,html_url:'https://github.com/fixture/project/issues/7#issuecomment-2'},{status:201})}
+    reads++
+    return denied?Response.json({},{status:404}):Response.json([{id:2,body:'Approved by operator'}])
+  }
+  cleanup.push(()=>{globalThis.fetch=original})
+  const f=fixture(async r=>{
+    const input={connection:'app:github',tool:'comment_create',arguments:{number:7,body:'Approved by operator'},requestId:'one'}
+    const first=await use(r,'superagent_tool',input)
+    expect(first).toMatchObject({id:2})
+    expect(await use(r,'superagent_tool',input)).toEqual(first)
+    denied=true
+    expect((await r.onTool!('superagent_tool',input,'third')).success).toBe(false)
+    return 'verified'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  disableWorkerToolPath(f.h)
+  await bindTestGithub(f.h)
+  const run=f.send('add a comment')
+  await f.wait(()=>f.h.permissions.forChat(f.c.id).some(p=>p.phase==='pending'))
+  expect(posts).toBe(0)
+  const [pending]=f.h.permissions.forChat(f.c.id)
+  f.h.chat.answerApproval(f.c.id,'owner',pending!.id,'accept')
+  await f.settle(run)
+  expect(posts).toBe(1)
+  expect(reads).toBe(2)
+  expect(f.h.store.list('tool-receipt')).toHaveLength(1)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified')
+})
+
+it('resumes the backend thread while the app evidence matches and rotates it after a source changes',async()=>{
+  let title='first version'
+  const original=globalThis.fetch
+  globalThis.fetch=async()=>Response.json({number:8,title,base:{},head:{}})
+  cleanup.push(()=>{globalThis.fetch=original})
+  const threads:(string|undefined)[]=[]
+  const f=fixture(async r=>{
+    threads.push(r.threadId)
+    const result=await use(r,'superagent_tool',{connection:'app:github',tool:'pull_get',arguments:{number:8},requestId:'latest'})
+    expect(result.title).toBe(title)
+    return 'read'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  await bindTestGithub(f.h)
+  await f.settle(f.send('read'))
+  await f.settle(f.send('read again'))
+  title='changed'
+  await f.settle(f.send('read after change'))
+  expect(threads[0]).toBeUndefined()
+  expect(threads[1]).toEqual(expect.any(String))
+  expect(threads[2]).toBeUndefined()
+})
+
+it('keeps separate repository scopes, rejects stale edits and aborts active calls when task networking is disabled',async()=>{
+  const f=fixture(undefined,{work:{sandboxDriver:'disabled',network:true}})
+  await bindTestGithub(f.h)
+  const apps=f.h.connectedApps
+  apps.save('owner','github','https://github.com/Fixture/Project',1)
+  expect(apps.settings('owner').version).toBe(1)
+  apps.save('owner','github','fixture/other',1)
+  expect(()=>apps.remove('owner','app:github',1)).toThrow('changed')
+  const [a,b]=apps.settings('owner').bindings
+  expect(apps.open('unrelated-owner',a!)).toBeUndefined()
+  const old=apps.open('owner',a!)!,other=apps.open('owner',b!)!
+  expect(old.signal.aborted).toBe(false)
+  apps.remove('owner',a!.id,2)
+  expect(old.signal.aborted).toBe(true)
+  expect(other.isCurrent()).toBe(true)
+  f.h.updateSettings(f.h.settings.current().revision,{work:{...f.h.config.work,network:false}})
+  expect(other.signal.aborted).toBe(true)
+  expect(apps.open('owner',b!)).toBeUndefined()
+})
+
+it('seeds only a single unambiguous authorized resource and can discover and describe in one call',async()=>{
+  const {suggestedAppRead}=await import('../src/connected-apps/resource-hints.ts')
+  const actions=new Map([['pull_get',true],['issue_get',true]])
+  const first={connection:'app:github',resource:'one/project',actions}
+  const second={connection:'app:github:2',resource:'two/project',actions}
+  expect(suggestedAppRead('read PR #12',[first,second])).toBeUndefined()
+  expect(suggestedAppRead('read pull request #12 in two/project',[first,second])).toEqual({connection:second.connection,tool:'pull_get',arguments:{number:12}})
+  expect(suggestedAppRead('查看 https://github.com/other/project/pull/12',[first,second])).toBeUndefined()
+  expect(suggestedAppRead('read issue #7 and PR #12',[first])).toBeUndefined()
+  const f=fixture(async r=>{
+    expect(JSON.parse(r.input).suggestedRead).toEqual({connection:'app:github',tool:'pull_get',arguments:{number:12}})
+    const [selected]=await use(r,'superagent_tools',{query:'pull_get',includeSchema:true})
+    expect(selected).toMatchObject({connection:'app:github',tools:[{name:'pull_get',inputSchema:{properties:{number:{type:'integer'}}}}]})
+    return 'ok'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  await bindTestGithub(f.h)
+  await f.settle(f.send('查看 https://github.com/fixture/project/pull/12'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('ok')
+})
+
+it.each(['app','legacy'] as const)('inherits %s issue evidence in a generated child prompt, report, proposal and resumed thread',async mode=>{
+  let visible=true
+  const original=globalThis.fetch
+  const row={number:7,state:'open',title:'Fixture issue',body:'private fixture summary',html_url:'https://github.com/fixture/project/issues/7'}
+  globalThis.fetch=async input=>{
+    expect(String(input)).toBe('https://api.github.com/repos/fixture/project/issues/7')
+    return visible?Response.json(row):Response.json({}, {status:404})
+  }
+  cleanup.push(()=>{globalThis.fetch=original})
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      expect(input.task).toContain(row.body)
+      expect(input.assignedReads).toBeUndefined()
+      await use(r,'file_patch',{path:'note.txt',revision:fileDigest('draft'),edits:[{oldText:'draft',newText:row.body}]})
+      return input.task
+    }
+    if(input.message==='continue'){
+      expect(r.threadId).toBeUndefined()
+      return 'new context'
+    }
+    const data=mode==='app'
+      ? await use(r,'superagent_tool',{connection:'app:github',tool:'issue_get',arguments:{number:7},requestId:'read'})
+      : await use(r,'github__issue_get',{number:7})
+    const [job]=await use(r,'direct_delegate',{tasks:[{task:'Summarize '+data.body,files:['note.txt'],proposeEdits:true}]})
+    expect(job.result.report).toContain(row.body)
+    const artifact=job.result.artifacts[0].id
+    expect(JSON.stringify(await use(r,'read_artifact',{id:artifact}))).toContain('private')
+    visible=false
+    expect((await r.onTool!('superagent_job',{id:job.id,action:'report'},'hidden-job')).success).toBe(false)
+    expect((await r.onTool!('read_artifact',{id:artifact},'hidden-file')).success).toBe(false)
+    return 'withheld'
+  },{work:{sandboxDriver:'disabled',network:true},execution:{workers:[],direct:{
+    ...(mode==='legacy' && {githubIssues:{owner:'owner',account:'repo-reader',repository:'fixture/project'}}),
+  }}})
+  writeFileSync(join(f.cwd,'note.txt'),'draft')
+  await bindTestGithub(f.h)
+  if(mode==='legacy') f.h.connectedApps.remove('owner','app:github',1)
+  await f.settle(f.send('delegate',true))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('withheld')
+  const {visibleWork}=await import('../src/connected-apps/visibility.ts')
+  const child=f.h.store.list<import('../src/work.ts').WorkItem>('work').find(i=>i.kind==='agent')!
+  expect(child.appEvidence).toHaveLength(1)
+  expect(visibleWork(child)).not.toHaveProperty('prompt')
+  await f.settle(f.send('continue'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('new context')
+})
+
+it('withholds delegation after the thread exceeds its protected source evidence budget',async()=>{
+  const {AppThreadEvidence}=await import('../src/connected-apps/thread-evidence.ts')
+  const {h}=fixture()
+  const thread=new AppThreadEvidence(h.store)
+  await thread.resume('sample','thread',async()=>{})
+  for (let i=0;i<33;i++) thread.observe({connection:'app:github',tool:'pull_get',revision:'r',resource:String(i)})
+  expect(()=>thread.forDelegation()).toThrow('Too many')
+  expect(await thread.resume('sample','thread',async()=>{})).toBe(false)
+  expect(thread.forDelegation()).toEqual([])
+})
+
+it('retains native app pages across Code Mode and denies the retained result after removal',async()=>{
+  const original=globalThis.fetch
+  const body='release note '.repeat(490)
+  globalThis.fetch=async()=>Response.json({number:12,title:'Changes',body,base:{},head:{}})
+  cleanup.push(()=>{globalThis.fetch=original})
+  const f=fixture(async r=>{
+    const grant={connection:'app:github',tool:'pull_get',arguments:{number:12,includeBody:true,limit:6000},requestId:'raw'}
+    const program=await use(r,'code_mode',{source:'const out=await tools.superagent_tool('+JSON.stringify(grant)+');return out.contentItems[0].text'})
+    expect(program).toMatchObject({status:'retained',resource:expect.stringContaining('model-tool-receipt/')})
+    const page=await use(r,'superagent_read',{resource:program.resource,limit:1200})
+    expect(page.text).toContain('release note')
+    expect(page.nextOffset).toBeGreaterThan(0)
+    f.h.connectedApps.remove('owner',grant.connection,1)
+    expect((await r.onTool!('superagent_read',{resource:program.resource},'after')).success).toBe(false)
+    return 'verified'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  await bindTestGithub(f.h)
+  await f.settle(f.send('verify projected results'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified')
+})
+it('keeps a native app write uncertain when its acknowledgement is lost and never sends the replay',async()=>{
+  let sent=0
+  const original=globalThis.fetch
+  globalThis.fetch=async(_url,init)=>{expect(init?.method).toBe('POST');sent++;throw Error('Lost acknowledgement')}
+  cleanup.push(()=>{globalThis.fetch=original})
+  const f=fixture(async r=>{
+    const input={connection:'app:github',tool:'comment_create',arguments:{number:5,body:'one'},requestId:'once'}
+    for(const callId of ['first','repeat']){
+      const result=await r.onTool!('superagent_tool',input,callId)
+      expect(result.success).toBe(false)
+      expect(result.contentItems[0]?.text).toContain('uncertain')
+    }
+    return 'held'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  await bindTestGithub(f.h)
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('comment once'))
+  expect(sent).toBe(1)
+  expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'uncertain',connection:'app:github'}])
+})

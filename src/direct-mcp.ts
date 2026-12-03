@@ -24,6 +24,7 @@ export interface ConnectorAccess {
   connection: string
   tool: string
   revision: string
+  resource?: string
 }
 export interface ConnectorCall {
   connection: string
@@ -113,11 +114,17 @@ export class DirectMcp {
     )
   }
 
-  async catalog(selection: CatalogSelection) {
+  async catalog(selection: CatalogSelection, apps?: import('./connected-apps/session.ts').AppSession) {
     const grants = new Map(
       this.host.direct.connections(this.root).map((id) => [id, this.configuration(id).allowedTools]),
     )
-    return discoverConnectorTools(grants, selection, (id) => this.session(id, this.lifetime))
+    for (const [id,names] of apps?.entries() ?? []) grants.set(id,names)
+    const rows=await discoverConnectorTools(grants, selection, async id =>
+      id.startsWith('app:') && apps ? apps.catalog(id) : this.session(id,this.lifetime))
+    return rows.map(row=>{
+      const resource=apps?.label(row.connection)
+      return resource ? {...row,resource} : row
+    })
   }
 
   async prepare(connection: string, tool: string, signal = this.lifetime) {

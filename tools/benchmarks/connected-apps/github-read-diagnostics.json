@@ -1,0 +1,566 @@
+{
+  "measuredAt": "2026-12-03T15:10:18.174808+00:00",
+  "method": "Redacted Roppo read observations, each paired with the same official GitHub MCP operation. Stable warm bindings inside each process. Sample groups and prior failed runs are kept distinct. Probe stores only stage, elapsed time, numeric HTTP status and allowlisted error names/codes. No response content or HTTP headers. Warmups are excluded from phase percentiles; active CLI fetches and observed queue entries have separate denominators. Use github-public-pr.ts with --diagnostics, --samples and optional --idle-ms to repeat.",
+  "originalFailures": [
+    {
+      "file": "github-latency.json",
+      "firstAttemptFailures": [
+        {
+          "pair": 2,
+          "ms": 5002.06,
+          "observedClass": "provider_or_network_error"
+        }
+      ]
+    },
+    {
+      "file": "github-latency-conditional.json",
+      "firstAttemptFailures": [
+        {
+          "pair": 2,
+          "ms": 5004.34,
+          "observedClass": "provider_or_network_error"
+        },
+        {
+          "pair": 3,
+          "ms": 5050.77,
+          "observedClass": "provider_or_network_error"
+        },
+        {
+          "pair": 8,
+          "ms": 5005.91,
+          "observedClass": "provider_or_network_error"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "group": "steady-1",
+      "measuredAt": "2026-12-03T15:04:54.209Z",
+      "idleBetweenPairsMs": 0,
+      "samplesPerSide": 20,
+      "officialSucceeded": 20,
+      "roppoSucceeded": 20,
+      "bothSucceededAndMatched": 20,
+      "roppoStatuses": {
+        "304": 20
+      },
+      "excludedWarmupSucceeded": {
+        "official": true,
+        "roppo": true
+      },
+      "roppoAllAttemptsMs": {
+        "p50": 678.62,
+        "p95": 1055.75
+      },
+      "failedRoppoSamples": []
+    },
+    {
+      "group": "steady-2",
+      "measuredAt": "2026-12-03T15:06:12.005Z",
+      "idleBetweenPairsMs": 0,
+      "samplesPerSide": 25,
+      "officialSucceeded": 25,
+      "roppoSucceeded": 25,
+      "bothSucceededAndMatched": 25,
+      "roppoStatuses": {
+        "304": 25
+      },
+      "excludedWarmupSucceeded": {
+        "official": true,
+        "roppo": true
+      },
+      "roppoAllAttemptsMs": {
+        "p50": 728.85,
+        "p95": 1061.24
+      },
+      "failedRoppoSamples": []
+    },
+    {
+      "group": "five-second-idle",
+      "measuredAt": "2026-12-03T15:08:31.834Z",
+      "idleBetweenPairsMs": 5000,
+      "samplesPerSide": 8,
+      "officialSucceeded": 8,
+      "roppoSucceeded": 8,
+      "bothSucceededAndMatched": 8,
+      "roppoStatuses": {
+        "304": 8
+      },
+      "excludedWarmupSucceeded": {
+        "official": true,
+        "roppo": true
+      },
+      "roppoAllAttemptsMs": {
+        "p50": 1530.17,
+        "p95": 2130.02
+      },
+      "failedRoppoSamples": []
+    },
+    {
+      "group": "new-process-1",
+      "measuredAt": "2026-12-03T15:09:00.398Z",
+      "idleBetweenPairsMs": 0,
+      "samplesPerSide": 4,
+      "officialSucceeded": 4,
+      "roppoSucceeded": 4,
+      "bothSucceededAndMatched": 4,
+      "roppoStatuses": {
+        "304": 4
+      },
+      "excludedWarmupSucceeded": {
+        "official": true,
+        "roppo": true
+      },
+      "roppoAllAttemptsMs": {
+        "p50": 688.33,
+        "p95": 1540.87
+      },
+      "failedRoppoSamples": []
+    },
+    {
+      "group": "new-process-2",
+      "measuredAt": "2026-12-03T15:09:44.709Z",
+      "idleBetweenPairsMs": 0,
+      "samplesPerSide": 4,
+      "officialSucceeded": 0,
+      "roppoSucceeded": 1,
+      "bothSucceededAndMatched": 0,
+      "roppoStatuses": {
+        "304": 1
+      },
+      "excludedWarmupSucceeded": {
+        "official": false,
+        "roppo": true
+      },
+      "roppoAllAttemptsMs": {
+        "p50": 5040.95,
+        "p95": 5049.54
+      },
+      "failedRoppoSamples": [
+        {
+          "pair": 1,
+          "ms": 5040.95,
+          "phases": [
+            {
+              "phase": "credential_cli_begin",
+              "atMs": 0.51
+            },
+            {
+              "phase": "credential_cli_ok",
+              "atMs": 37.82
+            },
+            {
+              "phase": "dispatch_queued",
+              "atMs": 38.01
+            },
+            {
+              "phase": "dispatch_started",
+              "atMs": 38.04
+            },
+            {
+              "phase": "fetch_begin",
+              "atMs": 38.07
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 38.37
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 38.4
+            },
+            {
+              "phase": "transport_connect_error",
+              "atMs": 5040.08,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "transport_error",
+              "atMs": 5040.27,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "fetch_error",
+              "atMs": 5040.63,
+              "name": "TypeError"
+            },
+            {
+              "phase": "fetch_cause",
+              "atMs": 5040.63,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "adapter_error",
+              "atMs": 5040.88,
+              "name": "Error",
+              "code": "unavailable"
+            }
+          ]
+        },
+        {
+          "pair": 2,
+          "ms": 5048.36,
+          "phases": [
+            {
+              "phase": "credential_cli_begin",
+              "atMs": 0.84
+            },
+            {
+              "phase": "credential_cli_ok",
+              "atMs": 45.84
+            },
+            {
+              "phase": "dispatch_queued",
+              "atMs": 46.09
+            },
+            {
+              "phase": "dispatch_started",
+              "atMs": 46.13
+            },
+            {
+              "phase": "fetch_begin",
+              "atMs": 46.16
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 46.48
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 46.52
+            },
+            {
+              "phase": "transport_connect_error",
+              "atMs": 5048.07,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "transport_error",
+              "atMs": 5048.08,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "fetch_error",
+              "atMs": 5048.2,
+              "name": "TypeError"
+            },
+            {
+              "phase": "fetch_cause",
+              "atMs": 5048.2,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "adapter_error",
+              "atMs": 5048.3,
+              "name": "Error",
+              "code": "unavailable"
+            }
+          ]
+        },
+        {
+          "pair": 3,
+          "ms": 5049.54,
+          "phases": [
+            {
+              "phase": "credential_cli_begin",
+              "atMs": 0.99
+            },
+            {
+              "phase": "credential_cli_ok",
+              "atMs": 46.54
+            },
+            {
+              "phase": "dispatch_queued",
+              "atMs": 46.75
+            },
+            {
+              "phase": "dispatch_started",
+              "atMs": 46.78
+            },
+            {
+              "phase": "fetch_begin",
+              "atMs": 46.83
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 47.35
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 47.45
+            },
+            {
+              "phase": "transport_connect_error",
+              "atMs": 5049.17,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "transport_error",
+              "atMs": 5049.18,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "fetch_error",
+              "atMs": 5049.4,
+              "name": "TypeError"
+            },
+            {
+              "phase": "fetch_cause",
+              "atMs": 5049.41,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "adapter_error",
+              "atMs": 5049.55,
+              "name": "Error",
+              "code": "unavailable"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group": "new-process-3",
+      "measuredAt": "2026-12-03T15:10:07.287Z",
+      "idleBetweenPairsMs": 0,
+      "samplesPerSide": 4,
+      "officialSucceeded": 4,
+      "roppoSucceeded": 1,
+      "bothSucceededAndMatched": 1,
+      "roppoStatuses": {
+        "304": 1
+      },
+      "excludedWarmupSucceeded": {
+        "official": true,
+        "roppo": true
+      },
+      "roppoAllAttemptsMs": {
+        "p50": 5004.8,
+        "p95": 5047.61
+      },
+      "failedRoppoSamples": [
+        {
+          "pair": 2,
+          "ms": 5004.8,
+          "phases": [
+            {
+              "phase": "dispatch_queued",
+              "atMs": 0.32
+            },
+            {
+              "phase": "dispatch_started",
+              "atMs": 0.38
+            },
+            {
+              "phase": "fetch_begin",
+              "atMs": 0.44
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 0.87
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 0.95
+            },
+            {
+              "phase": "transport_connect_error",
+              "atMs": 5003.39,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "transport_error",
+              "atMs": 5003.66,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "fetch_error",
+              "atMs": 5004.23,
+              "name": "TypeError"
+            },
+            {
+              "phase": "fetch_cause",
+              "atMs": 5004.24,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "adapter_error",
+              "atMs": 5004.7,
+              "name": "Error",
+              "code": "unavailable"
+            }
+          ]
+        },
+        {
+          "pair": 3,
+          "ms": 5045.96,
+          "phases": [
+            {
+              "phase": "credential_cli_begin",
+              "atMs": 0.61
+            },
+            {
+              "phase": "credential_cli_ok",
+              "atMs": 43.19
+            },
+            {
+              "phase": "dispatch_queued",
+              "atMs": 43.36
+            },
+            {
+              "phase": "dispatch_started",
+              "atMs": 43.39
+            },
+            {
+              "phase": "fetch_begin",
+              "atMs": 43.42
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 43.64
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 43.67
+            },
+            {
+              "phase": "transport_connect_error",
+              "atMs": 5045.17,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "transport_error",
+              "atMs": 5045.2,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "fetch_error",
+              "atMs": 5045.55,
+              "name": "TypeError"
+            },
+            {
+              "phase": "fetch_cause",
+              "atMs": 5045.55,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "adapter_error",
+              "atMs": 5045.84,
+              "name": "Error",
+              "code": "unavailable"
+            }
+          ]
+        },
+        {
+          "pair": 4,
+          "ms": 5047.61,
+          "phases": [
+            {
+              "phase": "credential_cli_begin",
+              "atMs": 0.75
+            },
+            {
+              "phase": "credential_cli_ok",
+              "atMs": 44.14
+            },
+            {
+              "phase": "dispatch_queued",
+              "atMs": 44.47
+            },
+            {
+              "phase": "dispatch_started",
+              "atMs": 44.53
+            },
+            {
+              "phase": "fetch_begin",
+              "atMs": 44.62
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 45.07
+            },
+            {
+              "phase": "transport_request_created",
+              "atMs": 45.12
+            },
+            {
+              "phase": "transport_connect_error",
+              "atMs": 5047,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "transport_error",
+              "atMs": 5047.03,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "fetch_error",
+              "atMs": 5047.38,
+              "name": "TypeError"
+            },
+            {
+              "phase": "fetch_cause",
+              "atMs": 5047.38,
+              "name": "Error",
+              "code": "ECONNRESET"
+            },
+            {
+              "phase": "adapter_error",
+              "atMs": 5047.62,
+              "name": "Error",
+              "code": "unavailable"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "observedCompletedPairs": 58,
+  "observedPairs": 65,
+  "observedRoppoPhaseDurationMs": {
+    "credentialCli": {
+      "n": 25,
+      "p50": 45.0,
+      "p95": 94.73
+    },
+    "queue": {
+      "n": 12,
+      "p50": 0.03,
+      "p95": 0.07
+    },
+    "fetchToHeaders": {
+      "n": 59,
+      "p50": 690.07,
+      "p95": 2016.35
+    },
+    "headersToResponseBodyComplete": {
+      "n": 59,
+      "p50": 0.1,
+      "p95": 0.21
+    }
+  },
+  "finding": {
+    "roppoSucceeded": 59,
+    "officialSucceeded": 61,
+    "preHeaderConnectionResets": 6,
+    "interpretation": "All six observed failing Roppo calls reached dispatch and failed while establishing transport, before response headers, with the allowlisted ECONNRESET code. Peer and proxy causes are indistinguishable at this layer. The older latency files did not capture these phases; their matching durations alone cannot establish the same cause."
+  }
+}

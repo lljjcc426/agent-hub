@@ -31,8 +31,9 @@ export type FeishuPairingView =
 
 export const feishuGroupSelection = z.object({
   id: pendingSchema.shape.id,
-  groups: z.array(chatId).min(1).max(50),
-}).strict()
+  groups: z.array(chatId).max(50),
+  documentsOnly:z.literal(true).optional(),
+}).strict().refine(s=>s.documentsOnly ? !s.groups.length : s.groups.length>0,'Choose groups or select document-only access')
 
 const sourceId = (id: string) => 'feishu-qr-' + id
 const error = (code: string, status = 409) => new OnboardingError(code, code, status)
@@ -46,7 +47,7 @@ export function feishuRegistrationOptions(signal: AbortSignal, onQRCodeReady: Pa
     addons: {
       preset: false,
       scopes: { tenant: ['im:chat:readonly', 'im:message:readonly', 'im:message.group_msg', 'im:message.p2p_msg:readonly',
-        'im:message:send_as_bot', 'im:resource'] },
+        'im:message:send_as_bot', 'im:resource', 'docx:document:readonly', 'wiki:wiki:readonly', 'bitable:app:readonly'] },
       events: { items: { tenant: ['im.message.receive_v1', ...feishuLifecycleEvents] } },
     },
     signal,
@@ -80,7 +81,7 @@ export class FeishuPairing {
 
   private connected(id: string): Extract<FeishuPairingView, { stage: 'connected' }> | undefined {
     const source = this.host().config.sources.find(item => item.id === sourceId(id) && item.kind === 'feishu')
-    if (source?.enabled) return { stage: 'connected', id, sourceId: source.id, groupCount: source.feishu!.chats.length, memberRequired: !source.allowedActors.length }
+    if (source?.enabled) return { stage: 'connected', id, sourceId: source.id, groupCount: source.feishu!.chats.length, memberRequired: !!source.feishu!.chats.length && !source.allowedActors.length }
   }
 
   status(): FeishuPairingView {
@@ -243,12 +244,13 @@ export class FeishuPairing {
       id, label: botName, kind: 'feishu', pollSeconds: 120,
       cwd: setupWorkspace(host.config, join(host.config.stateDir, 'workspace', id)),
       sandbox: 'read-only', workspace: { mode: 'source' },
+      ...(selection.length===0&&{capabilities:{events:false,replies:false,resources:true}}),
       allowedActors: saved.actor ? [saved.actor] : [],
       // Keep new metadata in the existing extension slot so old releases can
       // still load the source with their HTTP polling adapter.
       options: { feishuPairing: { brand: saved.brand, startsAt: Date.now() } },
       feishu: { appIdEnv: env + '_APP', appSecretEnv: env + '_SECRET',
-        chats: selection, mentionId: identity, liveEvents: true, directMessages: true },
+        chats: selection, mentionId: identity, liveEvents: !!selection.length, directMessages: !!selection.length },
     })
     const plan = this.onboarding.sourcePlan(host.settings.current().revision, config, {
       [config.feishu!.appIdEnv!]: saved.appId, [config.feishu!.appSecretEnv!]: saved.secret,

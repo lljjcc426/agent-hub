@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { configSchema, type Config } from '../src/config.ts'
 import { Runtime } from '../src/runtime.ts'
 import { serve } from '../src/server.ts'
+import { chinaBindingId, chinaConnection } from '../src/connected-apps/china.ts'
 import { OfficeMcp } from '../src/office-mcp.ts'
 import { managedSecrets } from '../src/managed-config.ts'
 import type { Trigger } from '../src/vendor/dsh-core/index.ts'
@@ -47,6 +48,12 @@ vi.mock('@wecom/aibot-node-sdk', async () => {
 const temporary: string[] = [], stops: (() => Promise<void>)[] = [], envNames: string[] = []
 const model = { async run() { throw Error('This fixture observes ingress and tool transport without a model') } }
 const nativeFetch = globalThis.fetch
+async function selectedGroupMessages(host:Runtime,kind:'dingtalk'|'wecom',source:string,chat:string){
+  const app=chinaConnection(host,kind,'local-operator',source+'/'+chat)!
+  const ctx={principal:'local-operator',taskId:'task',runId:'task',operationId:'query',signal:new AbortController().signal}
+  return app.tools.find(t=>t.name==='messages_search')!.execute({},ctx)
+}
+
 
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -172,6 +179,9 @@ it('pairs DingTalk via native QR, proves and selects scopes, and preserves addre
   ding(socket, 'out-of-scope', 'cid-b', 'Ignore this', true)
   const triggers = runtime.store.list<Trigger>('trigger').filter(t => t.source === applied.sourceId)
   expect(triggers.map(t => [t.meta.messageId, t.addressed])).toEqual([['mention', 'direct'], ['ambient', undefined]])
+  expect(await selectedGroupMessages(runtime,'dingtalk',applied.sourceId,'cid-a')).toMatchObject({
+    items:[{id:triggers[1]!.id},{id:triggers[0]!.id}],
+  })
   const direct = runtime.routerIngress.get(triggers[0]!.id)
   expect(direct?.mandate?.strength).toBe('explicit')
   expect(runtime.routerIngress.get(triggers[1]!.id)?.state).toBe('pending')
@@ -185,6 +195,15 @@ it('pairs DingTalk via native QR, proves and selects scopes, and preserves addre
   await vi.waitFor(() => expect(wire.ding.at(-1)).not.toBe(socket), { timeout: 3000 })
   ding(wire.ding.at(-1), 'after-reconnect', 'cid-a', 'After reconnect', true)
   expect(runtime.store.list<Trigger>('trigger').some(t => t.meta.messageId === 'after-reconnect')).toBe(true)
+  const secretName=(source.config.options.dingtalk as {appSecretEnv:string}).appSecretEnv
+  const earlier=process.env[secretName]
+  process.env[secretName]='different-credential'
+  try{
+    expect(chinaBindingId(runtime,'dingtalk',applied.sourceId+'/cid-a')).toBeUndefined()
+    await expect(source.deliver({id:'rotated',channel:triggers[0]!.channel!,text:'outside current authorization'} as any)).rejects.toThrow()
+    expect(wire.replies).toHaveLength(1)
+  }finally{process.env[secretName]=earlier}
+
 }, 15_000)
 
 it('resumes a scanned WeCom setup after a failed rebuild and manages groups without restarting again', async () => {
@@ -220,6 +239,9 @@ it('resumes a scanned WeCom setup after a failed rebuild and manages groups with
     expect(events.map(t => t.meta.messageId)).toEqual(['selected-group'])
     expect(events[0]?.addressed).toBe('direct')
   })
+  expect(await selectedGroupMessages(runtime,'wecom',applied.sourceId,'group-b')).toMatchObject({
+    items:[{excerpt:'Request to the bot'}],
+  })
   const configSource = runtime.config.sources.find(s => s.id === applied.sourceId)!
   const feed = managedSecrets(config.stateDir)[configSource.tokenEnv!]!
   const event = { id: 'ordinary', scope: 'group-b', thread: 'group:group-b', text: 'Prepare the release materials', addressed: false, at: new Date().toISOString() }
@@ -249,7 +271,7 @@ it('resumes a scanned WeCom setup after a failed rebuild and manages groups with
 }, 15_000)
 
 const schemas = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }
-function stubAppService() {
+function stubAppService(teams?:{id:string;name:string;key:string}[]) {
   const codes = new Map<string, string>(), refresh = vi.fn(), invoke = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input)), domain = url.origin
@@ -285,12 +307,17 @@ function stubAppService() {
     let result
     if (raw.method === 'initialize') result = { protocolVersion: raw.params.protocolVersion, serverInfo: { name: 'office-fixture', version: '1' }, capabilities: { tools: {} } }
     else if (raw.method === 'tools/list') result = { tools: [
+      ...(teams ? [
+        {name:'list_teams',inputSchema:{type:'object',properties:{limit:{type:'integer'}}},annotations:{readOnlyHint:true}},
+        {name:'get_issue',inputSchema:{type:'object',properties:{id:{type:'string'}}},annotations:{readOnlyHint:true}},
+      ] : []),
       { name: 'find', description: 'Find an item', inputSchema: schemas, annotations: { readOnlyHint: true } },
       { name: 'update', description: 'Update an item', inputSchema: schemas },
     ] }
     else if (raw.method === 'tools/call') {
       invoke(raw.params.name)
-      result = { content: [{ type: 'text', text: 'Office tool result' }] }
+      if (raw.params.name==='list_teams') expect(raw.params.arguments).toEqual({limit:50})
+      result = { content: [{ type: 'text', text:raw.params.name==='list_teams' ? JSON.stringify({teams}) : 'Office tool result' }] }
     } else throw Error('Unexpected MCP fixture method')
     return json({ jsonrpc: '2.0', id: raw.id, result })
   }))
@@ -359,3 +386,35 @@ it('keeps vendor setup and callback exchange out of configuration previews', asy
     expect((await request('/api/connectors/' + kind + '/setup/start', {})).body.code).toBe('preview_restricted')
   }
 })
+
+
+it('lists at most fifty operator-authorized Linear teams before binding, stores the selected UUID, and drops choices on disconnect',async()=>{
+  const teams=Array.from({length:55},(_,i)=>({
+    id:'12345678-1234-4234-8234-'+String(i+1).padStart(12,'0'),key:'T'+i,name:'Team '+i,
+  }))
+  const provider=stubAppService(teams)
+  const {host,request}=await fixture({network:true})
+  const path='/api/connectors/linear',choices='/api/connected-apps/linear/teams'
+  expect((await request(choices,undefined,false)).status).toBe(401)
+  await request(path+'/setup/start',{})
+  let consent!:URL
+  await vi.waitFor(async()=>{
+    const setup=(await request(path+'/setup')).body
+    expect(setup.status).toBe('authorize')
+    consent=new URL(setup.url)
+  })
+  provider.codes.set(consent.origin,consent.searchParams.get('code_challenge')!)
+  const callback=new URL(consent.searchParams.get('redirect_uri')!)
+  await request(callback.pathname+'?'+new URLSearchParams({code:'fixture-code',state:consent.searchParams.get('state')!,iss:consent.origin}),undefined,false)
+  await vi.waitFor(async()=>expect((await request(path+'/setup')).body.status).toBe('connected'))
+  const listed=await request(choices)
+  expect(listed.status).toBe(200)
+  expect(listed.body).toEqual(teams.slice(0,50))
+  expect(provider.invoke).toHaveBeenCalledTimes(1)
+  expect(host.runtime.connectedApps.settings('local-operator').bindings).toHaveLength(0)
+  expect((await request('/api/connected-apps/linear/bind',{resource:teams[0]!.id,version:0})).status).toBe(200)
+  expect(host.runtime.connectedApps.settings('local-operator').bindings[0]?.resource).toBe(teams[0]!.id)
+  expect(host.runtime.connectedApps.settings('another-user').bindings).toEqual([])
+  await request(path+'/disconnect',{})
+  expect((await request(choices)).body).toEqual([])
+},15_000)

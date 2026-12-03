@@ -1,0 +1,434 @@
+{
+  "measuredAt": "2026-12-03T15:01:03.340Z",
+  "url": "https://github.com/github/github-mcp-server/pull/4017",
+  "official": {
+    "version": "GitHub MCP Server\nVersion: 2.3.0\nCommit: c6b62954c062b3ad779f4e208716e09cb4a723e0\nBuild Date: 2026-11-24T15:18:37Z",
+    "sha256": "4d7072dd50e048ce78d919d0d45f66237157d66a3ec67ec8cf2ab137b6f20fc8"
+  },
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v24.15.0",
+    "nodeEnvironmentProxy": true,
+    "httpsProxyConfigured": true,
+    "httpProxyConfigured": true,
+    "noProxyConfigured": true,
+    "githubBypassConfigured": false
+  },
+  "method": "One local machine, one public PR, one existing gh identity. Establish one official read-only stdio session and one Roppo bound adapter, then do one untimed read per side (warmup outcomes shown, excluded from statistics). Alternate which side goes first and run the two reads serially in each pair. Each measured sample calls the adapter once; no benchmark-level retry or dropped failure. Time includes connector dispatch, network/stdio and result decoding to the four requested facts, excluding setup, tokenization and model inference. Percentiles use nearest rank. Sampling measures client-visible end-to-end invocations, not HTTP wire counts or the server cache policy. Outputs differ in size. Network/proxy conditions are shared and time dependent; this single-host sample does not establish service-wide latency or reliability.",
+  "requiredFields": [
+    "number",
+    "title",
+    "base.sha",
+    "head.sha"
+  ],
+  "warmup": {
+    "official": {
+      "ms": 2620,
+      "accepted": true,
+      "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+    },
+    "roppo": {
+      "ms": 2699.92,
+      "accepted": true,
+      "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+    }
+  },
+  "summary": {
+    "samplesPerSide": 20,
+    "official": {
+      "attempted": 20,
+      "providerCallAccepted": 20,
+      "completedWithRequiredFields": 20,
+      "firstAttemptSuccessRate": 1,
+      "allAttemptsMs": {
+        "p50": 679.08,
+        "p95": 1525.46
+      },
+      "successfulAttemptsMs": {
+        "p50": 679.08,
+        "p95": 1525.46
+      }
+    },
+    "roppo": {
+      "attempted": 20,
+      "providerCallAccepted": 17,
+      "completedWithRequiredFields": 17,
+      "firstAttemptSuccessRate": 0.85,
+      "allAttemptsMs": {
+        "p50": 715.74,
+        "p95": 5005.91
+      },
+      "successfulAttemptsMs": {
+        "p50": 685.88,
+        "p95": 2007.18
+      }
+    },
+    "comparablePairs": 17,
+    "identicalPairs": 17,
+    "agreementAmongComparable": 1,
+    "bothSucceededAndMatchedRate": 0.85
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 751.32,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 683.82,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 2,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 1525.46,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 5004.34,
+        "accepted": false,
+        "error": "provider_or_network_error"
+      },
+      "sameRequiredFields": null
+    },
+    {
+      "pair": 3,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 668.14,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 5050.77,
+        "accepted": false,
+        "error": "provider_or_network_error"
+      },
+      "sameRequiredFields": null
+    },
+    {
+      "pair": 4,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 597.46,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1463.91,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 5,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 648.92,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 670.12,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 6,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 2454.01,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1654.12,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 7,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 717.13,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1684.43,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 8,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 664.99,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 5005.91,
+        "accepted": false,
+        "error": "provider_or_network_error"
+      },
+      "sameRequiredFields": null
+    },
+    {
+      "pair": 9,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 675.65,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1762.12,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 10,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 696.1,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 1555.61,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 11,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 773.67,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 639.3,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 12,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 634.4,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 685.88,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 13,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 699.47,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 643.42,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 14,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 652.63,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 2007.18,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 15,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 629.59,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 715.74,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 16,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 680.72,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 675.08,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 17,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 679.08,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 625.13,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 18,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 693.85,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 613.91,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 19,
+      "order": [
+        "official",
+        "roppo"
+      ],
+      "official": {
+        "ms": 694.07,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 679.53,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    },
+    {
+      "pair": 20,
+      "order": [
+        "roppo",
+        "official"
+      ],
+      "official": {
+        "ms": 644.37,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "roppo": {
+        "ms": 739.84,
+        "accepted": true,
+        "factsSha256": "fc3fc893aa23de70c7b0657a9b24ad3309816babec118ea7317ebd8097423ba8"
+      },
+      "sameRequiredFields": true
+    }
+  ]
+}

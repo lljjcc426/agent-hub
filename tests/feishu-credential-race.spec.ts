@@ -40,3 +40,23 @@ it('does not let an old API failure expire the new credential token or clear its
  await source.identity()
  expect(seen.filter(s=>s.startsWith('auth:'))).toEqual(['auth:A','auth:B'])
 })
+
+it('shares tenant authentication between different simultaneous reads, preserving the other reader after cancellation',async()=>{
+ const source=fixture()
+ let release!:(result:Response)=>void
+ let authCalls=0,documentCalls=0
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+  if(url.includes('tenant_access_token')){authCalls++;return new Promise<Response>(resolve=>{release=resolve})}
+  documentCalls++
+  return Response.json({code:0,data:{document:{document_id:'Doc',title:'Available'}}})
+ }))
+ const one=new AbortController(),two=new AbortController()
+ const first=source.readWorkspace({kind:'docx',token:'Doc'},'document_info',{},one.signal)
+ const second=source.readWorkspace({kind:'docx',token:'OtherDoc'},'document_info',{},two.signal)
+ await vi.waitFor(()=>expect(authCalls).toBe(1))
+ one.abort()
+ await expect(first).rejects.toThrow()
+ release(token('shared'))
+ expect(await second).toMatchObject({title:'Available'})
+ expect(authCalls).toBe(1);expect(documentCalls).toBe(1)
+})

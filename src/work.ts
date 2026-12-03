@@ -1,4 +1,5 @@
 import { stableDigest } from './sources.ts'
+import type {ConnectorAccess} from './direct-mcp.ts'
 import type {PinnedRead} from './connector-read-grants.ts'
 import {hasSystemTerminal,type InputMode} from '#roppo-harness/terminal'
 import type { DirectFileProposal } from './direct-proposals.ts'
@@ -31,6 +32,7 @@ export interface WorkItem extends WorkOwner {
   kind: 'shell' | 'agent'
   state: 'starting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
   connectorReads?: PinnedRead[]
+  appEvidence?: ConnectorAccess[]
   fileProposals?: DirectFileProposal[]
   shellTool?: ShellTool
   /** Explicitly started for this Direct conversation, within its original workspace grant. */
@@ -380,7 +382,7 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}

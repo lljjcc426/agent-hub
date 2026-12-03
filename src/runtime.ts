@@ -66,6 +66,9 @@ import {ProcessSource} from './plugin-process.ts'
 import {connectorJournal,configuredConnections,connectorReceiptViews} from './connector-records.ts'
 import {HostMcpSessions} from './host-mcp-sessions.ts'
 import {ToolConnections} from './tool-connections.ts'
+import {CommunicationAccounts} from './connected-apps/communications-auth.ts'
+import {visibleWork} from './connected-apps/visibility.ts'
+import {ConnectedApps} from './connected-apps/settings.ts'
 import {OfficeMcp} from './office-mcp.ts'
 import {pairedOfficeBot} from './office-groups.ts'
 import {GithubConnector} from './github-connector.ts'
@@ -208,6 +211,8 @@ export class Runtime {
   readonly connectorMcp: HostMcpSessions
   private workerConnections?: ToolConnections
   get toolConnections(){return this.workerConnections ??= new ToolConnections(this,this.officeMcp,this.connectorMcp)}
+  readonly connectedApps=new ConnectedApps(this)
+  readonly communicationAccounts:CommunicationAccounts
   readonly officeMcp:OfficeMcp
   readonly github:GithubConnector
   readonly decision:DecisionLayer
@@ -297,6 +302,7 @@ export class Runtime {
       this.settings=initial.settings;this.model=initial.model;this.delegation=new Delegations(this)
     }catch(error){this.approvals.close();this.store.close();unlinkSync(this.lock);throw error}
     this.paused = this.store.get<boolean>('settings', 'paused') ?? false
+    this.communicationAccounts=new CommunicationAccounts(config.stateDir,this.store)
     this.officeMcp=new OfficeMcp(config.stateDir,this.store,id=>{void this.connectorMcp.remove('@office:'+id)})
     this.connectorMcp=new HostMcpSessions(this.officeMcp)
     this.github=new GithubConnector(this)
@@ -3081,7 +3087,7 @@ export class Runtime {
       paused: this.paused, active: this.controllers.size,
       tickets: this.store.tickets.list().map(t => ({ ...t, stage: ticketStage(t), run: this.store.get<Run>('run', t.id) })),
       routerScopes:this.scopes.snapshot(),routerGoals:this.goals.snapshot(),routerSessions:this.store.list<any>('router-session'),routerResults:this.store.list<any>('router-result'),routerErrors:this.store.list<any>('router-error'),routerAdmissions:this.store.list('router-admission'),routerMigrations:this.store.list('router-migration'),
-      work:this.work.list(),
+      work:this.work.list().map(visibleWork),
       observedSenders:this.store.list<{source:string;actor:string;chat:string;at:number}>('source-observed').filter(s=>this.sources.has(s.source)).map(s=>({...s,allowed:this.sources.get(s.source)!.config.allowedActors.includes(s.actor)})),
       sourceCapabilities:[...this.sources.values()].map(s=>({source:s.config.id,kind:s.config.kind,enabled:s.config.enabled,...s.config.capabilities,memberDirectory:!!s.members})),
       toolConnections:configuredConnections(this.config.toolConnections),
@@ -3112,6 +3118,7 @@ export class Runtime {
       }
       return saved
     })
+    if(!this.config.work.network)this.connectedApps.close()
     for(const source of this.sources.values()){const current=this.config.sources.find(s=>s.id===source.config.id);if(current)Object.assign(source.config,current)}
     const next=makePolicy(this.config,()=>this.paused,this.sourceRegistry).version
     if(previous!==next)this.engine.policyChanged(previous,next)
@@ -3240,6 +3247,8 @@ export class Runtime {
     for (const controller of this.controllers.values()) controller.abort()
     await this.delegation.close()
     await this.desktop.close()
+    this.connectedApps.close()
+    this.communicationAccounts.close()
     this.officeMcp.close()
     if(this.workerConnections)await this.workerConnections.close()
     else await this.connectorMcp.close()

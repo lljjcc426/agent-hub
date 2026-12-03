@@ -1,3 +1,4 @@
+import { ConnectedAppSettings } from './connected-app-settings.tsx'
 import { WorkspaceTransportOwner } from './workspace-context.tsx'
 import { ConnectionAccess } from './connection-access.tsx'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -13,7 +14,7 @@ import './connectors.css'
 
 type Language = 'en' | 'zh-CN'
 type Translate = (en: string, zh: string) => string
-type Tab = 'available' | 'connected'
+type Tab = 'available' | 'connected' | 'apps'
 type Definition = { kind: string; label: string; pluginId?: string; setupAvailable: boolean }
 type Connection = { id: string; kind: string; label: string; enabled: boolean; scopeCount: number; officeManaged?: boolean; liveStatus?: string; observedGroups?: number }
 type GithubAccess = { status: string; account?: string; source?: 'token' | 'cli'; tools?: string[]; taskAccess?: 'ready' | 'network_disabled' | 'account_unavailable' }
@@ -124,7 +125,7 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
     setPairing(false)
     setNotice(result)
     setQuery('')
-    setTab('connected')
+    setTab(result.groupCount===0 || tab==='apps' ? 'apps' : 'connected')
     setVersion(value => value + 1)
   }
   const groupCount = (n: number) => L(n + (n === 1 ? ' group' : ' groups'), n + ' 个群')
@@ -140,15 +141,24 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
         <ChoiceGroup label={L('Show connectors', '筛选连接器')} value={tab} onChange={setTab} choices={[
           { value: 'available', label: L('Available', '可用') },
           { value: 'connected', label: L('Connected', '已连接') },
+          { value: 'apps', label: L('Normal chat apps', '普通会话应用') },
         ]} />
       </div>
       {officeNotice && <p className="connector-notice" role="status"><Check size={19} />{officeNotice}</p>}
       {notice && <p className="connector-notice" role="status"><Check size={19} />
         {notice.memberRequired
           ? L('Groups connected. Confirm who can send requests in Manage.', '群已连接。请在「管理」里确认谁可以交代任务。')
-          : L('Feishu connected · ', '飞书已连接 · ') + groupCount(notice.groupCount)}
+          : notice.groupCount ? L('Feishu connected · ', '飞书已连接 · ') + groupCount(notice.groupCount) : L('Feishu documents connected. Choose a shared document in Apps.', '飞书文档已连接，可在应用中选择共享文档。')}
       </p>}
-      {failed ? <div className="connector-empty" role="alert">
+      {tab==='apps' ? <ConnectedAppSettings L={L} query={query} revision={version} oauthError={location.hash==='#connectors/apps/auth-error'} login={kind=>{
+        if(kind==='github')setGithubDialog(true)
+        else if(kind==='feishu')startFeishu()
+        else if(botKind(kind))openBot(kind)
+        else {
+          const app=data?.officeApps?.find(item=>item.kind===kind)
+          if(app)setOfficeApp({app,redirect:authWindow()})
+        }
+      }}/> : failed ? <div className="connector-empty" role="alert">
         <span>{L('Couldn’t load connectors.', '未能读取连接器。')}</span>
         <Button onClick={() => setVersion(value => value + 1)}>{L('Retry', '重试')}</Button>
       </div> : !data ? <p className="connector-empty" role="status"><LoaderCircle size={18} className="rp-spin" />
@@ -218,20 +228,20 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
     {officeBot && <OfficeBotDialog input={officeBot} L={L} close={() => setOfficeBot(undefined)} finish={count => {
       setOfficeBot(undefined)
       setOfficeNotice(nameFor(officeBot.kind, '', L) + ' · ' + groupCount(count))
-      refreshList('connected')
+      refreshList(tab==='apps'?'apps':'connected')
     }} />}
     {officeApp && <OfficeAppDialog input={officeApp} L={L} close={() => setOfficeApp(undefined)} finish={connected => {
       setOfficeApp(undefined)
       setNotice(undefined)
       setOfficeNotice(connected ? officeApp.app.label + L(' connected', ' 已连接') : '')
-      refreshList(connected ? 'connected' : 'available')
+      refreshList(tab==='apps'?'apps':connected ? 'connected' : 'available')
     }} />}
     <FeishuDialog open={pairing} L={L} close={() => setPairing(false)} finish={finishFeishu} />
     {githubDialog && <GithubDialog github={github} revision={data?.revision} L={L} close={() => setGithubDialog(false)} finish={result => {
       setGithubDialog(false)
       setData(value => value && {...value, github:result})
       setQuery('')
-      setTab(result.status === 'disconnected' ? 'available' : 'connected')
+      setTab(tab==='apps'?'apps':result.status === 'disconnected' ? 'available' : 'connected')
       setVersion(value => value + 1)
     }} />}
   </div>
@@ -422,7 +432,7 @@ function FeishuDialog({ open, close, finish, L }: { open: boolean; close: () => 
   async function apply(id: string) {
     setSaving(true); setProblem('')
     try {
-      const result = await request<Connected>(setup + '/apply', { id, groups: selected })
+      const result = await request<Connected>(setup + '/apply', { id, groups: selected, ...(!selected.length && {documentsOnly:true}) })
       finish(result)
     } catch (cause) {
       setProblem((cause as Error).message)
@@ -440,7 +450,10 @@ function FeishuDialog({ open, close, finish, L }: { open: boolean; close: () => 
   return <Dialog open={open} title={groups ? L('Choose Feishu groups', '选择飞书群') : L('Connect Feishu', '连接飞书')}
     closeLabel={L('Close', '关闭')} onClose={dismiss} footer={groups && <>
       <Button tone="quiet" busy={updating} disabled={saving} onClick={() => void refresh(groups.id)}>{L('Refresh groups', '刷新群列表')}</Button>
-      <Button tone="primary" busy={saving} disabled={!selected.length || updating} onClick={() => void apply(groups.id)}>
+      {!selected.length && <Button tone="quiet" busy={saving} disabled={updating} onClick={() => void apply(groups.id)}>
+        {L('Connect documents only', '仅连接文档')}
+      </Button>}
+      <Button tone="primary" busy={saving && !!selected.length} disabled={!selected.length || updating} onClick={() => void apply(groups.id)}>
         {selected.length ? L('Connect ' + selected.length + (selected.length === 1 ? ' group' : ' groups'), '连接 ' + selected.length + ' 个群') : L('Connect groups', '连接群')}
       </Button>
     </>}>
@@ -461,8 +474,8 @@ function FeishuDialog({ open, close, finish, L }: { open: boolean; close: () => 
           onChange={event => setSelected(previous => event.target.checked ? [...previous, group.id] : previous.filter(id => id !== group.id))} />)}
       </div> : <p className="connector-group-empty" role="status">{groups.groups.length
         ? L('No matching groups', '没有找到匹配的群')
-        : L('Add ' + groups.botName + ' to a group in Feishu, then refresh.', '在飞书把「' + groups.botName + '」拉进群，再刷新。')}</p>}
-    </div> : view.stage === 'connected' ? <Button onClick={() => finish(view)}>{L('See connected groups', '查看已连接的群')}</Button> : !message && view.stage !== 'scan' && <p className="connector-progress" role="status">
+        : L('Add ' + groups.botName + ' to a group in Feishu, then refresh. For documents, use Connect documents only.', '在飞书把「' + groups.botName + '」拉进群，再刷新。仅需读取文档时选择「仅连接文档」。')}</p>}
+    </div> : view.stage === 'connected' ? <Button onClick={() => finish(view)}>{view.groupCount ? L('See connected groups', '查看已连接的群') : L('Choose a shared document', '选择共享文档')}</Button> : !message && view.stage !== 'scan' && <p className="connector-progress" role="status">
       <LoaderCircle size={19} className="rp-spin" />
       {view.stage === 'checking' || view.stage === 'saved' ? L('Connecting to Feishu…', '正在连接飞书…') : L('Getting a QR code…', '正在获取二维码…')}
     </p>}

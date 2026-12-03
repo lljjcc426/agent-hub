@@ -1,4 +1,4 @@
-import { MessageSource, UncertainDelivery, bodyDigest, type Incoming, type SourceContext } from '../sources.ts'
+import { MessageSource, UncertainDelivery, bodyDigest, type Incoming, type DeliveryBinding, type SourceContext } from '../sources.ts'
 import type { SourceConfig } from '../config.ts'
 import { dingtalkBotSettings } from '../connector-config.ts'
 import type { OutboundMessage, Trigger } from '../vendor/dsh-core/index.ts'
@@ -15,6 +15,7 @@ export class DingtalkSource extends MessageSource {
   private ctx?: SourceContext
   private ready = false
   private readonly shutdown = new AbortController()
+  private streamCredentials?: string
   private token?: Token
   private fetchingToken?: Promise<Token>
 
@@ -23,12 +24,17 @@ export class DingtalkSource extends MessageSource {
     const { appIdEnv, appSecretEnv } = dingtalkBotSettings.parse(this.config.options.dingtalk)
     return botCredentials.parse({ id: process.env[appIdEnv], secret: process.env[appSecretEnv] })
   }
-  async identity() { return { id: this.credentials.id, type: 'bot', verified: this.ready } }
+  accountCurrent() {
+    if(this.shutdown.signal.aborted)return false
+    try{return !this.streamCredentials || this.streamCredentials===bodyDigest(this.credentials)}catch{return false}
+  }
+  async identity() { return { id: this.credentials.id, type: 'bot', verified: this.ready && this.accountCurrent() } }
   start(ctx: SourceContext) {
     if (this.shutdown.signal.aborted) return
     this.ctx = ctx
     if (this.stream) return
     const credentials = this.credentials
+    this.streamCredentials = bodyDigest(credentials)
     this.stream = new DingtalkStream(credentials, status => {
       this.ready = status === 'ready'
       ctx.store.put('source-live', this.config.id, { source: this.config.id, status, at: Date.now(), authenticated: this.ready })
@@ -50,7 +56,7 @@ export class DingtalkSource extends MessageSource {
 
   private receive(message: DingMessage, human = true, at?: string) {
     const ctx = this.ctx
-    if (!ctx || !this.config.enabled || this.shutdown.signal.aborted || !at && !this.ready) return { disposition: 'unavailable' }
+    if (!ctx || !this.config.enabled || !this.accountCurrent() || !at && !this.ready) return { disposition: 'unavailable' }
     if (message.addressed && captureOfficeGroup(ctx.store, this.config.id, { id: message.chat, label: message.title, actor: message.actor }, message.text)) return
     if (!this.allowed(message.chat)) return { disposition: 'ignored' }
     const key = this.config.id + ':' + bodyDigest(message.id)
@@ -95,11 +101,13 @@ export class DingtalkSource extends MessageSource {
     return this.fetchingToken
   }
 
-  async deliver(message: OutboundMessage) {
+  async deliver(message: OutboundMessage, binding?: DeliveryBinding) {
     const ctx = this.ctx
     const anchor = ctx?.store.get<Inbox>('dingtalk-inbox', message.channel.address.messageKey ?? '')
     const check = () => {
-      if (!this.config.enabled || !anchor || anchor.trigger.source !== this.config.id || anchor.trigger.channel?.thread !== message.channel.thread ||
+      binding?.authorize()
+      binding?.signal?.throwIfAborted()
+      if (!this.accountCurrent() || !this.config.enabled || !anchor || anchor.trigger.source !== this.config.id || anchor.trigger.channel?.thread !== message.channel.thread ||
         anchor.message.chat !== message.channel.address.chat || !this.validThread(message.channel.thread)) throw Error('DingTalk delivery is outside the original group')
       this.shutdown.signal.throwIfAborted()
     }
@@ -112,7 +120,7 @@ export class DingtalkSource extends MessageSource {
     // The active group-send API outlives an individual message's temporary reply URL.
     try {
       const response = await fetch('https://api.dingtalk.com/v1.0/robot/groupMessages/send', {
-        method: 'POST', redirect: 'error', signal: AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(15_000)]),
+        method: 'POST', redirect: 'error', signal: AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(15_000), ...(binding?.signal ? [binding.signal] : [])]),
         headers: { 'content-type': 'application/json', 'x-acs-dingtalk-access-token': value },
         body: JSON.stringify({ robotCode: this.credentials.id, openConversationId: anchor!.message.chat,
           msgKey: 'sampleMarkdown', msgParam: JSON.stringify({ title: 'Roppo', text: message.text }) }),

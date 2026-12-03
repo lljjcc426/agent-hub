@@ -64,26 +64,35 @@ export interface CatalogSelection {
   tool?: string
   query?: string
   offset?: number
+  includeSchema?: boolean
 }
 
 /** Search granted names locally. Connect only when remote metadata or an exact action is needed. */
 export async function discoverConnectorTools(
   grants: ReadonlyMap<string, readonly string[]>,
   selection: CatalogSelection,
-  open: (id: string) => Promise<Pick<ScopedMcp, 'actions'>>,
+  open: (id: string) => Promise<{actions: ReadonlyMap<string, { definition: { name:string; description?:string; annotations?:unknown }; inputSchema:JsonObject }> }>,
 ) {
   const { connection, tool, query, offset = 0 } = selection
   if (connection === undefined) {
     if (tool || selection.offset !== undefined)
       throw new Error('Select a connection for an exact tool or catalog page')
-    if (query)
-      return findTools(
+    if (query) {
+      const hits=findTools(
         [...grants].flatMap(([id, names]) =>
           names.map((name) => ({ name, connection: id, description: id })),
         ),
         query,
         5,
       ).map(({ connection, name }) => ({ connection, tools: [{ name }] }))
+      const top=hits[0]
+      if (selection.includeSchema && top) {
+        const first=await open(top.connection)
+        const match=first.actions.get(top.tools[0]!.name)
+        if(match) return [{connection:top.connection,tools:[{name:match.definition.name,description:match.definition.description,inputSchema:match.inputSchema}]},...hits.slice(1)]
+      }
+      return hits
+    }
     if (grants.size > 8)
       return [...grants].map(([id, names]) => ({ connection: id, count: names.length, tools: [] }))
     return [...grants].map(([id, names]) => ({
@@ -93,11 +102,11 @@ export async function discoverConnectorTools(
       ...(names.length > 12 && { nextOffset: 12, total: names.length }),
     }))
   }
-  if (!grants.has(connection)) throw new ToolNotExecutedError('MCP connection was not granted')
+  if (!grants.has(connection)) throw new ToolNotExecutedError('Connection was not granted')
   const { actions } = await open(connection)
   if (tool !== undefined) {
     const action = actions.get(tool)
-    if (!action) throw new ToolNotExecutedError('Tool is not advertised by the configured MCP server')
+    if (!action) throw new ToolNotExecutedError('Tool is not advertised by the configured connection')
     const { name, description, annotations } = action.definition
     return [{ connection, tools: [{ name, description, inputSchema: action.inputSchema, annotations }] }]
   }
@@ -106,9 +115,10 @@ export async function discoverConnectorTools(
     return [
       {
         connection,
-        tools: findTools(available, query, 5).map(({ name, description }) => ({
+        tools: findTools(available, query, 5).map(({ name, description },index) => ({
           name,
           description: toolSummary(description ?? name),
+          ...(selection.includeSchema && index===0 && {inputSchema:actions.get(name)!.inputSchema}),
         })),
       },
     ]

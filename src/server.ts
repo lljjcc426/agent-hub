@@ -1,3 +1,5 @@
+import { appKinds, isCommunication } from './connected-apps/contract.ts'
+import { visibleLinearTeams } from './connected-apps/development.ts'
 import {configuredConnections} from './connector-records.ts'
 import {messageCharacters} from './execution-limits.ts'
 import {TerminalPairing,pairingPage} from './terminal/pairing.ts'
@@ -157,6 +159,13 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     }
     try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error('Request body must be valid JSON')}
   }
+  function communicationCookieName(kind:string,origin:string) {
+    return (origin.startsWith('https://')?'__Host-':'')+'roppo-connect-'+kind
+  }
+  function communicationCookie(kind:string,origin:string,value:string,age:number) {
+    return communicationCookieName(kind,origin)+'='+value+'; Path='+(origin.startsWith('https://')?'/':'/api/connected-apps/'+kind+'/callback')+'; HttpOnly; SameSite=Lax; Max-Age='+age+
+      (origin.startsWith('https://')?'; Secure':'')
+  }
   function requireCurrentOperator(req: IncomingMessage) {
     if(stopping||changing||unavailable)throw new OnboardingError('configuration_busy','The host is changing configuration.',503)
     if(!authorized(req)&&!(account.configured?account.authorized(req):sessions.authorized(req)))throw new AccountError('operator_session_ended','Operator session ended',401)
@@ -182,6 +191,21 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     const browserOperator=account.configured?account.authorized(req):sessions.authorized(req)
     const local=['::1','127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress??'') &&
       ['localhost','127.0.0.1','[::1]'].includes(new URL(requestOrigin).hostname)
+    const appRoute=/^\/api\/connected-apps\/([a-z]+)\/(callback|start|disconnect|bind|remove|client)$/.exec(path)
+    const appKind=appKinds.find(k=>k===appRoute?.[1])
+    if (appKind && isCommunication(appKind) && appRoute?.[2]==='callback' && req.method==='GET') {
+      const params=new URL(req.url!,requestOrigin).searchParams
+      const live=!options.configurationPreview && !stopping && !changing && !unavailable
+      const key=communicationCookieName(appKind,requestOrigin)
+      const cookies=(req.headers.cookie??'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(key+'='))
+      const browserNonce=cookies.length===1?cookies[0]!.slice(key.length+1):undefined
+      const relay=live && runtime.communicationAccounts.browserRelay(appKind,requestOrigin,params)
+      const ok=live && !relay && await runtime.communicationAccounts.callback(appKind,requestOrigin,params,browserNonce)
+      if(ok)res.setHeader('set-cookie',communicationCookie(appKind,requestOrigin,'',0))
+      res.writeHead(303,{location:relay||'/configure#connectors/apps'+(ok?'':'/auth-error'),'referrer-policy':'no-referrer'})
+      res.end()
+      return
+    }
     const officeConnector=/^\/api\/connectors\/(dingtalk|wecom|linear|notion)\/(setup(?:\/(?:start|apply))?|disconnect|callback)$/.exec(path)
     const callbackApp=officeConnector?.[2]==='callback'&&officeAppKinds.find(kind=>kind===officeConnector[1])
     if(callbackApp&&req.method==='GET'){
@@ -425,6 +449,51 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       if(req.method==='GET'&&path==='/api/local-diagnostics'){send(res,200,localDiagnostics.snapshot());return}
       if(req.method==='POST'&&path==='/api/local-diagnostics/probe'){send(res,200,await localDiagnostics.check(await operatorBody(req),()=>requireCurrentOperator(req)));return}
       send(res,405,{code:'method_not_allowed'});return
+    }
+    if(path==='/api/connected-apps' || path.startsWith('/api/connected-apps/')){
+      requireCurrentOperator(req)
+      const owner=account.status(req).user?.id??'local-operator'
+      const apps=runtime.connectedApps
+      if(path==='/api/connected-apps' && req.method==='GET'){
+        send(res,200,{...apps.inventory(owner),settingsRevision:runtime.settings.current().revision});return
+      }
+      if (options.configurationPreview){send(res,403,{code:'preview_restricted'});return}
+      if (path==='/api/connected-apps/github/repositories' && req.method==='GET'){
+        send(res,200,await runtime.github.visibleRepositories(()=>requireCurrentOperator(req),AbortSignal.timeout(15000)));return
+      }
+      if (path==='/api/connected-apps/linear/teams' && req.method==='GET'){
+        const teams=await visibleLinearTeams(runtime,owner,()=>requireCurrentOperator(req),AbortSignal.timeout(15000))
+        send(res,200,teams);return
+      }
+      if(req.method!=='POST'){send(res,405,{code:'method_not_allowed'});return}
+      const input=await operatorBody(req)
+      if(path==='/api/connected-apps/network'){
+        const {revision}=z.object({revision:z.number().int().nonnegative()}).strict().parse(input)
+        runtime.updateSettings(revision,{work:{...runtime.config.work,network:true}})
+      }else if (appKind && appRoute?.[2]==='bind'){
+        const {resource,version}=z.object({resource:z.string().trim().max(2048).default(''),version:z.number().int().nonnegative()}).strict().parse(input)
+        apps.save(owner,appKind,resource,version)
+      }else if(appKind && appRoute?.[2]==='remove'){
+        const {id,version}=z.object({id:z.string().max(100),version:z.number().int().nonnegative()}).strict().parse(input)
+        if(!apps.settings(owner).bindings.some(b=>b.id===id && b.kind===appKind)){send(res,404,{code:'not_found'});return}
+        apps.remove(owner,id,version)
+      }else if(appKind && isCommunication(appKind) && appRoute?.[2]==='start'){
+        const {allowWrite}=z.object({allowWrite:z.boolean().default(false)}).strict().parse(input)
+        const version=apps.settings(owner).version
+        const enable=()=>{
+          if(apps.settings(owner).version===version && runtime.config.work.network) apps.save(owner,appKind,'',version)
+        }
+        const started=runtime.communicationAccounts.start(appKind,owner,requestOrigin,()=>requireCurrentOperator(req),allowWrite,enable)
+        res.setHeader('set-cookie',communicationCookie(appKind,requestOrigin,started.browserNonce,600))
+        send(res,200,{url:started.url});return
+      }else if(appKind && isCommunication(appKind) && appRoute?.[2]==='client'){
+        const registration=z.object({clientId:z.string().min(1).max(512),clientSecret:z.string().max(16000).optional(),redirectUri:z.string().url().max(1000).optional()}).strict().parse(input)
+        runtime.communicationAccounts.configure(appKind,registration.clientId,registration.clientSecret,registration.redirectUri)
+      }else if(appKind && isCommunication(appKind) && appRoute?.[2]==='disconnect'){
+        z.object({}).strict().parse(input)
+        runtime.communicationAccounts.disconnect(appKind,owner)
+      }else{send(res,404,{code:'not_found'});return}
+      send(res,200,{...apps.inventory(owner),settingsRevision:runtime.settings.current().revision});return
     }
     if(officeConnector){
       const kind=officeConnector[1],action=officeConnector[2]

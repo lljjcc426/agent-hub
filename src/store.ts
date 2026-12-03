@@ -64,6 +64,7 @@ export class Store implements Repositories {
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON')
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS records (kind TEXT, id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
+      CREATE INDEX IF NOT EXISTS office_chat_messages ON records(json_extract(body,'$.source'),json_extract(body,'$.meta.chat')) WHERE kind='trigger';
       CREATE INDEX IF NOT EXISTS chat_native_approval_page ON records(json_extract(body,'$.chat.conversationId'),json_extract(body,'$.createdAt') DESC,id DESC) WHERE kind='approval';
       CREATE INDEX IF NOT EXISTS chat_model_receipt_activity ON records(json_extract(body,'$.activity')) WHERE kind='model-tool-receipt';
       CREATE INDEX IF NOT EXISTS chat_managed_approval_page ON records(json_extract(body,'$.actor.conversationId'),json_extract(body,'$.createdAt') DESC,id DESC) WHERE kind='chat-permission';

@@ -1027,7 +1027,7 @@ function Chat(p: ChatProps) {
   const workspacePage = workspaceGroups(L).flatMap(group => group.items).find(item => hash === item.hash);
   const automationRoute=configuring&&hash==='automations';
   const marketRoute=configuring&&(hash==='integrations'||hash.startsWith('integrations/'));
-  const connectorsRoute=configuring&&(hash==='connectors'||hash==='connectors/access');
+  const connectorsRoute=configuring&&(hash==='connectors'||hash==='connectors/access'||hash==='connectors/apps'||hash==='connectors/apps/auth-error');
   const usageStatisticsRoute = configuring && hash === 'tasks/statistics';
   const marketTools=hash==='integrations/tools';
   const views=useWorkspaceViews();
@@ -1928,7 +1928,7 @@ function Chat(p: ChatProps) {
             </WorkspaceTransportOwner></Suspense></div>}
             {appearance && <Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading appearance…", "正在读取外观设置…")}</div>}><AppearanceSettings L={L}/></Suspense>}
             {marketRoute?<Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading plugins…","正在加载插件…")}</div>}><PluginMarketplace route={hash} language={lang}/></Suspense>:null}
-            {connectorsRoute?<Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading connectors…","正在读取连接器…")}</div>}><ConnectorsWorkspace key={hash} language={lang} initialTab={hash==='connectors/access'?'connected':'available'}/></Suspense>:null}
+            {connectorsRoute?<Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading connectors…","正在读取连接器…")}</div>}><ConnectorsWorkspace key={hash} language={lang} initialTab={hash.startsWith('connectors/apps')?'apps':hash==='connectors/access'?'connected':'available'}/></Suspense>:null}
             {automationRoute?<Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading automations…","正在加载自动化…")}</div>}><AutomationWorkspace language={lang}/></Suspense>:null}
             {usageStatisticsRoute && <Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading usage statistics…", "正在读取使用统计…")}</div>}>
               <UsageStatisticsPage language={lang}/>

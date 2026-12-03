@@ -25,8 +25,8 @@ import type { ContextManifest } from './router-memory.ts'
 import { memoryToolSpecs } from './router-memory.ts'
 import { browserToolSchema, browserToolDefinition } from './browser-contract.ts'
 import { actionFacts, permissionActionId, workerRisk } from './chat-permissions.ts'
-import { connectorToolDefinitions, connectionCatalogInput, connectionCallInput } from './connector-tool-contract.ts'
-import { directCallSignal, requiresDirectMcpRead, receiptInput } from './direct-tool-results.ts'
+import { connectorToolDefinitions, directConnectionCatalogInput, connectionCallInput } from './connector-tool-contract.ts'
+import { collectDirectAccess, directAccess, directCallSignal, requiresDirectMcpRead, receiptInput } from './direct-tool-results.ts'
 import type { connectorJournal } from './connector-records.ts'
 import type { ConnectorAccess } from './direct-mcp.ts'
 import { setupWorkspace } from './onboarding.ts'
@@ -87,7 +87,7 @@ const delegateInput = z
             key: z.string().trim().min(1).max(64).optional(),
             after: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
             connectorReads:z.array(delegatedRead).max(8).optional(),
-            files: z.array(pathInput).max(24),
+            files: z.array(pathInput).max(24).default([]),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
           })
@@ -95,14 +95,17 @@ const delegateInput = z
       )
       .min(1)
       .max(4),
-    background: z.boolean().default(false)
+    background: z.boolean().default(false),
+    readers: z.number().int().min(2).max(4).optional()
   })
   .strict()
 const mcpSpecs = connectorToolDefinitions.map((d) => ({
   type: 'function' as const,
   name: d.name,
-  description: d.description,
-  inputSchema: d.schema
+  description: d.name==='superagent_tools'
+    ? 'Find granted tools by query. Set includeSchema for the best match and its input schema in one call. Use connection and tool for an exact schema, or offset to page.'
+    : d.description.replace('MCP tool','connector tool'),
+  inputSchema: d.name==='superagent_tools' ? z.toJSONSchema(directConnectionCatalogInput,{target:'draft-7',io:'input'}) : d.schema
 }))
 const browsing = [
   'open',
@@ -218,9 +221,9 @@ function delegateTool(templates: readonly { id: string }[], connectors=false) {
     : task.omit({ template: true })
   return spec('direct_delegate',
     'Start one assistant per tasks entry, up to four.' +
-    (connectors ? ' Give each assistant its fixed connectorReads.' : '') +
+    (connectors ? ' For N independent readers of the same app data, supply one task with connectorReads, files:[], and set top-level readers:N.' : '') +
     ' For new proposals use createFiles with proposeEdits. Collect background jobs with superagent_job.',
-    delegateInput.extend({ tasks: z.array(selected).min(1).max(4) }))
+    (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
 }
 type TurnRef = Pick<ModelResult, 'threadId' | 'turnId'>
 type RetainedAnswer = { state: 'unknown' | 'retry' } | { state: 'complete'; text: string }
@@ -491,12 +494,14 @@ export class DirectHarness {
     const { config } = this.host
     const session = conversation.directSession
     const direct = config.execution.direct
+    const appBindings=this.host.connectedApps.checkpoint(conversation.owner)
     return stableDigest({
       session, actor: conversation.actor, source: source.id, sandbox: source.sandbox,
       driver: config.work.sandboxDriver, network: config.work.network,
       browser: config.browser.enabled && direct?.browser?.enabled !== false,
       ...(run.allowSubagents && !run.startPlan && direct?.assistantScheduling === 'adaptive' && { assistantScheduling: 'adaptive' }),
       backend: session?.backendId && config.backends[session.backendId],
+      ...(appBindings && {appBindings}),
       ...(direct?.githubIssues && {githubIssues:direct.githubIssues, revision:this.host.github.issueBinding(direct.githubIssues.account)}),
       connections: (direct?.toolConnections ?? []).map(id => {
         const connection = config.toolConnections[id]
@@ -666,8 +671,19 @@ export class DirectHarness {
     for (const proof of row.connectorAccess ?? []) await this.active.get(owner.assignmentId)!.connectors!.assertAccess(proof)
     return response({ ...textPage(JSON.stringify(row.result), offset, limit), resource })
   }
-  private async authorizeAssistantOutput(owner: WorkOwner, job: Pick<WorkItem,'connectorReads'>) {
-    for (const read of job.connectorReads ?? []) await this.active.get(owner.assignmentId)!.connectors!.assertAccess(read)
+  private async authorizeAssistantOutput(owner: WorkOwner, job: Pick<WorkItem,'connectorReads'> & {id?:string}) {
+    const connectors=this.active.get(owner.assignmentId)!.connectors!
+    for (const read of job.connectorReads ?? []) {
+      if (read.connection.startsWith('app:')) {
+        if (connectors.apps.prepare(read.connection,read.tool).revision!==read.revision)
+          throw new ToolNotExecutedError('Assistant app grant expired')
+      } else await connectors.assertAccess(read)
+    }
+    if (job.id) {
+      const item=this.host.store.get<WorkItem>('work',job.id)
+      if(item?.appEvidence?.length && item.assignmentId!==owner.assignmentId) throw new ToolNotExecutedError('Assistant receipt expired')
+      for(const proof of item?.appEvidence??[])await connectors.assertAccess(proof)
+    }
   }
   private receipt(owner: WorkOwner, job: ReturnType<Runtime['work']['read']>, mode?: CommandOutputMode, offset = 0, limit = 1200) {
     const view = job.kind === 'shell' ? ownedCommandReceipt(this.host.work, owner, job, mode) : job
@@ -729,8 +745,15 @@ export class DirectHarness {
     const { run } = this.context(owner.assignmentId)
     if (!run.allowSubagents || owner.agentId)
       throw Error('The user has not enabled temporary assistants for this turn')
-    const { tasks, background } = delegateInput.parse(args),
-      active = this.active.get(owner.assignmentId)!
+    const input=delegateInput.parse(args)
+    const {background,readers}=input,active=this.active.get(owner.assignmentId)!
+    let tasks=input.tasks
+    if(readers){
+      const [task]=tasks
+      if(tasks.length!==1 || !task?.connectorReads?.length || task.files.length || task.proposeEdits || task.after?.length || task.createFiles?.length || task.key)
+        throw new ToolNotExecutedError('For independent readers supply one connector-only read task.')
+      tasks=Array.from({length:readers},()=>task)
+    }
     if (tasks.length > this.host.config.work.maxAgents)
       throw Error('Too many concurrent assistants for this host')
     const plans = parseDelegation({ tasks: tasks.map(task => ({
@@ -799,7 +822,12 @@ export class DirectHarness {
     for (const [index, plan] of plans.entries()) {
       if (plan.after.length) requests[index]!.requestId = stableDigest([requests[index]!.requestId, batchDigest])
     }
-    const reserved = this.host.work.reserveAgents(owner, requests)
+    const parentEvidence=active.connectors!.apps.thread.forDelegation()
+    const reserved=this.host.store.atomic(()=>{
+      const entries=this.host.work.reserveAgents(owner,requests)
+      for(const {item} of entries) active.connectors!.apps.remember(owner.assignmentId,item.id,parentEvidence)
+      return entries
+    })
     const ids = reserved.map(entry => entry.item.id)
     const parent = owner.assignmentId
     active.team.start(JSON.stringify(ids), parent, ids, () =>
@@ -808,7 +836,11 @@ export class DirectHarness {
         if (!fresh) return (await active.team.wait(parent, [item.id], false, signal))[0]!
         try {
           this.assert(owner, signal)
-          const prompt = upstream.length ? await this.dependentInput(owner, captured[index]!, upstream, signal) : undefined
+          const prompt = upstream.length ? await collectDirectAccess(async () => {
+            const text=await this.dependentInput(owner,captured[index]!,upstream,signal)
+            active.connectors!.apps.remember(owner.assignmentId,item.id,directAccess())
+            return text
+          }) : undefined
           await this.host.work.runReservedAgent(item, prompt)
         } catch (error) {
           this.host.work.failReservedAgent(item, error)
@@ -886,6 +918,7 @@ export class DirectHarness {
     const patches = new AssistantPatches(get)
     const modelCwd = join(this.host.config.stateDir, 'direct-assistants')
     mkdirSync(modelCwd, { recursive: true, mode: 0o700 })
+    if (item.appEvidence?.length) await this.authorizeAssistantOutput(owner,item)
     const result = await this.infer({
       directTurn: true,
       directCodeMode: (input.connectorReads?.length ?? 0) > 1,
@@ -922,7 +955,7 @@ export class DirectHarness {
         const callSignal=directCallSignal(signal)
         this.assert(owner, callSignal)
         try {
-          if (input.upstream?.length && item.connectorReads?.length) await this.authorizeAssistantOutput(owner, item)
+          if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
           if (name === readAssigned.name && input.connectorReads?.length)
             return await this.active
               .get(owner.assignmentId)!
@@ -979,12 +1012,12 @@ export class DirectHarness {
   }
   private proposalLookup(owner: WorkOwner) {
     // Several slots may share the same completed job and its captured source texts.
-    const jobs = new Map<string, { materials: Materials; proposals: DirectFileProposal[]; connectorReads?: PinnedRead[] } | undefined>()
+    const jobs = new Map<string, { id:string; materials: Materials; proposals: DirectFileProposal[]; connectorReads?: PinnedRead[] } | undefined>()
     return (id: string) => {
       const [jobId, slot] = id.split('.') as [string, string]
       if (!jobs.has(jobId)) {
         const item = this.host.work.directProposalJob(owner, jobId)
-        jobs.set(jobId, item && { materials: (JSON.parse(item.prompt) as ChildInput).materials, proposals: item.proposals, connectorReads: item.connectorReads })
+        jobs.set(jobId, item && { id:jobId, materials: (JSON.parse(item.prompt) as ChildInput).materials, proposals: item.proposals, connectorReads: item.connectorReads })
       }
       const job = jobs.get(jobId)
       const proposal = job?.proposals[Number(slot) - 1]
@@ -1082,12 +1115,32 @@ export class DirectHarness {
           return response(result)
         }
         case 'superagent_tools': {
-          const selection = connectionCatalogInput.parse(args)
-          if (!this.connections(owner).length) throw Error('No MCP connections were granted')
-          return response(await this.active.get(owner.assignmentId)!.connectors!.mcp.catalog(selection))
+          if(!this.toolAllowed(owner,name))throw new ToolNotExecutedError('Tool discovery access ended')
+          const selection = directConnectionCatalogInput.parse(args)
+          const connectors=this.active.get(owner.assignmentId)!.connectors!
+          if (!this.connections(owner).length && !connectors.apps.size) throw Error('No connections were granted')
+          return response(await connectors.mcp.catalog(selection,connectors.apps))
         }
         case 'superagent_tool': {
           const input = connectionCallInput.parse(args)
+          if (input.connection.startsWith('app:')) {
+            const connectors=this.active.get(owner.assignmentId)!.connectors!
+            const {readOnly,revision}=connectors.apps.prepare(input.connection,input.tool)
+            if (requiresDirectMcpRead() && !readOnly) throw new ToolNotExecutedError('The queued read grant changed')
+            const call=(id:string)=>connectors.callApp(owner,{...input,requestId:id},revision,signal)
+            if(readOnly) return await call(input.requestId)
+            let invoked=false
+            const result=await this.effect(owner,name,input,
+              {...actionFacts(name,input),connection:input.connection,tool:input.tool,version:revision},signal,
+              id=>{invoked=true;return call(id)})
+            if(result.success && !invoked) {
+              const {app}=connectors.apps.prepare(input.connection,input.tool)
+              const value=JSON.parse(result.contentItems[0]?.text??'null')
+              const resource=app.provider.accessResource?.(input.tool,input.arguments,value)
+              await connectors.assertAccess({connection:input.connection,tool:input.tool,revision,resource})
+            }
+            return result
+          }
           if (!this.connections(owner).includes(input.connection))
             throw Error('MCP connection was not granted')
           const connectors = this.active.get(owner.assignmentId)!.connectors!
@@ -1337,6 +1390,13 @@ export class DirectHarness {
         !run.router?.options?.tools || run.router.options.tools.includes('github__issue_get'),
         this.connectorReceipts, signal,
       )
+      const appSession=active.connectors.apps
+      if (!await appSession.thread.resume(conversationId,binding.threadId,proof=>active.connectors!.assertAccess(proof,false),
+        this.host.config.execution.direct?.githubIssues?.owner===conversation.owner)) {
+        delete binding.threadId
+        delete binding.contextId
+        store.put('chat-conversation',current.id,{...this.context(id).conversation,directSession:binding})
+      }
       if (run.directCheckpoint?.retried && await this.recoverAnswer(run, cwd, signal)) return
       const message = store.get<ChatMessage>('chat-message', 'user:' + id)!
       for (const file of message.attachments ?? []) active.attachments.add(file.id)
@@ -1344,7 +1404,7 @@ export class DirectHarness {
         scoped = this.host.scopes.context(trigger, conversation.discussion)
       let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, run.allowSubagents ? assistantJobTool : jobTool]
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
-      if (this.connections(owner).length) tools.push(...mcpSpecs)
+      if (active.connectors.apps.size || this.connections(owner).length) tools.push(...mcpSpecs)
       tools.push(...active.connectors.rootTools)
       if (
         this.host.config.browser.enabled &&
@@ -1367,7 +1427,7 @@ export class DirectHarness {
         : undefined
       if (run.allowSubagents)
         tools.push(
-          delegateTool(templates ?? [], !!active.connectors.github || this.connections(owner).length > 0),
+          delegateTool(templates ?? [], !!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),
           readArtifactTool,
         )
       if (run.startPlan)
@@ -1377,9 +1437,14 @@ export class DirectHarness {
       const grant = () => this.assert(owner, signal)
       const quote = message.quote ? this.host.chat.directQuote(conversation, message.quote) : undefined
 
+      const suggestedRead=active.connectors.apps.size && this.toolAllowed(owner,'superagent_tool')
+        ? active.connectors.apps.suggest(message.text) : undefined
       const payload = {
         message: message.text,
+        ...(suggestedRead && {suggestedRead}),
         ...(run.directCheckpoint?.retried ? { recovery: 'Resume the interrupted request. The previous attempt had only performed reads.' } : {}),
+        ...(active.connectors.apps.size && !run.startPlan && this.toolAllowed(owner,'superagent_tools')
+          ? {connectedApps:active.connectors.apps.entries().slice(0,9).map(([id])=>id)} : {}),
         assistantTemplates: templates?.length ? templates : undefined,
         allowSubagents: run.allowSubagents === true,
         planOnly: run.startPlan === true,
@@ -1440,6 +1505,8 @@ export class DirectHarness {
         instructions: [
           'You are Roppo, the main agent in a direct conversation. Answer questions directly. When asked to do work, use the available tools yourself, verify the results, and reply in the user’s language. Use actual tool receipts when reporting commands, tests, files and failures.',
           'Use direct_list, direct_search and direct_read to inspect the workspace, direct_edit for exact edits, and superagent_shell for commands. Use direct_deliver when the user needs a downloadable artifact.',
+          suggestedRead ? 'For the referenced object, call superagent_tool with suggestedRead and a requestId.'+
+            (run.allowSubagents ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
           active.adaptive ? dispatchGuidance : undefined,
           active.adaptive
             ? 'For delegated edits, give each assistant the exact changes, paths in tasks[].files and proposeEdits. Review all IDs with read_artifact, verify changed values, request corrections if needed, then apply accepted IDs with apply_artifact and check receipts.'
@@ -1473,7 +1540,12 @@ export class DirectHarness {
         isReadOnlyTool: (name, args) => {
           if (name !== 'superagent_tool' || !this.toolAllowed(owner,name)) return false
           const input = connectionCallInput.safeParse(args)
-          if (!input.success || !this.connections(owner).includes(input.data.connection)) return false
+          if (!input.success) return false
+          if (input.data.connection.startsWith('app:')) {
+            try { return active.connectors!.apps.prepare(input.data.connection,input.data.tool).readOnly }
+            catch { return false }
+          }
+          if (!this.connections(owner).includes(input.data.connection)) return false
           const config = this.host.config.toolConnections[input.data.connection]
           return config?.readOnlyTools?.includes(input.data.tool) === true && config.allowedTools.includes(input.data.tool)
         },
@@ -1491,6 +1563,7 @@ export class DirectHarness {
           observedThread = threadId
           const next = { ...c, directSession: { ...binding, threadId } }
           store.atomic(() => {
+            appSession.thread.attach(threadId)
             store.put('chat-conversation', c.id, next)
             checkpoint(next)
           })
@@ -1541,7 +1614,7 @@ export class DirectHarness {
       }
     } finally {
       this.host.chat.endOutput(job)
-      await active.connectors?.mcp.close()
+      await Promise.all([active.connectors?.apps.close(),active.connectors?.mcp.close()])
       this.host.browser.endAssignment(job, id)
       for (const action of this.host.permissions.forChat(conversationId))
         if (action.actor.runId === id) this.host.permissions.cancel(action.id)

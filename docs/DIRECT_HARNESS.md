@@ -39,6 +39,8 @@ roppo --mode direct --cwd . --subagents -p '让一个助手审阅当前未提交
 
 普通模式需要启用一个允许当前身份访问的本地来源，并配置可用的原生 Codex 或支持工具调用的模型 API。支持的 API 格式包括 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages。普通模式可在团队 Router 关闭、Worker 列表为空时运行。
 
+两类连接都由 `@roppo/harness` 执行本轮获准的宿主工具。原生 Codex 连接沿用 Codex 登录、流式输出和原会话，模型发出的宿主工具请求须经内核校验和执行，回执再交回 Codex。原生连接的调用配置回执包含 `sent.harness`、`sent.harnessRunId` 和内核事件 `harnessAudit`。API 连接把内核事件保存在对应模型轮次的 `harnessAudit`。
+
 每段会话固定使用一个工作区。原地工作、独立 Git worktree、准备目录和只读来源沿用所选来源的配置。Git worktree 从配置的项目建立，后续消息继续使用同一份 checkout。网页输入框的模型按钮可为普通会话选择连接和模型。已开始的会话选择新模型会创建一段新会话，原对话可从历史打开。
 
 `execution.direct` 是可选的实例配置。省略时使用 `execution.backend`，并遵循该连接的模型和调用限额。下例使用已配置的 `coding-api` 连接和 `docs` MCP 连接。

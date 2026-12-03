@@ -709,21 +709,18 @@ export class DirectHarness {
       captured.push({ task: task.task, materials, proposeEdits: task.proposeEdits, template,
         ...(active.adaptive && { adaptive: true }) })
     }
-    const jobs = await Promise.all(
-      captured.map(async (child, index) => {
-        this.assert(owner, signal)
-        const key = JSON.stringify([
-          index,
-          child.task,
-          child.proposeEdits,
-          child.template?.digest,
-          child.materials.map((f) => [f.path, f.revision])
-        ])
-        const item = await this.host.work.agent(owner, JSON.stringify(child), stableDigest(key))
-        active.outstanding.add(item.id)
-        return { id: item.id, state: item.state }
-      })
-    )
+    this.assert(owner, signal)
+    const requests = captured.map((child, index) => ({
+      prompt: JSON.stringify(child),
+      requestId: stableDigest(JSON.stringify([
+        index, child.task, child.proposeEdits, child.template?.digest,
+        child.materials.map((f) => [f.path, f.revision])
+      ]))
+    }))
+    const jobs = this.host.work.agentBatch(owner, requests).map(({ id, state }) => {
+      active.outstanding.add(id)
+      return { id, state }
+    })
     const ids = jobs.map(job => job.id)
     if (active.adaptive) active.batches.set(JSON.stringify(ids), ids)
     if (background && !active.joining) return response(jobs)

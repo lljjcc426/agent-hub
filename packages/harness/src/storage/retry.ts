@@ -144,7 +144,8 @@ export function planRetry(
     const fork = forks.get(task)
     if (fork) observe(task, fork)
     for (const [child, plan] of forks) {
-      if (plan.dependencies.includes(task)) cut(child, 0)
+      // The dependent snapshot may contain a candidate from the discarded attempt.
+      if (plan.dependencies.includes(task)) cut(child, 0, true)
       if (plan.parentId === task) {
         const creation = calls.get(plan.operationId)
         if (!creation) throw new Error('Missing child creation checkpoint')

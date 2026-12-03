@@ -149,6 +149,33 @@ it('delivers ordinary siblings once, and certifies exact quotes against their gr
   expect(f.calls.filter(r => r.role !== 'subagent')).toHaveLength(1)
 })
 
+it('admits a Direct batch in full, including a replayed child when the remaining slots are limited', async () => {
+  const gate = gateForSibling(), started: string[] = []
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (r.role === 'subagent') {
+      started.push(input.task)
+      await gate.promise
+      return input.task
+    }
+    if (input.completed) return 'finished'
+    const dispatch = (...names: string[]) => use(r, 'direct_delegate', {
+      tasks: names.map(task => ({task, files: []})), background: true,
+    })
+    try {
+      const [held] = await dispatch('held')
+      await expect(dispatch('extra', 'overflow')).rejects.toThrow('concurrency limit')
+      expect(f.h.work.list('direct:' + r.activity!.triggerId).map(job => job.id)).toEqual([held.id])
+      const mixed = await dispatch('held', 'accepted')
+      expect(mixed.map((job: {id:string}) => job.id)).toEqual([held.id, expect.any(String)])
+    } finally { gate.resolve() }
+    return 'joining'
+  }, { work: { maxAgents: 2 } })
+  const id = f.send('Check batch admission', true)
+  try { await f.settle(id) } finally { gate.resolve() }
+  expect(started.sort()).toEqual(['accepted', 'held'])
+})
+
 it.each(['conflict','blocked','dependency','failure'])('returns %s before a slow sibling and publishes only the final answer', async reason => {
   const gate = gateForSibling()
   let firstDelivery = false, slowId = ''

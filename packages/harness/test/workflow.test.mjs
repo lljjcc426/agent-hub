@@ -42,12 +42,17 @@ test('private edits flow through dependency reports and an explicit parent CAS b
       if (prompt === 'review') {
         assert.match(messages[0].content, /proposal ready/)
         assert.equal(await readFile(join(dir, 'note'), 'utf8'), 'first')
+        assert.ok(!tools.some(tool => tool.name === 'file_edit' || tool.name === 'apply_artifact'))
+        if (last.role === 'user') return call('file_read', { path: 'note' })
+        const candidate = JSON.parse(last.content)
+        assert.equal(candidate.text, 'second')
+        assert.notEqual(candidate.revision, old)
         return response('reviewed')
       }
       if (last.role === 'user')
         return call('delegate', {
           tasks: [
-            { key: 'review', prompt: 'review', files: [], after: ['write'] },
+            { key: 'review', prompt: 'review', files: ['note'], after: ['write'] },
             { key: 'write', role: 'editor', prompt: 'edit', files: ['note'], writeFiles: ['note'] },
           ],
         })
@@ -80,6 +85,41 @@ test('private edits flow through dependency reports and an explicit parent CAS b
     events.filter((e) => e.type === 'tool.completed' && e.data.name === 'apply_artifact').length,
     1,
   )
+})
+
+test('dependency snapshots require a file grant and reject competing candidate versions', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'harness-dependency-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(join(dir, 'note'), 'original')
+  const workspace = await createWorkspace(dir, { writable: true })
+  const seen = []
+  const run = await runHarness(options(t, async ({messages}) => {
+    const prompt = messages.find(m => m.role === 'user').content, last = messages.at(-1)
+    if (prompt === 'root') {
+      if (last.role === 'user') return call('delegate', { tasks: [
+        ...['one', 'two'].map(key => ({key, prompt: key, files: ['note'], writeFiles: ['note']})),
+        {prompt: 'no grant', files: [], after: ['one']},
+        {prompt: 'conflict', files: ['note'], after: ['one', 'two']},
+      ] })
+      const reports = JSON.parse(last.content)
+      assert.equal(reports[2].output, 'denied')
+      assert.match(reports[3].error, /Conflicting upstream proposals for note/)
+      return response('checked')
+    }
+    seen.push(prompt)
+    if (last.role === 'user') return call('file_read', {path:'note'})
+    if (prompt === 'no grant') {
+      assert.match(JSON.parse(last.content).error, /outside|snapshot/i)
+      return response('denied')
+    }
+    if (last.callId === 'file_read') return call('file_edit', {
+      path: 'note', revision: JSON.parse(last.content).revision, text: prompt,
+    })
+    return response('proposed')
+  }, { ...workspace, allowDelegation: true }))
+  assert.equal(run.output, 'checked')
+  assert.ok(!seen.includes('conflict'))
+  assert.equal(await readFile(join(dir, 'note'), 'utf8'), 'original')
 })
 
 test('a scoped assistant finds a line and patches it without exchanging the full file', async (t) => {

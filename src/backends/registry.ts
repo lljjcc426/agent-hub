@@ -12,6 +12,7 @@ import {SubscriptionAccounts} from './subscription.ts'
 import {CodexModel,nativeContextProfile} from '../../plugins/backend-codex/model.ts'
 import type {BackendDescription,Model,ModelRequest,ModelResult} from '../model.ts'
 import {ApiModel,type ThreadStore} from './api.ts'
+import {runCodexDirect} from './codex-direct.ts'
 interface Binding {
  id:string;kind:string;endpoint?:string;identity?:string
  harness?:string;harnessIdentity?:string;harnessDigest?:string;harnessModel?:string;harnessAccount?:string
@@ -109,6 +110,7 @@ export class BackendRegistry implements Model {
       : (r.backendId ?? this.selected(r.role ?? (r.ephemeral ? 'router' : 'worker')))
     const definition = structuredClone(this.definition(id)),
       role = r.role ?? (r.ephemeral ? 'router' : 'worker')
+    if (r.directTurn && definition.kind === 'plugin') throw Error('Direct Chat requires a model API or native Codex connection')
     const options = boundedBackendOptions(
       id,
       definition,
@@ -181,7 +183,7 @@ export class BackendRegistry implements Model {
         isApiBackend(definition) && definition.subscription
           ? this.harnessSubscription(id, definition.subscription, r.principal, previous)
           : undefined
-      if (isApiBackend(definition)) {
+      if (isApiBackend(definition) || (r.directTurn && definition.kind === 'codex')) {
         binding.harness = 'builtin:roppo'
         if (authorization) binding.harnessAccount = authorization.account
       }
@@ -247,6 +249,7 @@ export class BackendRegistry implements Model {
         },
       }
       onPrepared?.(prepared)
+      if (r.directTurn && definition.kind === 'codex') return await runCodexDirect(executor, prepared, id)
       return await executor.run(prepared)
     } finally {
       if (locked) this.writers.delete(locked)

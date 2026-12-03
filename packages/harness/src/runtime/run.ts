@@ -30,7 +30,7 @@ import { budget } from './budget.js'
 import { handoffs, inlineDelegation, reportPage, reportReader } from './handoff.js'
 import { Team, teamDefinitions } from './team.js'
 import { TaskControls } from './control.js'
-import { delegationSchema, parseDelegation, schedule } from './delegate.js'
+import { delegationSchema, parseDelegation, schedule, withDependencyProposals } from './delegate.js'
 import { executionLog, stableId } from './journal.js'
 import {
   canonical,
@@ -293,9 +293,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           const key = 'inputs/' + id
           let inputs = log.read(key)?.files as WorkspaceFiles | undefined
           if (!inputs) {
-            inputs = parent.workspace
+            const captured = parent.workspace
               ? parent.workspace.readFiles(plan.files)
               : await options.captureFiles!(plan.files, context)
+            inputs = deps.length ? withDependencyProposals(captured, deps, id => log.read('artifact/' + id)) : captured
             log.commit(key, { files: inputs as unknown as JsonObject })
           }
           if (parent.workspace && plan.writeFiles.some((path) => !parent.workspace!.canWrite(path)))
@@ -342,7 +343,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
               JSON.stringify(plan.files),
             plan.writeFiles.length ? 'Edits stage automatically. When finished, return your findings; your parent receives the proposals.' : 'Your inputs are read-only.',
             role?.instructions,
-            deps.length ? 'Upstream task reports: ' + excerpt(JSON.stringify(upstream), 8192) : '',
+            deps.length ? 'Your assigned files include the proposed versions from your direct dependencies. Upstream task reports: ' + excerpt(JSON.stringify(upstream), 8192) : '',
           ]
             .filter(Boolean)
             .join('\n'),

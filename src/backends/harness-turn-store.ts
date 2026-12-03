@@ -1,6 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import type { EventInput, JsonObject, RunEvent, RunRecord, RunStatus, RunStore } from '#roppo-harness'
 
+/** The host and SDK have separate proposal stores. Only translate names inside the SDK. */
+export function hostArtifactBindings(tools: readonly { name: string }[] = []) {
+  const names = new Set(tools.map(tool => tool.name))
+  const bindings = new Map<string, string>()
+  for (const name of ['read_artifact', 'apply_artifact']) {
+    if (!names.has(name)) continue
+    let binding = 'direct_' + name, n = 0
+    while (names.has(binding)) binding = 'direct_' + name + '_' + ++n
+    bindings.set(name, binding)
+  }
+  return bindings
+}
+
 export interface HarnessTurnAudit {
   runId: string
   status: RunStatus

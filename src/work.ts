@@ -223,16 +223,27 @@ export class WorkManager {
   return this.wait(owner,item.id,yieldMs)
  }
  async agent(owner:WorkOwner,prompt:string,requestId:string){
-  this.assert(owner)
-  const previous=this.store.get<string>('work-request',this.key(owner,requestId))
-  if(previous){const {item}=this.create(owner,'agent',requestId,{prompt});return this.view(item)}
-  if(owner.depth>=this.config.work.maxDepth)throw Error('Subagent depth limit reached')
-  if(this.list(owner.ticketId).filter(w=>w.kind==='agent'&&!terminal(w)).length>=this.config.work.maxAgents)throw Error('Subagent concurrency limit reached')
-  const {item,fresh}=this.create(owner,'agent',requestId,{prompt})
-  if(fresh){
+  return this.agentBatch(owner,[{prompt,requestId}])[0]!
+ }
+ agentBatch(owner:WorkOwner,requests:readonly {prompt:string;requestId:string}[]){
+  // Reserve the batch in one transaction before any child can call a model or a tool.
+  const reservations=this.store.atomic(()=>{
+   const entries=requests.map(({prompt,requestId})=>this.create(owner,'agent',requestId,{prompt}))
+   if(entries.some(entry=>entry.fresh)){
+    if(owner.depth>=this.config.work.maxDepth)throw Error('Subagent depth limit reached')
+    if(this.list(owner.ticketId).filter(w=>w.kind==='agent'&&!terminal(w)).length>this.config.work.maxAgents)
+     throw Error('Subagent concurrency limit reached')
+   }
+   return entries
+  })
+  for(const {item,fresh} of reservations){
+   if(!fresh)continue
    const controller=new AbortController()
    const current=this.put({...item,state:'running'})
-   const promise=this.hooks.agent(current,controller.signal).then(result=>{
+   const promise=Promise.resolve().then(()=>{
+    controller.signal.throwIfAborted()
+    return this.hooks.agent(current,controller.signal)
+   }).then(result=>{
     const latest=this.store.get<WorkItem>('work',item.id)!
     if(terminal(latest)||this.stopping)return
     this.put({...latest,state:'completed',endedAt:Date.now(),threadId:result.threadId,result:result.result,...(result.fileProposals?.length?{fileProposals:result.fileProposals}:{})})
@@ -245,7 +256,7 @@ export class WorkManager {
    })
    this.agents.set(item.id,{controller,promise})
   }
-  return this.view(this.store.get<WorkItem>('work',item.id)!)
+  return reservations.map(({item})=>this.view(this.store.get<WorkItem>('work',item.id)!))
  }
  /** Wait on actual agent transitions. Ordinary successes are delivered together. */
  async waitAgents(owner: WorkOwner, groups: readonly (readonly string[])[], signal: AbortSignal, urgent: (item: WorkItem) => boolean, watchUrgent: Iterable<string> = []) {

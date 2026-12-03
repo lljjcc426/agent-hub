@@ -1,4 +1,4 @@
-import type { JsonObject } from '../contracts/index.js'
+import type { JsonObject, WorkspaceFiles } from '../contracts/index.js'
 
 const short = { type: 'string', minLength: 1, maxLength: 64 }
 const paths = {
@@ -40,6 +40,31 @@ export interface DelegatedTask {
   key: string
   after: string[]
   role?: string
+}
+
+/** A dependency publishes candidate versions only for files already in the receiving task's grant. */
+export function withDependencyProposals(
+  captured: WorkspaceFiles,
+  dependencies: JsonObject[],
+  lookup: (id: string) => JsonObject | undefined,
+): WorkspaceFiles {
+  const versions = new Map<string, string>()
+  const inputs = { ...captured }
+  for (const dependency of dependencies) {
+    for (const ref of (dependency.artifacts ?? []) as JsonObject[]) {
+      const path = String(ref.path)
+      if (!Object.hasOwn(captured, path)) continue
+      const proposal = lookup(String(ref.id))
+      if (!proposal || proposal.taskId !== dependency.taskId || proposal.path !== path ||
+          proposal.revision !== ref.revision || typeof proposal.text !== 'string' || typeof proposal.revision !== 'string')
+        throw new Error('Upstream proposal is unavailable for ' + path)
+      if (versions.has(path) && versions.get(path) !== proposal.revision)
+        throw new Error('Conflicting upstream proposals for ' + path)
+      versions.set(path, proposal.revision)
+      inputs[path] = { text: proposal.text, revision: proposal.revision }
+    }
+  }
+  return inputs
 }
 
 export function parseDelegation(value: JsonObject, roles?: ReadonlyMap<string, unknown>): DelegatedTask[] {

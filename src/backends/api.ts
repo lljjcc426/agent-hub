@@ -1,4 +1,4 @@
-import {HarnessTurnStore} from './harness-turn-store.ts'
+import {HarnessTurnStore, hostArtifactBindings} from './harness-turn-store.ts'
 import {undispatchedToolResult,WorkerToolNotDispatched} from '../worker-tool-dispatch.ts'
 import {createGeminiProvider, runHarness, type ModelProvider, type HarnessTool, type JsonObject, type Message, type ModelUsage as HarnessUsage} from '#roppo-harness'
 import {maxToolArgumentBytes,maxWireBytes,toolParallelism} from '../execution-limits.ts'
@@ -395,14 +395,7 @@ export class ApiModel implements Model {
       }
       // Direct owns these proposals in its work store. Keep the advertised names on
       // the wire and in retained history, and route only the inner registry call.
-      const hostNames = new Set(r.tools?.map(spec => spec.name))
-      const artifactBindings = new Map<string, string>()
-      for (const name of ['read_artifact', 'apply_artifact']) {
-        if (!hostNames.has(name)) continue
-        let binding = 'direct_' + name, n = 0
-        while (hostNames.has(binding)) binding = 'direct_' + name + '_' + ++n
-        artifactBindings.set(name, binding)
-      }
+      const artifactBindings = hostArtifactBindings(r.tools)
       const tools: HarnessTool[] = (r.tools ?? []).map((spec) => ({
         name: artifactBindings.get(spec.name) ?? spec.name,
         description: spec.description,

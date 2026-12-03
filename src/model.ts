@@ -34,7 +34,7 @@ export interface ModelRequest {
   retainToolResult?:(callId:string,result:unknown)=>string|Promise<string>
   options?:AgentOptions
   principal?:{source:string;actor:string}
-  onConfiguration?:(value:{requested:AgentOptions;sent:Record<string,unknown>;confirmed?:Record<string,unknown>})=>void
+  onConfiguration?:(value:{requested:AgentOptions;sent:Record<string,unknown>;confirmed?:Record<string,unknown>;harnessAudit?:import('./backends/harness-turn-store.ts').HarnessTurnAudit})=>void
   activity?:ExecutionContext
   cwd: string; instructions: string; input: string; schema: Record<string, unknown>
   role?: 'router'|'worker'|'subagent'; backendId?:string; onBackend?:(id:string)=>void

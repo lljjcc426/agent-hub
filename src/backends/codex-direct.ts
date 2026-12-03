@@ -31,13 +31,13 @@ export async function runCodexDirect(model: Model, request: ModelRequest, backen
   let configuration: Configuration | undefined, audit: HarnessTurnAudit | undefined
   const report = () => {
     if (configuration && audit) request.onConfiguration?.({
-      ...configuration, sent: { ...configuration.sent, harness: 'roppo', harnessRunId: audit.runId }, harnessAudit: audit,
+      ...configuration, sent: { ...configuration.sent, harness: 'roppo', harnessMode: 'native-codex', harnessRunId: audit.runId }, harnessAudit: audit,
     })
   }
   const store = new HarnessTurnStore(value => {
     audit = value
     if (value.status !== 'running' || value.events.at(-1)?.type.startsWith('tool.')) report()
-  })
+  }, request.harnessTask, {mode:'native-codex', save:request.onHarnessActivation})
   const aliases = hostArtifactBindings(request.tools)
   const tools: HarnessTool[] = (request.tools ?? []).map(spec => ({
     name: aliases.get(spec.name) ?? spec.name, description: spec.description, inputSchema: spec.inputSchema as JsonObject,

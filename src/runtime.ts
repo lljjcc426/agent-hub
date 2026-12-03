@@ -923,7 +923,11 @@ export class Runtime {
     }
   }
   validWork(owner:Pick<WorkOwner,'ticketId'|'assignmentId'|'agentId'>|WorkOwner):boolean {
-    if(isDirectWork(owner.ticketId))return !this.closing&&this.direct.valid(owner)
+    if(isDirectWork(owner.ticketId)){
+      if(this.closing)return false
+      if('backgroundSession' in owner && owner.backgroundSession)return this.direct.validBackgroundJob(owner as WorkItem)
+      return this.direct.valid(owner)
+    }
     if(this.goals.taskCancelled(owner.ticketId))return false
     const ticket=this.store.tickets.get(owner.ticketId),assignment=ticket&&latestAssignment(ticket)
     const project=this.goals.forTask(owner.ticketId)

@@ -355,7 +355,7 @@ export class ApiModel implements Model {
       const ledger = new HarnessTurnStore((audit) => {
         Object.assign(turn, { harnessRunId: audit.runId, harnessAudit: audit })
         persist()
-      })
+      }, r.harnessTask, {mode:'model-api', save:r.onHarnessActivation})
       let providerError: unknown
       let budgetError: ContextBudgetExceeded | undefined
       let presented = new Map<string, ToolResult>()
@@ -492,6 +492,7 @@ export class ApiModel implements Model {
               requested: r.options ?? {},
               sent: {
                 harness: 'roppo',
+                ...(r.directTurn && {harnessMode: 'model-api'}),
                 model: t.model,
                 parameters: this.definition.parameters,
                 maxOutputTokens: this.definition.maxOutputTokens,

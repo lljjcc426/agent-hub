@@ -237,3 +237,54 @@ test('CLI binds a fixed repository issue probe and rejects unavailable checks be
   await assert.rejects(h.cli('run', ...command('process.exit(2)')), /failed|Command failed/i)
   assert.equal(h.requests(),1)
 })
+
+test('a named session can inspect an explicitly backgrounded command after the original CLI exits', async t => {
+  if (process.platform === 'win32') return t.skip('POSIX shell fixture')
+  let jobId
+  const h = await fixture(t, ({messages}) => {
+    const last = messages.at(-1)
+    if (last.role === 'user') {
+      if (last.content.includes('start retained'))
+        return message(null,[call('launch','job_start',{command:'while [ ! -f released ]; do sleep .05; done; echo observed; exit 7',background:true})])
+      if (last.content.includes('start cancellable'))
+        return message(null,[call('launch','job_start',{command:'sleep 12',background:true})])
+      return message(null,[last.content.includes('stop the job') ? call('stop','job_stop',{jobId}) : call('inspect','job_status',{jobId})])
+    }
+    return message(last.content)
+  })
+  const run = (session, prompt) => h.cli('run','--workspace',h.workspace,'--write','--shell','--session',session,prompt)
+  const first = await run('conversation','start retained')
+  assert.equal(first.status,'completed')
+  assert.equal(first.sessionId,'conversation')
+  const initial = JSON.parse(first.output)
+  jobId = initial.jobId
+  try {
+    assert.equal(initial.state,'running')
+    assert.equal(initial.exitCode,null)
+    const denied = await run('different-conversation','inspect')
+    assert.match(denied.output,/outside this task/)
+    const same = await run('conversation','inspect')
+    assert.notEqual(same.runId,first.runId)
+    assert.equal(JSON.parse(same.output).state,'running')
+  } finally { await writeFile(join(h.workspace,'released'),'go') }
+  let state
+  for (let i=0; i<8; i++) {
+    const next = await run('conversation','inspect')
+    state = JSON.parse(next.output)
+    if (state.state !== 'running') break
+  }
+  assert.equal(state.state,'failed')
+  assert.equal(state.exitCode,7)
+  assert.match(state.output,/observed/)
+  assert.deepEqual(await h.cli('status',first.runId),first)
+  const cancellable = await run('conversation','start cancellable')
+  jobId = JSON.parse(cancellable.output).jobId
+  const receipt = JSON.parse((await run('conversation','stop the job')).output)
+  assert.ok(['stopping','cancelled'].includes(receipt.state))
+  let stopped
+  for (let i=0; i<8; i++) {
+    stopped = JSON.parse((await run('conversation','inspect')).output)
+    if (stopped.state === 'cancelled') break
+  }
+  assert.equal(stopped.state,'cancelled')
+})

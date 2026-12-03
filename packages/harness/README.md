@@ -26,6 +26,8 @@ node dist/cli/bin.js run --workspace ./project --write --delegate \
 
 `run --workspace DIR --write --shell` 允许主 Agent 以当前用户权限在可信项目运行通用命令。用 `job_start` 开始，`job_status` 查看结果，`job_stop` 停止。需要继续输入时启动参数加 `inputMode: "pipe"` 或 `"terminal"`，再用 `job_input({jobId,text,eof})`。终端依赖可选的 node-pty 平台包，管道使用 Node 原生接口。普通运行默认只挂载显式授权的工具。SDK 宿主可继续注入自己的 SandboxDriver。
 
+在支持会话作业的驱动中，`job_start({command, background:true})` 为根任务的具名会话启动非交互命令。独立 CLI 使用相同的 `--session`、数据库、工作区和授权可以从另一个进程查询或停止它。初始回执给出作业号和观察到的状态。读取 `job_status` 的终态和退出码可以判断测试是否通过。默认的命令寿命仍限本次运行。
+
 ## 模型连接
 
 | HARNESS_PROTOCOL | 基础 URL 示例 | 行为 |
@@ -125,6 +127,8 @@ roppo-harness artifact RUN_ID --id ARTIFACT_ID
 读取 Git 中的固定版本可使用 `await createGitWorkspace(repository, ref)`。`ref` 默认是 `HEAD`，挂载时解析为不可变的树对象。挂载支持裸仓库、本地目录分页、文本搜索和按文件选择的子任务快照。符号链接与子模块均不在授权范围内。缺失对象会报错；驱动只读取本地对象。需要读取未提交更改时，使用 `createWorkspace` 挂载工作目录。
 
 宿主可用 `createFileSystemWorkspace(driver, options)` 接其他文件系统。驱动提供稳定的挂载标识及一次性批量快照，按能力增加目录分页和单文件条件写入。内核负责校验路径、内容摘要、作用域、大小及写入回执。远端驱动自行核验传入的主体与操作标识。临时项目或契约测试可用 `createMemoryWorkspace(initialFiles)`。`createWorkspace` 面向可信本地项目。它支持可见 UTF-8 项目文件和按摘要的条件写入。进程级隔离由外部环境提供。MCP 通过 `connectMcpTools({principal,namespace,transport,allowTools})` 在宿主建立，加入对应主体的根工具，并在退出时调用 `close()`。MCP 凭据与 stdio 配置始终由宿主提供。
+
+普通模型 API 可独立驱动整段执行。需要复用外部原生 Agent 时，可从 `@roppo/harness/native` 导入 `createNativeExecutor`、`createExternalExecutorTool`，并显式提供已安装的 CLI。已有根入口保持兼容。
 
 原生 CLI 使用独立的显式授权。Codex 模式使用其自身的主机只读能力，逐文件授权不等同于该模式。Claude 的 prompt-only 模式关闭工具。外部运行可能产生无法由内核强制限制的推理费用，配置硬用量上限的运行会拒绝此类工具。沙箱驱动、Roppo 自定义业务工具、自动上下文压缩和跨会话检索记忆均未在此实现。
 

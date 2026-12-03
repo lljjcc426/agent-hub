@@ -21,6 +21,9 @@ try {
   execFileSync(process.execPath, ['--input-type=module', '-e',
     "import { runHarness, connectMcpTools, SqliteRunStore } from '@roppo/harness'; new SqliteRunStore(':memory:').close(); if (!runHarness || !connectMcpTools) process.exit(1)"],
     { cwd: dir, stdio: 'inherit' })
+  execFileSync(process.execPath, ['--input-type=module', '-e',
+    "import {createNativeExecutor, createExternalExecutorTool} from '@roppo/harness/native'; if (!createNativeExecutor || !createExternalExecutorTool) process.exit(1)"],
+    { cwd: dir, stdio: 'inherit' })
   execFileSync(process.execPath, ['--test', join(root, 'test/cli.test.mjs')],
     { cwd: dir, stdio: 'inherit', env: { ...process.env, HARNESS_TEST_BIN: bin } })
 } finally {

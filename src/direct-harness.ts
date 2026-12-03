@@ -3,7 +3,7 @@ import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { AssistantPatches, applyArtifactInput, directArtifactReader, reviewDirectProposal, type DirectFileProposal } from './direct-proposals.ts'
-import { InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, searchMatcher, readReportText, ToolNotExecutedError } from '#roppo-harness'
+import { TaskTeam, parseDelegation, scheduleDelegation, withDependencyProposals, InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, searchMatcher, readReportText, ToolNotExecutedError } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
@@ -52,6 +52,7 @@ const shellInput = z
   .object({
     command: z.string().trim().min(1).max(24000), network: z.boolean().default(false),
     inputMode: z.enum(['pipe','terminal']).optional(),
+    background: z.boolean().optional().describe('Return a job ID and allow this command to continue after this reply.'),
     yieldMs: jobInput.shape.yieldMs, outputMode: commandOutputMode.optional()
   })
   .strict()
@@ -76,6 +77,8 @@ const delegateInput = z
           .object({
             task: z.string().trim().min(1).max(8000).describe('Self-contained assignment with the exact requested result. Assistants cannot see the user message.'),
             template: z.string().max(130).optional(),
+            key: z.string().trim().min(1).max(64).optional(),
+            after: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
             files: z.array(pathInput).max(24),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
@@ -176,7 +179,7 @@ const snapshotSearchTool = spec('direct_search',
   snapshotSearchInput)
 const shellTool = spec(
   'superagent_shell',
-  'Run a workspace command. Set inputMode=pipe or terminal to allow input. Set yieldMs to return while it runs (default 5000 ms). Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
+  'Run a workspace command. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
   shellInput
 )
 const receiptInput = z
@@ -193,7 +196,7 @@ const receiptTool = spec(
 )
 const jobTool = spec(
   'superagent_job',
-  'Read, wait, stop or send input to a job started in this turn. For action=input send text (include a newline) or eof=true. Use offset and limit to page through command output.',
+  'Read, wait, stop or send input to a job from this turn or an explicitly backgrounded command in this conversation. For action=input send text (include a newline) or eof=true. Use offset and limit to page through command output.',
   directJobInput
 )
 const assistantJobTool = spec('superagent_job',
@@ -276,6 +279,7 @@ type ChildInput = {
   materials: Materials
   proposeEdits: boolean
   adaptive?: true
+  upstream?: { taskId: string; report: string }[]
   template?: { id: string; digest: string; instructions: string }
 }
 
@@ -305,8 +309,7 @@ type Active = {
   conversationId: string
   controller: AbortController
   owner?: WorkOwner
-  outstanding: Set<string>
-  batches: Map<string, string[]>
+  team: TaskTeam
   commands: Map<string, CommandOutputMode | undefined>
   attachments: Set<string>
   joining: boolean
@@ -403,6 +406,37 @@ export class DirectHarness {
       return true
     } catch {
       return false
+    }
+  }
+  validBackgroundJob(item: WorkItem) {
+    if (!item.backgroundSession || item.kind !== 'shell' || item.shellTool !== 'superagent_shell' ||
+        item.agentId || item.ticketId !== ticket(item.assignmentId)) return false
+    try {
+      const { run, conversation, source } = this.context(item.assignmentId)
+      return item.backgroundSession === conversation.id && this.workspace(conversation, source) === item.cwd &&
+        (item.sandbox !== 'workspace-write' || source.sandbox === 'workspace-write') &&
+        (!item.network || this.host.config.work.network) && this.host.config.work.sandboxDriver !== 'disabled' &&
+        this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch)
+    } catch { return false }
+  }
+  private commandOwner(owner:WorkOwner, id:string): WorkOwner {
+    const item = this.host.store.get<WorkItem>('work', id)
+    if (item?.backgroundSession && !owner.agentId &&
+        item.backgroundSession === this.active.get(owner.assignmentId)?.conversationId && this.validBackgroundJob(item)) return item
+    return owner
+  }
+  private taskBinding(sessionId:string, runId:string, taskId = runId) {
+    return {
+      harnessTask: {sessionId, runId, taskId, ...(taskId !== runId && {parentTaskId: runId})},
+      onHarnessActivation: (activation: import('./backends/harness-turn-store.ts').HarnessActivation) => {
+        const run = this.host.store.get<ChatRun>('chat-run', runId)
+        if (!run || run.conversationId !== sessionId || activation.taskId !== taskId) return
+        const turns = run.harnessTurns ?? []
+        const index = turns.findIndex(turn => turn.id === activation.id && turn.taskId === taskId)
+        if (index < 0) turns.push(activation)
+        else turns[index] = activation
+        this.host.store.put('chat-run', runId, {...run, harnessTurns:turns})
+      }
     }
   }
   private assert(owner: WorkOwner, signal: AbortSignal) {
@@ -503,6 +537,10 @@ export class DirectHarness {
       const run = store.get<ChatRun>('chat-run', String(row.run))
       if (!run || row.id !== ticket(run.id) || row.conversation !== run.conversationId) continue
       store.atomic(() => {
+        if (run.harnessTurns?.some(turn => turn.status === 'running')) {
+          run.harnessTurns = run.harnessTurns.map(turn => turn.status === 'running' ? {...turn, status:'interrupted'} : turn)
+          store.put('chat-run', run.id, run)
+        }
         if (run.cancelRequested || run.cancelled) {
           store.jobState(String(row.id), 'cancelled')
         } else if (this.canRecover(run)) {
@@ -529,6 +567,7 @@ export class DirectHarness {
       .all(ticket(runId))
     return rows.map((row) => ({
       id: String(row.id),
+      taskId: String(row.id), parentTaskId: runId, runId,
       state: String(row.state),
       task: String(row.task ?? ''),
       template: row.template ? String(row.template) : undefined,
@@ -542,6 +581,7 @@ export class DirectHarness {
     if (!owner || item?.kind !== 'agent' || item.assignmentId !== runId || !this.valid(owner))
       throw Error('This assistant is no longer running')
     await this.host.work.stop(owner, jobId)
+    this.active.get(runId)?.team.changed()
   }
   decision(id: string) {
     for (const resolve of this.decisions.get(id) ?? []) resolve()
@@ -621,7 +661,7 @@ export class DirectHarness {
     return {
       id: view.id,
       state: view.state,
-      exitCode: view.exitCode,
+      exitCode: job.kind === 'shell' ? view.exitCode ?? null : view.exitCode,
       output: view.output,
       nextOffset: view.nextOffset,
       outputOffset: view.outputOffset,
@@ -641,17 +681,15 @@ export class DirectHarness {
     }
   }
   private async collectAssistants(owner: WorkOwner, batches: string[][], signal: AbortSignal, active: Active) {
-    const completed = active.adaptive
-      ? (await this.host.work.waitAgents(owner, batches, signal, needsParent, active.outstanding)).map(job => this.receipt(owner, job))
-      : await Promise.all(batches.flat().map(id => this.collect(owner, { id }, signal)))
+    const reports = await active.team.waitGroups(owner.assignmentId, batches, signal,
+      active.adaptive ? report => report.urgent === true : undefined)
     this.assert(owner, signal)
-    for (const job of completed) active.outstanding.delete(job.id)
-    for (const [key, ids] of active.batches)
-      if (ids.every(id => !active.outstanding.has(id))) active.batches.delete(key)
+    const completed = reports.map(report => this.receipt(owner, this.host.work.read(owner, String(report.taskId))))
+    active.team.observed(owner.assignmentId, reports)
     return completed
   }
   private async joinWork(owner: WorkOwner, active: Active, signal: AbortSignal) {
-    const ids = [...active.outstanding]
+    const ids = active.team.pending(owner.assignmentId)
     const collectCommands = async () => {
       const commands = await Promise.all([...active.commands].map(([id, mode]) => this.collect(owner, { id }, signal, mode)))
       for (const command of commands) active.commands.delete(command.id)
@@ -661,12 +699,9 @@ export class DirectHarness {
       const [completed, commands] = await Promise.all([this.collectAssistants(owner, [ids], signal, active), collectCommands()])
       return { completed, commands }
     }
-    const batches = [...active.batches.values()].map(batch => batch.filter(id => active.outstanding.has(id)))
-    // If admission failed partway, any successfully started job still belongs to this turn.
-    const grouped = new Set(batches.flat())
-    for (const id of ids) if (!grouped.has(id)) batches.push([id])
+    const batches = active.team.pendingGroups(owner.assignmentId)
     const completed = await this.collectAssistants(owner, batches, signal, active)
-    const actNow = completed.some(needsParent) || (completed.length > 0 && active.outstanding.size > 0)
+    const actNow = completed.some(needsParent) || (completed.length > 0 && active.team.pending(owner.assignmentId).length > 0)
     return { completed, commands: actNow ? [] : await collectCommands() }
   }
   private async delegate(owner: WorkOwner, args: unknown, signal: AbortSignal) {
@@ -677,6 +712,9 @@ export class DirectHarness {
       active = this.active.get(owner.assignmentId)!
     if (tasks.length > this.host.config.work.maxAgents)
       throw Error('Too many concurrent assistants for this host')
+    const plans = parseDelegation({ tasks: tasks.map(task => ({
+      prompt: task.task, files: task.files, key: task.key, after: task.after
+    })) } as JsonObject)
     // Capture all material before starting any child, including uncommitted workspace edits.
     const captured: ChildInput[] = []
     const sources = new Map<string, Materials[number]>()
@@ -717,12 +755,30 @@ export class DirectHarness {
         child.materials.map((f) => [f.path, f.revision])
       ]))
     }))
-    const jobs = this.host.work.agentBatch(owner, requests).map(({ id, state }) => {
-      active.outstanding.add(id)
-      return { id, state }
-    })
-    const ids = jobs.map(job => job.id)
-    if (active.adaptive) active.batches.set(JSON.stringify(ids), ids)
+    // A dependent reservation is reproducible only with the same upstream inputs.
+    const batchDigest = stableDigest(requests.map(r => r.requestId).concat(plans.map(p => JSON.stringify([p.key, p.after]))))
+    for (const [index, plan] of plans.entries()) {
+      if (plan.after.length) requests[index]!.requestId = stableDigest([requests[index]!.requestId, batchDigest])
+    }
+    const reserved = this.host.work.reserveAgents(owner, requests)
+    const ids = reserved.map(entry => entry.item.id)
+    const parent = owner.assignmentId
+    active.team.start(JSON.stringify(ids), parent, ids, () =>
+      scheduleDelegation(plans, this.host.config.work.maxAgents, signal, async (_plan, index, upstream) => {
+        const { item, fresh } = reserved[index]!
+        if (!fresh) return (await active.team.wait(parent, [item.id], false, signal))[0]!
+        try {
+          this.assert(owner, signal)
+          const prompt = upstream.length ? this.dependentInput(owner, captured[index]!, upstream) : undefined
+          await this.host.work.runReservedAgent(item, prompt)
+        } catch (error) {
+          this.host.work.failReservedAgent(item, error)
+        } finally {
+          active.team.changed()
+        }
+        return active.team.result(parent, item.id)
+      }))
+    const jobs = ids.map(id => ({id, state: this.host.work.agentItem(owner,id).state}))
     if (background && !active.joining) return response(jobs)
     const completed = await this.collectAssistants(owner, [ids], signal, active)
     if (!active.adaptive) return response(completed)
@@ -732,6 +788,34 @@ export class DirectHarness {
       ...jobs.map(job => byId.get(job.id) ?? { ...job, pending: true }),
       ...completed.filter(job => !requested.has(job.id)).map(job => ({ ...job, fromBackground: true }))
     ])
+  }
+  private dependentInput(owner: WorkOwner, input: ChildInput, reports: JsonObject[]) {
+    const lookup = this.proposalLookup(owner)
+    const artifacts = new Map<string, JsonObject>()
+    const upstream: NonNullable<ChildInput['upstream']> = []
+    const granted = new Set(input.materials.map(file => file.path))
+    const dependencies = reports.map(report => {
+      if (report.status !== 'completed') throw Error('Upstream assistant did not complete')
+      const item = this.host.work.agentItem(owner, String(report.taskId))
+      if (isAssistantResult(item.result)) upstream.push({taskId: item.id, report: textPage(item.result.report, 0, 2048).text})
+      const refs = []
+      for (const [index, proposal] of (item.fileProposals ?? []).entries()) {
+        if (!granted.has(proposal.path)) continue
+        const id = item.id + '.' + (index + 1)
+        const view = lookup(id)
+        if (!view) throw Error('Upstream proposal is unavailable')
+        const ref = {id, taskId: item.id, path: proposal.path, revision: proposal.revision}
+        artifacts.set(id, {...ref, text: proposal.batches.reduce(applyTextReplacements, view.source.text)})
+        refs.push(ref)
+      }
+      return {taskId: item.id, artifacts: refs}
+    })
+    const captured = Object.fromEntries(input.materials.map(file => [file.path, file]))
+    const files = withDependencyProposals(captured, dependencies, id => artifacts.get(id))
+    const materials = input.materials.map(({path}) => ({path, ...files[path]!}))
+    if (materials.reduce((bytes, file) => bytes + Buffer.byteLength(file.text), 0) > 512 * 1024)
+      throw Error('Upstream material exceeds the assistant snapshot limit')
+    return JSON.stringify({...input, materials, upstream})
   }
   async child(item: WorkItem, signal: AbortSignal) {
     const owner: WorkOwner = {
@@ -746,7 +830,7 @@ export class DirectHarness {
     this.assert(owner, signal)
     const { run, conversation } = this.context(item.assignmentId)
     if (!run.allowSubagents) throw Error('Temporary assistants are disabled on this turn')
-    const input = JSON.parse(item.prompt!) as ChildInput,
+    const input = JSON.parse(item.executionPrompt ?? item.prompt!) as ChildInput,
       edits: EditInput[] = []
     const get = (path: string) => {
       const material = input.materials.find((f) => f.path === path)
@@ -759,6 +843,7 @@ export class DirectHarness {
     const result = await this.infer({
       directTurn: true,
       role: 'subagent',
+      ...this.taskBinding(conversation.id, run.id, item.id),
       managed: true,
       sandbox: 'read-only',
       privateState: this.host.config.stateDir,
@@ -777,6 +862,7 @@ export class DirectHarness {
       input: JSON.stringify({
         task: input.task,
         roleGuidance: input.template?.instructions,
+        ...(input.upstream && {upstream: input.upstream}),
         files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
       }),
       tools: [readTool, receiptTool, ...(input.materials.length ? [snapshotSearchTool] : []),
@@ -985,24 +1071,30 @@ export class DirectHarness {
             if (job.kind !== 'agent' || job.state !== 'completed' || !isAssistantResult(job.result))
               throw Error('No completed assistant report is available for this job')
             const page = readReportText(job.result.report, offset, limit)
-            this.active.get(owner.assignmentId)!.outstanding.delete(id)
+            this.active.get(owner.assignmentId)!.team.observed(owner.assignmentId, [{taskId: id}])
             return response({ id, state: job.state, result: page })
           }
           const input = directJobInput.parse(args)
+          const jobOwner = this.commandOwner(owner, input.id)
           if (input.action === 'input') {
             const { id, text = '', eof = false } = input
             if (!text && !eof) throw Error('Supply text or eof=true.')
             const facts = { job: id, input: text, ...(eof && { eof: 'true' }) }
             return await this.effect(owner, name, { id, text, eof, callId }, facts, signal,
-              key => this.host.work.sendInput(owner, id, text, eof, key).then(receipt => response(receipt)))
+              key => this.host.work.sendInput(jobOwner, id, text, eof, key).then(receipt => response(receipt)))
           }
           if (input.text !== undefined || input.eof !== undefined) throw Error('Use action=input to send stdin.')
-          const view = await this.host.work.inspectJob(owner, { ...input, action: input.action })
+          const view = await this.host.work.inspectJob(jobOwner, { ...input, action: input.action })
           const active = this.active.get(owner.assignmentId)!
-          if (view.state !== 'starting' && view.state !== 'running')
-            (view.kind === 'shell' ? active.commands : active.outstanding).delete(input.id)
+          if (view.state !== 'starting' && view.state !== 'running') {
+            if (view.kind === 'shell') active.commands.delete(input.id)
+            else {
+              active.team.observed(owner.assignmentId, [{taskId: input.id}])
+              active.team.changed()
+            }
+          }
           const explicitPage = Object.hasOwn(args as object, 'offset') || Object.hasOwn(args as object, 'limit')
-          return response(this.receipt(owner, view, explicitPage ? 'full' : input.outputMode, input.offset, input.limit))
+          return response(this.receipt(jobOwner, view, explicitPage ? 'full' : input.outputMode, input.offset, input.limit))
         }
         case 'file_change': {
           if (owner.sandbox !== 'workspace-write' || this.host.config.work.sandboxDriver === 'disabled') throw Error('This workspace does not allow edits')
@@ -1037,18 +1129,19 @@ export class DirectHarness {
           const command = 'command' in input ? input.command : await editCommand(owner.cwd, input)
           const facts: Record<string, string> =
             'command' in input
-              ? { command: input.command, cwd: owner.cwd, ...(network ? { access: 'network' } : {}) }
+              ? { command: input.command, cwd: owner.cwd, ...(network ? { access: 'network' } : {}), ...(input.background && {background: 'conversation'}) }
               : editFacts(input)
           if ('command' in input) {
             const { outputMode, ...action } = input
             const present = (job: ReturnType<Runtime['work']['read']>) => {
               const commands = this.active.get(owner.assignmentId)!.commands
-              if (job.state === 'starting' || job.state === 'running') commands.set(job.id, outputMode)
+              if (!input.background && (job.state === 'starting' || job.state === 'running')) commands.set(job.id, outputMode)
               else commands.delete(job.id)
               return response(this.receipt(owner, job, outputMode), !['failed', 'interrupted', 'cancelled'].includes(job.state))
             }
             return await this.effect(owner, name, action, facts, signal,
-              async id => present(await this.host.work.shell(shellOwner, command, id, input.yieldMs, undefined, 'superagent_shell', input.inputMode)),
+              async id => present(await this.host.work.shell(shellOwner, command, id, input.background ? 0 : input.yieldMs, undefined,
+                'superagent_shell', input.inputMode, input.background ? this.context(owner.assignmentId).conversation.id : undefined)),
               callId, id => present(this.host.work.read(owner, id)))
           }
           return await this.effect(owner, name, input, facts, signal, id => this.runEdit(owner, command, id, signal))
@@ -1116,8 +1209,14 @@ export class DirectHarness {
       conversationId,
       controller,
       finished,
-      outstanding: new Set(),
-      batches: new Map(),
+      team: new TaskTeam({
+        report: taskId => {
+          const item = this.host.work.agentItem(active.owner!, taskId)
+          return { taskId, status: item.state, urgent: needsParent(item) }
+        },
+        wasObserved: (_parent, taskId) => this.host.work.agentItem(active.owner!, taskId).notify === 'collected',
+        observe: (_parent, taskId) => this.host.work.observeAgent(active.owner!, taskId),
+      }),
       commands: new Map(),
       attachments: new Set(),
       joining: false,
@@ -1127,6 +1226,7 @@ export class DirectHarness {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.host.config.turnTimeoutMs)])
     const store = this.host.store,
       job = ticket(id)
+    let delivered = false
     try {
       const { run, conversation, source } = this.context(id)
       active.adaptive = !!run.allowSubagents && !run.startPlan && this.host.config.execution.direct?.assistantScheduling === 'adaptive'
@@ -1243,6 +1343,7 @@ export class DirectHarness {
       let observedThread: string | undefined
       const request: ModelRequest = {
         directTurn: true,
+        ...this.taskBinding(conversationId, id),
         role: 'worker',
         schema: {},
         managed: true,
@@ -1309,25 +1410,26 @@ export class DirectHarness {
         }
       }
       let result = await this.infer(request)
-      while (active.outstanding.size || active.commands.size) {
+      while (active.team.pending(id).length || active.commands.size) {
         active.joining = true
         const { completed, commands } = await this.joinWork(owner, active, signal)
         grant()
         const update = {
-          message: active.outstanding.size || active.commands.size
+          message: active.team.pending(id).length || active.commands.size
             ? 'New assistant evidence is ready. Review the reports and act on any blocker or changed dependency. Other jobs are still pending.'
             : commands.length
             ? 'The background work finished. Check command exit codes and any assistant reports before completing the request.'
             : 'The background assistants finished. Review their reports, verify any changes and complete the original request.',
           allowSubagents: run.allowSubagents === true,
           completed,
-          ...(active.outstanding.size ? { pendingAssistants: [...active.outstanding] } : {}),
+          ...(active.team.pending(id).length ? { pendingAssistants: active.team.pending(id) } : {}),
           ...(commands.length ? { commands } : {})
         }
         result = await this.infer({ ...request, threadId: result.threadId, input: JSON.stringify(update) })
       }
       grant()
       this.settle(id, result.text)
+      delivered = true
     } catch (error) {
       const run = store.get<ChatRun>('chat-run', id)
       store.jobState(
@@ -1351,7 +1453,9 @@ export class DirectHarness {
       for (const action of this.host.permissions.forChat(conversationId))
         if (action.actor.runId === id) this.host.permissions.cancel(action.id)
       try {
-        await this.host.work.endAssignment(job, id)
+        controller.abort()
+        await this.host.work.endAssignment(job, id, delivered ? conversationId : undefined)
+        await active.team.settle()
       } finally {
         this.active.delete(id)
         finish()

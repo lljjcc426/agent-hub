@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
+import { runHarness, type ToolContext } from '#roppo-harness'
+import { HarnessTurnStore } from '../src/backends/harness-turn-store.ts'
 import { CodexModel } from '../plugins/backend-codex/model.ts'
 import { runCodexDirect } from '../src/backends/codex-direct.ts'
 import { BackendRegistry } from '../src/backends/registry.ts'
@@ -51,6 +53,12 @@ it('runs native Direct calls through SDK validation, preserves full tool results
     expect(store.get('backend-binding', first.threadId)).toMatchObject({id:'codex', harness:'builtin:roppo'})
     expect((await registry.run({...request, threadId:first.threadId})).threadId).toBe(first.threadId)
     expect(configurations.at(-1)?.harnessAudit?.runId).not.toBe(audit!.runId)
+    const hosted = {sessionId:'conversation',runId:'single-request',taskId:'assistant',parentTaskId:'single-request'}
+    await registry.run({...request,harnessTask:hosted})
+    const receipt = configurations.at(-1)!
+    expect(receipt.sent).toMatchObject({harnessMode:'native-codex',harnessRunId:hosted.runId})
+    expect(receipt.harnessAudit).toMatchObject({...hosted,status:'completed',scope:'model-turn'})
+    expect(receipt.harnessAudit!.events.every(event=>event.taskId===hosted.taskId)).toBe(true)
   } finally { transport.mockRestore(); store.close(); rmSync(cwd, {recursive:true, force:true}) }
 })
 
@@ -71,4 +79,23 @@ it('interrupts a waiting native transport and closes the SDK run when Direct is 
   cancel.abort()
   await expect(run).rejects.toThrow()
   expect(finalStatus).toBe('cancelled')
+})
+
+it('propagates a host-owned session and child task to SDK tools without attaching another session history', async () => {
+  const task = {sessionId:'conversation', runId:'chat-run', taskId:'assistant', parentTaskId:'chat-run'}
+  let observed: ToolContext | undefined
+  const result = await runHarness({
+    store: new HarnessTurnStore(() => {}, task),
+    provider: {id:'model-api', async step({messages}) {
+      return messages.at(-1)?.role === 'tool'
+        ? {text:'done', calls:[]}
+        : {text:'', calls:[{id:'tool-call', name:'observe', arguments:'{}'}]}
+    }},
+    requestId:'activation', principal:'owner', scopeKey:'workspace', prompt:'read',
+    tools:[{name:'observe', description:'Record the task identity', effect:'read',
+      inputSchema:{type:'object',properties:{},additionalProperties:false},
+      async execute(_args, context) {observed = context; return {ok:true}}}],
+  })
+  expect(result).toMatchObject({runId:task.runId, taskId:task.taskId, sessionId:task.sessionId, status:'completed'})
+  expect(observed).toMatchObject({runId:task.runId, taskId:task.taskId, sessionId:task.sessionId, scopeKey:'workspace'})
 })

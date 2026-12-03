@@ -1,6 +1,5 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { EventEmitter, once } from 'node:events'
 import type { JsonObject, ToolDefinition } from '../contracts/index.js'
-import type { ExecutionLog } from './journal.js'
 
 const id = { type: 'string', pattern: '^[0-9a-f]{64}$' }
 const inputs = (properties: JsonObject, required: string[]): JsonObject => ({
@@ -41,64 +40,86 @@ export function teamDefinitions(delegateSchema: JsonObject): ToolDefinition[] { 
   },
 ] }
 
-/** Each parent can subscribe only to its own children. A batch's rejection is always joined. */
-export class Team {
-  private readonly groups = new Map<string, { owner: string; work: Promise<void>; error?: Error }>()
+export interface TeamStore {
+  /** Return a compact, current report. An admitted child may still be queued. */
+  report(id: string): JsonObject
+  wasObserved(owner: string, id: string): boolean
+  observe(owner: string, id: string): void
+}
+
+/** Shared by the SDK loop and hosts retaining their own job records and model sessions. */
+export class TaskTeam {
+  private readonly groups = new Map<string, { owner: string; ids: readonly string[]; work: Promise<void>; error?: Error }>()
   private readonly owners = new Map<string, string>()
-  constructor(private readonly log: ExecutionLog) {}
+  private readonly updates = new EventEmitter().setMaxListeners(0)
+  constructor(private readonly store: TeamStore) {}
+  /** Call after committing a child transition. Subscription and inspection run on the same event loop. */
+  changed() { this.updates.emit('change') }
+
   start(key: string, owner: string, ids: string[], launch: () => Promise<unknown>) {
-    if (!this.groups.has(key)) {
+    const groupKey = JSON.stringify([owner, key])
+    const previous = this.groups.get(groupKey)
+    if (previous && JSON.stringify(previous.ids) !== JSON.stringify(ids)) throw new Error('Batch task IDs changed')
+    if (!previous) {
+      if (ids.some(id => this.owners.has(id) && this.owners.get(id) !== owner))
+        throw new Error('Task is already bound to another parent')
       for (const id of ids) this.owners.set(id, owner)
-      const group: { owner: string; work: Promise<void>; error?: Error } = { owner, work: Promise.resolve() }
-      this.groups.set(key, group)
-      group.work = launch()
-        .then(() => {})
-        .catch((error) => {
-          group.error = error instanceof Error ? error : new Error(String(error))
-        })
+      const group: { owner: string; ids: string[]; work: Promise<void>; error?: Error } =
+        { owner, ids: [...ids], work: Promise.resolve() }
+      this.groups.set(groupKey, group)
+      group.work = (async () => {
+        try { await launch() }
+        catch (error) { group.error = error instanceof Error ? error : new Error(String(error)) }
+        finally { this.changed() }
+      })()
     }
-    return ids.map((id) => ({ taskId: id }))
+    return ids.map(taskId => ({ taskId }))
   }
-  result(owner: string, id: string) {
+  result(owner: string, id: string): JsonObject {
     if (this.owners.get(id) !== owner) throw new Error('Task is not a direct child of this parent')
-    const task = this.log.read('task/' + id)
-    return task?.phase === 'done'
-      ? (task.report as JsonObject)
-      : { taskId: id, status: task ? 'running' : 'queued' }
+    return this.store.report(id)
   }
-  private done(report: JsonObject) {
-    return ['completed', 'cancelled', 'failed'].includes(String(report.status))
-  }
-  wasObserved(owner: string, id: string) {
-    return !!this.log.read('observed/' + owner + '/' + id)
-  }
+  wasObserved(owner: string, id: string) { return this.store.wasObserved(owner, id) }
   observed(owner: string, reports: readonly JsonObject[]) {
     for (const report of reports) {
-      const key = 'observed/' + owner + '/' + report.taskId
-      if (!this.log.read(key)) this.log.commit(key, { done: true })
+      const id = String(report.taskId)
+      if (this.owners.get(id) !== owner) throw new Error('Task is not a direct child of this parent')
+      if (!this.wasObserved(owner, id)) this.store.observe(owner, id)
     }
   }
-  async wait(owner: string, ids: string[], any: boolean, signal: AbortSignal) {
-    if (!ids.length) return []
+  wait(owner: string, ids: string[], any: boolean, signal: AbortSignal) {
+    return this.waitGroups(owner, any ? ids.map(id => [id]) : [ids], signal)
+  }
+  async waitGroups(owner: string, groups: readonly (readonly string[])[], signal: AbortSignal,
+    urgent?: (report: JsonObject) => boolean) {
+    const requested = groups.flat()
+    if (!requested.length) return []
+    const ids = [...new Set(urgent ? [...requested, ...this.pending(owner)] : requested)]
     for (;;) {
       signal.throwIfAborted()
       for (const group of this.groups.values()) if (group.owner === owner && group.error) throw group.error
-      const complete = ids.map((id) => this.result(owner, id)).filter((report) => this.done(report))
-      if (any ? complete.length > 0 : complete.length === ids.length) return complete
-      await delay(25, undefined, { signal })
+      const done = ids.map(id => this.result(owner, id)).filter(report =>
+        ['completed', 'cancelled', 'failed', 'interrupted'].includes(String(report.status)))
+      if (urgent && done.some(urgent)) return done
+      const finished = new Set(done.map(report => String(report.taskId)))
+      const ready = new Set(groups.filter(group => group.every(id => finished.has(id))).flat())
+      if (ready.size) return done.filter(report => ready.has(String(report.taskId)))
+      await once(this.updates, 'change', { signal })
     }
   }
   pending(owner: string) {
-    return [...this.owners]
-      .filter(([id, parent]) => parent === owner && !this.log.read('observed/' + owner + '/' + id))
-      .map(([id]) => id)
+    return [...this.owners].filter(([id, parent]) => parent === owner && !this.wasObserved(owner, id)).map(([id]) => id)
+  }
+  pendingGroups(owner: string) {
+    const pending = new Set(this.pending(owner))
+    return [...this.groups.values()].filter(g => g.owner === owner)
+      .map(group => group.ids.filter(id => pending.has(id))).filter(ids => ids.length)
   }
   async settle(owner?: string) {
-    while (true) {
-      const groups = [...this.groups.values()].filter((g) => !owner || g.owner === owner)
-      await Promise.all(groups.map((g) => g.work))
-      if (groups.length === [...this.groups.values()].filter((g) => !owner || g.owner === owner).length)
-        return
+    for (;;) {
+      const groups = [...this.groups.values()].filter(g => !owner || g.owner === owner)
+      await Promise.all(groups.map(g => g.work))
+      if (groups.length === [...this.groups.values()].filter(g => !owner || g.owner === owner).length) return
     }
   }
 }

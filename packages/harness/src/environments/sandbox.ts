@@ -12,7 +12,7 @@ export interface SandboxJob {
 }
 
 export type SandboxAction =
-  | { type: 'start'; jobId: string; command: string; inputMode?: InputMode }
+  | { type: 'start'; jobId: string; command: string; inputMode?: InputMode; background?: true }
   | { type: 'input'; jobId: string; text: string; eof: boolean }
   | { type: 'inspect' | 'stop'; jobId: string }
 
@@ -21,8 +21,10 @@ export interface SandboxDriver {
   /** Probe the actual execution environment. A disabled driver returns false. */
   probe(): Promise<boolean>
   authorize(action: SandboxAction, context: ToolContext): Promise<boolean>
-  /** Reserve jobId durably before launching; the same ID and payload must never start a second process. */
-  start(jobId: string, command: string, context: ToolContext, mode?: InputMode): Promise<SandboxJob>
+  /** A session-owned job outlives its starting run. The driver can inspect and stop it after reconnecting. */
+  readonly sessionJobs?: true
+  /** Reserve jobId durably before launching. Redelivering it must never start a second process. */
+  start(jobId: string, command: string, context: ToolContext, mode?: InputMode, background?: true): Promise<SandboxJob>
   readonly inputModes?: readonly InputMode[]
   /** Deduplicate input against context.operationId. A lost acknowledgment must never replay keystrokes. */
   input?(jobId: string, text: string, eof: boolean, context: ToolContext): Promise<void>
@@ -34,13 +36,19 @@ export interface SandboxDriver {
 const outputPageBytes = 8192
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const ownerKey = (context: ToolContext) => hash(JSON.stringify([context.principal, context.runId, context.taskId]))
-export function sandboxJobId(context: ToolContext): string {
-  return ownerKey(context) + '.' + hash(context.operationId)
+function sessionOwner(context: ToolContext) {
+  if (context.taskId === context.runId && context.sessionId && context.scopeKey)
+    return hash(JSON.stringify(['session', context.principal, context.sessionId, context.scopeKey]))
+}
+export function sandboxJobId(context: ToolContext, background = false): string {
+  const owner = background ? sessionOwner(context) : ownerKey(context)
+  if (!owner) throw new ToolNotExecutedError('A background command requires a named root session')
+  return owner + '.' + hash(context.operationId)
 }
 
-function ownedJob(value: unknown, context: ToolContext): string {
+function ownedJob(value: unknown, context: ToolContext, sessionJobs?: true): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{64}\.[0-9a-f]{64}$/.test(value)
-    || !value.startsWith(ownerKey(context) + '.')) throw new ToolNotExecutedError('Job is outside this task')
+    || !(value.startsWith(ownerKey(context) + '.') || (sessionJobs && value.split('.')[0] === sessionOwner(context)))) throw new ToolNotExecutedError('Job is outside this task')
   return value
 }
 
@@ -71,18 +79,20 @@ export async function createSandboxTools(driver: SandboxDriver): Promise<Harness
   const tools: HarnessTool[] = [
     {
       name: 'job_start', effect: 'write',
-      description: 'Start a command in the authorized sandbox. Use its jobId to read output and confirm the final exit state.',
-      inputSchema: { type: 'object', additionalProperties: false, properties: { command: { type: 'string', minLength: 1, maxLength: 8000 }, ...(modes.length ? { inputMode: { enum: [...modes] } } : {}) }, required: ['command'] },
-      async execute({ command, inputMode }, context) {
+      description: 'Start a command and check its jobId for the final exit state.' + (driver.sessionJobs ? ' In a named session, background=true returns a noninteractive job that continues after this reply.' : ''),
+      inputSchema: { type: 'object', additionalProperties: false, properties: { command: { type: 'string', minLength: 1, maxLength: 8000 }, ...(modes.length ? { inputMode: { enum: [...modes] } } : {}), ...(driver.sessionJobs ? {background: {type:'boolean'}} : {}) }, required: ['command'] },
+      async execute({ command, inputMode, background }, context) {
         if (typeof command !== 'string' || !command.trim() || command.includes('\0') || command.length > 8000) {
           throw new ToolNotExecutedError('Invalid command')
         }
         const mode = inputMode as InputMode | undefined
         if (mode !== undefined && !modes.includes(mode)) throw new ToolNotExecutedError('Unsupported job input mode')
-        const jobId = sandboxJobId(context)
-        await permit({ type: 'start', jobId, command, ...(mode && { inputMode: mode }) }, context)
+        if (background && (!driver.sessionJobs || mode))
+          throw new ToolNotExecutedError('This background command requires a session-capable driver and no stdin')
+        const jobId = sandboxJobId(context, background === true)
+        await permit({ type: 'start', jobId, command, ...(mode && { inputMode: mode }), ...(background === true && {background}) }, context)
         try {
-          const result = await driver.start(jobId, command, context, mode)
+          const result = await driver.start(jobId, command, context, mode, background === true || undefined)
           if (result.state === 'unknown') throw new Error('Unconfirmed start')
           return receipt(jobId, result)
         } catch (e) {
@@ -98,7 +108,7 @@ export async function createSandboxTools(driver: SandboxDriver): Promise<Harness
       description: 'Read a job state and a bounded output page, continuing from nextOffset.',
       inputSchema: { type: 'object', additionalProperties: false, properties: { jobId: jobIdField, offset: { type: 'integer', minimum: 0 } }, required: ['jobId'] },
       async execute(args, context) {
-        const jobId = ownedJob(args.jobId, context)
+        const jobId = ownedJob(args.jobId, context, driver.sessionJobs)
         const offset = args.offset ?? 0
         if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid job output offset')
         await permit({ type: 'inspect', jobId }, context)
@@ -112,7 +122,7 @@ export async function createSandboxTools(driver: SandboxDriver): Promise<Harness
       description: 'Request cancellation of a job. Poll job_status until the sandbox observes a terminal state.',
       inputSchema: { type: 'object', additionalProperties: false, properties: { jobId: jobIdField }, required: ['jobId'] },
       async execute(args, context) {
-        const jobId = ownedJob(args.jobId, context)
+        const jobId = ownedJob(args.jobId, context, driver.sessionJobs)
         await permit({ type: 'stop', jobId }, context)
         try {
           const job = await driver.stop(jobId, context)
@@ -131,7 +141,7 @@ export async function createSandboxTools(driver: SandboxDriver): Promise<Harness
     inputSchema: { type: 'object', additionalProperties: false, properties: { jobId: jobIdField,
       text: { type: 'string', maxLength: 8192 }, eof: { type: 'boolean' } }, required: ['jobId'] },
     async execute(args, context) {
-      const jobId = ownedJob(args.jobId, context), text = args.text ?? '', eof = args.eof ?? false
+      const jobId = ownedJob(args.jobId, context, driver.sessionJobs), text = args.text ?? '', eof = args.eof ?? false
       if (typeof text !== 'string' || text.length > 8192 || typeof eof !== 'boolean' || (!text && !eof))
         throw new ToolNotExecutedError('Supply text or eof=true.')
       await permit({ type: 'input', jobId, text, eof }, context)

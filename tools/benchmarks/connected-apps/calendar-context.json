@@ -1,0 +1,19 @@
+{
+  "fixture": "Two synthetic appointments, with an agenda and two attendees each. Task: list their IDs, subjects, start/end times and cancellation states.",
+  "tokenizer": {
+    "model": "Qwen3.8-27B",
+    "vocabularySize": 248320,
+    "build": "b1-c1a4feb",
+    "addSpecial": false
+  },
+  "actions": 8,
+  "simultaneousReaders": 2,
+  "upstreamFixtureReads": 1,
+  "sameTaskFields": true,
+  "jsonTokens": {
+    "allCalendarToolSchemas": 5065,
+    "rangeToolSchema": 619,
+    "fullFixturePage": 468,
+    "projectedPage": 264
+  }
+}

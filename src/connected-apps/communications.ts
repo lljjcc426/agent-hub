@@ -6,6 +6,8 @@ import {
   type CommunicationApp,
   type CommunicationBinding,
 } from './communications-auth.ts'
+import { slackSearchTool } from './slack-search.ts'
+import { outlookCalendar } from './outlook-calendar.ts'
 import { gmailTools, outlookTools } from './communications-mail.ts'
 import { readAction, writeAction, object, select } from './provider-tool.ts'
 import type { AppConnection } from './contract.ts'
@@ -133,6 +135,7 @@ function slackTools(api: CommunicationBinding): HarnessTool[] {
       },
     ),
   ]
+  if (api.options.searchAccess && api.options.searchAccess !== 'none') tools.push(slackSearchTool(api))
   if (api.writeAccess)
     tools.push(
       writeAction(
@@ -168,16 +171,24 @@ export function communicationConnection(
 ): AppConnection | undefined {
   const api = accounts.bind(kind, principal)
   if (!api) return
-  const tools = kind === 'gmail' ? gmailTools(api) : kind === 'slack' ? slackTools(api) : outlookTools(api)
+  const tools =
+    kind === 'gmail'
+      ? gmailTools(api)
+      : kind === 'slack'
+        ? slackTools(api)
+        : [...(api.options.outlookMail === false ? [] : outlookTools(api)), ...outlookCalendar(api)]
   const actions = new Map(tools.map((t) => [t.name, t]))
   return {
     id: kind,
     principal,
     revision: api.revision,
     tools,
+    ...(kind === 'slack' &&
+      actions.has('workspace_search') && { liveViews: { workspace_search: 'slack-search' as const } }),
     shareReads: true,
     isCurrent: api.isCurrent,
     accessResource(tool, args, result) {
+      if (tool === 'workspace_search') return undefined
       if (actions.get(tool)?.effect === 'write') return 'receipt'
       // Replaying a compact search page must still prove every visible row is current.
       // The selector is host-only and never contains authorization headers.
@@ -187,6 +198,10 @@ export function communicationConnection(
     async verifyResource(tool, key, signal) {
       const action = actions.get(tool)
       if (!action || !api.isCurrent()) throw new ToolNotExecutedError('Connected account changed')
+      if (tool === 'workspace_search') {
+        if (key !== 'live-view') throw new ToolNotExecutedError('Unknown live search reference')
+        return
+      }
       if (action.effect === 'write') {
         if (key !== 'receipt') throw new ToolNotExecutedError('Unknown communication receipt')
         return

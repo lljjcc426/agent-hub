@@ -4,11 +4,7 @@ import { readAction, writeAction } from './provider-tool.ts'
 import { gmailAttachments, outlookAttachments } from './mail-attachments.ts'
 import type { CommunicationBinding } from './communications-auth.ts'
 
-const id = z
-  .string()
-  .min(1)
-  .max(512)
-  .regex(/^[A-Za-z0-9_+=/-]+$/)
+import { graphId as id, graphCursor, continuation } from './graph-paging.ts'
 const count = z.number().int().min(1).max(30).optional()
 const cursor = z.string().min(1).max(4096).optional()
 const query = z.string().trim().min(1).max(400).optional()
@@ -227,20 +223,6 @@ export function gmailTools(api: CommunicationBinding): HarnessTool[] {
   return tools
 }
 
-function graphCursor(next: unknown, path: string) {
-  if (typeof next !== 'string') return null
-  const link = new URL(next)
-  if (
-    link.origin !== 'https://graph.microsoft.com' ||
-    decodeURIComponent(link.pathname) !== decodeURIComponent('/v1.0/me' + path)
-  )
-    throw Error('Unexpected Graph continuation')
-  for (const key of ['$skiptoken', '$skip']) {
-    const value = link.searchParams.get(key)
-    if (value) return key + '=' + value
-  }
-  throw Error('Unsupported Graph continuation')
-}
 function graphSummary(item: Record<string, unknown>) {
   return {
     ...fields(item, [
@@ -414,11 +396,4 @@ export function outlookTools(api: CommunicationBinding): HarnessTool[] {
       ),
     )
   return tools
-}
-function continuation(cursor?: string): Record<string, string> {
-  if (!cursor) return {}
-  const match = /^(\$skip|\$skiptoken)=(.+)$/s.exec(cursor)
-  if (!match || (match[1] === '$skip' && !/^\d+$/.test(match[2]!)))
-    throw new ToolNotExecutedError('Invalid Outlook cursor')
-  return { [match[1]!]: match[2]! }
 }

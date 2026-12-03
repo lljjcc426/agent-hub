@@ -6,6 +6,8 @@ import { ToolNotExecutedError } from '#roppo-harness'
 import { atomicPrivateFile } from '../managed-config.ts'
 import { gmailHeaderBatch, parseGmailHeaderBatch } from './communications-gmail-batch.ts'
 import type { Store } from '../store.ts'
+import { calendarPage, forgetCalendarPages } from './outlook-calendar-pages.ts'
+import { extraScopes, validateAccess, type AccessOptions } from './communications-permissions.ts'
 
 export const communicationAppKinds = ['slack', 'gmail', 'outlook'] as const
 export type CommunicationApp = (typeof communicationAppKinds)[number]
@@ -35,11 +37,14 @@ const writeScopes = {
   gmail: ['https://www.googleapis.com/auth/gmail.compose'],
   outlook: ['Mail.ReadWrite', 'Mail.Send'],
 }
-function scopes(kind: CommunicationApp, write: boolean) {
+function scopes(kind: CommunicationApp, write: boolean, options: AccessOptions) {
   // Mail.ReadWrite already includes Mail.Read.
   return [
-    ...apps[kind].scopes.filter((s) => !(kind === 'outlook' && write && s === 'Mail.Read')),
+    ...apps[kind].scopes.filter(
+      (s) => !(kind === 'outlook' && (write || options.outlookMail === false) && s === 'Mail.Read'),
+    ),
     ...(write ? writeScopes[kind] : []),
+    ...extraScopes(kind, options),
   ]
 }
 const token = z
@@ -59,7 +64,15 @@ const secret = z.object({
   expiresAt: z.number().optional(),
 })
 type Secret = z.infer<typeof secret>
-type Saved = { id: string; account: string; client: string; write?: boolean; blocked?: boolean }
+type Saved = {
+  id: string
+  account: string
+  graphUserId?: string
+  client: string
+  write?: boolean
+  blocked?: boolean
+  options?: AccessOptions
+}
 type Attempt = {
   principal: string
   kind: CommunicationApp
@@ -72,6 +85,7 @@ type Attempt = {
   authorize: () => void
   consumed: boolean
   write: boolean
+  options: AccessOptions
   onConnected?: () => void
   browserHash: string
   relay?: { ticket: string; params: URLSearchParams }
@@ -80,11 +94,20 @@ export type CommunicationStatus = {
   status: 'unconfigured' | 'disconnected' | 'auth_required' | 'connected'
   account?: string
   requiredEnv?: string[]
+  options?: AccessOptions
   writeAccess?: boolean
 }
 const namespace = 'communication-account'
 const accountKey = (kind: CommunicationApp, principal: string) => JSON.stringify([kind, principal])
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url')
+// Older hosts understand only mail/history grants. Fail closed on downgrade after an optional grant.
+function clientBinding(kind: CommunicationApp, client: string, options: AccessOptions = {}) {
+  return extraScopes(kind, options).length
+    ? hash(
+        JSON.stringify(['comm-v2', kind, client, options.outlookMail !== false, extraScopes(kind, options)]),
+      )
+    : hash(client)
+}
 const required = (kind: CommunicationApp) => 'ROPPO_' + kind.toUpperCase() + '_CLIENT_ID'
 const unauthorized = () =>
   new ToolNotExecutedError('Connector authorization has ended. Reconnect the account.')
@@ -152,15 +175,29 @@ function callbackAddress(kind: CommunicationApp, origin: string, override?: stri
     throw Error('Register a localhost or HTTPS callback for ' + kind + ' at ' + path)
   return url.href
 }
-function verifyScopes(kind: CommunicationApp, value: unknown, write: boolean) {
+function verifyScopes(
+  kind: CommunicationApp,
+  value: unknown,
+  write: boolean,
+  options: AccessOptions,
+  refreshing: boolean,
+) {
   // Slack & Google return the grants on exchange. Graph can return short names or full resource URIs.
-  if (typeof value !== 'string') return
+  if (typeof value !== 'string') {
+    if (!refreshing && extraScopes(kind, options).length)
+      throw new ToolNotExecutedError('Provider did not confirm the requested permissions')
+    return
+  }
   const granted = value
     .toLowerCase()
     .split(/[ ,]+/)
     .map((s) => s.replace('https://graph.microsoft.com/', ''))
-  if (scopes(kind, write).some((s) => s !== 'offline_access' && !granted.includes(s.toLowerCase())))
-    throw Error('Provider did not grant the requested read permissions')
+  if (kind === 'outlook') {
+    if (granted.includes('mail.readwrite')) granted.push('mail.read')
+    if (granted.includes('calendars.readwrite')) granted.push('calendars.read')
+  }
+  if (scopes(kind, write, options).some((s) => s !== 'offline_access' && !granted.includes(s.toLowerCase())))
+    throw new ToolNotExecutedError('Provider did not grant the requested permissions')
 }
 function newSecret(value: Tokens, previous?: Secret): Secret {
   return {
@@ -172,6 +209,23 @@ function newSecret(value: Tokens, previous?: Secret): Secret {
 export interface CommunicationBinding {
   revision: string
   writeAccess: boolean
+  options: Readonly<AccessOptions>
+  searchSlack(body: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>>
+  calendarPage(
+    path: string,
+    query: Record<string, string>,
+    cursor: string | undefined,
+    signal: AbortSignal,
+    headers: Record<string, string>,
+  ): Promise<{ value: unknown; cursor: string | null }>
+  schedule(body: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>>
+  changeEvent(
+    method: 'POST' | 'PATCH' | 'DELETE',
+    path: string,
+    body: Record<string, unknown> | undefined,
+    signal: AbortSignal,
+    headers: Record<string, string>,
+  ): Promise<Record<string, unknown>>
   gmailHeaders(ids: string[], signal: AbortSignal): Promise<Record<string, unknown>[]>
   post(
     path: string,
@@ -267,7 +321,7 @@ export class CommunicationAccounts {
     if (!saved) return { status: 'disconnected' }
     const data = this.credentials(saved.id)
     const ready =
-      saved.client === hash(client) &&
+      saved.client === clientBinding(kind, client, saved.options) &&
       !saved.blocked &&
       data &&
       (!data.expiresAt || data.expiresAt > Date.now() || !!data.refreshToken)
@@ -275,6 +329,7 @@ export class CommunicationAccounts {
       status: ready ? 'connected' : 'auth_required',
       account: saved.account,
       writeAccess: !!saved.write,
+      ...(saved.options && { options: saved.options }),
     }
   }
   start(
@@ -284,7 +339,9 @@ export class CommunicationAccounts {
     authorize: () => void = () => {},
     allowWrite = false,
     onConnected?: () => void,
+    options: AccessOptions = {},
   ) {
+    validateAccess(kind, options, allowWrite)
     authorize()
     this.stop.signal.throwIfAborted()
     const client = this.registration(kind).clientId
@@ -306,7 +363,7 @@ export class CommunicationAccounts {
     }).toString()
     url.searchParams.set(
       kind === 'slack' ? 'user_scope' : 'scope',
-      scopes(kind, allowWrite).join(kind === 'slack' ? ',' : ' '),
+      scopes(kind, allowWrite, options).join(kind === 'slack' ? ',' : ' '),
     )
     if (kind === 'gmail') {
       url.searchParams.set('access_type', 'offline')
@@ -326,11 +383,18 @@ export class CommunicationAccounts {
       expires: Date.now() + 600000,
       consumed: false,
       write: allowWrite,
+      options: { ...options },
       onConnected,
     })
     return { url: url.href, browserNonce }
   }
-  private async exchange(kind: CommunicationApp, client: string, params: URLSearchParams, write: boolean) {
+  private async exchange(
+    kind: CommunicationApp,
+    client: string,
+    params: URLSearchParams,
+    write: boolean,
+    options: AccessOptions,
+  ) {
     params.set('client_id', client)
     const clientSecret = this.registration(kind).clientSecret
     if (clientSecret && kind !== 'slack') params.set('client_secret', clientSecret)
@@ -350,7 +414,7 @@ export class CommunicationAccounts {
     if (!res.ok || body.error || body.ok === false) throw Error('Provider token exchange failed')
     const record =
       kind === 'slack' && params.get('grant_type') !== 'refresh_token' ? object(body.authed_user) : body
-    verifyScopes(kind, record.scope, write)
+    verifyScopes(kind, record.scope, write, options, params.get('grant_type') === 'refresh_token')
     return tokens.parse(record)
   }
   private async identify(kind: CommunicationApp, accessToken: string) {
@@ -377,7 +441,10 @@ export class CommunicationAccounts {
           ? user.emailAddress
           : (user.mail ?? user.userPrincipalName)
     if (typeof identity !== 'string' || !identity || identity.length > 400) throw unauthorized()
-    return identity
+    return {
+      account: identity,
+      ...(kind === 'outlook' && typeof user.id === 'string' && { graphUserId: user.id }),
+    }
   }
   private pending(kind: CommunicationApp, params: URLSearchParams) {
     const state = params.get('state') ?? '',
@@ -461,9 +528,10 @@ export class CommunicationAccounts {
           redirect_uri: a.redirect,
         }),
         a.write,
+        a.options,
       )
       current()
-      const account = await this.identify(kind, value.access_token)
+      const identity = await this.identify(kind, value.access_token)
       current()
       const previous = this.saved(kind, a.principal),
         id = randomUUID()
@@ -471,15 +539,16 @@ export class CommunicationAccounts {
       try {
         this.store.put(namespace, accountKey(kind, a.principal), {
           id,
-          account,
-          client: hash(a.client),
+          ...identity,
+          client: clientBinding(kind, a.client, a.options),
           write: a.write,
+          ...(Object.keys(a.options).length && { options: a.options }),
         } satisfies Saved)
       } catch (e) {
         rmSync(this.file(id), { force: true })
         throw e
       }
-      if (previous) rmSync(this.file(previous.id), { force: true })
+      if (previous) this.removeCredential(kind, previous.id)
       a.onConnected?.()
       return true
     } catch {
@@ -488,12 +557,16 @@ export class CommunicationAccounts {
       this.attempts.delete(state)
     }
   }
+  private removeCredential(kind: CommunicationApp, id: string) {
+    rmSync(this.file(id), { force: true })
+    if (kind === 'outlook') forgetCalendarPages(this.store, id)
+  }
   disconnect(kind: CommunicationApp, principal: string) {
     for (const [key, a] of this.attempts)
       if (a.kind === kind && a.principal === principal) this.attempts.delete(key)
     const previous = this.saved(kind, principal)
     this.store.put(namespace, accountKey(kind, principal), null)
-    if (previous) rmSync(this.file(previous.id), { force: true })
+    if (previous) this.removeCredential(kind, previous.id)
     return this.status(kind, principal)
   }
   bind(kind: CommunicationApp, principal: string): CommunicationBinding | undefined {
@@ -507,7 +580,7 @@ export class CommunicationAccounts {
         row?.id === saved.id &&
         !row.blocked &&
         !!client &&
-        row.client === hash(client)
+        row.client === clientBinding(kind, client, row.options)
       )
     }
     const check = () => {
@@ -529,6 +602,7 @@ export class CommunicationAccounts {
               this.registration(kind).clientId!,
               new URLSearchParams({ grant_type: 'refresh_token', refresh_token: old.refreshToken }),
               !!saved.write,
+              saved.options ?? {},
             ),
             old,
           )
@@ -550,17 +624,26 @@ export class CommunicationAccounts {
     }
     const request = async (
       path: string,
-      query: URLSearchParams,
       signal: AbortSignal,
-      headers: Record<string, string>,
-      write: boolean,
-      body?: Record<string, unknown>,
-      batchIds?: string[],
+      options: {
+        query?: URLSearchParams
+        headers?: Record<string, string>
+        effect?: 'write' | 'calendar-write'
+        method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+        body?: Record<string, unknown>
+        batchIds?: string[]
+        next?: URL
+      } = {},
     ): Promise<Record<string, unknown>> => {
-      if (write && !saved.write)
-        throw new ToolNotExecutedError('Reconnect with write access before this action')
-      const base = new URL(apps[kind].api),
-        url = new URL(apps[kind].api + path)
+      const { headers, body, batchIds, method = 'GET', effect = 'read' } = options
+      const write = effect !== 'read'
+      if (
+        (effect === 'write' && !saved.write) ||
+        (effect === 'calendar-write' && (kind !== 'outlook' || saved.options?.calendarAccess !== 'write'))
+      )
+        throw new ToolNotExecutedError('Reconnect with the required write access before this action')
+      const base = new URL(apps[kind].api)
+      let url = new URL(apps[kind].api + path)
       if (
         url.origin !== base.origin ||
         !(
@@ -576,7 +659,9 @@ export class CommunicationAccounts {
         batch = gmailHeaderBatch(batchIds)
         url.pathname = '/batch/gmail/v1'
       }
-      url.search = query.toString()
+      if (options.next)
+        url = options.next // Validated by calendarPage against the authenticated user and collection.
+      else if (options.query) url.search = options.query.toString()
       const bounded = timeoutSignal(AbortSignal.any([signal, this.stop.signal]))
       let data = this.credentials(saved.id)
       if (!data) throw unauthorized()
@@ -585,7 +670,7 @@ export class CommunicationAccounts {
         check()
         bounded.throwIfAborted()
         const response = await fetch(url, {
-          method: write || batch ? 'POST' : 'GET',
+          method,
           body: batch?.body ?? (body ? JSON.stringify(body) : undefined),
           headers: {
             ...headers,
@@ -604,6 +689,8 @@ export class CommunicationAccounts {
         }
         if (!response.ok && response.status !== 401) {
           await response.body?.cancel()
+          if (response.status === 412 && effect === 'calendar-write')
+            throw new ToolNotExecutedError('Event changed. Read the event and review the change again.')
           if (write && (response.status >= 500 || response.status === 408))
             throw Error('Provider write outcome is unknown')
           throw new ToolNotExecutedError('Provider refused the request (HTTP ' + response.status + ')')
@@ -654,8 +741,24 @@ export class CommunicationAccounts {
             ].includes(String(value.error))
           )
             throw Error('Slack write outcome is unknown')
+          if (
+            path === 'assistant.search.context' &&
+            [
+              'missing_scope',
+              'no_permission',
+              'access_denied',
+              'not_allowed_token_type',
+              'restricted_action',
+              'team_access_not_granted',
+            ].includes(String(value.error))
+          )
+            throw new ToolNotExecutedError(
+              'Slack search is unavailable for this app, token or selected workspace scope. Check installation and Slack consent.',
+            )
           throw new ToolNotExecutedError('Slack refused the request')
         }
+        if (kind === 'outlook' && !value['@odata.etag'] && response.headers.has('etag'))
+          value['@odata.etag'] = response.headers.get('etag')
         if (!write) {
           check()
           bounded.throwIfAborted()
@@ -668,13 +771,30 @@ export class CommunicationAccounts {
       revision: saved.id,
       isCurrent: current,
       writeAccess: !!saved.write,
-      get: (path, query, signal, headers = {}) => request(path, query, signal, headers, false),
+      options: saved.options ?? {},
+      get: (path, query, signal, headers = {}) => request(path, signal, { query, headers }),
+      searchSlack: (body, signal) => {
+        if (kind !== 'slack' || !saved.options?.searchAccess || saved.options.searchAccess === 'none')
+          throw unauthorized()
+        return request('assistant.search.context', signal, { method: 'POST', body })
+      },
+      calendarPage: (path, query, cursor, signal, headers) => {
+        if (kind !== 'outlook' || !saved.options?.calendarAccess || saved.options.calendarAccess === 'none')
+          throw unauthorized()
+        return calendarPage(this.store, saved, path, query, cursor, (next) =>
+          request(path, signal, { query: new URLSearchParams(query), headers, next }),
+        )
+      },
+      schedule: (body, signal) => {
+        if (kind !== 'outlook' || !saved.options?.calendarAccess || saved.options.calendarAccess === 'none')
+          throw unauthorized()
+        return request('/calendar/getSchedule', signal, { method: 'POST', body })
+      },
+      changeEvent: (method, path, body, signal, headers) =>
+        request(path, signal, { headers, effect: 'calendar-write', method, body }),
       gmailHeaders: async (ids, signal) =>
-        (await request('', new URLSearchParams(), signal, {}, false, undefined, ids)).values as Record<
-          string,
-          unknown
-        >[],
-      post: (path, body, signal) => request(path, new URLSearchParams(), signal, {}, true, body),
+        (await request('', signal, { method: 'POST', batchIds: ids })).values as Record<string, unknown>[],
+      post: (path, body, signal) => request(path, signal, { effect: 'write', method: 'POST', body }),
     }
   }
   close() {

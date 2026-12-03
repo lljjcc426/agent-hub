@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Dialog, TextField } from '../ui'
 import { Mail } from 'lucide-react'
+import { CommunicationAccessFields } from './communication-access-fields.tsx'
 import { AppBrand } from './app-brand.tsx'
+import type { AccessOptions } from '../../src/connected-apps/communications-permissions.ts'
 import type { AppKind } from '../../src/connected-apps/contract.ts'
 
 type Translate = (en: string, zh: string) => string
 type Binding = { id: string; resource: string; current: boolean }
 type Item = {
   kind: AppKind
-  connection: { status: string; account?: string; requiredEnv?: string[]; writeAccess?: boolean }
+  connection: { status: string; account?: string; requiredEnv?: string[]; writeAccess?: boolean; options?:AccessOptions }
   resources: { value: string; label: string }[]
   sources: { id: string; label: string }[]
   bindings: Binding[]
@@ -62,6 +64,7 @@ export function ConnectedAppSettings({
   const [clientId, setClientId] = useState(''),
     [secret, setSecret] = useState(''),
     [redirect, setRedirect] = useState('')
+  const [options,setOptions] = useState<AccessOptions>({})
   const [write, setWrite] = useState(false),
     [configuring, configure] = useState(false)
   const alive = useRef(true)
@@ -100,6 +103,7 @@ export function ConnectedAppSettings({
     setRedirect('')
     configure(false)
     setWrite(item.connection.writeAccess === true)
+    setOptions(item.connection.options ?? {})
   }
   useEffect(() => {
     setExtra([])
@@ -246,15 +250,25 @@ export function ConnectedAppSettings({
             ))}
             {communication(selected) && (
               <>
-                <label>
-                  <input type="checkbox" checked={write} onChange={(e) => setWrite(e.target.checked)} />
-                  {L('Request permission to write', '请求写入权限')}
-                </label>
+                <CommunicationAccessFields
+                  kind={selected}
+                  options={options}
+                  setOptions={setOptions}
+                  write={write}
+                  setWrite={setWrite}
+                  L={L}
+                />
+                {selected === 'slack' && view.network && app.bindings.some((b) => b.current) &&
+                  app.connection.options?.searchAccess && app.connection.options.searchAccess !== 'none' && (
+                    <a href="/chat?slack-search=new" target="_blank" rel="noreferrer">
+                      {L('Open workspace search', '打开工作区搜索')}
+                    </a>
+                  )}
                 {app.connection.status !== 'unconfigured' && (
                   <div className="connector-actions">
                     <Button
-                      disabled={busy}
-                      onClick={() => void act('/' + selected + '/start', { allowWrite: write }, true)}
+                      disabled={busy || (selected === 'outlook' && options.outlookMail === false && (!options.calendarAccess || options.calendarAccess === 'none'))}
+                      onClick={() => void act('/' + selected + '/start', { allowWrite: write, ...options }, true)}
                     >
                       {L('Connect my chats to ', '为普通会话连接 ') + label(selected)}
                     </Button>

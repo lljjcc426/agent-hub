@@ -24,6 +24,7 @@ import type { AppConnection } from './contract.ts'
 type Action = AppConnection['tools'][number]
 interface BoundApp {
   resource: string
+  generation: string
   provider: AppConnection
   scope: ConnectorScope
   signal: AbortSignal
@@ -68,7 +69,7 @@ export class AppSession {
           },
         ]),
       )
-      this.bound.set(grant.id, { resource: grant.resource, provider, scope, actions, signal })
+      this.bound.set(grant.id, { resource: grant.resource, generation: grant.generation, provider, scope, actions, signal })
     }
   }
   get size() {
@@ -157,9 +158,10 @@ export class AppSession {
     if (!fn) throw rejected()
     const signal = AbortSignal.any([app.signal, this.lifetime, ctx.signal])
     let dispatched = false
+    const receiptId = bodyDigest([owner.ticketId, owner.agentId ?? '', input.requestId])
     const row = await this.receipts.run(
       {
-        id: bodyDigest([owner.ticketId, owner.agentId ?? '', input.requestId]),
+        id: receiptId,
         ticketId: owner.ticketId,
         agentId: owner.agentId,
         connection: input.connection,
@@ -173,6 +175,17 @@ export class AppSession {
         if (!this.host.direct.valid(owner)) throw rejected()
         dispatched = true
         try {
+          const view = app.provider.liveViews?.[input.tool]
+          if (view) {
+            // Agent histories, Code Mode and handoffs all see the same host-authored link.
+            // Only a foreground, authenticated user interaction executes the live query.
+            await scoped.check(alias, input.arguments, { ...ctx, signal })
+            return {
+              value: { status: 'open_live_view', url: '/chat?' + view + '=' + receiptId },
+              resource: 'live-view',
+              live: { owner: ctx.principal, generation: app.generation, args: input.arguments },
+            } as JsonObject
+          }
           const value = await fn.execute(input.arguments, { ...ctx, signal })
           const resource = app.provider.accessResource?.(input.tool, input.arguments, value)
           if (Buffer.byteLength(JSON.stringify(value)) > maxMcpResultBytes)

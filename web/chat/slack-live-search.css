@@ -1,0 +1,32 @@
+.slack-search-page {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 4vw, 3rem);
+  height: 100dvh;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.slack-live-body {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.slack-live-body form {
+  display: flex;
+  gap: 0.65rem;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.slack-live-body ol {
+  margin: 0;
+  padding-inline-start: 1.6rem;
+}
+.slack-live-body li + li {
+  margin-top: 0.8rem;
+}
+.slack-live-body li p,
+.slack-live-body section p {
+  white-space: pre-wrap;
+  margin: 0.3rem 0;
+}

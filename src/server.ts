@@ -1,5 +1,7 @@
 import { appKinds, isCommunication } from './connected-apps/contract.ts'
 import { visibleLinearTeams } from './connected-apps/development.ts'
+import { SlackLiveSearch, liveSearchRequest } from './connected-apps/slack-live-search.ts'
+import { accessOptions } from './connected-apps/communications-permissions.ts'
 import {configuredConnections} from './connector-records.ts'
 import {messageCharacters} from './execution-limits.ts'
 import {TerminalPairing,pairingPage} from './terminal/pairing.ts'
@@ -95,6 +97,7 @@ const approvalIdSchema = z.union([z.string().uuid(),z.string().regex(/^permissio
 export async function serve(runtime: Runtime,options:{configurationPreview?:boolean;createRuntime?:(config:Config,activationId?:string,startupSourceIds?:readonly string[])=>Runtime|Promise<Runtime>;pluginGitHub?:PluginGitHub;clientHome?:string;clientName?:string}={}) {
   const tokenPath = join(runtime.config.stateDir, 'access-token')
   const connectionFile=join(runtime.config.stateDir,'connection.json')
+  const slackLiveSearch=new SlackLiveSearch(()=>runtime)
   const library=new CapabilityLibrary(options.clientHome)
   const modelCapabilities=new ModelCapabilityCatalog()
   const account=new PersonalAccount(runtime.config.stateDir,Date.now,runtime.config.http?.publicOrigin)
@@ -467,6 +470,23 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       }
       if(req.method!=='POST'){send(res,405,{code:'method_not_allowed'});return}
       const input=await operatorBody(req)
+      if(path==='/api/connected-apps/slack/search'){
+        const authorize=()=>{
+          requireCurrentOperator(req)
+          if(req.headers.origin!==requestOrigin || !(account.configured?account.authorized(req):sessions.authorized(req)) || (account.status(req).user?.id??'local-operator')!==owner)
+            throw new OnboardingError('live_browser_required','Open Slack search in your signed-in browser.',403)
+        }
+        const stop=new AbortController()
+        const closed=()=>stop.abort()
+        res.once('close',closed)
+        try{
+          const page=await slackLiveSearch.page(owner,liveSearchRequest.parse(input),authorize,AbortSignal.any([stop.signal,AbortSignal.timeout(70000)]))
+          authorize()
+          res.setHeader('cache-control','private, no-store')
+          send(res,200,page)
+        }finally{res.off('close',closed)}
+        return
+      }
       if(path==='/api/connected-apps/network'){
         const {revision}=z.object({revision:z.number().int().nonnegative()}).strict().parse(input)
         runtime.updateSettings(revision,{work:{...runtime.config.work,network:true}})
@@ -478,12 +498,12 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         if(!apps.settings(owner).bindings.some(b=>b.id===id && b.kind===appKind)){send(res,404,{code:'not_found'});return}
         apps.remove(owner,id,version)
       }else if(appKind && isCommunication(appKind) && appRoute?.[2]==='start'){
-        const {allowWrite}=z.object({allowWrite:z.boolean().default(false)}).strict().parse(input)
+        const {allowWrite,...access}=accessOptions.extend({allowWrite:z.boolean().default(false)}).parse(input)
         const version=apps.settings(owner).version
         const enable=()=>{
           if(apps.settings(owner).version===version && runtime.config.work.network) apps.save(owner,appKind,'',version)
         }
-        const started=runtime.communicationAccounts.start(appKind,owner,requestOrigin,()=>requireCurrentOperator(req),allowWrite,enable)
+        const started=runtime.communicationAccounts.start(appKind,owner,requestOrigin,()=>requireCurrentOperator(req),allowWrite,enable,access)
         res.setHeader('set-cookie',communicationCookie(appKind,requestOrigin,started.browserNonce,600))
         send(res,200,{url:started.url});return
       }else if(appKind && isCommunication(appKind) && appRoute?.[2]==='client'){

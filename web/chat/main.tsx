@@ -2293,4 +2293,6 @@ function Chat(p: ChatProps) {
   );
 }
 if (location.pathname === '/' && !location.search && !location.hash) history.replaceState(history.state, '', '/chat');
-createRoot(document.getElementById("root")!).render(<App />);
+const slackSearchId = location.pathname === '/chat' ? new URLSearchParams(location.search).get('slack-search') : null;
+const SlackSearchPage = lazy(() => import('./slack-live-search.tsx'));
+createRoot(document.getElementById("root")!).render(slackSearchId === null ? <App /> : <Suspense><SlackSearchPage id={slackSearchId}/></Suspense>);

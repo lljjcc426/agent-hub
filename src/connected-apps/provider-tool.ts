@@ -12,7 +12,7 @@ function action<S extends z.ZodObject>(
   name: string,
   description: string,
   schema: S,
-  perform: (input: z.output<S>, signal: AbortSignal) => Promise<Json>,
+  perform: (input: z.output<S>, signal: AbortSignal, context: ToolContext) => Promise<Json>,
 ): HarnessTool {
   return {
     name,
@@ -22,7 +22,7 @@ function action<S extends z.ZodObject>(
     async execute(args: JsonObject, ctx: ToolContext) {
       const input = schema.safeParse(args)
       if (!input.success) throw new ToolNotExecutedError('Invalid arguments for ' + name)
-      return perform(input.data, ctx.signal)
+      return perform(input.data, ctx.signal, ctx)
     },
   }
 }
@@ -31,7 +31,7 @@ export function readAction<S extends z.ZodObject>(
   name: string,
   description: string,
   schema: S,
-  perform: (input: z.output<S>, signal: AbortSignal) => Promise<Json>,
+  perform: (input: z.output<S>, signal: AbortSignal, context: ToolContext) => Promise<Json>,
 ) {
   return action('read', name, description, schema, perform)
 }
@@ -39,7 +39,7 @@ export function writeAction<S extends z.ZodObject>(
   name: string,
   description: string,
   schema: S,
-  perform: (input: z.output<S>, signal: AbortSignal) => Promise<Json>,
+  perform: (input: z.output<S>, signal: AbortSignal, context: ToolContext) => Promise<Json>,
 ) {
   return action('write', name, description, schema, perform)
 }

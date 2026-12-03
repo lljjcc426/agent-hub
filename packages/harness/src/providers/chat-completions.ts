@@ -13,7 +13,10 @@ import {
   type ConnectionOptions,
 } from './transport.js'
 
-export type ChatCompletionsOptions = ConnectionOptions
+export type ChatCompletionsOptions = ConnectionOptions & {
+  /** Request a non-stored completion on endpoints that support the store field. */
+  store?: false
+}
 
 function wireMessage(message: Message, id: string) {
   if (message.role === 'tool') return { role: 'tool', tool_call_id: message.callId, content: message.content }
@@ -132,13 +135,15 @@ async function readStream(response: Response, onText?: (delta: string) => void):
 
 /** One inference per step. Dispatch, retries and durable tool receipts belong to the runtime. */
 export function createChatCompletionsProvider(options: ChatCompletionsOptions): ModelProvider {
-  const api = connection('chat-completions', 'chat/completions', options)
+  const retention = options.store === false ? { store: false } : undefined
+  const api = connection('chat-completions', 'chat/completions', options, retention)
   return {
     id: api.id,
     async step({ messages, tools, signal, onText }) {
       const response = await api.post(
         {
           model: api.model,
+          ...retention,
           messages: messages.map((message) => wireMessage(message, api.id)),
           ...(tools.length
             ? {

@@ -12,6 +12,8 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { bindCommunication } from './fixtures/communication-login.ts'
+import { SlackLiveSearch } from '../src/connected-apps/slack-live-search.ts'
 import { Store } from '../src/store.ts'
 import { backupState, restoreState } from '../src/backup.ts'
 import { webhookProtocol } from '../src/webhook-schema.ts'
@@ -2060,4 +2062,67 @@ it('keeps a native app write uncertain when its acknowledgement is lost and neve
   await f.settle(f.send('comment once'))
   expect(sent).toBe(1)
   expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'uncertain',connection:'app:github'}])
+})
+
+it('keeps a Slack search live across Direct, Code Mode and two assistants; opening any link requires the same current account grant',async()=>{
+  const query={query:'release window'}, fixed={connection:'app:slack',tool:'workspace_search',arguments:query}
+  let reads=0, link=''
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      const result=await use(r,'direct_connector_read',{index:0})
+      expect(result.status).toBe('open_live_view')
+      return result.url
+    }
+    const program=await use(r,'code_mode',{source:'const out=await tools.superagent_tool('+JSON.stringify({...fixed,requestId:'plan'})+');return out.contentItems[0].text'})
+    expect(JSON.stringify(program)).toContain('slack-search')
+    const children=await use(r,'direct_delegate',{tasks:[{task:'Prepare a private search view for the user',connectorReads:[fixed]}],readers:2})
+    expect(children).toHaveLength(2)
+    link=children[0].result.report
+    expect(link).toMatch(/^\/chat\?slack-search=[a-f0-9]{64}$/)
+    return '[Search]('+link+')'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  disableWorkerToolPath(f.h)
+  await bindCommunication(f.h,'owner','slack',{searchAccess:'public'},async()=>{
+    reads++;return Response.json({ok:true,results:{messages:[{channel_name:'Source-Only-Channel',content:'Text-Only-In-Live-View',permalink:'https://work.slack.com/archives/C111/p234'}]},response_metadata:{next_cursor:'ProviderOnlyCursor'}})
+  })
+  await f.settle(f.send('Find the release window in Slack',true))
+  expect(reads).toBe(0)
+  expect(f.h.store.list('tool-receipt')).toHaveLength(3)
+  const s=new SlackLiveSearch(()=>f.h), receipt=link.split('=')[1]!
+  const open=(owner:string)=>s.page(owner,{receipt},()=>{},new AbortController().signal)
+  await expect(open('other')).rejects.toThrow('unavailable')
+  const page=await open('owner')
+  expect(page.items[0]?.text).toBe('Text-Only-In-Live-View')
+  expect(reads).toBe(1)
+  f.h.connectedApps.remove('owner','app:slack',1)
+  f.h.connectedApps.save('owner','slack','',2)
+  await expect(open('owner')).rejects.toThrow('unavailable')
+  expect(reads).toBe(1)
+  const stored=JSON.stringify(f.h.store.db.prepare('SELECT body FROM records').all())
+  for(const forbidden of ['Text-Only-In-Live-View','Source-Only-Channel','ProviderOnlyCursor','/archives/C111/'])expect(stored).not.toContain(forbidden)
+})
+it('submits an Outlook calendar invitation only after ordinary chat approval and reuses the receipt on replay',async()=>{
+  let posts=0
+  const f=fixture(async r=>{
+    const call={connection:'app:outlook',tool:'event_create',arguments:{
+      subject:'Review',when:{start:'2026-12-04T09:00:00+08:00',end:'2026-12-04T09:30:00+08:00'},attendees:['guest@example.test'],
+    },requestId:'invite-once'}
+    expect(await use(r,'superagent_tool',call)).toEqual({id:'test-event',status:'created'})
+    expect(await use(r,'superagent_tool',call)).toMatchObject({id:'test-event'})
+    return 'created'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  disableWorkerToolPath(f.h)
+  await bindCommunication(f.h,'owner','outlook',{calendarAccess:'write',outlookMail:false},async (url,init)=>{
+    expect(String(url)).toBe('https://graph.microsoft.com/v1.0/me/calendar/events')
+    expect(init?.method).toBe('POST');posts++
+    return Response.json({id:'test-event'},{status:201})
+  })
+  const run=f.send('Invite this guest to Review')
+  await f.wait(()=>f.h.permissions.forChat(f.c.id).some(p=>p.phase==='pending'))
+  expect(posts).toBe(0)
+  const [pending]=f.h.permissions.forChat(f.c.id)
+  f.h.chat.answerApproval(f.c.id,'owner',pending!.id,'accept')
+  await f.settle(run)
+  expect(posts).toBe(1)
+  expect(f.h.store.list('tool-receipt')).toHaveLength(1)
 })

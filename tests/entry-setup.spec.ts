@@ -121,7 +121,7 @@ it.each(['cursor','generic'])('verifies a %s MCP bridge through a natural-langua
  let progress:any;for(let n=0;n<150;n++){await client.callTool({name:'agent_status',arguments:{}});progress=(await f.request('/entry-setup/verification/'+v.id)).body;if(progress.verified)break;await new Promise(r=>setTimeout(r,20))}
  expect(progress.verified).toBe(true);const sent=JSON.parse(result.content[0].text);expect(sent.discussion).toBeTruthy();expect(sent.requestId).toBeTruthy();expect((await f.request('/entry-setup')).body.entries.find((e:any)=>e.id===entryId).status).toBe('verified')
  const wrong=(await f.request('/entry-setup/verification',{entryId:'vscode'})).body;expect((await f.request('/entry-setup/verification/'+wrong.id)).body.verified).toBe(false)
-})
+},15_000) // Includes a cold CLI subprocess and the full stdio request/status exchange.
 it('keeps real-client polling concise, filters the requested discussion and acknowledges only its originating bridge',async()=>{
  const f=await fixture(),v=(await f.request('/entry-setup/verification',{entryId:'vscode'})).body,bridge={'x-agenthub-client':'vscode','x-agenthub-bridge':'same-bridge'}
  const request=await f.request('/request',{text:v.instruction+'\n'+('Synthetic source context. '.repeat(2500))},true,bridge)

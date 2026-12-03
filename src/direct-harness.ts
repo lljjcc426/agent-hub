@@ -1,3 +1,5 @@
+import { executeFlowTool, flowSpecs } from './flow-tools.ts'
+import { buildScopedFlow } from './flow-triggers.ts'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
@@ -787,6 +789,8 @@ export class DirectHarness {
       const trigger = store.triggers.get(id)!,
         scoped = this.host.scopes.context(trigger, conversation.discussion)
       let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, jobTool]
+      const buildTool = flowSpecs.find(tool => tool.name === 'flow_build')!
+      tools.push(buildTool)
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       if (this.connections(owner).length) tools.push(...mcpSpecs)
       if (
@@ -878,6 +882,14 @@ export class DirectHarness {
           grant()
           if (!tools.some((tool) => tool.name === name))
             return response('Tool is unavailable for this turn', false)
+          if (name === 'flow_build') {
+            const scopeId = scoped?.route.scopeId ?? ''
+            const built = await executeFlowTool(this.host.flows, {
+              scopeId, owner, build: request => buildScopedFlow(this.host, scopeId, request)
+            }, name, args)
+            grant()
+            return response(built)
+          }
           const result = await this.call(owner, name, args, signal)
           grant()
           return result

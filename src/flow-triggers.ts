@@ -14,8 +14,12 @@ const bindings=z.strictObject({modelBindings:z.record(id,z.strictObject({backend
   toolBindings:z.record(id,z.strictObject({connection:id})),connectorBindings:z.record(id,id)})
 export async function buildScopedFlow(runtime:Runtime,scopeId:string,request:FlowBuildRequest){
   const source=request.traceSource??(request.goalId?{kind:'router-goal',id:request.goalId}:request.conversationId?{kind:'session',id:request.conversationId}:undefined)
-  if(!source)return draftWorkflowFromDescription({runtime,nlDescription:request.nlDescription})
-  if(source.kind!=='router-goal'||runtime.goals.get(source.id)?.scopeId!==scopeId)throw Error('Trial unavailable for this scope')
+  if(!source){
+    const built=await draftWorkflowFromDescription({runtime,nlDescription:request.nlDescription})
+    const draft=await runtime.flows.saveFlow(sealFlowDocument({...built.draft,id:'workflow-'+crypto.randomUUID()},false))
+    return {...built,draft}
+  }
+  if(!scopeId||source.kind!=='router-goal'||runtime.goals.get(source.id)?.scopeId!==scopeId)throw Error('Trial unavailable for this scope')
   const options={runtime,source,nlDescription:request.nlDescription}
   if(request.runReplay===false){
     const built=await distillWorkflowFromTrial(options)
@@ -28,8 +32,11 @@ export async function flowHttp(runtime:Runtime,method:string,path:string,body:un
   const portable=runtimeFlowPortability(runtime),flows=runtime.flows
   const parts=path.split('/').filter(Boolean).slice(2)
   if(method==='GET'){
-    if(!parts.length)return flows.listFlows().map(doc=>({id:doc.id,name:doc.name,version:doc.version,status:doc.status,
-      bindingState:runtime.store.get<FlowBindings>('flow-binding',doc.id)?.state??'unbound'}))
+    if(!parts.length)return flows.listFlows().map(doc=>{
+      const binding=runtime.store.get<FlowBindings>('flow-binding',doc.id)
+      return {id:doc.id,name:doc.name,version:doc.version,status:doc.status,
+        bindingState:binding?.digest===computeFlowExecutionDigest(doc)?binding.state:'unbound'}
+    })
     if(parts[0]==='runs'&&parts.length===2){const run=flows.getRun(parts[1]!);return {...run,steps:flows.stepDebug(run.runId)}}
     if(parts.length===1)return flows.getFlow(parts[0]!)
     if(parts.length===2&&parts[1]==='export')return portable.exportFlow(parts[0]!)
@@ -59,6 +66,18 @@ export async function flowHttp(runtime:Runtime,method:string,path:string,body:un
   const [flowId,action]=parts
   if(!flowId||parts.length!==2)throw Error('Unknown flow route')
   switch(action){
+    case 'rename': {
+      const {name}=z.strictObject({name:z.string().trim().min(1)}).parse(body)
+      const doc=flows.getFlow(flowId)
+      const renamed=sealFlowDocument({...doc,name},doc.status==='verified')
+      runtime.store.put('flow-definition',flowId,renamed)
+      return renamed
+    }
+    case 'delete': {
+      flows.getFlow(flowId)
+      runtime.store.db.prepare("DELETE FROM records WHERE kind IN ('flow-definition','flow-binding') AND id=?").run(flowId)
+      return {flowId}
+    }
     case 'bind':{
       const p=z.strictObject({bindings,requestId:id,scopeId:id.optional()}).parse(body)
       if(p.scopeId)runtime.scopes.scope(p.scopeId)
@@ -68,6 +87,40 @@ export async function flowHttp(runtime:Runtime,method:string,path:string,body:un
     case 'run':{
       const p=z.strictObject({inputs,debug:z.boolean().optional(),stopAfterNodeId:id.optional()}).parse(body)
       return flows.startRun(flowId,p.inputs,{mode:p.debug?'debug_step':'live',stopAfterNodeId:p.stopAfterNodeId})
+    }
+    case 'verify':{
+      const p=z.strictObject({inputs:inputs.optional(),sampleId:id.optional(),runId:id.optional()}).parse(body??{})
+      const doc=flows.getFlow(flowId),currentDigest=computeFlowExecutionDigest(doc)
+      if(p.runId){
+        const run=flows.getRun(p.runId)
+        if(run.flowId!==flowId)throw Error('Unknown flow run')
+        const steps=flows.stepDebug(run.runId)
+        const sealed=run.state==='passed'&&computeFlowExecutionDigest(run.doc)===currentDigest
+          ? await flows.saveFlow(sealFlowDocument(doc,true))
+          : doc
+        return {verified:sealed.status==='verified',document:sealed,run:{...run,steps}}
+      }
+      const existingBinding=runtime.store.get<FlowBindings>('flow-binding',flowId)
+      if(!existingBinding||existingBinding.state!=='active'||existingBinding.digest!==currentDigest){
+        const preview=await portable.previewImport(JSON.stringify(doc))
+        const missing=[
+          ...Object.entries(preview.suggestions.models).filter(([,v])=>!v.length).map(([k])=>k),
+          ...Object.entries(preview.suggestions.tools).filter(([,v])=>!v.length).map(([k])=>k),
+          ...Object.entries(preview.suggestions.connectors).filter(([,v])=>!v.length).map(([k])=>k),
+        ]
+        if(missing.length)throw Error('Unmatched local capabilities: '+missing.join(', '))
+        await portable.bindFlow(flowId,{
+          modelBindings:Object.fromEntries(Object.entries(preview.suggestions.models).map(([k,v])=>[k,{backendId:v[0]!}])),
+          toolBindings:Object.fromEntries(Object.entries(preview.suggestions.tools).map(([k,v])=>[k,{connection:v[0]!}])),
+          connectorBindings:Object.fromEntries(Object.entries(preview.suggestions.connectors).map(([k,v])=>[k,v[0]!])),
+        },'auto-verify:'+flowId+':'+currentDigest+':'+Date.now())
+      }
+      const sample=p.sampleId?doc.fixtures.samples.find(s=>s.id===p.sampleId):doc.fixtures.samples[0]
+      const runInputs=p.inputs??sample?.inputs??{}
+      const run=await flows.startRun(flowId,runInputs,{mode:'live'})
+      const steps=flows.stepDebug(run.runId)
+      const sealed=run.state==='passed'?await flows.saveFlow(sealFlowDocument(doc,true)):doc
+      return {verified:run.state==='passed',document:sealed,run:{...run,steps}}
     }
     case 'replay':{
       const p=z.strictObject({source:z.strictObject({kind:id,id})}).parse(body)

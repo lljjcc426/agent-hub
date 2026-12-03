@@ -13,7 +13,7 @@ const schemas={
 type ToolName=keyof typeof schemas
 const descriptions:Record<ToolName,string>={
   flow_list:'List active workflows available in the current scope, with their input schemas.',
-  flow_build:'Build a draft from an accepted trial in this scope and optionally replay it.',
+  flow_build:'Build and save a workflow from a natural-language description, optionally using an accepted trial in this scope.',
   flow_run:'Run an active workflow with structured inputs.',
   flow_inspect:'Inspect a scoped workflow or a run in this scope.',
 }
@@ -23,12 +23,12 @@ export const flowSpecs:ToolSpec[]=(Object.keys(schemas) as ToolName[]).map(name=
 export type FlowBuildRequest=z.infer<typeof schemas.flow_build>
 interface Caller {scopeId:string;owner?:WorkOwner;build?:(request:FlowBuildRequest)=>Promise<unknown>}
 export async function executeFlowTool(flows:FlowEngine,caller:Caller,name:string,args:unknown){
-  if(!caller.scopeId)throw Error('Missing flow scope')
   if(name==='flow_build'){
     const request=schemas.flow_build.parse(args)
     if(!caller.build)throw Error('Trial building unavailable on this channel')
     return caller.build(request)
   }
+  if(!caller.scopeId)throw Error('Missing flow scope')
   const active=flows.activeFlows(caller.scopeId)
   if(name==='flow_list'){
     schemas.flow_list.parse(args)

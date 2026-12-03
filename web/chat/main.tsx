@@ -1065,7 +1065,7 @@ function Chat(p: ChatProps) {
   const pageGroup =
     ["general", "appearance", "advanced/memory", "advanced/chat"].includes(hash)
       ? L("Experience & Preferences", "外观与体验")
-      : hash === "team" || hash.startsWith("team/") || hash.startsWith("execution/configuration") || ["worker-templates", "models", "models/new", "prompts", "advanced/configuration"].includes(hash)
+      : hash === "team" || hash.startsWith("team/") || hash.startsWith("execution/configuration") || ["worker-templates", "models", "models/new", "prompts", "advanced/configuration"].includes(hash) || flowView
         ? L("Agents & Models", "智能体与模型")
         : hash === "attention" || hash === "methods" || hash === "automations" || hash === "execution-trace" || hash.startsWith("execution-trace/")
           ? L("Work & Automation", "工作与自动化")
@@ -1923,7 +1923,14 @@ function Chat(p: ChatProps) {
               sendShortcut={p.sendShortcut} onSendShortcutChange={p.saveSendShortcut}
               onPersonalize={p.openPersonalization?()=>p.openPersonalization?.('edit'):undefined}/>:null}
             {workView && <div className="general-scroll roppo-ui"><Suspense fallback={<p role="status">{L('Loading…','正在读取…')}</p>}><WorkspaceTransportOwner language={lang}>
-              {flowView?<FlowsWorkspace key={hash} L={L} selected={hash.split('/')[1]}/>:hash==='attention'?<WorkInbox language={lang} L={L}/>:hash==='methods'?<MethodLibrary language={lang} L={L}/>:hash==='worker-templates'?<WorkerTemplates language={lang}/>:<TaskProgress key={hash} language={lang} L={L} requested={hash.split('/')[1]??''}/>}
+              {flowView?<FlowsWorkspace onBuild={async description=>{
+                const next=await api<Snapshot['conversation']>('/conversations?mode=direct',{},'POST')
+                await api('/conversations/'+next.id+'/messages',{
+                  clientMessageId:crypto.randomUUID(),text:L('Build and save a reusable workflow','请构建并保存工作流')+'\n'+description,
+                  locale:navigator.language,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+                },'POST')
+                await openConversation(next.id,'direct')
+              }} key={hash} L={L} selected={hash.split('/')[1]}/>:hash==='attention'?<WorkInbox language={lang} L={L}/>:hash==='methods'?<MethodLibrary language={lang} L={L}/>:hash==='worker-templates'?<WorkerTemplates language={lang}/>:<TaskProgress key={hash} language={lang} L={L} requested={hash.split('/')[1]??''}/>}
             </WorkspaceTransportOwner></Suspense></div>}
             {appearance && <Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading appearance…", "正在读取外观设置…")}</div>}><AppearanceSettings L={L}/></Suspense>}
             {marketRoute?<Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading plugins…","正在加载插件…")}</div>}><PluginMarketplace route={hash} language={lang}/></Suspense>:null}

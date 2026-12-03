@@ -553,3 +553,21 @@ it('pages retained receipts in the same Chat and refuses another conversation or
   }).runId
   await f.settle(run)
 })
+
+it('builds a saved workflow from an ordinary direct thread', async () => {
+  const f = fixture(async request => {
+    if (request.role === 'subagent') return JSON.stringify({
+      id:'double', version:'1.0.0', name:'Double', description:'Double an integer',
+      requirements:{modelSlots:{},toolSlots:{},connectorSlots:{}},
+      inputs:{type:'object',properties:{n:{type:'integer'}},required:['n']},outputs:{type:'integer'},
+      execution:{limits:{maxWallMs:1000,maxToolCalls:0,maxTotalIterations:1},root:{
+        id:'double',type:'code',source:'return inputs.n*2',usesTools:[],inputBindings:{n:{$ref:'$.inputs.n'}},outputSchema:{type:'integer'}}}
+    })
+    expect(request.tools?.some(tool=>tool.name==='flow_build')).toBe(true)
+    const result=await request.onTool!('flow_build',{nlDescription:'Double an integer'},'build')
+    expect(result.success).toBe(true)
+    return JSON.stringify({reply:'Saved'})
+  })
+  await f.settle(f.send('Create a doubling workflow'))
+  expect(f.h.flows.listFlows().map(flow=>flow.name)).toEqual(['Double'])
+})

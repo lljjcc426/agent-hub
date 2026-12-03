@@ -1,98 +1,1346 @@
-import {useCallback,useEffect,useRef,useState} from 'react'
-import {Save,Download,Play,StepForward,Upload} from 'lucide-react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Boxes,
+  Check,
+  ChevronRight,
+  Download,
+  FileJson,
+  FlaskConical,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import type {FlowBlock, FlowDocument} from '../../../src/flow-contract.ts'
+import type {CanvasEdge, CanvasNode} from '../../../src/flow-graph-shared.ts'
+import {SelectField, TextAreaField} from '../../ui/controls.tsx'
+import {
+  GlassButton,
+  GlassIconButton,
+  GlassModal,
+  GlassTooltip,
+  JsonTreeInspector,
+} from '../lumina/LuminaPrimitives.tsx'
+import {useSpotlight} from '../lumina/use-spotlight.ts'
 import {useWorkspaceTransport} from '../workspace-context.tsx'
-import type {FlowDocument,FlowBlock} from '../../../src/flow-contract.ts'
-import type {CanvasNode,CanvasEdge} from '../../../src/flow-graph-shared.ts'
-import {FlowCanvas,initialGraph} from './FlowCanvas.tsx'
-import {editedFlow,newBlock} from './editor.ts'
-import {FlowImportWizard,type BindingChoices} from './FlowImportWizard.tsx'
-import {astToCanvasGraph} from '../../../src/flow-graph-shared.ts'
+import {FlowCanvas, type Labels} from './FlowCanvas.tsx'
+import {FlowImportDialog, type BindingChoices, type ImportPreviewPayload} from './FlowImportWizard.tsx'
+import {FlowInspector, WorkflowVerifyPanel, type FlowRunDetail} from './FlowInspector.tsx'
+import {
+  createBlankWorkflow,
+  editedFlow,
+  initialGraph,
+  insertBlockIntoGraph,
+  layoutGraphWithDagre,
+  moveStepInGraph,
+  newBlock,
+  removeNodeFromGraph,
+  replaceBlockInGraph,
+  safeJsonParse,
+} from './editor.ts'
 import './workflows.css'
-import {FlowInputs,FlowInspector} from './FlowInspector.tsx'
 
-interface Run {runId:string;state:string;output?:unknown;error?:string;approvalId?:string;steps?:{nodeId:string;state:string;inputs?:unknown;output?:unknown}[]}
-export default function FlowsWorkspace({L,selected}:{L:(en:string,zh:string)=>string;selected?:string}){
-  const workspace=useWorkspaceTransport(),api=workspace.binding
-  const [list,setList]=useState<{id:string;name:string}[]>([]),[doc,setDoc]=useState<FlowDocument>(),[nodes,setNodes]=useState<CanvasNode[]>([]),[edges,setEdges]=useState<CanvasEdge[]>([])
-  const [picked,pick]=useState(''),[raw,setRaw]=useState(''),[input,setInput]=useState('{}'),[error,setError]=useState(''),[run,setRun]=useState<Run>()
-  const emptyBindings:BindingChoices={modelBindings:{},toolBindings:{},connectorBindings:{}}
-  const [preview,setPreview]=useState<{document:FlowDocument;risks:string[];suggestions:{models:Record<string,string[]>;tools:Record<string,string[]>;connectors:Record<string,string[]>}}>(),[mapping,map]=useState<BindingChoices>(emptyBindings),[scope,setScope]=useState('')
-  const [goal,setGoal]=useState(''),[requirement,describe]=useState('')
-  const request=<T,>(path:string,body?:unknown)=>api.request<T>('/api/flows'+path,body)
-  const inputForm=useRef<HTMLFormElement>(null)
-  const importPanel=useRef<HTMLDetailsElement>(null)
-  const validateSource=useCallback((source:string)=>api.request<{error?:{message:string;line:number}}>('/api/flows/validate/source',{source}),[api])
-  const refresh=async()=>setList(await request(''))
-  function load(d:FlowDocument){
-    const graph=initialGraph(d);setDoc(d);setNodes(graph.nodes);setEdges(graph.edges);pick('');setRun(undefined)
-    setInput(JSON.stringify(d.fixtures.samples[0]?.inputs??{},null,2))
+interface FlowSummary {
+  id: string
+  name: string
+  version: string
+  status: 'draft' | 'verified'
+  bindingState: 'active' | 'unbound'
+}
+
+const emptyBindings: BindingChoices = {modelBindings: {}, toolBindings: {}, connectorBindings: {}}
+
+function prefillBindings(preview: ImportPreviewPayload): BindingChoices {
+  return {
+    modelBindings: Object.fromEntries(
+      Object.entries(preview.suggestions.models).flatMap(([slot, list]) => (list[0] ? [[slot, {backendId: list[0]}]] : [])),
+    ),
+    toolBindings: Object.fromEntries(
+      Object.entries(preview.suggestions.tools).flatMap(([slot, list]) => (list[0] ? [[slot, {connection: list[0]}]] : [])),
+    ),
+    connectorBindings: Object.fromEntries(
+      Object.entries(preview.suggestions.connectors).flatMap(([slot, list]) => (list[0] ? [[slot, list[0]]] : [])),
+    ),
   }
-  useEffect(()=>{let current=true;setDoc(undefined);setError('')
-    void request<{id:string;name:string}[]>('').then(async items=>{
-      if(!current)return;setList(items)
-      const id=selected??items[0]?.id
-      if(id){const d=await request<FlowDocument>('/'+encodeURIComponent(id));if(current)load(d)}
-    }).catch(e=>{if(current)setError(String(e))});return()=>{current=false}
-  },[selected,workspace.contextKey])
-  const action=(f:()=>Promise<void>)=>{setError('');void f().catch(e=>setError(String(e)))}
-  const graph=doc?editedFlow(doc,nodes,edges):undefined
-  const selectedBlock=nodes.find(n=>n.id===picked)?.data.block
-  const showRun=async(r:Run)=>setRun(await request<Run>('/runs/'+r.runId))
-  const path='/'+doc?.id
-  const save=async()=>{if(graph?.document)load(await request<FlowDocument>('/save',{raw:JSON.stringify(graph.document)}))}
-  const download=async()=>{const raw=await request<string>(path+'/export'),url=URL.createObjectURL(new Blob([raw],{type:'application/json'}))
-    const a=document.createElement('a');a.href=url;a.download=doc!.id+'.roppo-workflow.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-  return <section className="flows-workspace"><header><h1>{L('Workflows','工作流')}</h1><select aria-label={L('Workflow','工作流')} value={doc?.id??''} onChange={e=>location.hash='workflows/'+e.target.value}>
-    {!doc&&<option value="">—</option>}{list.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></header>
-    {error&&<p role="alert">{error}</p>}
-    <details><summary>{L('Build a workflow','创建工作流')}</summary><input aria-label={L('Accepted goal ID (optional)','已验收目标 ID（可选）')} placeholder={L('Accepted goal ID (optional)','已验收目标 ID（可选）')} value={goal} onChange={e=>setGoal(e.target.value)}/>
-      <textarea aria-label={L('Requirements','需求')} value={requirement} onChange={e=>describe(e.target.value)}/><button disabled={!requirement.trim()} onClick={()=>action(async()=>{
-        const built=await request<{draft:FlowDocument}>('/distill',{nlDescription:requirement,source:goal?{kind:'router-goal',id:goal}:undefined});load(built.draft)
-      })}>{L('Build draft','生成草稿')}</button></details>
-    <details ref={importPanel}><summary>{L('Import and bind','导入与绑定')}</summary>
-      <input type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)action(async()=>{setRaw(await f.text());setPreview(undefined)})}}/>
-      <textarea aria-label="JSON" value={raw} onChange={e=>{setRaw(e.target.value);setPreview(undefined)}}/>
-      <button disabled={!raw} onClick={()=>action(async()=>{const p=await request<NonNullable<typeof preview>>('/import/preview',{raw});setPreview(p)
-        map(emptyBindings)})}>{L('Preview','预览')}</button>
-      {preview&&<><pre>{JSON.stringify({status:preview.document.status,risks:preview.risks,suggestions:preview.suggestions},null,2)}</pre>
-        <button onClick={()=>action(async()=>{await request('/import',{raw,requestId:crypto.randomUUID()});await refresh();load(preview.document)})}><Upload/>{L('Import','导入')}</button>
-        <FlowImportWizard suggestions={preview.suggestions} value={mapping} change={map} L={L}/>
-        <input value={scope} onChange={e=>setScope(e.target.value)} placeholder={L('Scope ID (optional)','作用域 ID（可选）')}/>
-        <button onClick={()=>action(async()=>{await request('/'+preview.document.id+'/bind',{requestId:crypto.randomUUID(),scopeId:scope||undefined,bindings:mapping});await refresh()})}>{L('Bind','绑定')}</button></>}
-    </details>
-    {doc&&<><div className="flow-toolbar"><strong>{doc.name}</strong><span>{graph?.document?.status??L('Invalid','无效')}</span>
-      <button title={L('Save','保存')} disabled={!graph?.document} onClick={()=>action(save)}><Save/></button>
-      <button title={L('Export saved version','导出已保存版本')} onClick={()=>action(download)}><Download/></button>
-      <button onClick={()=>action(async()=>{
-        const saved=await request<string>(path+'/export')
-        const next=await request<NonNullable<typeof preview>>('/import/preview',{raw:saved})
-        setRaw(saved);setPreview(next);map(emptyBindings)
-        if(importPanel.current){importPanel.current.open=true;importPanel.current.scrollIntoView()}
-      })}>{L('Bind saved version','绑定已保存版本')}</button>
-      <button onClick={()=>action(async()=>{const r=await request<{verified:boolean;sealedDocument?:FlowDocument;diffs:unknown}>(path+'/replay',{source:{kind:'router-goal',id:goal}})
-        if(r.sealedDocument)load(r.sealedDocument);else setError(JSON.stringify(r.diffs))})} disabled={!goal}>{L('Verify saved version','复验已保存版本')}</button>
-    </div><div className="flow-toolbar">{(['tool','code','llm','approval','branch','forEach','parallel','tryCatch'] as const).map(type=><button key={type} draggable onDragStart={e=>e.dataTransfer.setData('application/x-roppo-node',type)}
-      onClick={()=>{const g=astToCanvasGraph(newBlock(type,doc));setNodes([...nodes,...g.nodes]);setEdges([...edges,...g.edges])}}>+ {type}</button>)}</div>
-    <div className="flow-body"><div className="flow-canvas" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault()
-      const type=e.dataTransfer.getData('application/x-roppo-node') as FlowBlock['type']
-      if(!['tool','code','llm','approval','branch','forEach','parallel','tryCatch'].includes(type))return
-      const g=astToCanvasGraph(newBlock(type,doc)),bounds=e.currentTarget.getBoundingClientRect()
-      setNodes([...nodes,...g.nodes.map((n,i)=>({...n,position:{x:e.clientX-bounds.left+150*i,y:e.clientY-bounds.top}}))]);setEdges([...edges,...g.edges])
-    }}><FlowCanvas nodes={nodes} edges={edges} select={pick} change={(n,e)=>{setNodes(n);setEdges(e)}} diagnostics={graph?.diagnostics??[]}
-      states={Object.fromEntries((run?.steps??[]).map(s=>[s.nodeId,s.state]))}/></div>
-      <aside>{graph?.diagnostics.map((d,i)=><p role="alert" key={i}>{d.nodeId??d.edgeId} {d.message}</p>)}
-        {selectedBlock&&<FlowInspector key={picked} block={selectedBlock} document={graph?.document??doc} validateSource={validateSource} L={L} apply={async value=>{
-          const block=await request<FlowBlock>('/validate/node',{nodeId:picked,nodeType:selectedBlock.type,value})
-          setNodes(current=>current.map(n=>n.id===picked?{...n,data:{block}}:n))
-        }}/>}
-        <form ref={inputForm} onSubmit={e=>{e.preventDefault();action(async()=>showRun(await request<Run>(path+'/run',{inputs:JSON.parse(input)})))}}>
-          <FlowInputs key={doc.executionDigest} schema={doc.inputs} value={input} change={setInput} L={L}/>
-          <button title={L('Run saved version','运行已保存版本')}><Play/></button>
-        </form>
-        <button title={L('Step','单步')} onClick={()=>{if(run?.state==='paused'||inputForm.current?.reportValidity())action(async()=>showRun(run?.state==='paused'?await request<Run>('/runs/'+run.runId+'/resume',{}):await request<Run>(path+'/run',{inputs:JSON.parse(input),debug:true})))}}><StepForward/></button>
-        <button onClick={()=>action(async()=>showRun(await request<Run>(path+'/dry-run',{})))}>{L('Run fixture','样例干跑')}</button>
-        {run?.approvalId&&[true,false].map(approve=><button key={String(approve)} onClick={()=>action(async()=>showRun(await request<Run>('/approvals/'+run.approvalId+'/decide',{approve})))}>{approve?L('Approve','批准'):L('Decline','拒绝')}</button>)}
-        {run&&<pre>{JSON.stringify({state:run.state,error:run.error,output:run.output,step:run.steps?.find(s=>s.nodeId===picked)},null,2)}</pre>}
-      </aside></div></>}
-  </section>
+}
+
+function hasAllDefaultMatches(preview: ImportPreviewPayload): boolean {
+  return (
+    Object.values(preview.suggestions.models).every((list) => list.length > 0) &&
+    Object.values(preview.suggestions.tools).every((list) => list.length > 0) &&
+    Object.values(preview.suggestions.connectors).every((list) => list.length > 0)
+  )
+}
+
+function formatFlowError(cause: unknown, L: Labels): string {
+  const obj = cause as {payload?: {code?: unknown; diagnostics?: unknown}; message?: string} | null
+  const code = typeof obj?.payload?.code === 'string' ? obj.payload.code : obj?.message ?? String(cause)
+  const messages: Record<string, [string, string]> = {
+    flow_size_exceeded: ['Workflow file exceeds the 512 KB limit.', '工作流文件超过 512 KB 上限。'],
+    flow_depth_exceeded: ['Workflow JSON nesting exceeds depth limit (24).', '工作流 JSON 嵌套深度超过上限 (24)。'],
+    flow_invalid_json: ['Valid JSON without comments or trailing commas is required.', '仅支持标准 JSON 格式。'],
+    flow_duplicate_key: ['Duplicate keys detected in JSON.', '工作流 JSON 中包含重复键。'],
+    flow_digest_mismatch: ['Verification digest does not match this workflow body.', '工作流内容校验摘要不匹配。'],
+    flow_compile_failed: ['Workflow graph has configuration errors.', '流程图存在待修正的节点或连线问题。'],
+    binding_required: ['Workflow needs capability configuration before running.', '当前工作流引用的模型或工具未完成配置。'],
+  }
+  const base = messages[code] ? L(...messages[code]) : code
+  if (Array.isArray(obj?.payload?.diagnostics) && obj.payload.diagnostics.length) {
+    return `${base} — ${obj.payload.diagnostics.map((d: any) => d.message ?? JSON.stringify(d)).join('; ')}`
+  }
+  return base
+}
+
+export default function FlowsWorkspace({
+  L,
+  selected,
+  onBuild,
+}: {
+  L: Labels
+  selected?: string
+  onBuild?: (description: string) => Promise<void>
+}) {
+  const workspace = useWorkspaceTransport()
+  const api = workspace.binding
+  const spotlight = useSpotlight()
+
+  const [list, setList] = useState<FlowSummary[]>([])
+  const [listLoaded, setListLoaded] = useState(false)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'draft'>('all')
+
+  const [doc, setDoc] = useState<FlowDocument>()
+  const [baselineSemantics, setBaselineSemantics] = useState<string>('')
+  const [graph, setGraph] = useState<{nodes: CanvasNode[]; edges: CanvasEdge[]}>({nodes: [], edges: []})
+  const {nodes, edges} = graph
+  const [pickedNode, setPickedNode] = useState('')
+  const [pickedEdge, setPickedEdge] = useState('')
+  const [rightTab, setRightTab] = useState<'inspect' | 'verify' | 'fixtures'>('inspect')
+
+  const [busy, setBusy] = useState(false)
+  const [runningVerify, setRunningVerify] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const [input, setInput] = useState('{}')
+  const [run, setRun] = useState<FlowRunDetail>()
+  const [verifyPendingApprovalRunId, setVerifyPendingApprovalRunId] = useState<string | null>(null)
+
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const renameCommitLockRef = useRef(false)
+  const [studioRenaming, setStudioRenaming] = useState(false)
+  const [studioRenameDraft, setStudioRenameDraft] = useState('')
+
+  const [deleteTarget, setDeleteTarget] = useState<{id: string; name: string} | null>(null)
+
+  const [importDialogOpen, setImportDialogOpen] = useState(false)
+  const [pendingImportId, setPendingImportId] = useState('')
+  const [preview, setPreview] = useState<ImportPreviewPayload>()
+  const [bindings, setBindings] = useState<BindingChoices>(emptyBindings)
+
+  const [buildOpen, setBuildOpen] = useState(false)
+  const [nlDescription, setNlDescription] = useState('')
+  const [copiedRaw, setCopiedRaw] = useState(false)
+
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const readSignalRef = useRef(workspace.readSignal)
+  readSignalRef.current = workspace.readSignal
+
+  const request = useCallback(
+    <T,>(path: string, body?: unknown) =>
+      api.request<T>('/api/flows' + path, body, false, undefined, body === undefined ? readSignalRef.current : undefined),
+    [api],
+  )
+
+  const refreshList = useCallback(async () => {
+    const items = await request<FlowSummary[]>('')
+    setList(items)
+    setListLoaded(true)
+    return items
+  }, [request])
+
+  const loadDocumentIntoEditor = useCallback((nextDoc: FlowDocument) => {
+    const g = initialGraph(nextDoc)
+    setDoc(nextDoc)
+    setBaselineSemantics(
+      JSON.stringify({
+        apiVersion: nextDoc.apiVersion,
+        format: nextDoc.format,
+        id: nextDoc.id,
+        version: nextDoc.version,
+        requirements: nextDoc.requirements,
+        inputs: nextDoc.inputs,
+        outputs: nextDoc.outputs,
+        execution: nextDoc.execution,
+      }),
+    )
+    setGraph({nodes: g.nodes, edges: g.edges})
+    setPickedNode('')
+    setPickedEdge('')
+    setRun(undefined)
+    setVerifyPendingApprovalRunId(null)
+    setStudioRenaming(false)
+    setError('')
+    setInput(JSON.stringify(nextDoc.fixtures.samples[0]?.inputs ?? {}, null, 2))
+  }, [])
+
+  const tryAutoActivate = useCallback(
+    async (flowDoc: FlowDocument): Promise<{activated: boolean; preview?: ImportPreviewPayload}> => {
+      const rawJson = JSON.stringify(flowDoc)
+      const p = await request<ImportPreviewPayload>('/import/preview', {raw: rawJson})
+      if (!hasAllDefaultMatches(p)) {
+        return {activated: false, preview: p}
+      }
+      await request('/' + encodeURIComponent(flowDoc.id) + '/bind', {
+        requestId: crypto.randomUUID(),
+        bindings: prefillBindings(p),
+      })
+      return {activated: true, preview: p}
+    },
+    [request],
+  )
+
+  useEffect(() => {
+    let alive = true
+    setError('')
+    setNotice('')
+    void (async () => {
+      try {
+        const items = await refreshList()
+        if (!alive) return
+        if (selected) {
+          const loaded = await request<FlowDocument>('/' + encodeURIComponent(selected))
+          if (alive) loadDocumentIntoEditor(loaded)
+        } else {
+          setDoc(undefined)
+          if (items.length === 0) setListLoaded(true)
+        }
+      } catch (e) {
+        if (alive) setError(formatFlowError(e, L))
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [selected, workspace.contextKey, refreshList, request, loadDocumentIntoEditor])
+
+  const runAction = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await fn()
+    } catch (e) {
+      setError(formatFlowError(e, L))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const validateSource = useCallback(
+    (source: string) => api.request<{error?: {message: string; line: number}}>('/api/flows/validate/source', {source}),
+    [api],
+  )
+
+  const graphState = useMemo(
+    () => (doc ? editedFlow(doc, nodes, edges, baselineSemantics) : undefined),
+    [doc, nodes, edges, baselineSemantics],
+  )
+
+  const currentDoc = graphState?.draftDocument ?? doc
+  const selectedBlock = nodes.find((n) => n.id === pickedNode)?.data.block
+  const hasUnsavedChanges = !!(graphState?.semanticChanged || graphState?.layoutChanged)
+
+  const runStates = useMemo(
+    () => Object.fromEntries((run?.steps ?? []).map((s) => [s.nodeId, s.state])),
+    [run],
+  )
+
+  const filteredList = useMemo(
+    () =>
+      list.filter(
+        (item) =>
+          (statusFilter === 'all' || item.status === statusFilter) &&
+          (item.name.toLowerCase().includes(search.toLowerCase()) ||
+            item.id.toLowerCase().includes(search.toLowerCase())),
+      ),
+    [list, search, statusFilter],
+  )
+
+  const startCardRename = (item: FlowSummary) => {
+    renameCommitLockRef.current = false
+    setRenamingId(item.id)
+    setRenameDraft(item.name)
+  }
+
+  const commitCardRename = async (item: FlowSummary) => {
+    if (renameCommitLockRef.current) return
+    renameCommitLockRef.current = true
+    const nextName = renameDraft.trim()
+    setRenamingId(null)
+    if (!nextName || nextName === item.name) return
+    await runAction(async () => {
+      await request('/' + encodeURIComponent(item.id) + '/rename', {name: nextName})
+      await refreshList()
+    })
+  }
+
+  const commitStudioRename = async () => {
+    if (!currentDoc || renameCommitLockRef.current) return
+    renameCommitLockRef.current = true
+    const nextName = studioRenameDraft.trim()
+    setStudioRenaming(false)
+    if (!nextName || nextName === currentDoc.name) return
+    setDoc((curr) => (curr ? {...curr, name: nextName} : curr))
+    if (list.some((item) => item.id === currentDoc.id)) {
+      await runAction(async () => {
+        const renamed = await request<FlowDocument>('/' + encodeURIComponent(currentDoc.id) + '/rename', {name: nextName})
+        await refreshList()
+        setDoc((curr) => (curr ? {...curr, name: renamed.name, version: renamed.version} : renamed))
+      })
+    }
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    setDeleteTarget(null)
+    await runAction(async () => {
+      await request('/' + encodeURIComponent(target.id) + '/delete', {})
+      await refreshList()
+      if (selected === target.id || doc?.id === target.id) {
+        setDoc(undefined)
+        location.hash = 'workflows'
+      }
+      setNotice(L(`Deleted workflow "${target.name}".`, `已删除工作流「${target.name}」。`))
+    })
+  }
+
+  const handleSave = async (): Promise<FlowDocument | undefined> => {
+    if (!graphState?.document) return undefined
+    const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(graphState.document)})
+    const act = await tryAutoActivate(saved)
+    await refreshList()
+    loadDocumentIntoEditor(saved)
+    if (!act.activated && act.preview) {
+      setPendingImportId(saved.id)
+      setPreview(act.preview)
+      setBindings(prefillBindings(act.preview))
+      setImportDialogOpen(true)
+    } else {
+      setNotice(
+        saved.status === 'verified'
+          ? L('Saved changes (verified status preserved).', '已保存工作流，验证状态已保留。')
+          : L('Saved workflow. Ready to verify & run.', '工作流已保存，可直接运行并验证效果。'),
+      )
+    }
+    return saved
+  }
+
+  const handleVerifyRun = async () => {
+    if (!currentDoc) return
+    const parsed = safeJsonParse(input)
+    if (!parsed.ok) {
+      setError(parsed.error)
+      return
+    }
+    setRightTab('verify')
+    setRunningVerify(true)
+    setError('')
+    setNotice('')
+    try {
+      let targetDoc = currentDoc
+      if (hasUnsavedChanges || !list.some((i) => i.id === currentDoc.id)) {
+        const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(graphState?.document ?? currentDoc)})
+        const act = await tryAutoActivate(saved)
+        if (!act.activated && act.preview) {
+          setPendingImportId(saved.id)
+          setPreview(act.preview)
+          setBindings(prefillBindings(act.preview))
+          setImportDialogOpen(true)
+          return
+        }
+        targetDoc = saved
+      }
+      const res = await request<{verified: boolean; document: FlowDocument; run: FlowRunDetail}>(
+        '/' + encodeURIComponent(targetDoc.id) + '/verify',
+        {inputs: parsed.value},
+      )
+      setRun(res.run)
+      if (res.run.state === 'waiting_approval') {
+        setVerifyPendingApprovalRunId(res.run.runId)
+      } else {
+        setVerifyPendingApprovalRunId(null)
+      }
+      await refreshList()
+      if (res.verified) {
+        setDoc(res.document)
+        setNotice(L('Workflow verification passed.', '效果验证通过，流程可正常跑通。'))
+      }
+    } catch (e) {
+      setError(formatFlowError(e, L))
+    } finally {
+      setRunningVerify(false)
+    }
+  }
+
+  const handleDirectFileImport = async (file: File) => {
+    const raw = await file.text()
+    const p = await request<ImportPreviewPayload>('/import/preview', {raw})
+    if (list.some((item) => item.id === p.document.id)) {
+      throw Error(L(`Workflow "${p.document.name}" (${p.document.id}) already exists.`, `工作流「${p.document.name}」已存在。`))
+    }
+    await request('/import', {raw, requestId: crypto.randomUUID()})
+    if (hasAllDefaultMatches(p)) {
+      await request('/' + encodeURIComponent(p.document.id) + '/bind', {
+        requestId: crypto.randomUUID(),
+        bindings: prefillBindings(p),
+      })
+      await refreshList()
+      setNotice(L(`Imported "${p.document.name}".`, `已导入工作流「${p.document.name}」。`))
+    } else {
+      await refreshList()
+      setPendingImportId(p.document.id)
+      setPreview(p)
+      setBindings(prefillBindings(p))
+      setImportDialogOpen(true)
+    }
+  }
+
+  const triggerImportPicker = () => {
+    fileInputRef.current?.click()
+  }
+
+  const handleExport = async (targetId?: string) => {
+    const id = targetId ?? currentDoc?.id
+    if (!id) return
+    const raw = await request<string>('/' + encodeURIComponent(id) + '/export')
+    const url = URL.createObjectURL(new Blob([raw], {type: 'application/json'}))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${id}.roppo-workflow.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  const handleInsertStep = (
+    type: FlowBlock['type'],
+    options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}},
+  ) => {
+    if (!currentDoc) return
+    const block = newBlock(type, currentDoc, nodes)
+    const inserted = insertBlockIntoGraph(nodes, edges, block, {
+      edgeId: options.edgeId,
+      afterNodeId: options.afterNodeId,
+      position: options.position,
+    })
+    setGraph({nodes: inserted.nodes, edges: inserted.edges})
+    setPickedNode(inserted.insertedId)
+    setPickedEdge('')
+    setRightTab('inspect')
+  }
+
+  const handleDeleteNode = useCallback((nodeId: string) => {
+    setGraph((prev) => {
+      const res = removeNodeFromGraph(prev.nodes, prev.edges, nodeId)
+      return res.removed ? {nodes: res.nodes, edges: res.edges} : prev
+    })
+    setPickedNode((curr) => (curr === nodeId ? '' : curr))
+  }, [])
+
+  const handleMoveStep = useCallback((nodeId: string, dir: 'up' | 'down') => {
+    setGraph((prev) => {
+      const res = moveStepInGraph(prev.nodes, prev.edges, nodeId, dir)
+      return res.moved ? {nodes: res.nodes, edges: res.edges} : prev
+    })
+  }, [])
+
+  const showRun = async (r: FlowRunDetail) => {
+    const detail = await request<FlowRunDetail>('/runs/' + encodeURIComponent(r.runId))
+    setRun(detail)
+    setRightTab('verify')
+  }
+
+  const handleBuildSubmit = async () => {
+    const prompt = nlDescription.trim()
+    if (!prompt) return
+    if (onBuild) {
+      setBuildOpen(false)
+      await onBuild(prompt)
+      return
+    }
+    const res = await request<{draft: FlowDocument}>('/distill', {nlDescription: prompt})
+    const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(res.draft)})
+    await tryAutoActivate(saved)
+    await refreshList()
+    setBuildOpen(false)
+    location.hash = 'workflows/' + encodeURIComponent(saved.id)
+  }
+
+  const hiddenImportInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept=".json,application/json"
+      hidden
+      aria-hidden="true"
+      tabIndex={-1}
+      onChange={(e) => {
+        const file = e.currentTarget.files?.[0]
+        e.currentTarget.value = ''
+        if (file) void runAction(() => handleDirectFileImport(file))
+      }}
+    />
+  )
+
+  const modalOpen = importDialogOpen || buildOpen || !!deleteTarget
+
+  // ==================== DIRECTORY VIEW ====================
+  if (!selected && !doc) {
+    return (
+      <section className="wf-page roppo-ui" aria-label={L('Workflows', '工作流')}>
+        {hiddenImportInput}
+        <div className="wf-shell-narrow">
+          <header className="wf-hero">
+            <div>
+              <h1>{L('Workflows', '工作流')}</h1>
+              <p>
+                {L(
+                  'Turn repeatable tasks and conversation patterns into reliable, shareable flows.',
+                  '用自然语言或过往工作模式构建可复用、可分享、可一键验证效果的自动化流程。',
+                )}
+              </p>
+            </div>
+            <div className="wf-btn-row">
+              <GlassTooltip text={L('Refresh', '刷新')} pos="bottom">
+                <GlassIconButton
+                  label={L('Refresh', '刷新')}
+                  busy={busy}
+                  onClick={() => void runAction(async () => { await refreshList() })}
+                >
+                  <RefreshCw size={15} />
+                </GlassIconButton>
+              </GlassTooltip>
+              <GlassButton icon={<Upload size={15} />} onClick={triggerImportPicker}>
+                <span>{L('Import', '导入')}</span>
+              </GlassButton>
+              <GlassButton
+                icon={<Plus size={15} />}
+                onClick={() =>
+                  void runAction(async () => {
+                    const id = 'workflow-' + crypto.randomUUID().slice(0, 6)
+                    const blank = createBlankWorkflow(id, L('Custom workflow', '新建工作流'))
+                    const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(blank)})
+                    await tryAutoActivate(saved)
+                    await refreshList()
+                    location.hash = 'workflows/' + saved.id
+                  })
+                }
+              >
+                <span>{L('Blank flow', '空白创建')}</span>
+              </GlassButton>
+              <GlassButton tone="primary" icon={<Sparkles size={15} />} onClick={() => setBuildOpen(true)}>
+                <span>{L('Build with AI', 'AI 构建')}</span>
+              </GlassButton>
+            </div>
+          </header>
+
+          {error && !modalOpen && (
+            <div className="wf-alert-banner" role="alert">
+              <ShieldAlert size={15} />
+              <span>{error}</span>
+            </div>
+          )}
+          {notice && (
+            <div className="wf-status-banner" role="status">
+              <Check size={15} />
+              <span>{notice}</span>
+            </div>
+          )}
+
+          <div className="wf-filter-bar">
+            <label className="rp-input wf-search-box">
+              <span aria-hidden="true">
+                <Search size={16} />
+              </span>
+              <input
+                type="search"
+                aria-label={L('Search workflows', '搜索工作流')}
+                placeholder={L('Search workflows by name or ID…', '按名称或 ID 搜索工作流…')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <SelectField
+              aria-label={L('Status filter', '状态筛选')}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | 'verified' | 'draft')}
+            >
+              <option value="all">{L('All workflows', '全部状态')}</option>
+              <option value="verified">{L('Verified only', '已验证通过')}</option>
+              <option value="draft">{L('Unverified', '待验证')}</option>
+            </SelectField>
+          </div>
+
+          {!listLoaded ? (
+            <div className="wf-empty-card" role="status">
+              {L('Loading workflows…', '正在加载工作流…')}
+            </div>
+          ) : list.length === 0 ? (
+            <div className="lg-glass wf-empty-card">
+              <Boxes size={30} />
+              <h2>{L('No workflows yet', '还没有工作流')}</h2>
+              <p>
+                {L(
+                  'Describe a flow in natural language, create one visually from scratch, or import a .roppo-workflow.json file.',
+                  '可以让 AI 参考之前的工作模式构建工作流，或空白搭建步骤流程，也支持导入他人导出的工作流文件。',
+                )}
+              </p>
+              <div className="wf-btn-row">
+                <GlassButton tone="primary" icon={<Sparkles size={15} />} onClick={() => setBuildOpen(true)}>
+                  <span>{L('Build with AI', 'AI 构建')}</span>
+                </GlassButton>
+                <GlassButton icon={<Upload size={15} />} onClick={triggerImportPicker}>
+                  <span>{L('Import file', '导入工作流文件')}</span>
+                </GlassButton>
+              </div>
+            </div>
+          ) : (
+            <div className="wf-grid">
+              {filteredList.map((item) => {
+                const isEditingName = renamingId === item.id
+                return (
+                  <article
+                    key={item.id}
+                    className="lg-glass lg-spotlight wf-card"
+                    onPointerMove={spotlight.onPointerMove}
+                    onPointerLeave={spotlight.onPointerLeave}
+                  >
+                    <div className="wf-card-row">
+                      <FileJson size={18} />
+                      <span className={`gate-risk-badge ${item.status === 'verified' ? 'is-approved' : ''}`}>
+                        {item.status === 'verified' ? <ShieldCheck size={11} /> : null}
+                        <span>{item.status === 'verified' ? L('Verified', '已验证') : L('Unverified', '待验证')}</span>
+                      </span>
+                    </div>
+
+                    {isEditingName ? (
+                      <form
+                        className="wf-inline-rename-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          void commitCardRename(item)
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          aria-label={L('Workflow name', '工作流名称')}
+                          className="wf-inline-rename-input"
+                          value={renameDraft}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={() => void commitCardRename(item)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.preventDefault()
+                              renameCommitLockRef.current = true
+                              setRenamingId(null)
+                            }
+                          }}
+                        />
+                      </form>
+                    ) : (
+                      <h3
+                        className="wf-card-title"
+                        onDoubleClick={() => startCardRename(item)}
+                        title={L('Double-click to rename', '双击即可原地重命名')}
+                      >
+                        {item.name}
+                      </h3>
+                    )}
+
+                    <p className="wf-muted-text">
+                      {item.id} · v{item.version}
+                    </p>
+
+                    <div className="wf-card-foot">
+                      <GlassButton
+                        tone="primary"
+                        size="sm"
+                        onClick={() => {
+                          location.hash = 'workflows/' + encodeURIComponent(item.id)
+                        }}
+                      >
+                        <span>{L('Open flow', '打开画布')}</span>
+                        <ChevronRight size={14} />
+                      </GlassButton>
+
+                      <div className="wf-btn-row">
+                        <GlassTooltip text={L('Rename', '重命名')} pos="bottom">
+                          <GlassIconButton
+                            size="sm"
+                            label={L('Rename', '重命名')}
+                            onClick={() => startCardRename(item)}
+                          >
+                            <Pencil size={13} />
+                          </GlassIconButton>
+                        </GlassTooltip>
+                        <GlassTooltip text={L('Export', '导出')} pos="bottom">
+                          <GlassIconButton
+                            size="sm"
+                            label={L('Export', '导出')}
+                            onClick={() => void runAction(() => handleExport(item.id))}
+                          >
+                            <Download size={13} />
+                          </GlassIconButton>
+                        </GlassTooltip>
+                        <GlassTooltip text={L('Delete', '删除')} pos="bottom">
+                          <GlassIconButton
+                            size="sm"
+                            tone="danger"
+                            label={L('Delete', '删除')}
+                            onClick={() => setDeleteTarget({id: item.id, name: item.name})}
+                          >
+                            <Trash2 size={13} />
+                          </GlassIconButton>
+                        </GlassTooltip>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <FlowImportDialog
+          open={importDialogOpen}
+          onClose={() => setImportDialogOpen(false)}
+          preview={preview}
+          bindings={bindings}
+          onBindingsChange={setBindings}
+          busy={busy}
+          error={importDialogOpen ? error : ''}
+          onConfirm={() =>
+            void runAction(async () => {
+              if (!pendingImportId) return
+              await request('/' + encodeURIComponent(pendingImportId) + '/bind', {
+                requestId: crypto.randomUUID(),
+                bindings,
+              })
+              await refreshList()
+              setImportDialogOpen(false)
+              setNotice(L('Workflow capabilities configured.', '已完成本地能力配置并启用工作流。'))
+            })
+          }
+          L={L}
+        />
+
+        <NLBuildDialog
+          open={buildOpen}
+          onClose={() => setBuildOpen(false)}
+          nlDescription={nlDescription}
+          onNlChange={setNlDescription}
+          busy={busy}
+          error={buildOpen ? error : ''}
+          onSubmit={() => void runAction(handleBuildSubmit)}
+          L={L}
+        />
+
+        <DeleteConfirmDialog
+          target={deleteTarget}
+          busy={busy}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => void confirmDelete()}
+          L={L}
+        />
+      </section>
+    )
+  }
+
+  // ==================== VISUAL CANVAS STUDIO VIEW ====================
+  return (
+    <section className="wf-studio roppo-ui" aria-label={L('Workflow studio', '工作流画布')}>
+      {hiddenImportInput}
+      <header className="wf-studio-bar">
+        <div className="wf-bar-left">
+          <GlassButton
+            tone="quiet"
+            size="sm"
+            icon={<ArrowLeft size={15} />}
+            onClick={() => {
+              setDoc(undefined)
+              location.hash = 'workflows'
+            }}
+          >
+            <span>{L('All workflows', '返回列表')}</span>
+          </GlassButton>
+
+          <div className="wf-title-block">
+            {studioRenaming ? (
+              <form
+                className="wf-inline-rename-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void commitStudioRename()
+                }}
+              >
+                <input
+                  autoFocus
+                  aria-label={L('Workflow name', '工作流名称')}
+                  className="wf-inline-rename-input wf-inline-rename-studio"
+                  value={studioRenameDraft}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => setStudioRenameDraft(e.target.value)}
+                  onBlur={() => void commitStudioRename()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault()
+                      renameCommitLockRef.current = true
+                      setStudioRenaming(false)
+                    }
+                  }}
+                />
+              </form>
+            ) : (
+              <div className="wf-studio-title-row">
+                <strong
+                  onDoubleClick={() => {
+                    if (!currentDoc) return
+                    renameCommitLockRef.current = false
+                    setStudioRenameDraft(currentDoc.name)
+                    setStudioRenaming(true)
+                  }}
+                >
+                  {currentDoc?.name ?? selected ?? 'Workflow'}
+                </strong>
+                {currentDoc && (
+                  <GlassTooltip text={L('Rename', '重命名')} pos="bottom">
+                    <GlassIconButton
+                      size="sm"
+                      tone="quiet"
+                      label={L('Rename', '重命名')}
+                      onClick={() => {
+                        renameCommitLockRef.current = false
+                        setStudioRenameDraft(currentDoc.name)
+                        setStudioRenaming(true)
+                      }}
+                    >
+                      <Pencil size={12} />
+                    </GlassIconButton>
+                  </GlassTooltip>
+                )}
+              </div>
+            )}
+            <span className="wf-muted-text">
+              {currentDoc?.id} · v{currentDoc?.version}
+            </span>
+          </div>
+
+          {currentDoc && (
+            <span
+              className={`gate-risk-badge ${
+                graphState?.diagnostics.length
+                  ? 'is-denied'
+                  : graphState?.document?.status === 'verified'
+                    ? 'is-approved'
+                    : ''
+              }`}
+            >
+              {graphState?.diagnostics.length ? (
+                <>
+                  <ShieldAlert size={11} />
+                  <span>{L('Needs fix', '待完善')}</span>
+                </>
+              ) : graphState?.document?.status === 'verified' ? (
+                <>
+                  <ShieldCheck size={11} />
+                  <span>{L('Verified', '已验证')}</span>
+                </>
+              ) : (
+                <span>{L('Unverified', '待验证')}</span>
+              )}
+            </span>
+          )}
+        </div>
+
+        <div className="wf-bar-actions">
+          <GlassButton size="sm" icon={<Sparkles size={14} />} onClick={() => setBuildOpen(true)}>
+            <span>{L('AI Build', 'AI 构建')}</span>
+          </GlassButton>
+          {currentDoc && (
+            <>
+              <GlassButton
+                size="sm"
+                disabled={!graphState?.document}
+                busy={busy}
+                icon={<Save size={14} />}
+                onClick={() => void runAction(async () => { await handleSave() })}
+              >
+                <span>{hasUnsavedChanges ? L('Save *', '保存 *') : L('Save', '保存')}</span>
+              </GlassButton>
+              <GlassButton
+                size="sm"
+                tone="primary"
+                busy={runningVerify}
+                disabled={!!graphState?.diagnostics.length}
+                icon={<Play size={14} />}
+                onClick={() => void handleVerifyRun()}
+              >
+                <span>{L('Verify flow', '验证效果')}</span>
+              </GlassButton>
+              <GlassTooltip text={L('Export', '导出')} pos="bottom">
+                <GlassIconButton
+                  size="sm"
+                  label={L('Export', '导出')}
+                  busy={busy}
+                  onClick={() => void runAction(() => handleExport())}
+                >
+                  <Download size={14} />
+                </GlassIconButton>
+              </GlassTooltip>
+              <GlassTooltip text={L('Delete', '删除')} pos="bottom">
+                <GlassIconButton
+                  size="sm"
+                  tone="danger"
+                  label={L('Delete', '删除')}
+                  onClick={() => setDeleteTarget({id: currentDoc.id, name: currentDoc.name})}
+                >
+                  <Trash2 size={14} />
+                </GlassIconButton>
+              </GlassTooltip>
+            </>
+          )}
+        </div>
+      </header>
+
+      {((error && !modalOpen) || notice) && (
+        <div className="wf-banners">
+          {error && !modalOpen && (
+            <div className="wf-alert-banner" role="alert">
+              <ShieldAlert size={14} />
+              <span>{error}</span>
+            </div>
+          )}
+          {notice && (
+            <div className="wf-status-banner" role="status">
+              <Check size={14} />
+              <span>{notice}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {currentDoc && (
+        <div className="wf-studio-split">
+          <div className="wf-canvas-pane">
+            <FlowCanvas
+              document={currentDoc}
+              nodes={nodes}
+              edges={edges}
+              selectedNodeId={pickedNode}
+              selectedEdgeId={pickedEdge}
+              diagnostics={graphState?.diagnostics ?? []}
+              states={runStates}
+              onNodesEdgesChange={(n, e) => setGraph({nodes: n, edges: e})}
+              onSelectNode={setPickedNode}
+              onSelectEdge={setPickedEdge}
+              onInsertStepType={handleInsertStep}
+              onDeleteNode={handleDeleteNode}
+              onMoveStep={handleMoveStep}
+              onAutoLayout={() =>
+                setGraph((prev) => ({
+                  ...prev,
+                  nodes: layoutGraphWithDagre(prev.nodes, prev.edges, undefined, true, currentDoc.execution.root.id),
+                }))
+              }
+              L={L}
+            />
+          </div>
+
+          <aside className="wf-side-rail">
+            <nav className="wf-side-tabs" aria-label={L('Studio panels', '工作台面板')}>
+              {(
+                [
+                  ['inspect', L('Steps & Config', '步骤配置')],
+                  ['verify', L('Verify & Run', '效果验证')],
+                  ['fixtures', L('Source JSON', '源文件')],
+                ] as const
+              ).map(([tabId, label]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  aria-current={rightTab === tabId ? 'page' : undefined}
+                  onClick={() => setRightTab(tabId)}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+
+            <div className="wf-side-scroll">
+              {(graphState?.diagnostics.length ?? 0) > 0 && (
+                <div className="wf-diag-list">
+                  {graphState!.diagnostics.map((d, idx) => (
+                    <button
+                      type="button"
+                      key={idx}
+                      className="wf-diag-item"
+                      onClick={() => {
+                        if (d.nodeId) setPickedNode(d.nodeId)
+                        else if (d.edgeId) setPickedEdge(d.edgeId)
+                      }}
+                    >
+                      <ShieldAlert size={13} />
+                      <div>
+                        <strong>{d.nodeId ?? d.edgeId ?? d.code}</strong>
+                        <span>
+                          {d.field ? `${d.field}: ` : ''}
+                          {d.message}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {rightTab === 'inspect' && (
+                <FlowInspector
+                  block={selectedBlock}
+                  document={currentDoc}
+                  validateSource={validateSource}
+                  apply={async (value) => {
+                    if (!selectedBlock) return
+                    const validated = await request<FlowBlock>('/validate/node', {
+                      nodeId: selectedBlock.id,
+                      nodeType: selectedBlock.type,
+                      value,
+                    })
+                    setGraph((prev) => ({...prev, nodes: replaceBlockInGraph(prev.nodes, validated)}))
+                    setNotice(L('Step updated. Click Save to persist.', '步骤已更新，记得点击保存使其生效。'))
+                  }}
+                  updateDocMeta={(patch) => {
+                    setDoc((curr) => (curr ? {...curr, ...patch, status: 'draft'} : curr))
+                    setNotice(L('Settings updated. Click Save to persist.', '工作流配置已更新，点击保存即可生效。'))
+                  }}
+                  L={L}
+                />
+              )}
+
+              {rightTab === 'verify' && (
+                <WorkflowVerifyPanel
+                  document={currentDoc}
+                  input={input}
+                  onInputChange={setInput}
+                  run={run}
+                  runningVerify={runningVerify}
+                  selectedNodeId={pickedNode}
+                  onSelectNode={setPickedNode}
+                  diagnostics={graphState?.diagnostics ?? []}
+                  onVerifyRun={() => void handleVerifyRun()}
+                  onRunStep={() =>
+                    void runAction(async () => {
+                      const parsed = safeJsonParse(input)
+                      if (!parsed.ok) throw Error(parsed.error)
+                      if (hasUnsavedChanges) await handleSave()
+                      await showRun(
+                        await request<FlowRunDetail>('/' + encodeURIComponent(currentDoc.id) + '/run', {
+                          inputs: parsed.value,
+                          debug: true,
+                        }),
+                      )
+                    })
+                  }
+                  onResumeStep={() =>
+                    void runAction(async () => {
+                      if (!run) return
+                      const detail = await request<FlowRunDetail>('/runs/' + encodeURIComponent(run.runId) + '/resume', {})
+                      await showRun(detail)
+                    })
+                  }
+                  onDecideApproval={(approvalId, approve) =>
+                    void runAction(async () => {
+                      const next = await request<FlowRunDetail>('/approvals/' + encodeURIComponent(approvalId) + '/decide', {approve})
+                      const detail = await request<FlowRunDetail>('/runs/' + encodeURIComponent(next.runId))
+                      setRun(detail)
+                      if (verifyPendingApprovalRunId === detail.runId && detail.state === 'passed') {
+                        const sealedRes = await request<{verified: boolean; document: FlowDocument}>(
+                          '/' + encodeURIComponent(currentDoc.id) + '/verify',
+                          {runId: detail.runId},
+                        )
+                        if (sealedRes.verified) {
+                          setDoc(sealedRes.document)
+                          await refreshList()
+                          setNotice(L('Workflow verification passed.', '审批通过且流程跑通，状态已更新为「已验证」。'))
+                        }
+                        setVerifyPendingApprovalRunId(null)
+                      }
+                    })
+                  }
+                  L={L}
+                />
+              )}
+
+              {rightTab === 'fixtures' && (
+                <div className="wf-inspector-stack">
+                  <div className="lg-glass wf-info-card">
+                    <h3>{L('Sample fixtures', '测试样例列表')}</h3>
+                    {!currentDoc.fixtures.samples.length ? (
+                      <p className="wf-muted-text">
+                        {L('No preset samples recorded.', '暂无预设测试样例。')}
+                      </p>
+                    ) : (
+                      <div className="wf-fixture-list">
+                        {currentDoc.fixtures.samples.map((sample) => (
+                          <div key={sample.id} className="wf-fixture-item">
+                            <div className="wf-card-row">
+                              <strong>{sample.name}</strong>
+                              <span className={`gate-risk-badge ${sample.expectedAssertionsPass ? 'is-approved' : 'is-denied'}`}>
+                                {sample.expectedAssertionsPass ? L('Expect pass', '预期通过') : L('Expect fail', '预期拦截')}
+                              </span>
+                            </div>
+                            <pre className="trace-code-block">{JSON.stringify(sample.inputs, null, 2)}</pre>
+                            <div className="wf-btn-row">
+                              <GlassButton
+                                size="sm"
+                                onClick={() => {
+                                  setInput(JSON.stringify(sample.inputs, null, 2))
+                                  setRightTab('verify')
+                                }}
+                              >
+                                {L('Fill into verify form', '填入测试表单')}
+                              </GlassButton>
+                              <GlassButton
+                                size="sm"
+                                tone="primary"
+                                icon={<FlaskConical size={13} />}
+                                onClick={() =>
+                                  void runAction(async () => {
+                                    await showRun(
+                                      await request<FlowRunDetail>('/' + encodeURIComponent(currentDoc.id) + '/dry-run', {
+                                        sampleId: sample.id,
+                                      }),
+                                    )
+                                  })
+                                }
+                              >
+                                <span>{L('Dry-run', '快速试跑')}</span>
+                              </GlassButton>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <JsonTreeInspector
+                    value={currentDoc}
+                    title=".roppo-workflow.json"
+                    searchable
+                    defaultExpandDepth={2}
+                  />
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <FlowImportDialog
+        open={importDialogOpen}
+        onClose={() => setImportDialogOpen(false)}
+        preview={preview}
+        bindings={bindings}
+        onBindingsChange={setBindings}
+        busy={busy}
+        error={importDialogOpen ? error : ''}
+        onConfirm={() =>
+          void runAction(async () => {
+            if (!pendingImportId) return
+            await request('/' + encodeURIComponent(pendingImportId) + '/bind', {
+              requestId: crypto.randomUUID(),
+              bindings,
+            })
+            await refreshList()
+            setImportDialogOpen(false)
+            setNotice(L('Workflow capabilities configured.', '已完成本机配置，可以验证或运行工作流。'))
+          })
+        }
+        L={L}
+      />
+
+      <NLBuildDialog
+        open={buildOpen}
+        onClose={() => setBuildOpen(false)}
+        nlDescription={nlDescription}
+        onNlChange={setNlDescription}
+        busy={busy}
+        error={buildOpen ? error : ''}
+        onSubmit={() => void runAction(handleBuildSubmit)}
+        L={L}
+      />
+
+      <DeleteConfirmDialog
+        target={deleteTarget}
+        busy={busy}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+        L={L}
+      />
+    </section>
+  )
+}
+
+function DeleteConfirmDialog({
+  target,
+  busy,
+  onCancel,
+  onConfirm,
+  L,
+}: {
+  target: {id: string; name: string} | null
+  busy: boolean
+  onCancel: () => void
+  onConfirm: () => void
+  L: Labels
+}) {
+  return (
+    <GlassModal
+      open={!!target}
+      role="alertdialog"
+      width="sm"
+      onClose={onCancel}
+      closeLabel={L('Cancel delete', '取消删除')}
+      title={L('Delete workflow', '确认删除工作流')}
+    >
+      <div className="wf-dialog-stack">
+        <div className="wf-confirm-hero">
+          <span className="wf-confirm-icon">
+            <AlertTriangle size={20} />
+          </span>
+          <div>
+            <strong>{target?.name}</strong>
+            <p className="wf-muted-text">
+              {L(
+                'This permanently deletes the workflow definition and cannot be undone.',
+                '删除后该工作流定义将从当前工作区永久移除，此操作无法撤销。',
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="wf-btn-row wf-btn-row-end">
+          <GlassButton tone="secondary" onClick={onCancel} disabled={busy}>
+            {L('Cancel', '取消')}
+          </GlassButton>
+          <GlassButton tone="danger" busy={busy} icon={<Trash2 size={14} />} onClick={onConfirm}>
+            <span>{L('Delete workflow', '确认删除')}</span>
+          </GlassButton>
+        </div>
+      </div>
+    </GlassModal>
+  )
+}
+
+function NLBuildDialog({
+  open,
+  onClose,
+  nlDescription,
+  onNlChange,
+  busy,
+  error,
+  onSubmit,
+  L,
+}: {
+  open: boolean
+  onClose: () => void
+  nlDescription: string
+  onNlChange: (v: string) => void
+  busy: boolean
+  error: string
+  onSubmit: () => void
+  L: Labels
+}) {
+  const presets = [
+    {
+      label: L('Extract from prior work', '参考之前的工作模式'),
+      text: L(
+        'Review how we solved recent tasks in this workspace and build a reusable workflow following that pattern.',
+        '参考我之前工作时的步骤和习惯模式，整理并构建一个可重复执行的工作流：',
+      ),
+    },
+    {
+      label: L('Summarize & approve send', '汇总并人工确认发送'),
+      text: L(
+        'Read input JSON rows, summarize anomalies with AI, pause for human approval, then output the report.',
+        '读取输入的结构化数据，统计关键指标并生成摘要，经过人工确认后再输出最终结果。',
+      ),
+    },
+  ]
+
+  return (
+    <GlassModal
+      open={open}
+      onClose={onClose}
+      closeLabel={L('Close builder', '关闭构建窗')}
+      title={L('Build workflow with AI', '自然语言构建工作流')}
+      width="md"
+    >
+      <div className="wf-dialog-stack">
+        <p className="wf-muted-text">
+          {L(
+            'Describe what you want automated, or ask Roppo to turn an earlier conversation/task pattern into a reusable workflow.',
+            '直接用自然语言描述目标流程；也可以选择让 Roppo 参考之前的工作模式整理生成工作流。',
+          )}
+        </p>
+
+        <div className="wf-btn-row">
+          {presets.map((p) => (
+            <button key={p.label} type="button" className="lg-pill-btn" onClick={() => onNlChange(p.text)}>
+              <Sparkles size={11} />
+              <span>{p.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <label className="wf-field">
+          <span>{L('Requirements', '需求描述')}</span>
+          <TextAreaField
+            rows={4}
+            placeholder={L(
+              'e.g., Refer to our previous release checklist pattern and build a structured validation workflow…',
+              '例如：参考我之前处理发布检查的工作模式构建工作流，输入版本号后先运行校验再等待确认…',
+            )}
+            value={nlDescription}
+            onChange={(e) => onNlChange(e.target.value)}
+          />
+        </label>
+
+        {error && (
+          <div className="wf-alert-banner" role="alert">
+            <ShieldAlert size={14} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="wf-btn-row wf-btn-row-end">
+          <GlassButton tone="secondary" onClick={onClose} disabled={busy}>
+            {L('Cancel', '取消')}
+          </GlassButton>
+          <GlassButton tone="primary" disabled={!nlDescription.trim()} busy={busy} icon={<Sparkles size={14} />} onClick={onSubmit}>
+            <span>{L('Build in conversation', '在对话中构建')}</span>
+          </GlassButton>
+        </div>
+      </div>
+    </GlassModal>
+  )
 }

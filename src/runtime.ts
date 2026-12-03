@@ -1531,7 +1531,7 @@ export class Runtime {
     const replyPreferences = browserOwner ? chatReplyPreferences(this.store,browserOwner) : undefined
     const tools=(followups?followupSpecs:[...(candidates?candidateSpecs:[]),...managementSpecs,routerReadSpec,...artifactTools,
       ...(chatBinding?[chatReactionSpec,decisionTool,chatSendImagesTool]:[]),...(this.config.execution.teamTargets?.length?teamSpecs:[]),
-      ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs,...flowSpecs]:[])])
+      ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs,...flowSpecs]:browserOwner?flowSpecs.filter(tool=>tool.name==='flow_build'):[])])
       .map(fullAccess?withoutPendingNotice:withPendingNotice)
     const allowedTools=new Set(tools.map(tool=>tool.name))
     const backendIdentity=stableDigest([profile??this.config.execution.router,chatBinding,this.config.execution.roles.router??this.config.execution.backend,
@@ -1724,8 +1724,8 @@ export class Runtime {
               return result?.kind==='image'?{success:true,contentItems:[{type:'inputImage',imageUrl:'data:'+result.mimeType+';base64,'+result.data}]}:{success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
             }
             if(name==='router_skill'&&scoped)return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(this.skills.readTool(args,scoped))}]}
-            if(scoped&&flowSpecs.some(spec=>spec.name===name)){
-              const scopeId=scoped.route.scopeId
+            if((scoped||browserOwner&&name==='flow_build')&&flowSpecs.some(spec=>spec.name===name)){
+              const scopeId=scoped?.route.scopeId??''
               const result=await executeFlowTool(this.flows,{scopeId,build:r=>buildScopedFlow(this,scopeId,r)},name,args)
               return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
             }

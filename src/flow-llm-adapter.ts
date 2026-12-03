@@ -33,7 +33,7 @@ export function synthesizeSchemaHint(schema:Record<string,unknown>):unknown {
 export class FlowLlmValidationError extends Error {}
 interface FlowLlmRequest {
   model:Model;backendId?:string;modelName?:string;instructions:string;prompt:string
-  outputSchema:Record<string,unknown>;assertions?:Parameters<typeof evaluateFlowAssertions>[0]
+  promptOnlySchema?:boolean;outputSchema:Record<string,unknown>;assertions?:Parameters<typeof evaluateFlowAssertions>[0]
   repairMaxAttempts:number;runContext:{cwd:string};signal?:AbortSignal;onUsage?:ModelRequest['onUsage']
 }
 export async function executeFlowLlmNode(options:FlowLlmRequest){
@@ -44,7 +44,7 @@ export async function executeFlowLlmNode(options:FlowLlmRequest){
     'Field guide:',JSON.stringify(synthesizeSchemaHint(schema))].join('\n')
   let input=options.prompt
   for(let attempt=0;;attempt++){
-    const result=await options.model.run({cwd:runContext.cwd,instructions,input,schema,signal:options.signal,
+    const result=await options.model.run({cwd:runContext.cwd,instructions,input,schema:options.promptOnlySchema?{}:schema,signal:options.signal,
       backendId:options.backendId,model:options.modelName,role:'subagent',suppliedText:true,callerValidatesOutput:true,
       sandbox:'read-only',ephemeral:true,onUsage:options.onUsage})
     try{

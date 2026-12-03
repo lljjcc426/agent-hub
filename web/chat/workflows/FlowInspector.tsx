@@ -1,53 +1,1201 @@
-import {useEffect,useState} from 'react'
-import type {FlowBlock,FlowDocument} from '../../../src/flow-contract.ts'
-import {validateGraphSemantics} from '../../../src/flow-graph-shared.ts'
+import {useEffect, useMemo, useState} from 'react'
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Code2,
+  FlaskConical,
+  Loader2,
+  Play,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  StepForward,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react'
+import type {FlowBlock, FlowDocument} from '../../../src/flow-contract.ts'
+import {childLists, validateGraphSemantics, type FlowCompileDiagnostic} from '../../../src/flow-graph-shared.ts'
+import {InputControl, SelectField, TextAreaField} from '../../ui/controls.tsx'
+import {DisclosureRoot, DisclosureSummary} from '../../ui/overlays.tsx'
+import {
+  CircularProgress,
+  GlassButton,
+  JsonTreeInspector,
+  LinearProgressBar,
+} from '../lumina/LuminaPrimitives.tsx'
+import {WorkflowApprovalCard} from '../lumina/WorkflowApprovalCards.tsx'
+import {useSpotlight} from '../lumina/use-spotlight.ts'
+import {friendlyKindName, type Labels} from './FlowCanvas.tsx'
+import {
+  fieldsToSchema,
+  safeJsonParse,
+  schemaToFields,
+  type SchemaFieldType,
+  type VisualSchemaField,
+} from './editor.ts'
 
-type Labels=(en:string,zh:string)=>string
-export function FlowInspector({block,document,apply,validateSource,L}:{block:FlowBlock;document:FlowDocument;apply:(value:unknown)=>Promise<void>;validateSource:(source:string)=>Promise<{error?:{message:string;line:number}}> ;L:Labels}){
-  const [fields,setFields]=useState<Record<string,string>>(()=>Object.fromEntries(Object.entries(block)
-    .map(([key,value])=>[key,typeof value==='string'?value:JSON.stringify(value,null,2)])))
-  const [key,setKey]=useState(''),[error,setError]=useState('')
-  const [syntax,setSyntax]=useState('')
-  useEffect(()=>{
-    if(fields.source===undefined)return
-    const source=fields.source
-    let current=true
-    const timer=setTimeout(()=>void validateSource(source).then(({error})=>{
-      if(current)setSyntax(error?L('Line ','第 ')+error.line+' · '+error.message:'')
-    }).catch(e=>{if(current)setSyntax(String(e))}),300)
-    return ()=>{current=false;clearTimeout(timer)}
-  },[fields.source,validateSource])
-  const refs=validateGraphSemantics(document,block.id).availableRefs
-  const update=(name:string,value:string)=>setFields(previous=>({...previous,[name]:value}))
-  return <fieldset><legend>{block.id}</legend>{Object.entries(block).filter(([name])=>!['id','type','steps','branches','try','catch','finally','body','default'].includes(name)).map(([name])=>
-    <label key={name}>{name}<textarea value={fields[name]} onChange={e=>update(name,e.target.value)}/></label>)}
-    {'inputBindings' in block&&<><label>{L('Input key','输入字段')}<input value={key} onChange={e=>setKey(e.target.value)}/></label>
-      <select disabled={!key} aria-label={L('Output reference','输出引用')} value="" onChange={e=>{
-        try{update('inputBindings',JSON.stringify({...JSON.parse(fields.inputBindings!),[key]:{$ref:e.target.value}},null,2));setError('')}
-        catch(err){setError(String(err))}
-      }}><option value="">{L('Select reference','选择引用')}</option>{refs.map(ref=><option key={ref}>{ref}</option>)}</select></>}
-    <button onClick={async()=>{try{
-      const value=Object.fromEntries(Object.entries(block).map(([name,old])=>[name,typeof old==='string'?fields[name]:JSON.parse(fields[name]!)]))
-      await apply(value);setError('')
-    }catch(err){setError(String(err))}}}>{L('Apply node','应用节点更改')}</button>
-    {(syntax||error)&&<p role="alert">{syntax||error}</p>}
-  </fieldset>
+export interface FlowRunStep {
+  runId: string
+  nodeId: string
+  state: string
+  inputs?: unknown
+  output?: unknown
+  error?: string
 }
 
-export function FlowInputs({schema,value,change,L}:{schema:FlowDocument['inputs'];value:string;change:(v:string)=>void;L:Labels}){
-  const properties=schema.properties
-  if(!properties||Array.isArray(properties)||typeof properties!=='object'||!Object.keys(properties).length)
-    return <label>{L('Run inputs','运行输入')}<textarea value={value} onChange={e=>change(e.target.value)}/></label>
-  const data=JSON.parse(value)
-  return <fieldset><legend>{L('Run inputs','运行输入')}</legend>{Object.entries(properties).map(([key,field])=>{
-    const type=field&&typeof field==='object'&&!Array.isArray(field)?field.type:undefined
-    const required=Array.isArray(schema.required)&&schema.required.includes(key)
-    const update=(v:unknown)=>change(JSON.stringify({...data,[key]:v}))
-    return <label key={key}>{key}{required?' *':''}
-      {type==='boolean'?<select value={String(data[key]??'')} onChange={e=>update(e.target.value==='true')}><option value="" disabled>—</option><option>true</option><option>false</option></select>:
-      type==='number'||type==='integer'?<input required={required} type="number" step={type==='integer'?1:'any'} value={data[key]??''} onChange={e=>update(e.target.value===''?undefined:e.target.valueAsNumber)}/>:
-      type==='string'?<input required={required} value={data[key]??''} onChange={e=>update(e.target.value)}/>:
-      <textarea required={required} defaultValue={JSON.stringify(data[key],null,2)} onBlur={e=>{try{update(JSON.parse(e.target.value));e.target.setCustomValidity('')}catch{e.target.setCustomValidity(L('Invalid JSON','JSON 格式错误'));e.target.reportValidity()}}}/>}
-    </label>
-  })}</fieldset>
+export interface FlowRunDetail {
+  runId: string
+  flowId?: string
+  state: string
+  output?: unknown
+  error?: string
+  approvalId?: string
+  toolCalls?: number
+  started?: number
+  steps?: FlowRunStep[]
+}
+
+function flattenOrderedSteps(block: FlowBlock, rootId: string): {id: string; type: FlowBlock['type']}[] {
+  const out: {id: string; type: FlowBlock['type']}[] = []
+  const visit = (b: FlowBlock) => {
+    if (!(b.id === rootId && b.type === 'sequence')) {
+      out.push({id: b.id, type: b.type})
+    }
+    for (const list of childLists(b)) {
+      for (const child of list) visit(child)
+    }
+  }
+  visit(block)
+  return out
+}
+
+export function FlowInputs({
+  schema,
+  value,
+  change,
+  L,
+}: {
+  schema: FlowDocument['inputs']
+  value: string
+  change: (v: string) => void
+  L: Labels
+}) {
+  const properties = schema.properties
+  const parsed = safeJsonParse<Record<string, unknown>>(value)
+  const hasProps =
+    !!properties && !Array.isArray(properties) && typeof properties === 'object' && Object.keys(properties).length > 0
+
+  if (!hasProps || !parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
+    return (
+      <label className="wf-field">
+        <span>{L('Test inputs (JSON)', '测试输入参数 (JSON)')}</span>
+        <TextAreaField
+          className="wf-mono"
+          rows={3}
+          value={value}
+          spellCheck={false}
+          aria-label={L('Run inputs', '运行输入')}
+          onChange={(e) => change(e.target.value)}
+        />
+        {!parsed.ok && (
+          <span className="wf-field-error" role="alert">
+            {L('Invalid JSON: ', 'JSON 格式有误：')}
+            {parsed.error}
+          </span>
+        )}
+      </label>
+    )
+  }
+
+  const data = parsed.value
+  return (
+    <fieldset className="wf-fieldset">
+      <legend>{L('Test inputs', '测试输入参数')}</legend>
+      {Object.entries(properties).map(([key, field]) => {
+        const meta = field && typeof field === 'object' && !Array.isArray(field) ? (field as Record<string, unknown>) : {}
+        const type = meta.type
+        const enumVals = Array.isArray(meta.enum) ? meta.enum.map(String) : undefined
+        const required = Array.isArray(schema.required) && schema.required.includes(key)
+        const desc = typeof meta.description === 'string' ? meta.description : undefined
+        const update = (v: unknown) => change(JSON.stringify({...data, [key]: v}, null, 2))
+        return (
+          <label className="wf-field" key={key}>
+            <span>
+              {key}
+              {desc ? <small className="wf-muted-inline"> · {desc}</small> : null}
+              {required ? <em className="wf-req"> *</em> : null}
+            </span>
+            {enumVals ? (
+              <SelectField
+                value={data[key] === undefined ? '' : String(data[key])}
+                onChange={(e) => update(e.target.value || undefined)}
+              >
+                <option value="">{L('Select option', '请选择')}</option>
+                {enumVals.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </SelectField>
+            ) : type === 'boolean' ? (
+              <SelectField
+                value={data[key] === undefined ? '' : String(data[key])}
+                onChange={(e) => update(e.target.value === '' ? undefined : e.target.value === 'true')}
+              >
+                <option value="">—</option>
+                <option value="true">true</option>
+                <option value="false">false</option>
+              </SelectField>
+            ) : type === 'number' || type === 'integer' ? (
+              <InputControl
+                required={required}
+                type="number"
+                step={type === 'integer' ? 1 : 'any'}
+                value={typeof data[key] === 'number' ? String(data[key]) : ''}
+                onChange={(e) => update(e.target.value === '' ? undefined : e.target.valueAsNumber)}
+              />
+            ) : type === 'string' ? (
+              <InputControl
+                required={required}
+                value={typeof data[key] === 'string' ? data[key] : ''}
+                onChange={(e) => update(e.target.value)}
+              />
+            ) : (
+              <TextAreaField
+                className="wf-mono"
+                rows={3}
+                required={required}
+                spellCheck={false}
+                defaultValue={data[key] === undefined ? '' : JSON.stringify(data[key], null, 2)}
+                onBlur={(e) => {
+                  if (!e.target.value.trim()) {
+                    update(undefined)
+                    e.target.setCustomValidity('')
+                    return
+                  }
+                  const res = safeJsonParse(e.target.value)
+                  if (res.ok) {
+                    update(res.value)
+                    e.target.setCustomValidity('')
+                  } else {
+                    e.target.setCustomValidity(L('Invalid JSON', 'JSON 格式错误'))
+                    e.target.reportValidity()
+                  }
+                }}
+              />
+            )}
+          </label>
+        )
+      })}
+    </fieldset>
+  )
+}
+
+export function FlowInspector({
+  block,
+  document,
+  apply,
+  updateDocMeta,
+  validateSource,
+  L,
+}: {
+  block?: FlowBlock
+  document: FlowDocument
+  apply: (value: unknown) => Promise<void>
+  updateDocMeta?: (patch: Partial<FlowDocument>) => void
+  validateSource: (source: string) => Promise<{error?: {message: string; line: number}}>
+  L: Labels
+}) {
+  const spotlight = useSpotlight()
+  const [name, setName] = useState(document.name)
+  const [desc, setDesc] = useState(document.description)
+  const [inputFields, setInputFields] = useState<VisualSchemaField[]>(() => schemaToFields(document.inputs).fields)
+  const [inputsJson, setInputsJson] = useState(() => JSON.stringify(document.inputs, null, 2))
+  const [outputsJson, setOutputsJson] = useState(() => JSON.stringify(document.outputs, null, 2))
+  const [metaError, setMetaError] = useState('')
+
+  useEffect(() => {
+    setName(document.name)
+    setDesc(document.description)
+    setInputFields(schemaToFields(document.inputs).fields)
+    setInputsJson(JSON.stringify(document.inputs, null, 2))
+    setOutputsJson(JSON.stringify(document.outputs, null, 2))
+    setMetaError('')
+  }, [document.id, document.executionDigest, document.name, document.description, document.inputs, document.outputs])
+
+  if (!block) {
+    const modelEntries = Object.entries(document.requirements.modelSlots)
+    const toolEntries = Object.entries(document.requirements.toolSlots)
+    const connEntries = Object.entries(document.requirements.connectorSlots)
+    const canSimpleFields = schemaToFields(document.inputs).simple
+
+    return (
+      <div className="wf-inspector-stack">
+        <div
+          className="lg-glass lg-spotlight wf-info-card"
+          onPointerMove={spotlight.onPointerMove}
+          onPointerLeave={spotlight.onPointerLeave}
+        >
+          <div className="wf-card-row">
+            <strong>{L('Workflow overview', '工作流基本信息')}</strong>
+            <span className={`gate-risk-badge ${document.status === 'verified' ? 'is-approved' : ''}`}>
+              {document.status === 'verified' ? <Check size={11} /> : null}
+              <span>{document.status === 'verified' ? L('Verified', '已验证') : L('Unverified', '待验证')}</span>
+            </span>
+          </div>
+
+          <label className="wf-field">
+            <span>{L('Name', '名称')}</span>
+            <InputControl value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label className="wf-field">
+            <span>{L('Description', '功能说明')}</span>
+            <TextAreaField rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} />
+          </label>
+
+          {canSimpleFields && (
+            <div className="wf-field">
+              <div className="wf-card-row">
+                <span>{L('Input parameters', '工作流输入参数')}</span>
+                <button
+                  type="button"
+                  className="lg-pill-btn"
+                  onClick={() =>
+                    setInputFields((prev) => [
+                      ...prev,
+                      {name: `param_${prev.length + 1}`, type: 'string', required: true},
+                    ])
+                  }
+                >
+                  <Plus size={12} />
+                  <span>{L('Add param', '添加参数')}</span>
+                </button>
+              </div>
+              {inputFields.length === 0 ? (
+                <p className="wf-muted-text">{L('No input fields defined.', '当前无需入参，点击上方可添加。')}</p>
+              ) : (
+                <div className="wf-param-rows">
+                  {inputFields.map((field, idx) => (
+                    <div key={idx} className="wf-param-row">
+                      <InputControl
+                        placeholder={L('Field key', '字段名')}
+                        value={field.name}
+                        onChange={(e) => {
+                          const next = [...inputFields]
+                          next[idx] = {...field, name: e.target.value}
+                          setInputFields(next)
+                          setInputsJson(JSON.stringify(fieldsToSchema(next, document.inputs), null, 2))
+                        }}
+                      />
+                      <SelectField
+                        aria-label={L('Field type', '类型')}
+                        value={field.type}
+                        onChange={(e) => {
+                          const next = [...inputFields]
+                          next[idx] = {...field, type: e.target.value as SchemaFieldType}
+                          setInputFields(next)
+                          setInputsJson(JSON.stringify(fieldsToSchema(next, document.inputs), null, 2))
+                        }}
+                      >
+                        <option value="string">{L('Text', '文本')}</option>
+                        <option value="number">{L('Number', '数字')}</option>
+                        <option value="boolean">{L('Boolean', '布尔')}</option>
+                        <option value="array">{L('List', '列表')}</option>
+                        <option value="object">{L('Object', '对象')}</option>
+                      </SelectField>
+                      <label className="wf-check-compact" title={L('Required', '必填')}>
+                        <input
+                          type="checkbox"
+                          checked={field.required}
+                          onChange={(e) => {
+                            const next = [...inputFields]
+                            next[idx] = {...field, required: e.target.checked}
+                            setInputFields(next)
+                            setInputsJson(JSON.stringify(fieldsToSchema(next, document.inputs), null, 2))
+                          }}
+                        />
+                        <span>{L('Req', '必填')}</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="wf-node-mini-btn wf-node-mini-danger"
+                        aria-label={L('Remove parameter', '移除参数')}
+                        onClick={() => {
+                          const next = inputFields.filter((_, i) => i !== idx)
+                          setInputFields(next)
+                          setInputsJson(JSON.stringify(fieldsToSchema(next, document.inputs), null, 2))
+                        }}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {metaError && (
+            <p className="wf-field-error" role="alert">
+              {metaError}
+            </p>
+          )}
+
+          {updateDocMeta && (
+            <GlassButton
+              tone="primary"
+              onClick={() => {
+                const nextIn = canSimpleFields
+                  ? fieldsToSchema(inputFields, document.inputs)
+                  : (() => {
+                      const p = safeJsonParse<FlowDocument['inputs']>(inputsJson)
+                      if (!p.ok) {
+                        setMetaError(`inputs: ${p.error}`)
+                        return null
+                      }
+                      return p.value
+                    })()
+                if (!nextIn) return
+                const pOut = safeJsonParse<FlowDocument['outputs']>(outputsJson)
+                if (!pOut.ok) return setMetaError(`outputs: ${pOut.error}`)
+                setMetaError('')
+                updateDocMeta({name: name.trim() || document.name, description: desc, inputs: nextIn as FlowDocument['inputs'], outputs: pOut.value})
+              }}
+            >
+              {L('Apply workflow settings', '应用概览与入参设置')}
+            </GlassButton>
+          )}
+        </div>
+
+        {(modelEntries.length > 0 || toolEntries.length > 0 || connEntries.length > 0) && (
+          <div className="lg-glass wf-info-card">
+            <h3>{L('Capabilities used', '用到的模型与工具')}</h3>
+            <ul className="wf-slot-list">
+              {modelEntries.map(([id, slot]) => (
+                <li key={'m-' + id}>
+                  <Sparkles size={13} />
+                  <strong>{id}</strong>
+                  <span>{slot.tier}</span>
+                </li>
+              ))}
+              {toolEntries.map(([id, slot]) => (
+                <li key={'t-' + id}>
+                  <Wrench size={13} />
+                  <strong>{id}</strong>
+                  <span>{slot.tools.join(', ')}</span>
+                </li>
+              ))}
+              {connEntries.map(([id, slot]) => (
+                <li key={'c-' + id}>
+                  <ShieldCheck size={13} />
+                  <strong>{id}</strong>
+                  <span>{slot.connectorType}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {updateDocMeta && (
+          <DisclosureRoot className="wf-sub-disclosure">
+            <DisclosureSummary indicator>{L('Advanced schemas & limits', '高级 Schema 与安全限额')}</DisclosureSummary>
+            <div className="wf-disclosure-form">
+              <dl className="wf-kv">
+                <div>
+                  <dt>{L('Timeout', '单次超时')}</dt>
+                  <dd className="tabular">{document.execution.limits.maxWallMs} ms</dd>
+                </div>
+                <div>
+                  <dt>{L('Max loops', '循环上限')}</dt>
+                  <dd className="tabular">{document.execution.limits.maxTotalIterations}</dd>
+                </div>
+              </dl>
+              <label className="wf-field">
+                <span>{L('Inputs JSON Schema', 'Inputs JSON Schema')}</span>
+                <TextAreaField
+                  className="wf-mono"
+                  rows={4}
+                  value={inputsJson}
+                  spellCheck={false}
+                  onChange={(e) => setInputsJson(e.target.value)}
+                />
+              </label>
+              <label className="wf-field">
+                <span>{L('Outputs JSON Schema', 'Outputs JSON Schema')}</span>
+                <TextAreaField
+                  className="wf-mono"
+                  rows={4}
+                  value={outputsJson}
+                  spellCheck={false}
+                  onChange={(e) => setOutputsJson(e.target.value)}
+                />
+              </label>
+              <GlassButton
+                tone="secondary"
+                size="sm"
+                onClick={() => {
+                  const pIn = safeJsonParse<FlowDocument['inputs']>(inputsJson)
+                  const pOut = safeJsonParse<FlowDocument['outputs']>(outputsJson)
+                  if (!pIn.ok) return setMetaError(`inputs: ${pIn.error}`)
+                  if (!pOut.ok) return setMetaError(`outputs: ${pOut.error}`)
+                  setMetaError('')
+                  updateDocMeta({name: name.trim() || document.name, description: desc, inputs: pIn.value, outputs: pOut.value})
+                }}
+              >
+                {L('Apply raw schemas', '应用原始 Schema')}
+              </GlassButton>
+            </div>
+          </DisclosureRoot>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <NodeBlockEditor
+      key={block.id}
+      block={block}
+      document={document}
+      apply={apply}
+      validateSource={validateSource}
+      L={L}
+    />
+  )
+}
+
+function NodeBlockEditor({
+  block,
+  document,
+  apply,
+  validateSource,
+  L,
+}: {
+  block: FlowBlock
+  document: FlowDocument
+  apply: (value: unknown) => Promise<void>
+  validateSource: (source: string) => Promise<{error?: {message: string; line: number}}>
+  L: Labels
+}) {
+  const [draft, setDraft] = useState<Record<string, unknown>>(() => structuredClone(block))
+  const [bindingsText, setBindingsText] = useState(() =>
+    'inputBindings' in block ? JSON.stringify(block.inputBindings, null, 2) : '{}',
+  )
+  const [schemaText, setSchemaText] = useState(() =>
+    'outputSchema' in block ? JSON.stringify(block.outputSchema, null, 2) : '{}',
+  )
+  const [assertionsText, setAssertionsText] = useState(() =>
+    'assertions' in block && block.assertions ? JSON.stringify(block.assertions, null, 2) : '[]',
+  )
+  const [casesText, setCasesText] = useState(() =>
+    block.type === 'branch' ? JSON.stringify(block.cases.map((c) => c.when), null, 2) : '[]',
+  )
+  const [bindKey, setBindKey] = useState('')
+  const [syntax, setSyntax] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const refs = useMemo(() => validateGraphSemantics(document, block.id).availableRefs, [document, block.id])
+  const toolSlotIds = Object.keys(document.requirements.toolSlots)
+  const modelSlotIds = Object.keys(document.requirements.modelSlots)
+  const parsedBindings = useMemo(() => safeJsonParse<Record<string, unknown>>(bindingsText), [bindingsText])
+
+  useEffect(() => {
+    if (draft.type !== 'code' || typeof draft.source !== 'string') return
+    const source = draft.source
+    let active = true
+    const timer = setTimeout(() => {
+      void validateSource(source)
+        .then(({error: resErr}) => {
+          if (active) setSyntax(resErr ? `${L('Line', '第')} ${resErr.line} · ${resErr.message}` : '')
+        })
+        .catch((e) => {
+          if (active) setSyntax(String(e))
+        })
+    }, 300)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [draft.type, draft.source, validateSource, L])
+
+  const submit = async () => {
+    setError('')
+    const next: Record<string, unknown> = structuredClone(draft)
+    if ('inputBindings' in block) {
+      const parsed = safeJsonParse(bindingsText)
+      if (!parsed.ok) return setError(`inputBindings: ${parsed.error}`)
+      next.inputBindings = parsed.value
+    }
+    if ('outputSchema' in block) {
+      const parsed = safeJsonParse(schemaText)
+      if (!parsed.ok) return setError(`outputSchema: ${parsed.error}`)
+      next.outputSchema = parsed.value
+    }
+    if ('assertions' in block || block.type === 'llm' || block.type === 'code' || block.type === 'tool') {
+      const parsed = safeJsonParse<unknown[]>(assertionsText)
+      if (!parsed.ok) return setError(`assertions: ${parsed.error}`)
+      if (Array.isArray(parsed.value) && parsed.value.length > 0) next.assertions = parsed.value
+      else delete next.assertions
+    }
+    if (block.type === 'branch') {
+      const parsed = safeJsonParse<unknown[]>(casesText)
+      if (!parsed.ok || !Array.isArray(parsed.value)) return setError(`cases: ${parsed.ok ? 'must be array' : parsed.error}`)
+      next.cases = block.cases.map((c, idx) => ({...c, when: parsed.value[idx] ?? c.when}))
+    }
+    setSaving(true)
+    try {
+      await apply(next)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="lg-glass wf-info-card">
+      <div className="wf-card-row">
+        <div>
+          <span className="wf-kicker">{friendlyKindName(block.type, L)}</span>
+          <h3>{block.id}</h3>
+        </div>
+        <GlassButton tone="primary" size="sm" busy={saving} onClick={() => void submit()}>
+          {L('Apply node', '应用更改')}
+        </GlassButton>
+      </div>
+
+      {(syntax || error) && (
+        <div className="wf-alert-banner" role="alert">
+          <ShieldAlert size={14} />
+          <span>{syntax || error}</span>
+        </div>
+      )}
+
+      {draft.type === 'code' && (
+        <>
+          <label className="wf-field">
+            <span>{L('JavaScript Logic', '执行脚本 (JS)')}</span>
+            <TextAreaField
+              className="wf-mono wf-code-editor"
+              rows={8}
+              spellCheck={false}
+              value={String(draft.source ?? '')}
+              onChange={(e) => setDraft({...draft, source: e.target.value})}
+            />
+          </label>
+          {toolSlotIds.length > 0 && (
+            <div className="wf-field">
+              <span>{L('Allowed tools inside script', '脚本可调用的工具权限')}</span>
+              <div className="wf-check-grid">
+                {toolSlotIds.map((slot) => {
+                  const selected = Array.isArray(draft.usesTools) && draft.usesTools.includes(slot)
+                  return (
+                    <label key={slot} className="wf-inline-check">
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={(e) => {
+                          const curr = Array.isArray(draft.usesTools) ? [...draft.usesTools] : []
+                          const next = e.target.checked ? [...new Set([...curr, slot])] : curr.filter((x) => x !== slot)
+                          setDraft({...draft, usesTools: next})
+                        }}
+                      />
+                      <span>{slot}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {draft.type === 'llm' && (
+        <>
+          <label className="wf-field">
+            <span>{L('Instructions', '模型角色与规则')}</span>
+            <TextAreaField
+              rows={3}
+              value={String(draft.instructions ?? '')}
+              onChange={(e) => setDraft({...draft, instructions: e.target.value})}
+            />
+          </label>
+          <label className="wf-field">
+            <span>{L('Prompt template', '提示词模板')}</span>
+            <TextAreaField
+              rows={4}
+              value={String(draft.promptTemplate ?? '')}
+              onChange={(e) => setDraft({...draft, promptTemplate: e.target.value})}
+            />
+          </label>
+          {modelSlotIds.length > 0 && (
+            <label className="wf-field">
+              <span>{L('Model slot', '模型偏好')}</span>
+              <SelectField
+                value={String(draft.modelSlot ?? '')}
+                onChange={(e) => setDraft({...draft, modelSlot: e.target.value})}
+              >
+                {!modelSlotIds.includes(String(draft.modelSlot ?? '')) && (
+                  <option value={String(draft.modelSlot ?? '')}>{String(draft.modelSlot ?? '')}</option>
+                )}
+                {modelSlotIds.map((s) => (
+                  <option key={s} value={s}>
+                    {s} ({document.requirements.modelSlots[s]?.tier})
+                  </option>
+                ))}
+              </SelectField>
+            </label>
+          )}
+        </>
+      )}
+
+      {draft.type === 'tool' && (
+        <>
+          <label className="wf-field">
+            <span>{L('Tool slot', '工具来源')}</span>
+            {toolSlotIds.length ? (
+              <SelectField
+                value={String(draft.toolSlot ?? '')}
+                onChange={(e) => {
+                  const slot = e.target.value
+                  const firstTool = document.requirements.toolSlots[slot]?.tools[0]
+                  setDraft({...draft, toolSlot: slot, ...(firstTool ? {toolName: firstTool} : {})})
+                }}
+              >
+                {!toolSlotIds.includes(String(draft.toolSlot ?? '')) && (
+                  <option value={String(draft.toolSlot ?? '')}>{String(draft.toolSlot ?? '')}</option>
+                )}
+                {toolSlotIds.map((s) => (
+                  <option key={s} value={s}>
+                    {s} ({document.requirements.toolSlots[s]?.mode})
+                  </option>
+                ))}
+              </SelectField>
+            ) : (
+              <InputControl
+                value={String(draft.toolSlot ?? '')}
+                onChange={(e) => setDraft({...draft, toolSlot: e.target.value})}
+              />
+            )}
+          </label>
+          <label className="wf-field">
+            <span>{L('Tool name', '具体工具动作')}</span>
+            {document.requirements.toolSlots[String(draft.toolSlot ?? '')]?.tools.length ? (
+              <SelectField
+                value={String(draft.toolName ?? '')}
+                onChange={(e) => setDraft({...draft, toolName: e.target.value})}
+              >
+                {document.requirements.toolSlots[String(draft.toolSlot ?? '')]!.tools.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </SelectField>
+            ) : (
+              <InputControl
+                value={String(draft.toolName ?? '')}
+                onChange={(e) => setDraft({...draft, toolName: e.target.value})}
+              />
+            )}
+          </label>
+        </>
+      )}
+
+      {draft.type === 'approval' && (
+        <>
+          <label className="wf-field">
+            <span>{L('Approval prompt', '确认弹窗说明')}</span>
+            <TextAreaField
+              rows={3}
+              value={String(draft.summaryTemplate ?? '')}
+              onChange={(e) => setDraft({...draft, summaryTemplate: e.target.value})}
+            />
+          </label>
+          <label className="wf-field">
+            <span>{L('Risk level', '风险等级')}</span>
+            <SelectField
+              value={String(draft.riskLevel ?? 'normal')}
+              onChange={(e) => setDraft({...draft, riskLevel: e.target.value})}
+            >
+              <option value="normal">{L('Normal confirmation', '普通确认')}</option>
+              <option value="high">{L('High-risk warning', '高风险强警示')}</option>
+            </SelectField>
+          </label>
+        </>
+      )}
+
+      {draft.type === 'forEach' && (
+        <>
+          <label className="wf-field">
+            <span>{L('List to loop over', '要遍历的数据列表')}</span>
+            <SelectField
+              value={String(draft.collectionRef ?? '')}
+              onChange={(e) => setDraft({...draft, collectionRef: e.target.value})}
+            >
+              {!refs.includes(String(draft.collectionRef ?? '')) && (
+                <option value={String(draft.collectionRef ?? '')}>{String(draft.collectionRef ?? '')}</option>
+              )}
+              {refs.map((ref) => (
+                <option key={ref} value={ref}>
+                  {ref}
+                </option>
+              ))}
+            </SelectField>
+          </label>
+          <label className="wf-field">
+            <span>{L('Max loop items', '单次最多循环次数')}</span>
+            <InputControl
+              type="number"
+              min={1}
+              max={1000}
+              value={String(draft.maxIterations ?? 1)}
+              onChange={(e) => setDraft({...draft, maxIterations: Math.max(1, e.target.valueAsNumber || 1)})}
+            />
+          </label>
+        </>
+      )}
+
+      {draft.type === 'parallel' && (
+        <label className="wf-field">
+          <span>{L('Max parallel lanes', '最大并发路数')}</span>
+          <InputControl
+            type="number"
+            min={1}
+            max={32}
+            value={String(draft.maxConcurrency ?? 2)}
+            onChange={(e) => setDraft({...draft, maxConcurrency: Math.max(1, e.target.valueAsNumber || 1)})}
+          />
+        </label>
+      )}
+
+      {draft.type === 'branch' && (
+        <label className="wf-field">
+          <span>{L('Branch conditions (JSON array)', '分支条件表达式 (JSON 数组)')}</span>
+          <TextAreaField
+            className="wf-mono"
+            rows={4}
+            spellCheck={false}
+            value={casesText}
+            onChange={(e) => setCasesText(e.target.value)}
+          />
+        </label>
+      )}
+
+      {'inputBindings' in block && (
+        <div className="wf-field">
+          <span>{L('Variable wiring (Inputs from upstream)', '变量接收配置')}</span>
+          {parsedBindings.ok && Object.keys(parsedBindings.value).length > 0 && (
+            <div className="wf-wiring-pills">
+              {Object.entries(parsedBindings.value).map(([k, v]) => {
+                const refVal = v && typeof v === 'object' && '$ref' in v ? String((v as {$ref: string}).$ref) : JSON.stringify(v)
+                return (
+                  <div key={k} className="wf-wiring-chip">
+                    <code>{k}</code>
+                    <span>←</span>
+                    <code>{refVal}</code>
+                    <button
+                      type="button"
+                      className="wf-node-mini-btn"
+                      aria-label={L('Remove binding', '删除绑定')}
+                      onClick={() => {
+                        const next = {...parsedBindings.value}
+                        delete next[k]
+                        setBindingsText(JSON.stringify(next, null, 2))
+                      }}
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          <div className="wf-ref-bar">
+            <InputControl
+              placeholder={L('Local var name…', '本步骤变量名…')}
+              value={bindKey}
+              onChange={(e) => setBindKey(e.target.value)}
+            />
+            <SelectField
+              disabled={!bindKey.trim()}
+              aria-label={L('Output reference', '输出引用')}
+              value=""
+              onChange={(e) => {
+                if (!e.target.value || !bindKey.trim()) return
+                if (!parsedBindings.ok) return setError(parsedBindings.error)
+                setBindingsText(JSON.stringify({...parsedBindings.value, [bindKey.trim()]: {$ref: e.target.value}}, null, 2))
+                setBindKey('')
+                setError('')
+              }}
+            >
+              <option value="">{L('Pick upstream source…', '选择上游数据来源…')}</option>
+              {refs.map((ref) => (
+                <option key={ref} value={ref}>
+                  {ref}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <DisclosureRoot className="wf-sub-disclosure">
+            <DisclosureSummary indicator>{L('Edit raw wiring JSON', '编辑原始变量映射 JSON')}</DisclosureSummary>
+            <div className="wf-disclosure-form">
+              <TextAreaField
+                className="wf-mono"
+                rows={4}
+                spellCheck={false}
+                value={bindingsText}
+                onChange={(e) => setBindingsText(e.target.value)}
+              />
+            </div>
+          </DisclosureRoot>
+        </div>
+      )}
+
+      {'outputSchema' in block && (
+        <DisclosureRoot className="wf-sub-disclosure">
+          <DisclosureSummary indicator>{L('Output validation & assertions', '高级输出校验与断言')}</DisclosureSummary>
+          <div className="wf-disclosure-form">
+            <label className="wf-field">
+              <span>{L('Output Schema', '输出 Schema')}</span>
+              <TextAreaField
+                className="wf-mono"
+                rows={4}
+                spellCheck={false}
+                value={schemaText}
+                onChange={(e) => setSchemaText(e.target.value)}
+              />
+            </label>
+            <label className="wf-field">
+              <span>{L('Assertions (JSON array)', '断言规则 (JSON 数组)')}</span>
+              <TextAreaField
+                className="wf-mono"
+                rows={3}
+                spellCheck={false}
+                value={assertionsText}
+                onChange={(e) => setAssertionsText(e.target.value)}
+              />
+            </label>
+          </div>
+        </DisclosureRoot>
+      )}
+    </div>
+  )
+}
+
+function stepMarkerIcon(state: string) {
+  if (state === 'passed') return <Check size={11} />
+  if (state === 'running') return <Loader2 size={11} className="spin" />
+  if (state === 'failed' || state === 'uncertain') return <AlertTriangle size={11} />
+  if (state === 'waiting_approval' || state === 'paused') return <ShieldAlert size={11} />
+  return <span className="wf-dot-pending" />
+}
+
+function summarizeVal(v: unknown): string {
+  if (v === undefined) return ''
+  const s = typeof v === 'string' ? v : JSON.stringify(v)
+  return s.length > 64 ? `${s.slice(0, 64)}…` : s
+}
+
+export function WorkflowVerifyPanel({
+  document,
+  input,
+  onInputChange,
+  run,
+  runningVerify,
+  selectedNodeId,
+  onSelectNode,
+  onVerifyRun,
+  onRunStep,
+  onResumeStep,
+  onDecideApproval,
+  diagnostics,
+  L,
+}: {
+  document: FlowDocument
+  input: string
+  onInputChange: (v: string) => void
+  run?: FlowRunDetail
+  runningVerify?: boolean
+  selectedNodeId: string
+  onSelectNode: (id: string) => void
+  onVerifyRun: () => void
+  onRunStep: () => void
+  onResumeStep: () => void
+  onDecideApproval: (approvalId: string, approve: boolean) => void
+  diagnostics: FlowCompileDiagnostic[]
+  L: Labels
+}) {
+  const spotlight = useSpotlight()
+  const [expandedStep, setExpandedStep] = useState<string>('')
+  const inputValid = safeJsonParse(input).ok
+
+  const plannedSteps = useMemo(
+    () => flattenOrderedSteps(document.execution.root, document.execution.root.id),
+    [document.execution.root],
+  )
+  const executedMap = useMemo(() => new Map((run?.steps ?? []).map((s) => [s.nodeId, s])), [run?.steps])
+
+  const timelineItems = useMemo(() => {
+    const merged = plannedSteps.map((plan) => {
+      const exec = executedMap.get(plan.id)
+      return {
+        nodeId: plan.id,
+        type: plan.type,
+        state: exec?.state ?? (runningVerify ? 'pending' : run?.state === 'failed' ? 'skipped' : 'pending'),
+        inputs: exec?.inputs,
+        output: exec?.output,
+        error: exec?.error,
+      }
+    })
+    for (const step of run?.steps ?? []) {
+      if (!merged.some((m) => m.nodeId === step.nodeId)) {
+        merged.push({
+          nodeId: step.nodeId,
+          type: 'code',
+          state: step.state,
+          inputs: step.inputs,
+          output: step.output,
+          error: step.error,
+        })
+      }
+    }
+    return merged
+  }, [plannedSteps, executedMap, run, runningVerify])
+
+  const totalCount = Math.max(1, timelineItems.length)
+  const doneCount = timelineItems.filter((s) => s.state === 'passed' || s.state === 'skipped').length
+  const pct = runningVerify
+    ? Math.min(90, Math.max(18, Math.round(((doneCount + 0.5) / totalCount) * 100)))
+    : run?.state === 'passed'
+      ? 100
+      : run
+        ? Math.max(15, Math.round((doneCount / totalCount) * 100))
+        : 0
+
+  const isWorking = runningVerify || run?.state === 'running'
+  const isPassed = run?.state === 'passed'
+  const isFailed = run?.state === 'failed' || run?.state === 'uncertain' || run?.state === 'cancelled'
+  const isWaiting = run?.state === 'waiting_approval' || run?.state === 'paused'
+
+  const autoFocusId = useMemo(
+    () => timelineItems.find((s) => s.state === 'failed' || s.state === 'waiting_approval')?.nodeId ?? timelineItems.at(-1)?.nodeId ?? '',
+    [timelineItems],
+  )
+  const activeStepId = expandedStep || autoFocusId
+
+  return (
+    <div className="wf-inspector-stack">
+      <div className="lg-glass wf-info-card">
+        {document.fixtures.samples.length > 0 && (
+          <div className="wf-sample-strip">
+            <span className="wf-sub-label">{L('Quick test presets', '快速样例')}</span>
+            <div className="wf-btn-row">
+              {document.fixtures.samples.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="lg-pill-btn"
+                  onClick={() => onInputChange(JSON.stringify(s.inputs, null, 2))}
+                >
+                  <FlaskConical size={11} />
+                  <span>{s.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            onVerifyRun()
+          }}
+        >
+          <FlowInputs key={document.executionDigest} schema={document.inputs} value={input} change={onInputChange} L={L} />
+          <div className="wf-btn-row">
+            <GlassButton
+              type="submit"
+              tone="primary"
+              busy={runningVerify}
+              disabled={!inputValid || diagnostics.length > 0}
+              icon={<Play size={14} />}
+            >
+              <span>{L('Verify & Run', '运行验证效果')}</span>
+            </GlassButton>
+            {run?.state === 'paused' ? (
+              <GlassButton tone="secondary" icon={<StepForward size={14} />} onClick={onResumeStep}>
+                <span>{L('Next step', '继续下一步')}</span>
+              </GlassButton>
+            ) : (
+              <GlassButton
+                tone="secondary"
+                disabled={!inputValid || diagnostics.length > 0 || runningVerify}
+                icon={<StepForward size={14} />}
+                onClick={onRunStep}
+              >
+                <span>{L('Step through', '逐步调试')}</span>
+              </GlassButton>
+            )}
+          </div>
+        </form>
+      </div>
+
+      {run?.state === 'waiting_approval' && run.approvalId && (
+        <WorkflowApprovalCard
+          kind="permission"
+          id={run.approvalId}
+          title={L('Workflow execution requires confirmation', '此步骤需要人工确认')}
+          notice={L('Approve to continue executing this step, or decline to stop.', '点击批准将继续执行下一步；拒绝则安全中止运行。')}
+          status={L('Waiting approval', '待确认')}
+          L={L}
+        >
+          <div className="wf-btn-row" style={{marginTop: 8}}>
+            <GlassButton tone="primary" size="sm" icon={<Check size={14} />} onClick={() => onDecideApproval(run.approvalId!, true)}>
+              <span>{L('Approve & continue', '批准继续')}</span>
+            </GlassButton>
+            <GlassButton tone="danger" size="sm" icon={<X size={14} />} onClick={() => onDecideApproval(run.approvalId!, false)}>
+              <span>{L('Decline', '拒绝')}</span>
+            </GlassButton>
+          </div>
+        </WorkflowApprovalCard>
+      )}
+
+      {(run || runningVerify) && (
+        <div
+          className={`lg-glass lg-spotlight km-sheen-host wf-pipeline-card ${isWorking ? 'ah-glass-elevated' : ''}`}
+          onPointerMove={spotlight.onPointerMove}
+          onPointerLeave={spotlight.onPointerLeave}
+        >
+          {isWorking && <span className="km-sheen-beam" aria-hidden="true" />}
+
+          <div className="wf-pipeline-head">
+            <div className="wf-pipeline-summary-row">
+              <CircularProgress
+                value={pct}
+                tone={isPassed ? 'success' : isFailed ? 'danger' : isWaiting ? 'warning' : 'info'}
+                size={44}
+              />
+              <div className="wf-pipeline-summary-meta">
+                <div className="wf-card-row">
+                  <strong>
+                    {isWorking
+                      ? L('Verifying workflow steps…', '正在按时序检验步骤…')
+                      : isPassed
+                        ? L('Verification passed', '效果验证通过 · 已跑通')
+                        : isWaiting
+                          ? L('Paused at step gate', '流程已暂停')
+                          : L('Verification failed', '执行校验未通过')}
+                  </strong>
+                  <span
+                    className={`gate-risk-badge ${
+                      isPassed ? 'is-approved' : isFailed ? 'is-denied' : ''
+                    }`}
+                  >
+                    {isPassed ? <ShieldCheck size={11} /> : isFailed ? <ShieldAlert size={11} /> : null}
+                    <span className="tabular">
+                      {doneCount}/{timelineItems.length} {L('steps', '步')}
+                    </span>
+                  </span>
+                </div>
+                <LinearProgressBar
+                  value={pct}
+                  tone={isPassed ? 'success' : isFailed ? 'danger' : isWaiting ? 'warning' : 'info'}
+                  shimmer={isWorking}
+                />
+              </div>
+            </div>
+
+            {run?.error && (
+              <div className="wf-alert-banner" role="alert">
+                <ShieldAlert size={14} />
+                <span>{run.error}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="ah-rv-steps">
+            {timelineItems.map((step) => {
+              const isOpen = activeStepId === step.nodeId || selectedNodeId === step.nodeId
+              const outSummary = summarizeVal(step.output)
+              return (
+                <div key={step.nodeId} className="ah-rv-step">
+                  <div
+                    className={`ah-rv-mark ${
+                      step.state === 'passed'
+                        ? 'is-done'
+                        : step.state === 'running'
+                          ? 'is-running'
+                          : step.state === 'failed'
+                            ? 'is-failed'
+                            : ''
+                    }`}
+                  >
+                    {stepMarkerIcon(step.state)}
+                  </div>
+
+                  <div className="wf-pipe-row-body">
+                    <button
+                      type="button"
+                      className="wf-pipe-trigger"
+                      aria-expanded={isOpen}
+                      onClick={() => {
+                        setExpandedStep((curr) => (curr === step.nodeId ? '' : step.nodeId))
+                        onSelectNode(step.nodeId)
+                      }}
+                    >
+                      <div className="wf-pipe-title">
+                        <strong>{friendlyKindName(step.type, L)}</strong>
+                        <code>{step.nodeId}</code>
+                      </div>
+                      <span className="wf-pipe-preview">
+                        {step.error ? step.error : outSummary || (step.state === 'pending' ? L('Pending', '等待中') : step.state)}
+                      </span>
+                      <ChevronDown size={13} className={`trace-chevron ${isOpen ? 'is-open' : ''}`} />
+                    </button>
+
+                    <div className="ah-fold" data-open={isOpen && (step.inputs !== undefined || step.output !== undefined || !!step.error)}>
+                      <div>
+                        <div className="wf-pipe-detail">
+                          {step.inputs !== undefined && (
+                            <JsonTreeInspector value={step.inputs} title={L('Step inputs', '输入参数')} defaultExpandDepth={1} />
+                          )}
+                          {step.output !== undefined && (
+                            <JsonTreeInspector value={step.output} title={L('Step output', '输出数据')} defaultExpandDepth={2} />
+                          )}
+                          {step.error && (
+                            <div className="wf-io-snapshot">
+                              <span className="wf-sub-label">{L('Error', '异常信息')}</span>
+                              <pre className="trace-code-block">{step.error}</pre>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+
+          {run?.output !== undefined && (
+            <div className="wf-pipeline-foot">
+              <div className="wf-card-row">
+                <span className="wf-sub-label">{L('Final workflow output', '工作流最终输出结果')}</span>
+                {document.status === 'verified' && isPassed && (
+                  <span className="gate-risk-badge is-approved">
+                    <Check size={11} />
+                    <span>{L('Verified', '已通过验证')}</span>
+                  </span>
+                )}
+              </div>
+              <JsonTreeInspector value={run.output} title={L('Final output', '最终结果')} defaultExpandDepth={2} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }

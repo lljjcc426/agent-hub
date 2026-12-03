@@ -90,7 +90,7 @@ async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:Execu
     try{
       const result=await executeFlowLlmNode({model:runtime.model,backendId:options.backendId,modelName:options.model,instructions,
         prompt:JSON.stringify({requirement:options.nlDescription,trace,translated,grammar:schema,feedback}),
-        outputSchema:responseSchema,repairMaxAttempts:1,runContext:{cwd:process.cwd()},signal,onUsage:u=>runtime.usage?.record(callId,0,u)})
+        promptOnlySchema:true,outputSchema:responseSchema,repairMaxAttempts:1,runContext:{cwd:process.cwd()},signal,onUsage:u=>runtime.usage?.record(callId,0,u)})
       runtime.usage?.finish(callId,'completed')
       candidate=result.output
     }catch(e){runtime.usage?.finish(callId,'failed');throw e}

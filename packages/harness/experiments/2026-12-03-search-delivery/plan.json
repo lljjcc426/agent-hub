@@ -1,0 +1,21 @@
+{
+  "baseline": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "dataset_sha256": "a45b1fe4e2f0c8390b2b2938ac83e92ed5979000856808f3679c07812e9e6dcd",
+  "model": "qwen3-8b",
+  "weight_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "known": ["pallets__flask-5014", "pytest-dev__pytest-10081", "tree-building"],
+  "heldout": ["psf__requests-1921", "psf__requests-2931", "pytest-dev__pytest-6202", "pytest-dev__pytest-7571"],
+  "selection": "Two issues each from Requests and pytest, selected from public titles before runtime edits or model runs. They cover removal of a session header, binary request bodies, display of a test headline and restoration of log levels. None appears in the independent harness benchmark history at the baseline. Keep all four regardless of the results.",
+  "stages": ["empty-search", "edit-delivery"],
+  "modes": ["single", "team"],
+  "trials_per_cell": 3,
+  "shared_step_cap": 32,
+  "shared_token_cap": 160000,
+  "context_tokens_per_slot": 16384,
+  "max_output_tokens": 4096,
+  "deadline_seconds": 180,
+  "temperature": 0,
+  "seed": 42,
+  "protocol": "Each stage has its own fresh before/after pair. Alternate arm and mode order by task and repetition. Clear both model slots per run. Same issue, workspace, public tests and run-wide caps in both modes. The team additionally receives the delegation grant and is asked to delegate two bounded read-only investigations; count actual participation. Report external artifact grade, CLI completion, per-trial elapsed time, HTTP usage including both roles and caches, omissions and timeouts. No case identifiers, hidden tests or reference patches in product code or model prompts.",
+  "grading": "SWE-bench Verified official 3.0.10 grader, base and reference controls, untouched official Aider tree-building suite. An empty patch is unresolved; retain real test reports for nonempty patches. Timing ends at native CLI exit before external grading."
+}

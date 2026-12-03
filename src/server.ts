@@ -766,10 +766,15 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         if(req.method==='GET'){send(res,200,{conversations:runtime.chat.list(owner,query.get('archived')==='true')});return}
         if(req.method==='POST'){const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined);const from=query.get('from');send(res,201,from?runtime.chat.createRelated(owner,z.string().uuid().parse(from),mode??'team'):runtime.chat.create(owner,undefined,mode));return}
       }
-      const workbench=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/(files|file|reveal)$/)
+      const workbench=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/(files|file|reveal|jobs)$/)
       if(workbench){
         const id=workbench[1]!,action=workbench[2]!
         if(req.method!==(action==='reveal'?'POST':'GET')){send(res,405,{code:'method_not_allowed'});return}
+        if(action==='jobs'){
+          const input=z.object({jobId:z.string().uuid().optional(),page:z.coerce.number().int().min(0).max(1000000).default(0),
+            offset:z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0)}).strict().parse(Object.fromEntries(query))
+          send(res,200,runtime.chat.workbenchJobs(id,owner,input));return
+        }
         if(action==='files'){send(res,200,await listWorkbenchFiles(runtime.chat.workbenchRoot(id,owner)));return}
         if(action==='reveal'&&(!local||process.platform!=='darwin'||req.headers.origin!==requestOrigin||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-real-ip'])){
           send(res,403,{code:'local_host_required'});return

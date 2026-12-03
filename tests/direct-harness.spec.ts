@@ -65,7 +65,9 @@ function fixture(
       }
     : undefined
   const h = new Runtime(config, { model })
-  cleanup.push(() => h.close())
+  let closed = false
+  const close = async () => { if (!closed) { closed = true; await h.close() } }
+  cleanup.push(close)
   const c = h.chat.create('owner', undefined, 'direct')
   const send = (text: string, allowSubagents?: true, clientMessageId = randomUUID()) =>
     h.chat.send(c.id, 'owner', { text, allowSubagents, clientMessageId }).runId
@@ -86,7 +88,7 @@ function fixture(
     await wait(() => !['running', 'pending'].includes(String(state(id)?.state)))
     expect(state(id)).toMatchObject({ state: 'done' })
   }
-  return { h, c, cwd, calls, send, settle, wait, state }
+  return { h, c, cwd, calls, send, settle, wait, state, close }
 }
 async function use(r: ModelRequest, name: string, args: unknown) {
   const result = await r.onTool!(name, args, randomUUID())
@@ -571,3 +573,255 @@ it('builds a saved workflow from an ordinary direct thread', async () => {
   await f.settle(f.send('Create a doubling workflow'))
   expect(f.h.flows.listFlows().map(flow=>flow.name)).toEqual(['Double'])
 })
+
+it('holds pre-crash queued turns of the interrupted session once and accepts a new user turn after the hold', async () => {
+  let delivered = false
+  const first = fixture(async request => {
+    await use(request, 'direct_deliver', {path:'note.txt'})
+    delivered = true
+    await new Promise<void>(resolve => request.signal!.addEventListener('abort', () => resolve(), {once:true}))
+    request.signal!.throwIfAborted()
+    return ''
+  })
+  writeFileSync(join(first.cwd, 'note.txt'), 'saved')
+  const active = first.send('deliver the file')
+  await first.wait(() => delivered)
+  const queued = first.send('use the result'), alsoQueued = first.send('summarize it')
+  const unrelated = first.h.chat.create('owner', undefined, 'direct')
+  const independent = first.h.chat.send(unrelated.id,'owner',{text:'independent',clientMessageId:randomUUID()}).runId
+  await first.close()
+  const messages: string[] = []
+  const reopen = () => new Runtime(first.h.config,{model:{async run(request) {
+    const message = JSON.parse(request.input).message
+    messages.push(message)
+    return {threadId:request.threadId ?? randomUUID(),turnId:randomUUID(),text:message}
+  }}})
+  const restored = reopen()
+  const state = (host:Runtime,id:string) => host.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+id)?.state
+  let afterHold: string
+  try {
+    expect(state(restored, active)).toBe('uncertain')
+    expect(state(restored, queued)).toBe('blocked')
+    expect(state(restored, alsoQueued)).toBe('blocked')
+    expect(restored.chat.view(first.c.id,'owner').run?.recovery).toMatchObject({state:'held',blockedByRunId:active})
+    expect(restored.direct.claim(queued,first.c.id)).toBe(false)
+    expect(state(restored,independent)).toBe('pending')
+    afterHold = restored.chat.send(first.c.id,'owner',{text:'start a new check',clientMessageId:randomUUID()}).runId
+  } finally { await restored.close() }
+  const again = reopen()
+  try {
+    expect(state(again,afterHold)).toBe('pending')
+    await expect.poll(async () => {
+      await again.tick()
+      return [state(again,afterHold),state(again,independent)]
+    }).toEqual(['done','done'])
+    expect(state(again,queued)).toBe('blocked')
+    expect(messages.sort()).toEqual(['independent','start a new check'])
+  } finally { await again.close() }
+})
+
+it.each(['read', 'effect', 'new epoch', 'new tool grant', 'legacy', 'second crash'] as const)(
+  'recovers interrupted direct turns from persisted execution evidence (%s)', async scenario => {
+    let started = false
+    const first = fixture(async request => {
+      if (scenario === 'effect') {
+        await use(request, 'direct_deliver', { path: 'note.txt' })
+      } else {
+        await use(request, 'direct_read', { path: 'note.txt' })
+      }
+      started = true
+      await new Promise<void>(resolve => request.signal!.addEventListener('abort', () => resolve(), { once: true }))
+      request.signal!.throwIfAborted()
+      return ''
+    })
+    writeFileSync(join(first.cwd, 'note.txt'), 'evidence')
+    const id = first.send('check the file')
+    await first.wait(() => started)
+    if (scenario === 'new epoch') first.h.chat.setApprovalMode('owner', 'full')
+    if (scenario === 'new tool grant') {
+      const settings = first.h.settings
+      settings.save(settings.current().revision, { work: { ...first.h.config.work, network: true } })
+    }
+    if (scenario === 'legacy') {
+      const run = first.h.store.get<import('../src/chat.ts').ChatRun>('chat-run', id)!
+      const { directCheckpoint, ...legacy } = run
+      first.h.store.put('chat-run', id, legacy)
+    }
+    const session = first.h.store.get<import('../src/chat.ts').ChatConversation>('chat-conversation', first.c.id)!.directSession!
+    await first.close()
+    let attempts = 0
+    const restarted = new Runtime(first.h.config, { model: { async run(request) {
+      attempts++
+      expect(request.threadId).toBe(session.threadId)
+      expect(request.input).toContain('interrupted request')
+      return { threadId: request.threadId!, turnId: randomUUID(), text: 'recovered' }
+    } } })
+    try {
+      const state = () => restarted.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:' + id)?.state
+      if (['effect', 'new epoch', 'new tool grant', 'legacy'].includes(scenario)) {
+        expect(state()).toBe('uncertain')
+        expect(restarted.chat.view(first.c.id, 'owner').run?.recovery?.state).toBe('held')
+        await restarted.tick()
+        expect(attempts).toBe(0)
+      } else if (scenario === 'second crash') {
+        expect(state()).toBe('pending')
+        restarted.store.jobState('direct:' + id, 'running')
+        restarted.store.recoverJobs()
+        restarted.direct.recover()
+        expect(state()).toBe('uncertain')
+      } else {
+        expect(state()).toBe('pending')
+        await restarted.tick()
+        for (let i=0; i<100 && state() === 'running'; i++) await new Promise(resolve=>setTimeout(resolve,10))
+        expect(state()).toBe('done')
+        expect(attempts).toBe(1)
+        const view = restarted.chat.view(first.c.id, 'owner')
+        expect(view.messages.filter(m=>m.role==='assistant').map(m=>m.text)).toEqual(['recovered'])
+        expect(view.run?.recovery).toBeUndefined()
+      }
+    } finally { await restarted.close() }
+  }
+)
+
+it('continues the stored API transcript after a host restart following a real file read', async () => {
+  const bodies: {messages: {role: string; content: unknown}[]}[] = []
+  const server = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    bodies.push(JSON.parse(raw))
+    if (bodies.length === 2) return // The host exits while waiting for this inference.
+    const first = bodies.length === 1
+    const message = first ? {role: 'assistant', content: null, tool_calls: [
+      {id: 'read-before-restart', type: 'function', function: {name: 'direct_read', arguments: '{"path":"note.txt"}'}}
+    ]} : {role: 'assistant', content: 'continued from the tool result'}
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({choices: [{finish_reason: first ? 'tool_calls' : 'stop', message}]}))
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  cleanup.push(() => new Promise<void>(resolve => {
+    server.closeAllConnections()
+    server.close(() => resolve())
+  }))
+  const port = (server.address() as {port: number}).port
+  const first = fixture(undefined, {
+    backends: { api: {kind: 'openai-chat', baseUrl: 'http://127.0.0.1:' + port + '/v1', model:'fixture'} },
+    execution: { backend:'api', workers:[] }
+  })
+  writeFileSync(join(first.cwd, 'note.txt'), 'retained original')
+  const id = first.send('inspect the note')
+  await first.wait(() => bodies.length === 2)
+  await first.close()
+  writeFileSync(join(first.cwd, 'note.txt'), 'later change')
+  const next = new Runtime(first.h.config)
+  try {
+    await next.tick()
+    await expect.poll(() => next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:' + id)?.state).toBe('done')
+    expect(bodies).toHaveLength(3)
+    const tools = bodies[2]!.messages.filter(message => message.role === 'tool')
+    expect(tools).toHaveLength(1)
+    expect(tools[0]!.content).toContain('retained original')
+    expect(next.chat.view(first.c.id, 'owner').messages.at(-1)?.text).toBe('continued from the tool result')
+  } finally { await next.close() }
+})
+
+it('publishes the exact completed API turn after restart without another inference or tool call', async () => {
+  let requests = 0
+  const answer = '原始结论。\n\nExact retained answer.  '
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) { /* Consume the request before replying. */ }
+    requests++
+    const first = requests === 1
+    const message = first ? {role:'assistant',content:'Intermediate text about the file.',tool_calls:[
+      {id:'file-check',type:'function',function:{name:'direct_read',arguments:'{"path":"note.txt"}'}}
+    ]} : {role:'assistant',content:answer}
+    res.setHeader('content-type','application/json')
+    res.end(JSON.stringify({choices:[{finish_reason:first?'tool_calls':'stop',message}]}))
+  })
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve))
+  cleanup.push(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) }))
+  const port = (server.address() as {port:number}).port
+  const first = fixture(undefined, {
+    backends:{api:{kind:'openai-chat',baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture'}},
+    execution:{backend:'api',workers:[]}
+  })
+  writeFileSync(join(first.cwd,'note.txt'),'evidence')
+  const infer = first.h.model.run.bind(first.h.model)
+  let receipt: Awaited<ReturnType<typeof infer>> | undefined
+  first.h.model.run = async request => {
+    receipt = await infer(request)
+    // Crash window: the provider's completed turn is durable, before Chat has committed its reply.
+    await new Promise<void>(resolve => request.signal!.addEventListener('abort', () => resolve(), {once:true}))
+    throw request.signal!.reason
+  }
+  const id = first.send('inspect note.txt')
+  await first.wait(() => !!receipt)
+  const checkpoint = first.h.store.get<import('../src/chat.ts').ChatRun>('chat-run',id)?.directCheckpoint
+  expect(checkpoint?.turn).toEqual({threadId:receipt!.threadId,turnId:receipt!.turnId})
+  expect(receipt!.text).toBe(answer)
+  expect(requests).toBe(2)
+  await first.close()
+  const next = new Runtime(first.h.config)
+  try {
+    await next.tick()
+    await expect.poll(() => next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+id)?.state).toBe('done')
+    expect(requests).toBe(2)
+    const replies = next.chat.view(first.c.id,'owner').messages.filter(message => message.role === 'assistant')
+    expect(replies.map(message => message.text)).toEqual([answer])
+    expect(next.store.get<import('../src/chat.ts').ChatRun>('chat-run',id)?.directCheckpoint).toBeUndefined()
+  } finally { await next.close() }
+})
+
+it.each(['Codex final', 'commentary only', 'other turn', 'other thread', 'later completed', 'history unavailable', 'new epoch during read', 'unknown effect'] as const)(
+  'reconciles only the matching completed Direct answer (%s)', async scenario => {
+    const turnId = randomUUID()
+    let ready = false
+    const first = fixture(async request => {
+      request.onTurn?.(turnId)
+      if (scenario === 'unknown effect') await use(request, 'direct_deliver', {path:'note.txt'})
+      ready = true
+      await new Promise<void>(resolve => request.signal!.addEventListener('abort', () => resolve(), {once:true}))
+      throw request.signal!.reason
+    })
+    writeFileSync(join(first.cwd,'note.txt'),'evidence')
+    const id = first.send('inspect the note')
+    await first.wait(() => ready)
+    const queued = scenario === 'history unavailable' ? first.send('continue using the result') : undefined
+    await first.close()
+    let histories = 0, inferences = 0
+    let changeGrant = () => {}
+    const next = new Runtime(first.h.config, {model:{
+      async history(threadId) {
+        histories++
+        if (scenario === 'history unavailable') throw Error('History offline')
+        if (scenario === 'new epoch during read') changeGrant()
+        if (scenario === 'later completed') return {id:threadId,turns:[
+          {id:turnId,status:'interrupted',items:[]},
+          {id:randomUUID(),status:'completed',items:[{type:'agentMessage',text:'Another answer'}]}
+        ]}
+        const items = [{type:'agentMessage',phase:'commentary',text:'Progress'}]
+        if (scenario !== 'commentary only') items.push(
+          {type:'agentMessage',phase:'final_answer',text:'Final text'},
+          {type:'agentMessage',phase:'commentary',text:'Closing progress'}
+        )
+        return {id:scenario === 'other thread'?randomUUID():threadId,
+          turns:[{id:scenario === 'other turn'?randomUUID():turnId,status:'completed',items}]}
+      },
+      async run() { inferences++; return {threadId:randomUUID(),turnId:randomUUID(),text:'unexpected replay'} }
+    }})
+    changeGrant = () => { next.chat.setApprovalMode('owner','full') }
+    try {
+      await next.tick()
+      const expected = scenario === 'Codex final' ? 'done' : 'uncertain'
+      await expect.poll(() => next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+id)?.state).toBe(expected)
+      const view = next.chat.view(first.c.id,'owner')
+      if (scenario === 'Codex final') expect(view.messages.at(-1)?.text).toBe('Final text')
+      else expect(view.run?.recovery?.state).toBe('held')
+      if (queued) {
+        expect(next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+queued)?.state).toBe('blocked')
+        expect(view.run?.recovery?.blockedByRunId).toBe(id)
+      }
+      expect(histories).toBe(scenario === 'unknown effect'?0:1)
+      expect(inferences).toBe(0)
+    } finally { await next.close() }
+  }
+)

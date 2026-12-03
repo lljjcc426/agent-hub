@@ -116,7 +116,10 @@ type PendingCard =
   | {kind:'approval';id:string;messageId:string;createdAt:number;request:ReturnType<typeof publicApproval>|ReturnType<typeof permissionCard>}
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
-interface ChatRun {executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
+interface ChatRun {
+  /** Durable evidence for host restart. Missing on pre-checkpoint turns. */
+  directCheckpoint?:{binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
+  executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
 interface PlanApproval {messageId:string;turns:string[]}
 interface ChatSendInput {allowSubagents?:true;clientMessageId:string;text:string;locale?:string;timeZone?:string;openingLocale?:'zh-CN'|'en';attachments?:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string}
 type ResolveChatSkill = (skillId:string,project:string)=>SelectedChatSkill|undefined
@@ -1214,6 +1217,72 @@ export class ChatSessions {
     const root=setupWorkspace(this.host.config,source.cwd)
     if(c.project&&root!==c.project)throw unavailableFile()
     return c.executionMode==='direct'&&c.directSession?this.host.direct.workspace(c,source):root
+  }
+  workbenchJobs(id:string,owner:string,input:{jobId?:string;offset:number;page:number}){
+    const c=this.get(id,owner),h=this.host
+    this.workbenchRoot(id,owner)
+    return h.scopes.readOnly(()=>h.memory.readOnly(()=>{
+      const jobs:WorkItem[]=[]
+      if(c.executionMode==='direct'){
+        const contextId=c.directSession?.contextId
+        if(contextId){
+          const manifest=h.store.get<ContextManifest>('context-manifest',contextId)
+          if(!manifest)throw new ChatError('jobs_unavailable','Job history is unavailable.',404)
+          h.memory.validate(manifest)
+        }
+        // Edits also use managed shell internally. Only expose actual shell tool requests.
+        const shellActions=new Map<string,PermissionAction[]>()
+        for(const action of h.permissions.forChat(id)){
+          if(action.tool!=='superagent_shell'||h.memory.cleanup.blocked('chat-permission',action.id,action))continue
+          const group=shellActions.get(action.actor.runId)??[]
+          group.push(action)
+          shellActions.set(action.actor.runId,group)
+        }
+        for(const [runId,requests] of shellActions){
+          const run=h.store.get<ChatRun>('chat-run',runId)
+          if(!run||run.conversationId!==id||run.executionMode!=='direct'||run.cancelled||run.cancelRequested||
+            h.memory.cleanup.blocked('chat-run',run.id,run))continue
+          if(!this.acceptsProjectSource(c.sourceId,'direct',run.router?.backendId,c.actor))continue
+          try{
+            const mandate=h.routerIngress.directAuthority(run.id,c.discussion)
+            if(mandate.actor.id!==c.actor||mandate.actor.source!==c.sourceId)continue
+          }catch{continue}
+          const receipts=new Map(requests.filter(action=>action.jobId).map(action=>[action.jobId,action.id]))
+          const unbound=requests.filter(action=>!action.jobId)
+          for(const job of h.work.shellCommands('direct:'+run.id)){
+            if(job.assignmentId!==run.id||job.agentId||h.memory.cleanup.blocked('work',job.id,job))continue
+            const receipt=receipts.get(job.id)
+            if(receipt?h.work.matchesRequest(job,receipt):unbound.some(action=>h.work.matchesRequest(job,action.id)))jobs.push(job)
+          }
+        }
+      }else{
+        for(const assignment of this.rows<Delegation>('worker-assignment','discussion',c.discussion)){
+          if(!assignment.parentTrigger)continue
+          const run=h.store.get<ChatRun>('chat-run',assignment.parentTrigger)
+          if(!run||run.conversationId!==id||h.memory.cleanup.blocked('chat-run',run.id,run))continue
+          try{
+            const ctx=this.retained.context(assignment.parentTrigger)
+            if(!this.retained.taskAllowed(ctx,c,assignment.ticketId))continue
+            const saved=h.store.get<{manifest:ContextManifest}>('task-context',assignment.ticketId)
+            if(ctx.scoped&&(!saved||saved.manifest.scopeId!==ctx.scoped.route.scopeId||saved.manifest.entryId!==ctx.scoped.route.entryId))continue
+            if(saved)h.memory.validate(saved.manifest)
+          }catch{continue}
+          const prior=h.store.get<{at:number}>('task-continuation',assignment.ticketId)
+          for(const job of h.work.shellCommands(assignment.ticketId)){
+            if((!prior||job.createdAt>prior.at)&&!h.memory.cleanup.blocked('work',job.id,job))jobs.push(job)
+          }
+        }
+      }
+      jobs.sort((a,b)=>b.createdAt-a.createdAt||b.id.localeCompare(a.id))
+      const pageSize=30,first=input.page*pageSize
+      const page=jobs.slice(first,first+pageSize)
+      const selected=input.jobId?jobs.find(job=>job.id===input.jobId):page[0]
+      if(input.jobId&&!selected)throw new ChatError('job_missing','Shell job unavailable.',404)
+      const summary=(job:WorkItem)=>({id:job.id,command:job.command,state:job.state,exitCode:job.exitCode,createdAt:job.createdAt})
+      const view=selected&&h.work.view(selected,input.offset)
+      return {jobs:page.map(job=>({...summary(job),command:job.command?.slice(0,180)})),hasMore:first+pageSize<jobs.length,
+        selected:selected&&view?{...summary(selected),error:selected.error,output:view.output,offset:view.outputOffset,nextOffset:view.nextOffset}:null}
+    }))
   }
   workbenchFile(id:string,owner:string,path:string,patchId?:string){
     const source=this.workbenchRoot(id,owner)

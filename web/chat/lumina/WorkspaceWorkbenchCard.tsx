@@ -48,7 +48,6 @@ const TOOLS: Exclude<Tab, 'home'>[] = ['files', 'terminal', 'diff', 'browser'];
 export function WorkspaceWorkbenchCard({
   request,
   conversation,
-  project,
   reports,
   overlay,
   expanded,
@@ -59,7 +58,6 @@ export function WorkspaceWorkbenchCard({
 }: {
   request: BenchRequest | null;
   conversation?: string;
-  project?: string;
   reports: WorkerReports;
   overlay: boolean;
   expanded: boolean;
@@ -442,8 +440,9 @@ export function WorkspaceWorkbenchCard({
               {tab === 'terminal' && (
                 <InteractiveTerminalTool
                   conversation={conversation}
-                  project={project || 'agent-hub'}
-                  files={files.map((f) => f.path)}
+                  active={open && active === 'terminal'}
+                  files={files}
+                  filesAvailable={!error && !loading}
                   L={L}
                 />
               )}

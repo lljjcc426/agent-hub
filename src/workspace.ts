@@ -20,8 +20,16 @@ export function retainedWorkspace(stateDir:string,id:string){
   return path
 }
 
+export const usesSourceWorkspace=(source:SourceConfig)=>source.sandbox==='read-only'||source.workspace?.mode==='source'
+
+export function boundRetainedWorkspace(stateDir:string,id:string,cwd:string){
+  const expected=retainedWorkspace(stateDir,id)
+  if(expected!==cwd)throw Error('Goal workspace changed')
+  return join(realpathSync(stateDir),'work',basename(expected))
+}
+
 export async function prepareWorkspace(config: Config, source: SourceConfig, ticketId: string,signal?:AbortSignal,workspaceId=ticketId,head='HEAD'): Promise<string> {
-  if (source.sandbox === 'read-only'||source.workspace?.mode==='source') return realpathSync(source.cwd)
+  if (usesSourceWorkspace(source)) return realpathSync(source.cwd)
   const directory=managedWorkspacePath(config.stateDir,workspaceId)
   if(source.workspace?.mode==='directory'||!source.workspace&&source.kind!=='github'&&!source.repository){
     mkdirSync(directory,{recursive:true})

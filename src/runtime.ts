@@ -69,11 +69,12 @@ import type {Model,ModelRequest,ModelResult} from './model.ts'
 import {BackendRegistry} from './backends/registry.ts'
 import {configuredContextWindow,isApiBackend,validateBackendSelection} from './backend-config.ts'
 import {ProjectCode} from './project-code.ts'
-import { prepareGoalWorkspace, prepareWorkspace, retainedWorkspace } from './workspace.ts'
+import { boundRetainedWorkspace, prepareGoalWorkspace, prepareWorkspace, usesSourceWorkspace } from './workspace.ts'
 import { assessment, assessmentSchema,proactiveAssessmentSchema,implementationAllowed, report, reportSchema,chatReport,chatReportSchema,inquiryChatReportSchema,validateRuleAssessment } from './schemas.ts'
 import {WorkManager,isDirectWork,type WorkOwner,type WorkItem} from './work.ts'
 import {Resources,routerReadSpec} from './resources.ts'
 import {WorkerTools,workerSpecs} from './worker-tools.ts'
+import {workspaceFileNames} from './direct-files.ts'
 import {CuaDesktop} from './cua-desktop.ts'
 import {Setup} from './setup.ts'
 import {Reviews} from './review.ts'
@@ -828,6 +829,7 @@ export class Runtime {
         return dispatch.run(isParallelRead(name),()=>{
           signal?.throwIfAborted()
           if(!isParallelRead(name)&&name!==chatStatusTool.name&&!(role==='router'&&isRouterRead(name,args)))invokedEffect=true
+          if(request.beforeToolEffect&&name!==chatStatusTool.name&&!isReadOnlyOperation(name,args))request.beforeToolEffect(name)
           const call=()=>name===codeModeTool.name?this.activity.tool(name,context,()=>invoke(name,args,id),activity):invoke(name,args,id)
           return handoff?handoff.tool(call):call()
         })
@@ -990,14 +992,15 @@ export class Runtime {
     }
   }
   routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs,...flowSpecs]}
-  availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean}={}){
-    return workerSpecs.filter(s=>(this.config.work.sandboxDriver!=='disabled'||s.name!=='superagent_shell')&&
+  availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false,workspaceFiles=false,workspaceWrite=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean;workspaceFiles?:boolean;workspaceWrite?:boolean}={}){
+    return workerSpecs.filter(s=>(!workspaceFileNames.has(s.name)||workspaceFiles&&(s.name!=='direct_edit'||workspaceWrite&&this.config.work.sandboxDriver!=='disabled'))&&
+      (this.config.work.sandboxDriver!=='disabled'||s.name!=='superagent_shell')&&
       (s.name!=='superagent_artifact'||localOutputs||this.delegation.enabled)&&
       (!s.name.startsWith('github_')||this.config.work.network&&network&&(githubConnector||s.name===githubReadSpec.name)))
       .map(s=>!githubConnector&&s.name===githubReadSpec.name?githubPublicReadSpec:s)
   }
-  taskWorkerSpecs(options:{localOutputs:boolean;delegatedTask:boolean;builtInChat:boolean;managedGoal:boolean;workspaceBrowser:boolean;githubConnector:boolean;network:boolean}){
-    return this.availableWorkerSpecs(options).filter(s=>
+  taskWorkerSpecs(options:{localOutputs:boolean;delegatedTask:boolean;builtInChat:boolean;managedGoal:boolean;workspaceBrowser:boolean;githubConnector:boolean;network:boolean;workspaceWrite?:boolean}){
+    return this.availableWorkerSpecs({...options,workspaceFiles:options.builtInChat&&!options.delegatedTask}).filter(s=>
       (s.name!=='superagent_artifact'||options.delegatedTask||options.localOutputs)&&
       (!['superagent_desktop','chat_artifact_open'].includes(s.name)||options.builtInChat)&&
       (s.name!=='chat_deliver_file'||options.builtInChat&&!options.managedGoal)&&
@@ -1286,8 +1289,7 @@ export class Runtime {
       for (const job of this.store.jobs().map(job=>({job,priority:priority(job)})).sort((a,b)=>b.priority-a.priority).map(item=>item.job)) {
         const payload = job.payload as any
         if(job.kind==='direct'){
-          if(!this.paused&&this.direct.canStart(payload.conversationId)){
-            this.store.jobState(job.id,'running')
+          if(!this.paused&&this.direct.claim(payload.triggerId,payload.conversationId)){
             const task=this.direct.execute(payload.triggerId,payload.conversationId)
               .finally(()=>this.runningJobs.delete(job.id))
             this.runningJobs.set(job.id,task)
@@ -2533,12 +2535,12 @@ export class Runtime {
       const project=projectNode?await this.projectCode.prepare(projectGoal!,projectNode,controller.signal):undefined
       if(project){run.cwd=project.cwd;run.prepared=true;persist()}
       else if(workspace){
-        if(configuredSource.sandbox!=='workspace-write'||configuredSource.workspace?.mode==='source')
+        if(usesSourceWorkspace(configuredSource))
           throw Error('The source changed its goal workspace policy')
         if(workspace.workspace.source)this.goals.checkWorkspaceSource(workspace.workspace.source,this.goals.context(workspace.goal))
         if(!saved?.prepared&&!saved?.threadId)
           run.cwd=await prepareGoalWorkspace(this.config,configuredSource,ticket.id,workspace.workspace,workspace.mode,controller.signal)
-        if(run.cwd!==retainedWorkspace(this.config.stateDir,workspace.id))throw Error('Goal workspace changed')
+        boundRetainedWorkspace(this.config.stateDir,workspace.id,run.cwd)
         run.prepared=true;persist()
       }
       else if(!saved?.prepared&&!saved?.threadId){run.cwd=await prepareWorkspace(this.config,source,ticket.id,controller.signal);run.prepared=true;persist()}
@@ -2573,9 +2575,9 @@ export class Runtime {
       const owner:WorkOwner={ticketId:ticket.id,assignmentId,cwd:run.cwd,sandbox:source.sandbox,depth:0,network:delegatedTask?delegatedTask.contract.permissions.network&&this.config.work.network:this.config.work.network}
       const localNode=projectGoal?.nodes?.find(n=>n.ticketId===ticket.id)
       const localOutputs=!!localNode?.derivedFrom&&!!localNode.outputs?.length&&this.artifacts.canCapture(projectGoal)
-      const specs=this.taskWorkerSpecs({localOutputs,delegatedTask:!!delegatedTask,builtInChat,managedGoal:!!projectGoal?.managed,
+      const specs=this.taskWorkerSpecs({localOutputs,delegatedTask:!!delegatedTask,builtInChat,managedGoal:!!projectGoal?.managed,workspaceWrite:owner.sandbox==='workspace-write',
         workspaceBrowser:builtInChat&&!!this.chat.taskWorkspaceBrowser(ticket.id),githubConnector:!!chatActor&&(this.github.taskConnection()?.state==='ready'),
-        network:owner.network!==false&&!delegatedTask})
+        network:owner.network!==false&&!delegatedTask}).filter(s=>!workspaceFileNames.has(s.name)||!fileTools||fileTools.includes(s.name))
       if(chatDelivery)specs.push(chatSendImagesTool)
       const toolsDigest=digest(JSON.stringify(fullAccess?specs.map(withoutPendingNotice):specs))
       const toolsChanged=!!saved?.threadId&&(run.toolsVersion!==5||run.toolsDigest!==toolsDigest)

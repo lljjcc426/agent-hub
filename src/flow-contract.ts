@@ -66,7 +66,7 @@ export const FlowDocumentSchema = z.strictObject({
   provenance: z.strictObject({distilledFrom: z.enum(['router-goal','direct-harness','manual']).optional(),
     trialDurationMs: z.number().nonnegative().optional(), trialTotalTokens: z.number().int().nonnegative().optional(),
     compiledAt: description, replayVerifiedAt: description}).optional(),
-  meta: z.strictObject({notes: byId(z.strictObject({...point, text:z.string(), html:z.string().optional(),
+  meta: z.strictObject({nodeDescriptions: byId(z.string()).optional(), notes: byId(z.strictObject({...point, text:z.string(), html:z.string().optional(),
     color:z.enum(['blue','cyan','green','yellow','pink','purple']).optional(), size:z.enum(['small','medium','large']).optional(),
     width:z.number().positive().optional(), height:z.number().positive().optional(), author:z.string().optional(), showAuthor:z.boolean().optional()})).optional(), layout: z.strictObject({nodes: byId(z.strictObject(point)),
     viewport: z.strictObject({...point, zoom: z.number().positive()}).optional()}).optional()}).optional(),

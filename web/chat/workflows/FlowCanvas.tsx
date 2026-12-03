@@ -146,6 +146,7 @@ type StepNodeData = CanvasNode['data'] & {
   state?: string
   invalid: boolean
   diagnostic?: string
+  description?: string
   label: string
   selectedNode: boolean
   isRoot: boolean
@@ -259,7 +260,7 @@ function stateBadgeText(state: string | undefined, L: Labels): string | undefine
   }
 }
 
-function friendlyEdgeLabel(rawLabel: string | undefined, L: Labels): string | undefined {
+export function friendlyEdgeLabel(rawLabel: string | undefined, L: Labels): string | undefined {
   if (!rawLabel) return undefined
   if (rawLabel === 'steps') return undefined
   if (rawLabel === 'Default') return L('Default', '默认路径')
@@ -392,7 +393,7 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
         )}
       </div>
 
-      <div className="wf-node-summary">{summarizeBlockHuman(block, data.L)}</div>
+      <div className="wf-node-summary">{data.description || summarizeBlockHuman(block, data.L)}</div>
 
       {ioChips.length > 0 && (
         <div className="wf-node-io-chips">
@@ -669,6 +670,7 @@ function FlowCanvasInner({
             label: block?.id ?? `${n.data.owner}`,
             invalid: !!diag,
             diagnostic: diag?.message,
+            description: document.meta?.nodeDescriptions?.[n.id],
             state: states[n.id],
             selectedNode: n.id === selectedNodeId,
             isRoot: !!block && !targets.has(n.id),
@@ -685,7 +687,7 @@ function FlowCanvasInner({
           },
         }
       }),
-    [nodes, edges, diagnostics, states, selectedNodeId, measuredMap, targets, rootId, inputKeys, outputKeys, openAddAfterNode, onMoveStep, onDeleteNode, L],
+    [document.meta?.nodeDescriptions, nodes, edges, diagnostics, states, selectedNodeId, measuredMap, targets, rootId, inputKeys, outputKeys, openAddAfterNode, onMoveStep, onDeleteNode, L],
   )
 
   const visualEdges = useMemo<VisualEdge[]>(
@@ -931,23 +933,22 @@ function FlowCanvasInner({
       </ReactFlow>
 
       <div className="wf-bottom-dock wf-tool-rail lg-glass">
-        <button className="lg-pill-btn" title={L('Pointer','指针模式')} aria-label={L('Pointer','指针模式')} aria-pressed={mode === 'pointer'} onClick={() => setMode('pointer')}><MousePointer2 size={15}/></button>
-        <button className="lg-pill-btn" title={L('Pan','手形模式')} aria-label={L('Pan','手形模式')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Hand size={15}/></button>
-        <button className="lg-pill-btn" title={L('Add note','添加注释')} aria-label={L('Add note','添加注释')} onClick={e => {
+        <GlassTooltip text={L('Pointer','指针模式')}><button className="lg-pill-btn" aria-label={L('Pointer','指针模式')} aria-pressed={mode === 'pointer'} onClick={() => setMode('pointer')}><MousePointer2 size={15}/></button></GlassTooltip>
+        <GlassTooltip text={L('Pan','手形模式')}><button className="lg-pill-btn" aria-label={L('Pan','手形模式')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Hand size={15}/></button></GlassTooltip>
+        <GlassTooltip text={L('Add note','添加注释')}><button className="lg-pill-btn" aria-label={L('Add note','添加注释')} onClick={e => {
           const rect = e.currentTarget.closest('.wf-canvas-shell')!.getBoundingClientRect()
           const point = screenToFlowPosition({x:rect.left+rect.width/3,y:rect.top+rect.height/3})
           setMode('pointer')
           onNotesChange({...notes,['note_'+crypto.randomUUID()]:{...point,text:''}})
-        }}><StickyNote size={15}/></button>
-        <button
+        }}><StickyNote size={15}/></button></GlassTooltip>
+        <GlassTooltip text={L('Add step', '添加步骤')}><button aria-label={L('Add step', '添加步骤')}
           type="button"
           className="lg-pill-btn"
           onClick={() => { setStepQuery(''); setPickerTarget(selectedNodeId ? {afterNodeId: selectedNodeId} : {}) }}
         >
           <Plus size={13} />
-          <span>{L('Add step', '添加步骤')}</span>
-        </button>
-        <button
+        </button></GlassTooltip>
+        <GlassTooltip text={L('Tidy layout', '整理排版')}><button aria-label={L('Tidy layout', '整理排版')}
           type="button"
           className="lg-pill-btn"
           onClick={() => {
@@ -956,25 +957,22 @@ function FlowCanvasInner({
           }}
         >
           <LayoutGrid size={13} />
-          <span>{L('Tidy layout', '整理排版')}</span>
-        </button>
-        <button
+        </button></GlassTooltip>
+        <GlassTooltip text={L('Fit', '适配')}><button aria-label={L('Fit', '适配')}
           type="button"
           className="lg-pill-btn"
           onClick={() => void fitView({duration: 240, padding: 0.2})}
         >
           <Maximize2 size={13} />
-          <span>{L('Fit', '适配')}</span>
-        </button>
-        <button
+        </button></GlassTooltip>
+        <GlassTooltip text={L('Overview', '小地图')}><button aria-label={L('Overview', '小地图')}
           type="button"
           className={`lg-pill-btn ${showMiniMap ? 'is-active' : ''}`}
           aria-pressed={showMiniMap}
           onClick={() => setShowMiniMap((v) => !v)}
         >
           <MapIcon size={13} />
-          <span>{L('Overview', '小地图')}</span>
-        </button>
+        </button></GlassTooltip>
       </div>
     </div>
   )

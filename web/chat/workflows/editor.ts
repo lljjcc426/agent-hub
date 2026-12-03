@@ -256,6 +256,14 @@ export function insertBlockIntoGraph(
           return edges.find((e) => e.target === `${root.id}:exit`)
         })()
 
+  if (!targetEdge && options.afterNodeId && !options.position) {
+    const anchor = nodes.find(node => node.id === options.afterNodeId)
+    if (anchor?.data.block) {
+      const source = blockEntryExit(anchor.data.block).exit
+      const nextEdges = [...edges, ...sub.edges, {id: source + ':next:' + entry, source, target: entry, sourceHandle: 'next'}]
+      return {nodes: layoutGraphWithDagre([...nodes, ...offsetNodes], nextEdges, undefined, true), edges: nextEdges, insertedId: entry}
+    }
+  }
   if (!targetEdge || options.position) {
     return {
       nodes: [...nodes, ...offsetNodes],

@@ -1,4 +1,5 @@
-import type {StepKind} from './transforms.ts'
+import {getHandleLabels} from './editor.ts'
+import {transformKind, type StepKind} from './transforms.ts'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   AlertTriangle,
@@ -32,7 +33,7 @@ import {
 } from '../lumina/LuminaPrimitives.tsx'
 import {useSpotlight} from '../lumina/use-spotlight.ts'
 import {useWorkspaceTransport} from '../workspace-context.tsx'
-import {FlowCanvas, type Labels} from './FlowCanvas.tsx'
+import {FlowCanvas, STEP_CATALOG, friendlyEdgeLabel, friendlyKindName, type Labels} from './FlowCanvas.tsx'
 import {FlowImportDialog, type BindingChoices, type ImportPreviewPayload} from './FlowImportWizard.tsx'
 import {FlowInspector, WorkflowVerifyPanel, type FlowRunDetail} from './FlowInspector.tsx'
 import {
@@ -131,6 +132,11 @@ export default function FlowsWorkspace({
   const [runningVerify, setRunningVerify] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 1500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
 
   const [input, setInput] = useState('{}')
   const [run, setRun] = useState<FlowRunDetail>()
@@ -172,7 +178,7 @@ export default function FlowsWorkspace({
   }, [request])
 
   const loadDocumentIntoEditor = useCallback((nextDoc: FlowDocument) => {
-    setSavedNotes(JSON.stringify(nextDoc.meta?.notes ?? {}))
+    setSavedNotes(JSON.stringify([nextDoc.meta?.notes, nextDoc.meta?.nodeDescriptions]))
     const g = initialGraph(nextDoc)
     const positions = Object.fromEntries(g.nodes.filter(node => node.data.block).map(node => [node.id, node.position]))
     setDoc({...nextDoc, meta: {...nextDoc.meta, layout: {...nextDoc.meta?.layout, nodes: positions}}})
@@ -263,7 +269,7 @@ export default function FlowsWorkspace({
 
   const currentDoc = graphState?.draftDocument ?? doc
   const selectedBlock = nodes.find((n) => n.id === pickedNode)?.data.block
-  const hasUnsavedChanges = !!(graphState?.semanticChanged || graphState?.layoutChanged || savedNotes !== JSON.stringify(doc?.meta?.notes ?? {}))
+  const hasUnsavedChanges = !!(graphState?.semanticChanged || graphState?.layoutChanged || savedNotes !== JSON.stringify([doc?.meta?.notes, doc?.meta?.nodeDescriptions]))
 
   const runStates = useMemo(
     () => Object.fromEntries((run?.steps ?? []).map((s) => [s.nodeId, s.state])),
@@ -341,11 +347,7 @@ export default function FlowsWorkspace({
       setBindings(prefillBindings(act.preview))
       setImportDialogOpen(true)
     } else {
-      setNotice(
-        saved.status === 'verified'
-          ? L('Saved changes (verified status preserved).', '已保存工作流，验证状态已保留。')
-          : L('Saved workflow. Ready to verify & run.', '工作流已保存，可直接运行并验证效果。'),
-      )
+      setNotice(L('Saved', '已保存'))
     }
     return saved
   }
@@ -387,7 +389,7 @@ export default function FlowsWorkspace({
       }
       await refreshList()
       if (res.verified) {
-        setSavedNotes(JSON.stringify(res.document.meta?.notes ?? {}))
+        setSavedNotes(JSON.stringify([res.document.meta?.notes, res.document.meta?.nodeDescriptions]))
         setDoc(res.document)
         setNotice(L('Workflow verification passed.', '效果验证通过，流程可正常跑通。'))
       }
@@ -841,9 +843,7 @@ export default function FlowsWorkspace({
                 )}
               </div>
             )}
-            <span className="wf-muted-text">
-              {currentDoc?.id} · v{currentDoc?.version}
-            </span>
+
           </div>
 
           {currentDoc && (
@@ -874,9 +874,6 @@ export default function FlowsWorkspace({
         </div>
 
         <div className="wf-bar-actions">
-          <GlassButton size="sm" onClick={() => setBuildOpen(true)}>
-            <span>{L('Build from requirements', '需求构建')}</span>
-          </GlassButton>
           {currentDoc && (
             <>
               <GlassButton
@@ -923,7 +920,7 @@ export default function FlowsWorkspace({
         </div>
       </header>
 
-      {((error && !modalOpen) || notice) && (
+      {(error && !modalOpen) && (
         <div className="wf-banners">
           {error && !modalOpen && (
             <div className="wf-alert-banner" role="alert">
@@ -931,13 +928,13 @@ export default function FlowsWorkspace({
               <span>{error}</span>
             </div>
           )}
-          {notice && (
-            <div className="wf-status-banner" role="status">
+        </div>
+      )}
+      {notice && (
+            <div className="wf-save-toast lg-glass" role="status">
               <Check size={14} />
               <span>{notice}</span>
             </div>
-          )}
-        </div>
       )}
 
       {currentDoc && (
@@ -1014,7 +1011,7 @@ export default function FlowsWorkspace({
                 </div>
               )}
 
-              {rightTab === 'inspect' && (
+              {rightTab === 'inspect' && (<>
                 <FlowInspector
                   block={selectedBlock}
                   document={currentDoc}
@@ -1042,6 +1039,35 @@ export default function FlowsWorkspace({
                   }}
                   L={L}
                 />
+                {selectedBlock && <div className="lg-glass wf-info-card">
+                  <label className="wf-field">{L('Description', '节点描述')}
+                    <TextAreaField rows={2} placeholder={L('What is this step for?', '这一步用来做什么？')}
+                      value={currentDoc.meta?.nodeDescriptions?.[selectedBlock.id] ?? ''}
+                      onChange={e => {
+                        const value = e.target.value
+                        setDoc(curr => curr && ({...curr, meta: {...curr.meta, nodeDescriptions: {...curr.meta?.nodeDescriptions, [selectedBlock.id]: value}}}))
+                      }} />
+                  </label>
+                  {!edges.some(edge => edge.source === selectedBlock.id || edge.source === selectedBlock.id + ':exit') &&
+                    <label className="wf-field">{L('Next step','下一步')}
+                      <SelectField value="" onChange={e => handleInsertStep(e.target.value as StepKind, {afterNodeId:selectedBlock.id})}>
+                        <option disabled value="">{L('Choose a step','选择下一个步骤')}</option>
+                        {STEP_CATALOG.map(item => <option key={item.type} value={item.type}>{L(item.enTitle,item.zhTitle)}</option>)}
+                      </SelectField>
+                    </label>}
+                  {edges.filter(edge => edge.source === selectedBlock.id || edge.source === selectedBlock.id + ':exit').map(edge => {
+                    const target = nodes.find(node => node.id === edge.target)?.data.block
+                    const nextName = target ? friendlyKindName(transformKind(target) ?? target.type, L) : L('Finish', '结束')
+                    return <label key={edge.id} className="wf-field">
+                      {L('Next step', '下一步')} · {edge.sourceHandle && edge.sourceHandle !== 'next' ? (friendlyEdgeLabel(getHandleLabels(selectedBlock)[Number(edge.sourceHandle)], L) ?? '') + ' → ' : ''}{nextName}
+                      <SelectField value="" onChange={e => handleInsertStep(e.target.value as StepKind, {edgeId:edge.id})}>
+                        <option value="" disabled>{L('Insert a step here', '在此连线上插入步骤')}</option>
+                        {STEP_CATALOG.map(item => <option key={item.type} value={item.type}>{L(item.enTitle,item.zhTitle)}</option>)}
+                      </SelectField>
+                    </label>
+                  })}
+                </div>}
+                </>
               )}
 
               {rightTab === 'verify' && (

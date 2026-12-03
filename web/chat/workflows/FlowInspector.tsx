@@ -571,8 +571,7 @@ function NodeBlockEditor({
     <div className="lg-glass wf-info-card">
       <div className="wf-card-row">
         <div>
-          <span className="wf-kicker">{friendlyKindName(preset ?? block.type, L)}</span>
-          <h3>{block.id}</h3>
+          <h3>{friendlyKindName(preset ?? block.type, L)}</h3>
         </div>
         <GlassButton tone="primary" size="sm" busy={saving} onClick={() => void submit()}>
           {L('Apply node', '应用更改')}
@@ -587,14 +586,29 @@ function NodeBlockEditor({
       )}
 
       {preset && parsedBindings.ok && <div className="wf-inspector-stack">
-        {preset==='text' && <label className="wf-field">{L('Operation','处理方式')}<SelectField value={String(parsedBindings.value.operation)} onChange={e=>setBindingsText(JSON.stringify({...parsedBindings.value,operation:e.target.value},null,2))}>
-          {['prefix','suffix','trim','upper','lower'].map((op,i)=><option key={op} value={op}>{L(op,['添加前缀','添加后缀','去除首尾空格','转大写','转小写'][i]!)}</option>)}</SelectField></label>}
-        {(preset!=='text'||['prefix','suffix'].includes(String(parsedBindings.value.operation))) && <label className="wf-field">
-          {preset==='template'?L('Template · {{input}}','模板 · {{input}}'):preset==='extract'?L('Field path','字段路径'):L('Text','文本')}
-          <TextAreaField value={String(parsedBindings.value[transforms[preset].field]??'')} onChange={e=>setBindingsText(JSON.stringify({...parsedBindings.value,[transforms[preset].field]:e.target.value},null,2))}/>
+        <label className="wf-field">
+          {preset === 'extract' ? L('Read fields from', '从哪份数据取值') : L('Text source', '要处理的内容')}
+          <SelectField value={typeof parsedBindings.value.value === 'string' ? '@literal' : String((parsedBindings.value.value as {$ref?:string})?.$ref ?? '')}
+            onChange={e => setBindingsText(JSON.stringify({...parsedBindings.value, value:e.target.value === '@literal' ? '' : {$ref:e.target.value}}))}>
+            {preset !== 'extract' && <option value="@literal">{L('Enter text', '直接输入文本')}</option>}
+            {refs.map(ref => <option key={ref} value={ref}>{ref === '$.inputs' ? L('All workflow inputs', '工作流的全部输入') : ref.replace('$.inputs.', L('Input · ', '开始节点 · ')).replace('$.steps.', L('Step · ', '步骤 · ')).replace('.outputs', L(' · output', ' · 输出'))}</option>)}
+          </SelectField>
+        </label>
+        {typeof parsedBindings.value.value === 'string' && <TextAreaField aria-label={L('Original text','原文')} placeholder={L('Enter the original text','输入要处理的原文')} value={parsedBindings.value.value}
+          onChange={e=>setBindingsText(JSON.stringify({...parsedBindings.value,value:e.target.value}))}/>}
+        {preset === 'text' && <fieldset className="wf-operation-list"><legend>{L('How should the text change?', '怎么处理这段文字？')}</legend>
+          {[
+            ['prefix', L('Add text at the beginning','在开头加文字')], ['suffix', L('Add text at the end','在末尾加文字')],
+            ['trim', L('Trim surrounding whitespace','去掉首尾空白')], ['upper', L('Uppercase letters','英文字母转大写')], ['lower', L('Lowercase letters','英文字母转小写')],
+          ].map(([operation,label]) => <label key={operation}><input type="radio" name={'operation-'+block.id} checked={parsedBindings.value.operation === operation}
+            onChange={()=>setBindingsText(JSON.stringify({...parsedBindings.value,operation}))}/>{label}</label>)}
+        </fieldset>}
+        {(preset !== 'text' || ['prefix','suffix'].includes(String(parsedBindings.value.operation))) && <label className="wf-field">
+          {preset === 'template' ? L('Template · {{input}} inserts your content','模板正文 · 用 {{input}} 插入原文') : preset === 'extract' ? L('Field to extract','要取出的字段') : parsedBindings.value.operation === 'prefix' ? L('Text to prepend','在开头加什么') : L('Text to append','在末尾加什么')}
+          <TextAreaField placeholder={preset === 'extract' ? 'order.total' : preset === 'template' ? '{{input}}' : undefined}
+            value={String(parsedBindings.value[transforms[preset].field]??'')} onChange={e=>setBindingsText(JSON.stringify({...parsedBindings.value,[transforms[preset].field]:e.target.value}))}/>
         </label>}
-        <label className="wf-field">{L('Input variable','输入变量')}<SelectField value={String((parsedBindings.value.value as {$ref?:string})?.$ref??'')} onChange={e=>setBindingsText(JSON.stringify({...parsedBindings.value,value:{$ref:e.target.value}},null,2))}>
-          {refs.map(ref=><option key={ref}>{ref}</option>)}</SelectField></label>
+        <small>{preset === 'extract' ? L('For nested fields, use a dot, e.g. order.total. The output keeps the field’s original type.', '例如 order.total 会取出订单中的 total。输出保留该字段的原始类型。') : L('Outputs text that the next step can use.', '输出一段文本，下一步可直接选用。')}</small>
       </div>}
       {draft.type === 'code' && !preset && (
         <>
@@ -996,11 +1010,15 @@ export function WorkflowVerifyPanel({
     () => timelineItems.find((s) => s.state === 'failed' || s.state === 'waiting_approval')?.nodeId ?? timelineItems.at(-1)?.nodeId ?? '',
     [timelineItems],
   )
-  const activeStepId = expandedStep || autoFocusId
+  const activeStepId = expandedStep || String(timelineItems.findIndex(step => step.nodeId === autoFocusId))
 
   return (
     <div className="wf-inspector-stack">
-      <div className="lg-glass wf-info-card">
+          <nav className="wf-btn-row wf-run-tabs" aria-label={L('Test report','测试报告')}>
+            {([['result',L('Result','结果')],['detail',L('Details','详情')],['trace',L('Trace','追踪')]] as const).map(([id,label]) =>
+              <button type="button" className="lg-pill-btn" key={id} aria-pressed={runTab === id} onClick={() => setRunTab(id)}>{label}</button>)}
+          </nav>
+      <div className="lg-glass wf-info-card" hidden={!!run && runTab !== 'result'}>
         {document.fixtures.samples.length > 0 && (
           <div className="wf-sample-strip">
             <span className="wf-sub-label">{L('Quick test presets', '快速样例')}</span>
@@ -1124,24 +1142,26 @@ export function WorkflowVerifyPanel({
               <div className="wf-alert-banner" role="alert">
                 <ShieldAlert size={14} />
                 <span>{run.error}</span>
+                <button className="lg-pill-btn" onClick={()=>setRunTab('trace')}>{L('Inspect trace','查看追踪')}</button>
               </div>
             )}
           </div>
 
-          <nav className="wf-btn-row wf-run-tabs" aria-label={L('Test report','测试报告')}>
-            {([['result',L('Result','结果')],['detail',L('Details','详情')],['trace',L('Trace','追踪')]] as const).map(([id,label]) =>
-              <button type="button" className="lg-pill-btn" key={id} aria-pressed={runTab === id} onClick={() => setRunTab(id)}>{label}</button>)}
-          </nav>
+
           {run && runTab === 'detail' && <div className="wf-inspector-stack">
-            <code>{run.runId}</code>
+            <strong>{L('Run details','运行详情')}</strong>
+            <span>{L('Recorded steps','已记录步骤')} · {timelineItems.length}</span>
             {run.started !== undefined && <span>{L('Started','开始时间')} · {new Date(run.started).toLocaleString()}</span>}
             {run.started !== undefined && run.ended !== undefined && <span>{L('Duration','耗时')} · {run.ended-run.started} ms</span>}
             <span>{L('Tool calls','工具调用')} · {run.toolCalls ?? 0}</span>
             <JsonTreeInspector value={run.inputs} title={L('Run input','本次输入')} defaultExpandDepth={2}/>
+            {run.output !== undefined && <JsonTreeInspector value={run.output} title={L('Run output','本次输出')} defaultExpandDepth={2}/>}
+            <small>{L('Run ID','运行编号')} · {run.runId}</small>
           </div>}
           {runTab === 'trace' && <div className="ah-rv-steps">
+            {!timelineItems.length && <p>{L('No steps recorded yet.', '尚无步骤记录。')}</p>}
             {timelineItems.map((step,index) => {
-              const isOpen = activeStepId === step.nodeId || selectedNodeId === step.nodeId
+              const isOpen = activeStepId === String(index)
               const outSummary = summarizeVal(step.output)
               return (
                 <div key={step.nodeId + index} className="ah-rv-step">
@@ -1165,7 +1185,7 @@ export function WorkflowVerifyPanel({
                       className="wf-pipe-trigger"
                       aria-expanded={isOpen}
                       onClick={() => {
-                        setExpandedStep((curr) => (curr === step.nodeId ? '' : step.nodeId))
+                        setExpandedStep(isOpen ? 'closed' : String(index))
                         onSelectNode(step.nodeId)
                       }}
                     >

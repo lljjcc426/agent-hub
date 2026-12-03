@@ -64,8 +64,9 @@ const api: CommunicationBinding = {
   async calendarPage(path, query) {
     reads++
     assert.equal(path, '/calendar/calendarView')
-    assert(query.$select?.includes('id') && query.$select.includes('start'))
-    assert(!query.$select.includes('body') && !query.$select.includes('attendees'))
+    const fields = (query.$select ?? '').split(',')
+    assert(fields.includes('id') && fields.includes('start'))
+    assert(!fields.includes('body') && !fields.includes('attendees'))
     await new Promise((resolve) => setImmediate(resolve))
     return { value: raw.value, cursor: null }
   },

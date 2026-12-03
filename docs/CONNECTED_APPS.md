@@ -56,7 +56,9 @@ Slack、Gmail、Outlook 的登录凭据按 Roppo 账号保存。GitHub、Linear�
 
 ## 复测与对照
 
-本轮的 Chrome 复测覆盖了普通会话 OAuth、Slack 成员搜索、翻页、关闭时清除正文，以及 Outlook 只授权日历的流程。本地 Qwen3.8-27B 从合成的 Slack 搜索结果答对了日期和时间。连接器回归覆盖授权撤销、降权刷新、审批、重复提交、日程冲突与跨账号游标拒绝。Slack 和 Microsoft 上游使用受控响应，真实租户的授权成功率与延迟仍待验证。[Slack 回归](../tests/slack-live-search.spec.ts) · [Outlook 日历回归](../tests/outlook-calendar.spec.ts) · [普通会话回归](../tests/direct-harness.spec.ts) · [日历 token 记录](../tools/benchmarks/connected-apps/calendar-context.json)
+本轮使用 Node 24。合入同分支的助手委派修改后，产品类型检查通过，运行 `npm test -- --maxWorkers=4` 得到 3,288 项通过、4 项跳过。独立 Harness 的 200 项测试及打包后的 9 项测试全部通过。
+
+Chrome 复测覆盖了普通会话 OAuth、Slack 成员搜索、翻页、关闭时清除正文，以及 Outlook 只授权日历的流程。本地 Qwen3.8-27B 从合成的 Slack 搜索结果答对了日期和时间。连接器回归覆盖授权撤销、降权刷新、审批、重复提交、日程冲突与跨账号游标拒绝。Slack 和 Microsoft 上游使用受控响应，真实租户的授权成功率与延迟仍待验证。[Slack 回归](../tests/slack-live-search.spec.ts) · [Outlook 日历回归](../tests/outlook-calendar.spec.ts) · [普通会话回归](../tests/direct-harness.spec.ts) · [日历 token 记录](../tools/benchmarks/connected-apps/calendar-context.json)
 
 - [九个平台公开目录横向对照](./CONNECTED_APPS_COMPARISON.md)以 Composio 与 Activepieces 对照动作、触发器和认证，区分国内飞书与国际 Lark。上表实现了选定工作流，竞品支持的完整动作和触发器目录仍然更广。
 - [官方 GitHub MCP 目录](../tools/benchmarks/connected-apps/github-catalog.json)记录了版本、二进制摘要、Qwen3-8B 分词器和三种配置。[公开 PR 对照](../tools/benchmarks/connected-apps/github-public-pr.json)读取同一条真实 PR，两边返回的 PR 号、标题、base SHA 和 head SHA 完全一致。官方结果为 6,776 tokens，Roppo 默认投影为 219 tokens。官方同时返回更多字段；这项统计只计算该次结果文本。

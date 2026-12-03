@@ -17,9 +17,13 @@ SWE 公开测试使用基础仓库中原有的测试，最终工作树由独立�
 
 耗时按原生 CLI 启动到退出计算，包含 Agent 调用的公开测试。官方评分在计时之外。token 统计汇集父子 Agent 的 HTTP 请求，保存输入、输出与缓存输入。缺回执的总量按观测下界列出。配对 token 差值只使用双方都有完整回执的试次。相同权重与种子下的重复结果可能高度相关，四道留出题的结果只描述这个样本。[实验环境事件](incidents/README.md)
 
+使用同一口径回看两个版本的搜索时，按 Agent、查询、正则模式、目录和路径集合匹配。只计第一页读到底且零命中、其间该 Agent 没有成功写入的查询。同一模型回复发出的并列调用与模型下一轮见到零命中后再搜分别计数。编辑诊断同时记录实际返回的行范围和该 Agent 后来在同一文件版本上重试相同锚点时选择的范围。CLI 的退出原因取自终态或外部截止时间。[诊断程序](diagnose.py)
+
 ## 复现
 
-需要 Node 24.15、Python 3.12、macOS 本地隔离判分程序、Docker、同一 llama.cpp 服务，在独立 Python 环境中安装 `swebench==3.0.10` 和 PyArrow。将本目录赋给 `EXP`、仓库根目录赋给 `REPO`。在独立 harness 包安装锁定依赖后准备输入与三个构建。
+在本目录运行 `python3 -B summarize.py`，可以用标准库从已归档的逐次记录、补丁和官方判分重建通过率、耗时与 token 表。重新运行模型时，按下面的步骤准备环境。
+
+需要 Node 24.15、Python 3.12、macOS 本地隔离判分程序、Docker、同一 llama.cpp 服务，在独立 Python 环境中安装 `swebench==3.0.10` 和 PyArrow。将本目录赋给 `EXP`、仓库根目录赋给 `REPO`。在独立 harness 包安装锁定依赖后准备输入与三个构建。[固定 Qwen 权重](https://huggingface.co/Qwen/Qwen3-8B-GGUF/blob/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf) · [llama.cpp 启动参数](../../bench/README.md)
 
 ```sh
 python -B "$EXP/prepare.py" --dataset "$VERIFIED_PARQUET" --state "$TRIAL_DIR/inputs" --pull
@@ -33,4 +37,5 @@ python -B "$EXP/run.py" --state "$TRIAL_DIR" --polyglot "$AIDER" --docker-host "
 python -B "$EXP/run.py" --state "$TRIAL_DIR" --polyglot "$AIDER" --docker-host "$DOCKER_HOST" --stage edit-delivery --before f7fb31e3bcee08eea9446831dcee52e0fc6d692f --after 11b35f61e4dd1a0aa8f293cf23cdf199c0c20ec5 --output "$NEW_RESULTS"
 python -B "$EXP/grade.py" --state "$TRIAL_DIR" --output "$NEW_RESULTS"
 python -B "$EXP/summarize.py" --output "$NEW_RESULTS"
+python -B "$EXP/diagnose.py" --raw "$TRIAL_DIR/raw" --output "$NEW_RESULTS"
 ```

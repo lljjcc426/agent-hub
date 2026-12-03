@@ -108,7 +108,7 @@ def render(out,partial):
                 assert json.loads((ctrl/"reference.json").read_text())["resolved"] and not json.loads((ctrl/"starter.json").read_text())["resolved"]
             assert json.loads((ctrl/"public.json").read_text())["exit"]==int(c=="tree-building")
         with (out/"trials.csv").open("w",newline="") as f:
-            writer=csv.DictWriter(f,fieldnames=list(records[0]))
+            writer=csv.DictWriter(f,fieldnames=list(records[0]),lineterminator="\n")
             writer.writeheader();writer.writerows(records)
         (out/"summary.json").write_text(json.dumps({"total":len(records),"groups":summary,"paired":paired,"team_vs_single":topology},indent=2)+"\n")
     return records

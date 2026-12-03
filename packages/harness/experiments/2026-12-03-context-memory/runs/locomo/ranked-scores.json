@@ -1,0 +1,1374 @@
+[
+  {
+    "id": "conv-26/2",
+    "category": 3,
+    "answer": "Psychology, counseling certification",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/14",
+    "category": 3,
+    "answer": "Likely no",
+    "prediction": "no information available",
+    "score": 0.4
+  },
+  {
+    "id": "conv-26/17",
+    "category": 2,
+    "answer": "July 2023",
+    "prediction": "[D5:13 1:36 pm on 3 July, 2023] Caroline: I'm going to a transgender conference this month.",
+    "score": 0.23529411764705882
+  },
+  {
+    "id": "conv-26/26",
+    "category": 2,
+    "answer": 2022,
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/34",
+    "category": 1,
+    "answer": "Mentoring program, school speech",
+    "prediction": "Caroline participated in a council meeting for adoption and an LGBT pride event.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/38",
+    "category": 1,
+    "answer": "Pottery, painting, camping, museum, swimming, hiking",
+    "prediction": "Melanie has gone camping at the beach with her family, attended a family outing, and spent time at the beach during sunset with her family.",
+    "score": 0.03333333333333333
+  },
+  {
+    "id": "conv-26/42",
+    "category": 3,
+    "answer": "National park; she likes the outdoors",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/43",
+    "category": 1,
+    "answer": "abstract art",
+    "prediction": "Painting and drawing.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/50",
+    "category": 3,
+    "answer": "Liberal",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/58",
+    "category": 2,
+    "answer": "24 August 2023",
+    "prediction": "25 August, 2023",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-26/71",
+    "category": 1,
+    "answer": "\"Becoming Nicole\"",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/73",
+    "category": 2,
+    "answer": "September 2023",
+    "prediction": "13 October, 2023",
+    "score": 0.4
+  },
+  {
+    "id": "conv-26/97",
+    "category": 4,
+    "answer": "LGBTQ+ counseling workshop",
+    "prediction": "An LGBTQ+ counseling workshop.",
+    "score": 1.0
+  },
+  {
+    "id": "conv-26/101",
+    "category": 4,
+    "answer": "Yes",
+    "prediction": "Yes.",
+    "score": 1.0
+  },
+  {
+    "id": "conv-26/106",
+    "category": 4,
+    "answer": "Running",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/121",
+    "category": 4,
+    "answer": "Matt Patterson",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-26/168",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-26/173",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-26/182",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-26/197",
+    "category": 5,
+    "answer": "",
+    "prediction": "Caroline painted after visiting a LGBTQ center.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-30/9",
+    "category": 1,
+    "answer": "Rome",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-30/19",
+    "category": 2,
+    "answer": "10 May, 2023",
+    "prediction": "[D11:14 3:14 pm on 11 May, 2023]",
+    "score": 0.4
+  },
+  {
+    "id": "conv-30/23",
+    "category": 1,
+    "answer": "worked with an artist to make unique fashion pieces, made limited-edition sweatshirts, got some new offers and promotions for online store, developed a video presentation showing how to style her pieces",
+    "prediction": "Gina promoted her clothes store through ad campaigns, collaborating with a local artist for designs, and planning to work with fashion bloggers and influencers. She also mentioned doing more ads to reach more people.",
+    "score": 0.17191176470588235
+  },
+  {
+    "id": "conv-30/24",
+    "category": 1,
+    "answer": "fair, networking events, dance competition",
+    "prediction": "networking events",
+    "score": 0.3333333333333333
+  },
+  {
+    "id": "conv-30/25",
+    "category": 1,
+    "answer": "one-on-one metoring and training to dancers,  workshops and classes to local schools and centers",
+    "prediction": "Dance classes, workshops, and a dance competition.",
+    "score": 0.14285714285714285
+  },
+  {
+    "id": "conv-30/26",
+    "category": 2,
+    "answer": "15 June, 2023",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-30/28",
+    "category": 2,
+    "answer": "June 2023",
+    "prediction": "19 June, 2023",
+    "score": 0.8
+  },
+  {
+    "id": "conv-30/30",
+    "category": 2,
+    "answer": "20 June, 2023",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-30/59",
+    "category": 4,
+    "answer": "she is passionate about dance and fashion",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-30/60",
+    "category": 4,
+    "answer": "happy",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-30/69",
+    "category": 4,
+    "answer": "To clear his mind",
+    "prediction": "To clear his mind.",
+    "score": 1.0
+  },
+  {
+    "id": "conv-30/73",
+    "category": 4,
+    "answer": "magical",
+    "prediction": "Dancing lets us be ourselves and ain't nothing like the feeling it gives us.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-30/84",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-30/86",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-30/93",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-30/103",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-41/1",
+    "category": 2,
+    "answer": "21 December 2022",
+    "prediction": "22 December, 2022",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-41/3",
+    "category": 1,
+    "answer": "Volunteering at a homeless shelter",
+    "prediction": "volunteering at a homeless shelter and mentoring at a local school",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-41/17",
+    "category": 3,
+    "answer": "Political science, Public administration, Public affairs",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-41/23",
+    "category": 1,
+    "answer": "Banana split sundae, Peach cobbler",
+    "prediction": "peach cobbler, homemade desserts, banana split sundae",
+    "score": 1.0
+  },
+  {
+    "id": "conv-41/26",
+    "category": 1,
+    "answer": "Join a local church, buy a cross necklace",
+    "prediction": "Maria bought a cross necklace to feel closer to her faith.",
+    "score": 0.15384615384615383
+  },
+  {
+    "id": "conv-41/41",
+    "category": 3,
+    "answer": "beach",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-41/45",
+    "category": 3,
+    "answer": "No, he has goals specifically in the U.S. like joining the military and running for office.",
+    "prediction": "no information available",
+    "score": 0.125
+  },
+  {
+    "id": "conv-41/46",
+    "category": 2,
+    "answer": "The weekend before 22 July 2023",
+    "prediction": "[D18:5 2:47 pm on 12 June, 2023]",
+    "score": 0.16666666666666666
+  },
+  {
+    "id": "conv-41/50",
+    "category": 3,
+    "answer": "Selfless, family-oriented, passionate, rational",
+    "prediction": "John is described as supportive, appreciative, motivated, and team-oriented. He shows enthusiasm for activities like workouts, rescue missions, and family time. He values teamwork and is grateful for others' support.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-41/51",
+    "category": 2,
+    "answer": "Around August 2022",
+    "prediction": "3 August, 2023",
+    "score": 0.3333333333333333
+  },
+  {
+    "id": "conv-41/57",
+    "category": 1,
+    "answer": "Toy drive, Community food drive, veterans, domestic violence",
+    "prediction": "John has done events for veterans and their rights, and for victims of domestic abuse.",
+    "score": 0.12698412698412698
+  },
+  {
+    "id": "conv-41/58",
+    "category": 2,
+    "answer": "Two weeks before 11 August 2023",
+    "prediction": "11 August, 2023",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-41/83",
+    "category": 4,
+    "answer": "education and infrastructure",
+    "prediction": "Improving education and infrastructure.",
+    "score": 0.8
+  },
+  {
+    "id": "conv-41/98",
+    "category": 4,
+    "answer": "a small party to share their stories",
+    "prediction": "A small party to invite veterans and share their stories.",
+    "score": 0.8571428571428571
+  },
+  {
+    "id": "conv-41/101",
+    "category": 4,
+    "answer": "fundraiser",
+    "prediction": "a chili cook-off fundraiser",
+    "score": 0.5
+  },
+  {
+    "id": "conv-41/120",
+    "category": 4,
+    "answer": "Flood",
+    "prediction": "a flood",
+    "score": 1.0
+  },
+  {
+    "id": "conv-41/164",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-41/169",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-41/182",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-41/189",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-42/0",
+    "category": 3,
+    "answer": "Yesteammates on hisvideo game team.",
+    "prediction": "Yes.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/7",
+    "category": 2,
+    "answer": "The Friday before 23January, 2022",
+    "prediction": "23 January, 2022",
+    "score": 0.28571428571428575
+  },
+  {
+    "id": "conv-42/12",
+    "category": 3,
+    "answer": "asthma",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/13",
+    "category": 2,
+    "answer": "23 March, 2022.",
+    "prediction": "[D6:2 1:43 pm on 24 March, 2022]",
+    "score": 0.4
+  },
+  {
+    "id": "conv-42/15",
+    "category": 2,
+    "answer": "The week before 15April, 2022.",
+    "prediction": "[D7:1 7:37 pm on 15 April, 2022]",
+    "score": 0.18181818181818182
+  },
+  {
+    "id": "conv-42/49",
+    "category": 1,
+    "answer": "Twice",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/58",
+    "category": 1,
+    "answer": "A pet,\"The Lord of the Rings\" movies,a dragon book series,coconut flavoring,\"Project Hail Mary\" book,Xenoblade Chronicles, dairy-free margarine, coconut oil",
+    "prediction": "Nintendo games.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/60",
+    "category": 3,
+    "answer": "A Nintendo Switch; since the game \"Xenoblade 2\" is made for this console.",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/64",
+    "category": 2,
+    "answer": "The Saturday before 7November, 2022",
+    "prediction": "7 November, 2022",
+    "score": 0.28571428571428575
+  },
+  {
+    "id": "conv-42/76",
+    "category": 1,
+    "answer": "teaching others, cooking show",
+    "prediction": "Nate has shared his vegan ice cream recipes through direct messages, offered to send the recipe, mentioned making it in a cooking show, and invited Joanna to try it.",
+    "score": 0.25
+  },
+  {
+    "id": "conv-42/78",
+    "category": 1,
+    "answer": "nine",
+    "prediction": "No information available.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/85",
+    "category": 3,
+    "answer": "filmmaker.",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/97",
+    "category": 4,
+    "answer": "screenplay",
+    "prediction": "Joanna finished her first full screenplay and printed it last Friday.",
+    "score": 0.18181818181818182
+  },
+  {
+    "id": "conv-42/100",
+    "category": 4,
+    "answer": "3 years",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/108",
+    "category": 4,
+    "answer": "Not tough; keep their area clean, feed them properly, give them enough light.",
+    "prediction": "low-maintenance and calming.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/113",
+    "category": 4,
+    "answer": "Fantasy and sci-fi",
+    "prediction": "No information available.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-42/212",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-42/233",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-42/240",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-42/246",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-43/3",
+    "category": 3,
+    "answer": "C. S.Lewis",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/8",
+    "category": 3,
+    "answer": "Under Armour",
+    "prediction": "The outdoor gear company is not specified in the records.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/11",
+    "category": 1,
+    "answer": "surfing",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/18",
+    "category": 1,
+    "answer": "J.K. Rowling, R.R. Martin, Patrick Rothfuss, Paulo Coelho, and J. R. R. Tolkien.",
+    "prediction": "Patrick Rothfuss, George R. R. Martin",
+    "score": 0.36666666666666664
+  },
+  {
+    "id": "conv-43/28",
+    "category": 3,
+    "answer": "John Williams",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/33",
+    "category": 2,
+    "answer": "October, 2023",
+    "prediction": "[D11:7 8:17 pm on 21 September, 2023] John: We're planning to take a team trip next month to explore a new city and have some fun. Can't wait",
+    "score": 0.07407407407407407
+  },
+  {
+    "id": "conv-43/36",
+    "category": 1,
+    "answer": "LeBron James",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/45",
+    "category": 2,
+    "answer": "UK",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/47",
+    "category": 2,
+    "answer": "last week of September 2023",
+    "prediction": "2 October, 2023",
+    "score": 0.25
+  },
+  {
+    "id": "conv-43/55",
+    "category": 2,
+    "answer": "May, 2023",
+    "prediction": "[D21:4 5:34 pm on 6 December, 2023] John: I've been playing professionally for just under a year now.",
+    "score": 0.10526315789473684
+  },
+  {
+    "id": "conv-43/61",
+    "category": 1,
+    "answer": "inpsiring book on dreaming big, The Alchemist, fantasy series, non-fiction books on personal development, Dune",
+    "prediction": "\"The Name of the Wind\" and \"A Dance with Dragons\".",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/66",
+    "category": 3,
+    "answer": "Star Wars: Jedi Apprentice by Judy Blundell and David Farland. It is a highly rated and immersive series about his favorite movies.",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/97",
+    "category": 4,
+    "answer": "Watching it with his family",
+    "prediction": "Watching \"Harry Potter and the Philosopher's Stone\" with his family, which was a magical and memorable experience.",
+    "score": 0.4444444444444444
+  },
+  {
+    "id": "conv-43/109",
+    "category": 4,
+    "answer": "Ensure they align with values and brand, look for companies that share the desire to make a change and help others, make sure the endorsement feels authentic",
+    "prediction": "Tim advised John to pick endorsements that align with his values and brand, and to choose companies that share his desire to make a change and help others. He also emphasized the importance of authenticity to followers.",
+    "score": 0.5555555555555556
+  },
+  {
+    "id": "conv-43/121",
+    "category": 4,
+    "answer": "Seeing their growth, improvement, and confidence",
+    "prediction": "Seeing their growth, improvement, and confidence is so fulfilling.",
+    "score": 0.7692307692307693
+  },
+  {
+    "id": "conv-43/133",
+    "category": 4,
+    "answer": "Spectacular",
+    "prediction": "The views were spectacular.",
+    "score": 0.5
+  },
+  {
+    "id": "conv-43/187",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-43/216",
+    "category": 5,
+    "answer": "",
+    "prediction": "Tim will share the honey garlic chicken recipe by asking John for it directly.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/218",
+    "category": 5,
+    "answer": "",
+    "prediction": "Tim faced a setback where he tried writing a story based on his experiences in the UK, but it didn't go the way he wanted.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-43/225",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-44/4",
+    "category": 2,
+    "answer": "The week of April 3rd to 9th",
+    "prediction": "28 October, 2023",
+    "score": 0.0
+  },
+  {
+    "id": "conv-44/5",
+    "category": 2,
+    "answer": "first week of May 2023",
+    "prediction": "3 May, 2023",
+    "score": 0.5
+  },
+  {
+    "id": "conv-44/8",
+    "category": 2,
+    "answer": "No",
+    "prediction": "no information available",
+    "score": 0.5
+  },
+  {
+    "id": "conv-44/19",
+    "category": 3,
+    "answer": "cook dog treats",
+    "prediction": "doggy daycare",
+    "score": 0.0
+  },
+  {
+    "id": "conv-44/20",
+    "category": 3,
+    "answer": "chicken",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-44/33",
+    "category": 3,
+    "answer": "Change to a hybrid or remote job so he can move away from the city to the suburbs to have a larger living space and be closer to nature.",
+    "prediction": "Cooking and exploring nearby parks or hikes.",
+    "score": 0.06666666666666667
+  },
+  {
+    "id": "conv-44/35",
+    "category": 1,
+    "answer": "Toby, Scout, Buddy",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-44/37",
+    "category": 2,
+    "answer": "between October 19 and 24, 2023",
+    "prediction": "[D25:2 10:14 am on 24 October, 2023]",
+    "score": 0.5
+  },
+  {
+    "id": "conv-44/39",
+    "category": 1,
+    "answer": "Companionship",
+    "prediction": "a tattoo of a flower on a wrist",
+    "score": 0.0
+  },
+  {
+    "id": "conv-44/44",
+    "category": 3,
+    "answer": "Voyageurs National Park",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-44/49",
+    "category": 1,
+    "answer": "Family",
+    "prediction": "family",
+    "score": 1.0
+  },
+  {
+    "id": "conv-44/56",
+    "category": 1,
+    "answer": "No",
+    "prediction": "no information available",
+    "score": 0.5
+  },
+  {
+    "id": "conv-44/80",
+    "category": 4,
+    "answer": "Roasted Chicken",
+    "prediction": "Roasted Chicken",
+    "score": 1.0
+  },
+  {
+    "id": "conv-44/106",
+    "category": 4,
+    "answer": "Goodies",
+    "prediction": "A pan of cookies.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-44/109",
+    "category": 4,
+    "answer": "Exploring the great outdoors",
+    "prediction": "exploring the great outdoors",
+    "score": 1.0
+  },
+  {
+    "id": "conv-44/115",
+    "category": 4,
+    "answer": "Go hiking",
+    "prediction": "They planned to go hiking on Saturday.",
+    "score": 0.4444444444444445
+  },
+  {
+    "id": "conv-44/136",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-44/143",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-44/146",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-44/151",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-47/0",
+    "category": 3,
+    "answer": "Obesity",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/10",
+    "category": 2,
+    "answer": "first week of April 2022",
+    "prediction": "12 April, 2022",
+    "score": 0.5
+  },
+  {
+    "id": "conv-47/12",
+    "category": 3,
+    "answer": "Presumably not",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/15",
+    "category": 2,
+    "answer": "March 2022",
+    "prediction": "[D8:29 2:36 pm on 29 April, 2022]",
+    "score": 0.22222222222222224
+  },
+  {
+    "id": "conv-47/20",
+    "category": 1,
+    "answer": "two",
+    "prediction": "3",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/27",
+    "category": 1,
+    "answer": "game design course, cooking classes",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/35",
+    "category": 3,
+    "answer": "Greenland",
+    "prediction": "Nuuk.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/36",
+    "category": 3,
+    "answer": "Most likely John's partner.",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/42",
+    "category": 2,
+    "answer": "August 9, 2022",
+    "prediction": "[D19:12 9:16 am on 10 August, 2022]",
+    "score": 0.4
+  },
+  {
+    "id": "conv-47/49",
+    "category": 1,
+    "answer": "Sennheiser headphones, Logitech mouse, gaming desk",
+    "prediction": "new headphones",
+    "score": 0.16666666666666666
+  },
+  {
+    "id": "conv-47/54",
+    "category": 1,
+    "answer": "online programming competition, programming seminar",
+    "prediction": "A programming seminar.",
+    "score": 0.7
+  },
+  {
+    "id": "conv-47/62",
+    "category": 2,
+    "answer": "nearly three months",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/77",
+    "category": 4,
+    "answer": "never put your ego above team success",
+    "prediction": "James received some gaming tips from the famous players he met at the tournament.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/78",
+    "category": 4,
+    "answer": "a pup",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-47/84",
+    "category": 4,
+    "answer": "Coding assignment",
+    "prediction": "coding",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-47/93",
+    "category": 4,
+    "answer": "money and a trophy",
+    "prediction": "some money",
+    "score": 0.5
+  },
+  {
+    "id": "conv-47/161",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-47/174",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-47/177",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-47/178",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-48/1",
+    "category": 1,
+    "answer": "mother, father, her friend Karlie",
+    "prediction": "Deborah's mother and her father have passed away.",
+    "score": 0.2333333333333333
+  },
+  {
+    "id": "conv-48/11",
+    "category": 3,
+    "answer": "yes",
+    "prediction": "Yes.",
+    "score": 1.0
+  },
+  {
+    "id": "conv-48/20",
+    "category": 1,
+    "answer": "Detroit, Walking Dead, Battlefield 1, It Takes Two, Overcooked 2",
+    "prediction": "Detroit, It takes two, Zelda BOTW, Animal Crossing: New Horizons, Overcooked 2, and a card game about cats.",
+    "score": 0.6
+  },
+  {
+    "id": "conv-48/23",
+    "category": 3,
+    "answer": "She's more interested in playing video games",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-48/30",
+    "category": 2,
+    "answer": "21 February, 2023",
+    "prediction": "22 February, 2023",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-48/32",
+    "category": 2,
+    "answer": "in 2022",
+    "prediction": "22 February, 2023",
+    "score": 0.0
+  },
+  {
+    "id": "conv-48/40",
+    "category": 3,
+    "answer": "beach",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-48/54",
+    "category": 2,
+    "answer": "Susie",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-48/57",
+    "category": 2,
+    "answer": "17 August, 2023",
+    "prediction": "On 17 August, 2023.",
+    "score": 0.8571428571428571
+  },
+  {
+    "id": "conv-48/70",
+    "category": 3,
+    "answer": "likely yes",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-48/82",
+    "category": 1,
+    "answer": "at her mother's old home, park, yoga studio, beach",
+    "prediction": "The park and a room with yoga mats.",
+    "score": 0.15476190476190477
+  },
+  {
+    "id": "conv-48/85",
+    "category": 1,
+    "answer": "yoga, running",
+    "prediction": "Yoga, running group, and organizing a yoga event.",
+    "score": 0.8333333333333333
+  },
+  {
+    "id": "conv-48/103",
+    "category": 4,
+    "answer": "yoga in the park",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-48/154",
+    "category": 4,
+    "answer": "peace and gratitude",
+    "prediction": "peace and gratitude",
+    "score": 1.0
+  },
+  {
+    "id": "conv-48/156",
+    "category": 4,
+    "answer": "savasana (the corpse pose)",
+    "prediction": "Savasana (corpse pose)",
+    "score": 1.0
+  },
+  {
+    "id": "conv-48/176",
+    "category": 4,
+    "answer": "releasing expectations and judgments and savoring the present",
+    "prediction": "releasing expectations and judgments and just savoring the present",
+    "score": 0.9090909090909091
+  },
+  {
+    "id": "conv-48/192",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-48/196",
+    "category": 5,
+    "answer": "",
+    "prediction": "[D2:22 9:49 am on 27 January, 2023]",
+    "score": 0.0
+  },
+  {
+    "id": "conv-48/197",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-48/202",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-49/11",
+    "category": 1,
+    "answer": "Weight problem",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/19",
+    "category": 3,
+    "answer": "Evan and Sam would likely advise embracing small, consistent changes\u200b\u200b, finding stress-relieving activities like hiking\u200b\u200b, painting, and road trips\u200b\u200b, and the importance of friendship and support in navigating challenges\u200b\u200b.",
+    "prediction": "Adaptability, finding ways to stay active, seeking support, and embracing the journey with positivity.",
+    "score": 0.2222222222222222
+  },
+  {
+    "id": "conv-49/22",
+    "category": 2,
+    "answer": "week before August 7, 2023.",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/27",
+    "category": 3,
+    "answer": "fitness tracker",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/38",
+    "category": 3,
+    "answer": "Nature and outdoor activities seem to be significant stress relievers and sources of joy for both Evan and Sam. These activities likely contribute positively to their mental well-being.",
+    "prediction": "Evan and Sam find that being in nature and the outdoors helps them relax, get fresh air, and feel rejuvenated, which contributes to their mental well-being.",
+    "score": 0.4255319148936171
+  },
+  {
+    "id": "conv-49/42",
+    "category": 1,
+    "answer": "His friend got him into it by gifting him a painting and giving him some advice. The painting inspired Evan.",
+    "prediction": "Evan got into painting when a friend gave him a painting, which inspired him, and he started painting.",
+    "score": 0.5384615384615384
+  },
+  {
+    "id": "conv-49/45",
+    "category": 2,
+    "answer": "Banff, Rocky Mountains",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/46",
+    "category": 3,
+    "answer": "Evan and Sam use creative activities, like painting and writing, as therapeutic tools to express themselves and cope with stress.",
+    "prediction": "Evan and Sam use creative outlets like painting, journaling, and hiking to cope with life's challenges.",
+    "score": 0.5806451612903226
+  },
+  {
+    "id": "conv-49/52",
+    "category": 2,
+    "answer": "painting",
+    "prediction": "Painting.",
+    "score": 1.0
+  },
+  {
+    "id": "conv-49/70",
+    "category": 2,
+    "answer": "four months",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/77",
+    "category": 1,
+    "answer": "family get-together, honeymoon in Canada to see snowy landscapes, ski, taste local cuisine and do some snowshoeing",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/81",
+    "category": 1,
+    "answer": "Drawing, traveling, places with a beautiful view, yoga, sunsets or something comfortable for Evan",
+    "prediction": "Painting and yoga.",
+    "score": 0.13333333333333333
+  },
+  {
+    "id": "conv-49/85",
+    "category": 4,
+    "answer": "watercolor painting",
+    "prediction": "Painting.",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-49/109",
+    "category": 4,
+    "answer": "skiing",
+    "prediction": "Evan mentioned hiking and biking in July 2023.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/137",
+    "category": 4,
+    "answer": "a close friend",
+    "prediction": "A close friend of Evan's.",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-49/140",
+    "category": 4,
+    "answer": "a sense of joy and freedom",
+    "prediction": "Evan felt a massive rush of joy.",
+    "score": 0.4
+  },
+  {
+    "id": "conv-49/165",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-49/174",
+    "category": 5,
+    "answer": "",
+    "prediction": "Sam does painting to keep himself busy while healing his knee.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-49/177",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-49/193",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-50/4",
+    "category": 3,
+    "answer": "United States",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/6",
+    "category": 1,
+    "answer": "classic vintage cars",
+    "prediction": "classic cars",
+    "score": 0.8
+  },
+  {
+    "id": "conv-50/7",
+    "category": 3,
+    "answer": "Yes",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/23",
+    "category": 1,
+    "answer": "auto engineering",
+    "prediction": "auto engineering and cars",
+    "score": 0.8
+  },
+  {
+    "id": "conv-50/39",
+    "category": 3,
+    "answer": "Dodge Charger",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/42",
+    "category": 3,
+    "answer": "No",
+    "prediction": "yes",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/44",
+    "category": 2,
+    "answer": "October 3, 2023",
+    "prediction": "[D21:1 2:44 pm on 4 October, 2023]",
+    "score": 0.4
+  },
+  {
+    "id": "conv-50/52",
+    "category": 2,
+    "answer": "November 2023",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/56",
+    "category": 1,
+    "answer": "San Francsico, Detroit",
+    "prediction": "Boston, Tokyo.",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/63",
+    "category": 1,
+    "answer": "custom-made yellow guitar with an octopus on it, shiny purple guitar",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/68",
+    "category": 2,
+    "answer": "last week of October 2023",
+    "prediction": "no information available",
+    "score": 0.0
+  },
+  {
+    "id": "conv-50/69",
+    "category": 2,
+    "answer": "November 2023",
+    "prediction": "17 November, 2023",
+    "score": 0.8
+  },
+  {
+    "id": "conv-50/118",
+    "category": 4,
+    "answer": "Hard work and determination",
+    "prediction": "Hard work, dedication, and determination.",
+    "score": 0.8571428571428571
+  },
+  {
+    "id": "conv-50/121",
+    "category": 4,
+    "answer": "Ferrari",
+    "prediction": "a new Ferrari",
+    "score": 0.6666666666666666
+  },
+  {
+    "id": "conv-50/128",
+    "category": 4,
+    "answer": "ramen",
+    "prediction": "Ramen.",
+    "score": 1.0
+  },
+  {
+    "id": "conv-50/135",
+    "category": 4,
+    "answer": "Paying attention to small details",
+    "prediction": "Paying attention to small details.",
+    "score": 1.0
+  },
+  {
+    "id": "conv-50/166",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-50/186",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-50/190",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  },
+  {
+    "id": "conv-50/199",
+    "category": 5,
+    "answer": "",
+    "prediction": "no information available",
+    "score": 1.0
+  }
+]

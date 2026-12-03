@@ -1,0 +1,77 @@
+[
+  {
+    "agent": "roppo",
+    "questions": 5,
+    "parsed": 5,
+    "scores": [
+      0.4,
+      0.0,
+      0.16666666666666666,
+      0.4444444444444445,
+      0.0
+    ],
+    "mean": 0.20222222222222222,
+    "answerable_mean": 0.25277777777777777,
+    "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies that support LGBTQ+ individuals.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group yesterday.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+  },
+  {
+    "agent": "roppo-full",
+    "questions": 5,
+    "parsed": 5,
+    "scores": [
+      0.6666666666666666,
+      0.30769230769230765,
+      0.16666666666666666,
+      0.4444444444444445,
+      0.0
+    ],
+    "mean": 0.3170940170940171,
+    "answerable_mean": 0.39636752136752135,
+    "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group on 8 May, 2023.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+  },
+  {
+    "agent": "codex",
+    "questions": 5,
+    "parsed": 5,
+    "scores": [
+      0.6666666666666666,
+      0.0,
+      0.16666666666666666,
+      0.4444444444444445,
+      0.0
+    ],
+    "mean": 0.25555555555555554,
+    "answerable_mean": 0.3194444444444444,
+    "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"No information available.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+  },
+  {
+    "agent": "opencode",
+    "questions": 5,
+    "parsed": 5,
+    "scores": [
+      0.6666666666666666,
+      0.0,
+      0.3333333333333333,
+      1.0,
+      0.0
+    ],
+    "mean": 0.4,
+    "answerable_mean": 0.5,
+    "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"No information available\",\n  \"Q3\": \"Mental health and counseling\",\n  \"Q4\": \"Mental health\",\n  \"Q5\": \"Self-care is really important\"\n}"
+  },
+  {
+    "agent": "pi",
+    "questions": 5,
+    "parsed": 5,
+    "scores": [
+      0.6666666666666666,
+      0.0,
+      0.16666666666666666,
+      0.4444444444444445,
+      0.0
+    ],
+    "mean": 0.25555555555555554,
+    "answerable_mean": 0.3194444444444444,
+    "answer": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"Caroline went to the LGBTQ+ counseling workshop on Last Friday.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+  }
+]

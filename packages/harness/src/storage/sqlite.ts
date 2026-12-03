@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { evidenceSchema, indexSession, openSessionEvidence } from './session-evidence.js'
 import { recordDecision } from './approvals.js'
 import type { ApprovalDecision } from '../contracts/index.js'
 import { planRetry } from './retry.js'
@@ -19,7 +20,7 @@ import type {
 } from '../contracts/index.js'
 
 const applicationId = 0x52484152 // RHAR
-const schemaVersion = 4
+const schemaVersion = 5
 const terminalStatuses = new Set<RunStatus>(['completed', 'failed', 'cancelled'])
 type RunRow = Omit<RunRecord, 'output'> & { terminal: string | null }
 // The terminal event is JSON-escaped. node:sqlite on Node 22 truncates raw TEXT at an
@@ -74,12 +75,13 @@ export class SqliteRunStore implements RunStore {
         const id = this.db.prepare('PRAGMA application_id').get()!.application_id
         const version = this.db.prepare('PRAGMA user_version').get()!.user_version
         if (id === applicationId && version === schemaVersion) return
-        if (id === applicationId && (version === 1 || version === 2 || version === 3)) {
+        if (id === applicationId && (version === 1 || version === 2 || version === 3 || version === 4)) {
           if (version === 1) this.db.exec(journalSchema)
           if (version < 3) this.db.exec(sessionSchema)
           // Keep this conversion inside SQLite: node:sqlite's TEXT accessor truncates old bodies at NUL.
-          this.db.exec('UPDATE commands SET body = json_quote(body)')
-          this.db.exec('PRAGMA user_version = 4')
+          if (version < 4) this.db.exec('UPDATE commands SET body = json_quote(body)')
+          this.db.exec(evidenceSchema)
+          this.db.exec('PRAGMA user_version = 5')
           return
         }
         const existing = this.db
@@ -102,6 +104,7 @@ export class SqliteRunStore implements RunStore {
           ) STRICT;
           ${journalSchema}
           ${sessionSchema}
+          ${evidenceSchema};
           PRAGMA application_id = ${applicationId};
           PRAGMA user_version = ${schemaVersion};
         `)
@@ -222,7 +225,7 @@ export class SqliteRunStore implements RunStore {
     }
   }
 
-  attachSession(principal: string, runId: string, sessionId: string, binding: string): Message[] {
+  attachSession(principal: string, runId: string, sessionId: string, binding: string, recentTurns?: number, historyBytes?: number): Message[] {
     nonempty(sessionId, 'sessionId')
     return this.transaction(() => {
       this.requireWriter(principal, runId)
@@ -246,13 +249,37 @@ export class SqliteRunStore implements RunStore {
       this.db
         .prepare('UPDATE sessions SET active=? WHERE principal=? AND id=?')
         .run(runId, principal, sessionId)
+      if (recentTurns !== undefined && (!Number.isSafeInteger(recentTurns) || recentTurns < 1)) throw Error('Invalid recent turn count')
+      let through = recentTurns ? Math.max(0, Number(session.revision) - recentTurns) : 0
+      if (historyBytes !== undefined && (!Number.isSafeInteger(historyBytes) || historyBytes < 1)) throw Error('Invalid history byte budget')
+      if (through && historyBytes) {
+        // Small sessions keep their original messages without retrieval overhead. This reverse
+        // cursor stops as soon as the window fills, even on a years-old session.
+        let bytes = 0
+        const sizes = this.db.prepare("SELECT t.revision,length(CAST(c.value AS BLOB)) AS bytes FROM session_turns t JOIN checkpoints c ON t.run_id=c.run_id AND c.key='transcript' WHERE t.principal=? AND t.session_id=? ORDER BY t.revision DESC")
+        for (const row of sizes.iterate(principal,sessionId)) {
+          bytes += Number(row.bytes)
+          if (Number(row.revision) <= through) {
+            if (bytes > historyBytes / 2) break
+            through = Number(row.revision)-1
+          }
+        }
+      }
+      if (recentTurns) this.db.prepare("INSERT OR REPLACE INTO checkpoints(run_id,key,value) VALUES(?,'archive-boundary',?)").run(runId,JSON.stringify({through}))
+      if (through) indexSession(this.db, principal, sessionId, through)
       const rows = this.db
         .prepare(
-          "SELECT value FROM session_turns JOIN checkpoints ON session_turns.run_id=checkpoints.run_id AND checkpoints.key='transcript' WHERE principal=? AND session_id=? ORDER BY revision",
+          "SELECT value FROM session_turns JOIN checkpoints ON session_turns.run_id=checkpoints.run_id AND checkpoints.key='transcript' WHERE principal=? AND session_id=? AND revision>? ORDER BY revision",
         )
-        .all(principal, sessionId)
+        .all(principal, sessionId, through)
       return rows.flatMap((row) => JSON.parse(String(row.value)).messages as Message[])
     })
+  }
+
+  sessionEvidence(principal: string, runId: string) {
+    this.requireWriter(principal,runId)
+    const row = this.db.prepare("SELECT s.id, json_extract(c.value,'$.through') AS through FROM sessions s JOIN checkpoints c ON c.run_id=s.active AND c.key='archive-boundary' WHERE s.principal=? AND s.active=?").get(principal,runId)
+    return row?.through ? openSessionEvidence(this.db,principal,runId,String(row.id),Number(row.through)) : undefined
   }
 
   private requireWriter(principal: string, runId: string) {

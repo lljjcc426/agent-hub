@@ -1,3 +1,5 @@
+import { contextRecall, projectContext } from '../context/projection.js'
+import type { EvidencePassage, SessionEvidence } from '../context/evidence.js'
 import { PublicTestGate, publicTestName } from './public-tests.js'
 import { TaskProgress, type ToolReceipt } from './progress.js'
 import { FileReadCoverage } from './file-read-coverage.js'
@@ -67,6 +69,9 @@ interface Task {
   signal: AbortSignal
   publicTestGate?: PublicTestGate
   maxSteps: number
+  recallContext?: (args: JsonObject) => JsonObject
+  parentId?: string
+  contextBytes?: number
   canPageReports?: boolean
   dependencies?: ReadonlySet<string>
   roleLimit?: number
@@ -171,7 +176,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   const compactReports = format?.compactReports === true || (!options.resume && options.reportDelivery !== 'inline')
   // SQLite seeds format at claim time. Preserve the start time and the delivery contract on takeover.
   if (!format || (!options.resume && format.compactReports === undefined))
-    log.commit('format', { version: 1, retryVersion: 1, startedAt: Date.now(), ...format, compactReports })
+    log.commit('format', { version: 1, retryVersion: 1, startedAt: Date.now(), ...format, compactReports, contextVersion: 1 })
   const attemptId = (taskId: string) => taskId + '/' + (log.read('attempt/' + taskId)?.number ?? 1)
   const lifecycle = new AbortController()
   const signals = [ledgerFailure.signal, lifecycle.signal]
@@ -192,6 +197,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   let hasProposals = options.resume === true
   const controls = new TaskControls(log.commands, (error) => ledgerFailure.abort(error))
   let history: Message[] = []
+  let sessionEvidence: SessionEvidence | undefined
+  const contextBytes = options.contextBytes ?? (options.resume && format?.contextVersion !== 1 ? 0 : 64 * 1024)
   // Paged references are run-local. Persist the original visible report in a bound session so
   // a later turn can answer a follow-up without granting cross-run tool access.
   const sessionToolText = new Map<string, string>()
@@ -220,7 +227,20 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   }
 
   function presentReports(task: Task, reports: JsonObject[], limit?: number) {
-    const views = handoffs(reports, limit)
+    const views = handoffs(reports, limit).map(view => {
+      const id=String(view.taskId)
+      const record=log.read('citations/'+id)
+      if (!record || record.parentId!==task.id) return view
+      task.canPageReports=true
+      return {...view,citedPassages:(record.passages as Json[]).length}
+    })
+    // Inline a child's cited originals only for its direct parent and only within the report budget.
+    for(const view of views){
+      if (!view.citedPassages) continue
+      const cited=log.read('citations/'+view.taskId)!.passages
+      const next=views.map(v => v===view ? {...v,evidence:cited} : v)
+      if(Buffer.byteLength(JSON.stringify(next))<=Math.min(limit??maxResultBytes,4096))view.evidence=cited!
+    }
     if (views.some(view => view.truncated === true)) task.canPageReports = true
     return views
   }
@@ -303,6 +323,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         const task: Task = {
           fileReads: new FileReadCoverage(),
           canPageReports: compactReports && upstream.some(view => view.truncated === true),
+          parentId: parent.id,
+          contextBytes: role?.contextBytes && parent.contextBytes ? Math.min(role.contextBytes,parent.contextBytes) : role?.contextBytes ?? parent.contextBytes,
           dependencies: new Set(metadata.dependencies),
           id,
           allowDelegation: parent.allowDelegation && (!role?.tools || role.tools.includes('delegate')),
@@ -366,6 +388,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       key = 'tool/' + op
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
     const tool = task.tools.get(call.name)
+    const recall = call.name === contextRecall.name ? task.recallContext : undefined
     const delegating = canDelegate(task) && call.name === 'delegate'
     const coordination = call.name === reportReader.name && task.canPageReports
       ? reportReader
@@ -456,11 +479,12 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     let proposedFile: JsonObject | undefined
     let reviewedEdit: JsonObject | undefined
     try {
-      if (!tool && !delegating && !coordination && !artifact)
+      if (!tool && !delegating && !coordination && !artifact && !recall)
         throw new Error('Tool is not available to this task')
       args = parseArgs(call)
       if (tool && !tool.validate(args)) throw schemaError(tool.validate)
       if (
+        (recall && !compile(contextRecall.inputSchema)(args)) ||
         ((delegating || coordination?.name === 'spawn_tasks') && !validateDelegate(args)) ||
         (coordination && coordination.name !== 'spawn_tasks' && !compile(coordination.inputSchema)(args))
       )
@@ -539,7 +563,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       let result: ReturnType<typeof boundedResult>
       try {
         let value: Json
-        if (delegating) {
+        if (recall) value = recall(args)
+        else if (delegating) {
           const reports = await dispatchChildren(args, task, context)
           const views = compactReports ? presentReports(task, reports) : inlineDelegation(reports)
           value = views
@@ -566,7 +591,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
               if (!compactReports || ['running', 'queued'].includes(String(report.status))) value = report
               else {
                 const pageRequested = args.offset !== undefined || args.limit !== undefined || args.section !== undefined
-                value = pageRequested ? reportPage(report, args) : presentReports(task, [report])[0]!
+                if (args.section === 'evidence') {
+                  const record=log.read('citations/'+child)
+                  if (!record || record.parentId!==task.id) throw Error('No cited originals available to this task')
+                  const all=record.passages as Json[], offset=Number(args.offset??0)
+                  if (offset>all.length) throw Error('Evidence offset beyond the end')
+                  const evidence=all.slice(offset,offset+Number(args.limit??all.length)), end=offset+evidence.length
+                  value={taskId:child,evidence,nextOffset:end<all.length?end:null}
+                } else value = pageRequested ? reportPage(report, args) : presentReports(task, [report])[0]!
                 if (!pageRequested && sessionReport && value.truncated) sessionContent = boundedResult(report).output
                 if (!pageRequested && options.asyncTeam && (saved?.plan as JsonObject)?.parentId === task.id)
                   observed = [report]
@@ -650,6 +682,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const messages: Message[] = []
     if (task.instructions) messages.push({ role: 'system', content: task.instructions })
     if (!task.depth) messages.push(...history)
+    const exposed = new Map<string,EvidencePassage>()
+    const pins = new Set<number>()
     const historyStart = messages.length
     messages.push({ role: 'user', content: task.prompt })
     const tools = [...task.tools.values()].map((t) => t.spec)
@@ -669,6 +703,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         (saved?.notes as unknown as ReturnType<typeof controls.messages> | undefined) ??
         controls.messages(task.id, consumed)
       for (const note of notes) {
+        pins.add(messages.length)
         consumed.add(note.id)
         messages.push({ role: 'user', content: note.text })
       }
@@ -687,6 +722,18 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       }
       if (withheld) messages.push({ role: 'user', content: withheld +
         ' is paused for this turn after repeated failures. Use a different offered action to make progress, or give a short revised plan. The tool returns on the following turn.' })
+      const offeredTools = withheld ? visibleTools.filter(tool => tool.name !== withheld) : visibleTools
+      const view = projectContext(messages, offeredTools, historyStart, pins, task.contextBytes ?? contextBytes, task.depth ? undefined : sessionEvidence,
+        task.contextBytes === undefined && options.contextBytes === undefined)
+      for (const item of view.selected??[]) if(item.id.startsWith('m')) exposed.set(item.id,item)
+      const recall=view.recall
+      task.recallContext = recall && (args => {
+        const previous=typeof args.id==='string' ? exposed.get(args.id) : undefined
+        return previous ? {passages:[{...previous}]} : recall(args)
+      })
+      if (view.receipt && !saved?.reply && !log.read('context/' + task.id + '/' + turn))
+        log.commit('context/' + task.id + '/' + turn, view.receipt,
+          { taskId:task.id, type:'context.compacted', data:view.receipt })
       const reply = await infer({
         taskId: task.id,
         turn,
@@ -694,8 +741,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         signal: task.signal,
         reserveParent: task.depth > 0,
         taskLimit: task.roleLimit,
-        tools: withheld ? visibleTools.filter(tool => tool.name !== withheld) : visibleTools,
-        messages,
+        tools: view.tools,
+        messages: view.messages,
         notes,
         seen,
         key,
@@ -708,7 +755,16 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         ...(reply.providerState && { providerState: reply.providerState }),
       })
       if (reply.calls.length) {
+        const from = messages.length
         await appendResults(task, reply.calls, messages, progress, withheld)
+        for(const [i,call] of reply.calls.entries()){
+          if (call.name!==contextRecall.name) continue
+          // Rehydrate exactly the same publication grant when a tool result came from the journal.
+          try {
+            const page=JSON.parse(messages[from+i]!.content) as {passages?:EvidencePassage[]}
+            for(const item of page.passages??[])if(item.id.startsWith('m'))exposed.set(item.id,item)
+          } catch { /* A rejected or oversized result grants no additional source. */ }
+        }
         continue
       }
       if (withheld) {
@@ -746,6 +802,21 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (controls.messages(task.id, consumed).length) continue
       task.signal.throwIfAborted()
       if (!log.sealTask(task.id, consumed)) continue
+      if (task.parentId && exposed.size) {
+        const ids=new Set(reply.text.match(/\bm\d+\.\d+\b/gu)??[])
+        // Some providers expose their opaque tool receipt as the citation. Resolve it only
+        // to passages actually presented to this child, never to a new read of the workspace.
+        const words=new Set(reply.text.match(/[\w-]+/gu)??[])
+        const tagged=new Set(reply.text.match(/\btool:[\w-]+/gu)??[])
+        for(const ref of exposed.keys()){
+          const index=Number(ref.slice(1,ref.indexOf('.')))
+          const message=messages[index]
+          if(message?.role==='tool' && ((message.callId.length>=12 && words.has(message.callId)) ||
+            tagged.has('tool:'+message.callId)))ids.add(ref)
+        }
+        const cited=[...ids].flatMap(id=>exposed.get(id)??[]).slice(0,4)
+        if(cited.length)log.commit('citations/'+task.id,{parentId:task.parentId,passages:cited.map(p=>({...p}))})
+      }
       if (!task.depth && options.sessionId) {
         const transcript = messages.slice(historyStart).map(message => {
           const content = message.role === 'tool' ? sessionToolText.get(message.callId) : sessionJoinText.get(message)
@@ -787,7 +858,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           ...(options.publicTests ? [publicTestName, options.publicTests.id] : []),
           ...(options.approvals ? [canonical([...new Set(options.approvals.tools)].sort())] : []),
         ),
+        contextBytes && store.sessionEvidence ? 3 : undefined,
+        contextBytes || undefined,
       )
+      if (contextBytes) sessionEvidence = store.sessionEvidence?.(principal, runId)
     }
     await acceptance.captureBaseline(rootSignal)
     if (!log.read('root'))

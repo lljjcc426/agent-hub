@@ -182,9 +182,10 @@ export function planRetry(
       const { turn, dropInputs } = cuts.get(id)!
       if (
         prefix === 'sealed' ||
+        prefix === 'citations' ||
         prefix === 'task' ||
         (prefix === 'inputs' && dropInputs) ||
-        (['model', 'accept', 'join'].includes(prefix!) && Number(round) >= turn)
+        (['model', 'context', 'accept', 'join'].includes(prefix!) && Number(round) >= turn)
       )
         remove.add(key)
     } else if (prefix === 'deliveries' && Number(id) >= cuts.get(runId)!.turn) remove.add(key)

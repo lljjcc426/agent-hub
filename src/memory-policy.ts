@@ -10,6 +10,7 @@ export const memoryPolicySchema=z.object({
  maxItems:z.number().int().min(1).max(2000).default(200),
  interestThreshold:z.number().int().min(2).max(20).default(3),
  maxCallsPerDay:z.number().int().min(1).max(1000).default(100),
+ recallOriginals:z.boolean().default(true),
  retrievalConditioning:z.boolean().default(true),
  verifyRelevance:z.boolean().optional(),
  embedding:z.object({url:z.url().refine(s=>['http:','https:'].includes(new URL(s).protocol),'HTTP endpoint required'),model:z.string().min(1),apiKeyEnv:z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).optional()}).strict().optional(),

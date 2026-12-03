@@ -1,3 +1,4 @@
+import {EvidenceIndex,passages,type EvidencePassage} from '#roppo-harness'
 import {resourcePage} from '../execution-limits.ts'
 import {textPage,fitResourcePage} from '../context-budget.ts'
 import type {ToolSpec,ToolContent} from '../model.ts'
@@ -5,7 +6,7 @@ import type {ToolSpec,ToolContent} from '../model.ts'
 export const recallSpec:ToolSpec={type:'function',name:'backend_recall',description:'Read retained history from this API conversation. Omit IDs to list/search prior turns; turnId pages a complete turn; callId pages an original tool result or returns its original images. Archived/pruned context remains here. This tool cannot execute work.',inputSchema:{type:'object',properties:{turnId:{type:'string'},callId:{type:'string'},query:{type:'string',maxLength:2000},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:resourcePage.maxCharacters}},additionalProperties:false}}
 interface History {messages:any[];turns:any[];effects:Record<string,{result?:{contentItems:ToolContent[];success:boolean}}>}
 /** A wire projection only: canonical messages, original results and tool receipts are never rewritten. */
-export function contextProjection(history:History,budgetBytes:number){
+export function contextProjection(history:History,budgetBytes:number,query?:string){
  const inlineBytes=Math.max(1024,Math.floor(budgetBytes/2))
  const clipped=(value:string,callId:string)=>{
   if(Buffer.byteLength(value)<=inlineBytes)return value
@@ -28,6 +29,22 @@ export function contextProjection(history:History,budgetBytes:number){
  let messages=projected
  for(const boundary of boundaries){if(Buffer.byteLength(JSON.stringify(messages))<=budgetBytes)break;start=boundary;messages=projected.slice(start)}
  const archived=history.turns.filter(t=>Number.isSafeInteger(t.wireStart)&&t.wireStart<start).map(t=>t.id)
+ if(start&&query){
+  const entries:EvidencePassage[]=[]
+  for(const turn of history.turns){
+   if(!Number.isSafeInteger(turn.wireStart)||turn.wireStart>=start||typeof turn.input!=='string')continue
+   // A structured host envelope can contain governed memory or task grants. Only recall plain historical utterances here.
+   if(/^\s*[\[{]/u.test(turn.input))continue
+   for(const [part,text] of passages(turn.input).entries())entries.push({id:turn.id+'.'+part,origin:'past user input',text})
+  }
+  const quoted:EvidencePassage[]=[]
+  const original=messages,order=new Map(entries.map((e,i)=>[e.id,i]))
+  for(const item of new EvidenceIndex(entries).search(query,8)){
+   const next=[...quoted,item].sort((a,b)=>order.get(a.id)!-order.get(b.id)!)
+   const wire=[{role:'user',content:'Historical quotations from this conversation, in source order.\n'+JSON.stringify(next)},...original]
+   if(Buffer.byteLength(JSON.stringify(wire))<=budgetBytes){quoted.push(item);messages=wire}
+  }
+ }
  return {messages,notice:start?'Earlier conversation blocks are archived, not forgotten or summarized. Use backend_recall to search/read them before relying on missing details. Recent archived turn IDs: '+archived.slice(-8).join(', '):''}
 }
 

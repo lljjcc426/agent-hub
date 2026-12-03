@@ -159,3 +159,11 @@ CLI 的测试命令在指定工作区直接执行固定 argv，默认限时 60 �
 本地 Git 根目录可用 `--repair-check-command '["/path/to/host-issue-check"]'` 设置固定命令。探针由宿主管理，应位于工作区之外，以只读方式验证用户报告的具体行为。退出 0 表示通过，1 表示复现问题，其他退出状态表示无法验证。使用受信任的检出目录或连接已有隔离执行环境的宿主命令。CLI 对 Git 跟踪文件和未忽略的新文件计算内容、路径、可执行位和符号链接目标的摘要。包含子模块或独立文件系统时，SDK 宿主可提供与实际交付范围相符的 `snapshot`。
 
 同步和异步委派均在创建任何子任务前检查整批角色。省略角色会使用默认助手，未注册的名称会随可用角色提示返回。运行指标的 `children.created`、`children.withInference`、`children.completed` 按子任务去重。某一任务在同一文件版本上重复提交相同失败锚点，或重复同类参数错误时，每三次失败在工具回执中附上调整建议，并记录 `task.progress_hint`。成功分页不计入失败。同一失败累计到六次且还有其他获准动作时，运行时让模型用一轮尝试其他方法，随后恢复原工具。该轮给出的简短计划会回到执行循环。
+
+### Task context and session evidence
+
+`runHarness` projects each task's original messages independently. Its default working window is 64 KiB of serialized messages and tool definitions. Required instructions and user input can expand this default. Set `contextBytes` for a hard limit, or use `0` for full-history replay. The CLI accepts `run --session day --context-bytes 16384`. A role may set a narrower `contextBytes` for its model. Provider token admission and cost limits still apply to the projected request.
+
+The projection keeps task instructions, the current request, user control messages and complete call/result groups. Older material enters as ranked verbatim passages. An oversized result keeps its call ID and can be searched or paged with `context_recall`. The runtime allows two successive recall rounds before returning the decision to the model. `context.compacted` records the local input/output bytes, selected references and archived session revision. SQLite indexes earlier committed turns under the session principal and binding. Short sessions stay inline. Database schema 5 upgrades schemas 1–4 transactionally.
+
+A child can cite a local passage such as `m3.0` or a tool receipt that produced a visible passage in its final report. Its direct parent receives up to four cited originals with the child task ID, inline when they fit or through `task_result` with `section: "evidence"`. A dependent sibling receives the declared upstream report. Read the [paired local evaluations](experiments/2026-12-03-context-memory/README.md) for the measured scope and failure cases.

@@ -1,0 +1,101 @@
+{
+  "result": {
+    "runId": "afc430f3-0207-438f-8f26-a6d28abd59de",
+    "principal": "board",
+    "requestId": "day",
+    "status": "completed",
+    "output": "The signed Orange pager is **BY-619** with the identifier \"m3.0\", and the proposed Orange pager is **SX-721** with the identifier \"m3.0\"."
+  },
+  "requests": [
+    {
+      "role": "approved",
+      "bytes": 329,
+      "seesOwn": false,
+      "seesPeer": false
+    },
+    {
+      "role": "draft",
+      "bytes": 323,
+      "seesOwn": false,
+      "seesPeer": false
+    },
+    {
+      "role": "approved",
+      "bytes": 1348,
+      "seesOwn": true,
+      "seesPeer": false
+    },
+    {
+      "role": "draft",
+      "bytes": 1339,
+      "seesOwn": true,
+      "seesPeer": false
+    },
+    {
+      "role": "draft",
+      "bytes": 2090,
+      "seesOwn": true,
+      "seesPeer": false
+    },
+    {
+      "role": "parent",
+      "bytes": 2313
+    }
+  ],
+  "budget": 3000,
+  "inputTokens": 4394,
+  "outputTokens": 187,
+  "compactions": [
+    {
+      "task": "7bf4092823b1cb57a37be9820c0650167f43860e54c710cf0c86f871b99d3d13",
+      "beforeBytes": 8032,
+      "afterBytes": 2177,
+      "budgetBytes": 3000,
+      "archivedThrough": 0,
+      "removedMessages": 1,
+      "selected": [
+        "m3.0"
+      ]
+    },
+    {
+      "task": "0b76927f14c96d8a2e9ab26e6add1f51ad581c0723bfc685fe64c69d3c57b4fa",
+      "beforeBytes": 8035,
+      "afterBytes": 2168,
+      "budgetBytes": 3000,
+      "archivedThrough": 0,
+      "removedMessages": 1,
+      "selected": [
+        "m3.0"
+      ]
+    },
+    {
+      "task": "0b76927f14c96d8a2e9ab26e6add1f51ad581c0723bfc685fe64c69d3c57b4fa",
+      "beforeBytes": 8814,
+      "afterBytes": 2919,
+      "budgetBytes": 3000,
+      "archivedThrough": 0,
+      "removedMessages": 2,
+      "selected": [
+        "m2.0",
+        "m3.0"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "task": "7bf4092823b1cb57a37be9820c0650167f43860e54c710cf0c86f871b99d3d13",
+      "output": "The Orange pager is signed as BY-619, with the identifier \"m3.0\"."
+    },
+    {
+      "task": "0b76927f14c96d8a2e9ab26e6add1f51ad581c0723bfc685fe64c69d3c57b4fa",
+      "output": "The Orange pager suggestion of SX-721 is proposed but not signed, with the identifier \"m3.0\"."
+    },
+    {
+      "task": "afc430f3-0207-438f-8f26-a6d28abd59de",
+      "output": "The signed Orange pager is **BY-619** with the identifier \"m3.0\", and the proposed Orange pager is **SX-721** with the identifier \"m3.0\"."
+    }
+  ],
+  "modelCalls": 6,
+  "observedPeerInChild": false,
+  "correct": true
+}

@@ -1,0 +1,26 @@
+{
+  "psf__requests-1921-offsite": {
+    "reference_suite_summary": "18 failed, 101 passed, 3 warnings in 120.78s (0:02:00)",
+    "selected_error_lines": [
+      "E           http.client.RemoteDisconnected: Remote end closed connection without response",
+      "E           ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1147)"
+    ]
+  },
+  "psf__requests-1921": {
+    "reference_suite_summary": "1 failed, 118 passed, 3 warnings in 0.48s",
+    "selected_error_lines": []
+  },
+  "psf__requests-2931-routed": {
+    "reference_suite_summary": "2 failed, 84 passed, 1 xfailed, 28 warnings, 81 errors in 6.37s",
+    "selected_error_lines": [
+      "E               requests.exceptions.ReadTimeout: HTTPConnectionPool(host='10.255.255.1', port=80): Read timed out. (read timeout=0.1)",
+      "E       recursive dependency involving fixture 'httpbin' detected"
+    ]
+  },
+  "psf__requests-2931": {
+    "reference_suite_summary": "86 passed, 1 xfailed, 28 warnings, 81 errors in 1.48s",
+    "selected_error_lines": [
+      "E       recursive dependency involving fixture 'httpbin' detected"
+    ]
+  }
+}

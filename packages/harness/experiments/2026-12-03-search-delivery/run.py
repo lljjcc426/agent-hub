@@ -79,7 +79,7 @@ def tree_grade(code, row):
     count = row["count"] if passed else int(ran[1])-sum(map(int,failures)) if ran and failures else None
     return {"resolved":passed, "passed_tests":count, "total_tests":row["count"], "judge":log[-1000:]}
 
-def trace(dbfile):
+def trace(dbfile, project):
     db = sqlite3.connect(dbfile.as_uri()+"?mode=ro",uri=True)
     tasks, events = {}, []
     for task,kind,data in db.execute("select task_id,type,data from events order by sequence"):
@@ -98,6 +98,8 @@ def trace(dbfile):
     role_counts = {r:Counter() for r in tasks.values()}
     outcomes, notes = [], []
     for task,kind,data in events:
+        if isinstance(data.get("error"), str):
+            data["error"] = data["error"].replace(str(project) + "/", "./")
         role = tasks.get(task,"parent")
         counts = role_counts.setdefault(role,Counter())
         if kind in ("model.started","model.completed"):
@@ -182,7 +184,7 @@ def one(opt, stage, arm, case, mode, rep):
         else:
             pred = opt.state/"predictions"/case/patch_hash/"prediction.json"
             write(pred,dict(instance_id=case,model_name_or_path=patch_hash,model_patch=patch.decode()))
-        stats = trace(raw/"ledger.sqlite")
+        stats = trace(raw/"ledger.sqlite", project)
         stdout = (raw/"stdout.jsonl").read_text().splitlines()
         final = json.loads(stdout[-1]) if stdout else {}
         requests = [{k:v for k,v in req.items() if k in ("tokens","cached_input_tokens","elapsed_s","http_status","transport_error")}

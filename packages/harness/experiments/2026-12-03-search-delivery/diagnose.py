@@ -1,6 +1,7 @@
 """Derive search repetitions, edit retries and terminal states after model execution."""
 import argparse
 import gzip
+import hashlib
 import json
 import sqlite3
 import tempfile
@@ -65,7 +66,27 @@ def root_stop(receipt, archive):
     return reason[:180]
 
 
-def journal_evidence(archive):
+def diagnostic_arguments(name, args):
+    if not isinstance(args, dict):
+        return {}
+    if name == "file_search":
+        return {k: args[k] for k in ("query", "regex", "paths", "directory", "offset") if k in args}
+    if name != "file_patch":
+        return {}
+    result = {k: args[k] for k in ("path", "revision") if k in args}
+    if isinstance(args.get("edits"), list):
+        result["edits"] = []
+        for edit in args["edits"]:
+            part = {}
+            if isinstance(edit, dict):
+                part.update({k: edit[k] for k in ("startLine", "endLine") if k in edit})
+                if isinstance(edit.get("oldText"), str):
+                    part["anchor_sha256"] = hashlib.sha256(edit["oldText"].encode()).hexdigest()
+            result["edits"].append(part)
+    return result
+
+
+def read_journal(archive):
     # SQLite can leave the latest transactions in its WAL on a hard CLI timeout.
     with tempfile.TemporaryDirectory() as temp:
         db_path = Path(temp) / "record.sqlite"
@@ -74,31 +95,52 @@ def journal_evidence(archive):
         if wal.exists():
             db_path.with_name(db_path.name + "-wal").write_bytes(gzip.decompress(wal.read_bytes()))
         with closing(sqlite3.connect(db_path)) as db:
-            calls = {}
-            replies = {}
-            for key, value in db.execute("select key,value from checkpoints where key like 'model/%'"):
+            turns = []
+            for key, value in db.execute("select key,value from checkpoints where key like 'model/%' order by key"):
                 _, task, turn = key.split("/")
-                actions = replies[(task, int(turn))] = []
+                actions = []
                 for call in json.loads(value).get("reply", {}).get("calls", []):
                     try:
                         args = json.loads(call["arguments"])
                     except (TypeError, ValueError):
                         args = {}
-                    if isinstance(args, dict):
-                        calls[(task, call["id"])] = (int(turn), args)
-                    actions.append((call["name"], args if isinstance(args, dict) else {}))
-            events = list(db.execute("select task_id,type,data from events order by sequence"))
+                    actions.append([call["name"], call["id"], diagnostic_arguments(call["name"], args)])
+                turns.append([task, int(turn), actions])
+            events = []
+            for task, event, payload in db.execute("select task_id,type,data from events order by sequence"):
+                data = json.loads(payload)
+                if event == "task.started":
+                    events.append([task, event, {}])
+                elif event == "task.progress_hint" and data.get("reason") == "repeated-empty-search":
+                    events.append([task, event, {"reason": data["reason"], "operationId": data["operationId"]}])
+                elif event in ("tool.completed", "tool.rejected", "tool.failed", "tool.unknown") and data.get("name") in ("file_search", "file_patch"):
+                    detail = {k: data[k] for k in ("name", "callId", "operationId") if k in data}
+                    diag = data.get("diagnostic") or {}
+                    if diag.get("reason") == "match-count":
+                        detail["diagnostic"] = {k: diag[k] for k in ("reason", "matchCount", "editIndex") if k in diag}
+                        detail["diagnostic"]["candidateRanges"] = [
+                            {k: item[k] for k in ("startLine", "endLine")} for item in diag.get("candidateRanges", [])
+                        ]
+                    events.append([task, event, detail])
+    return {"turns": turns, "events": events}
 
+
+def journal_evidence(journal):
+    calls = {}
+    replies = {}
+    for task, turn, actions in journal["turns"]:
+        replies[(task, turn)] = [(name, args) for name, _, args in actions]
+        for _, call_id, args in actions:
+            calls[(task, call_id)] = (turn, args)
     result = []
     pending = {}
     roles = {}
     searches = {}
     hints = []
-    for task, event, payload in events:
+    for task, event, data in journal["events"]:
         if event == "task.started":
             roles.setdefault(task, "parent" if not roles else f"assistant-{len(roles)}")
         if event == "task.progress_hint":
-            data = json.loads(payload)
             if data.get("reason") != "repeated-empty-search":
                 continue
             turn, args = searches[(task, data["operationId"])]
@@ -110,7 +152,6 @@ def journal_evidence(archive):
                                                   and search_key(a) == search_key(args) for name, a in actions)})
         if event not in ("tool.completed", "tool.rejected", "tool.failed", "tool.unknown"):
             continue
-        data = json.loads(payload)
         if event == "tool.completed" and data["name"] == "file_search":
             searches[(task, data["operationId"])] = calls.get((task, data["callId"]), (None, {}))
         if data["name"] != "file_patch":
@@ -120,9 +161,9 @@ def journal_evidence(archive):
         if not isinstance(edits, list) or not isinstance(args.get("path"), str) or not isinstance(args.get("revision"), str):
             continue
         for edit in edits:
-            if not isinstance(edit, dict) or not isinstance(edit.get("oldText"), str):
+            if not isinstance(edit.get("anchor_sha256"), str):
                 continue
-            key = (task, args.get("path"), args.get("revision"), edit["oldText"])
+            key = (task, args.get("path"), args.get("revision"), edit["anchor_sha256"])
             # A sibling call emitted in the same model response cannot have seen the rejection.
             for prior in pending.get(key, []):
                 if prior["next_same_anchor"] is None and turn is not None and turn > prior["turn"]:
@@ -134,7 +175,7 @@ def journal_evidence(archive):
         if (event != "tool.rejected" or diag.get("reason") != "match-count" or diag.get("matchCount", 0) < 2
                 or not isinstance(index, int) or not 0 <= index < len(edits) or not isinstance(edits[index], dict)):
             continue
-        anchor = edits[index].get("oldText")
+        anchor = edits[index].get("anchor_sha256")
         if not isinstance(anchor, str):
             continue
         item = {"role": roles.get(task), "turn": turn, "path": args.get("path"), "edit_index": index,
@@ -149,13 +190,26 @@ def journal_evidence(archive):
 def summarize(out, raw):
     trials = {}
     totals = {}
+    evidence_path = out / "diagnostic-events.jsonl.gz"
+    journals = {}
+    if raw is None:
+        with gzip.open(evidence_path, "rt", encoding="utf-8") as stream:
+            for line in stream:
+                journal = json.loads(line)
+                key = journal["trial"]
+                if key in journals:
+                    raise ValueError(f"Duplicate journal for {key}")
+                journals[key] = journal
     for path in sorted((out / "runs").rglob("*.json")):
         receipt = json.loads(path.read_text())
         key = receipt["trial"]
-        archive = raw / key
+        if raw is not None:
+            archive = raw / key
+            journals[key] = {"trial": key, "stop": root_stop(receipt, archive), **read_journal(archive)}
+        journal = journals[key]
         searches = repeat_searches(receipt["tools"])
-        stop = root_stop(receipt, archive)
-        evidence, hints = journal_evidence(archive)
+        stop = journal["stop"]
+        evidence, hints = journal_evidence(journal)
         assert len(hints) == sum(n.get("reason") == "repeated-empty-search" for n in receipt["notes"])
         reports = sum(t["name"] == "task_result" and t["outcome"] == "tool.completed" for t in receipt["tools"])
         trials[key] = {"repeat_searches": searches, "hint_followups": hints, "ambiguous_edits": evidence,
@@ -171,12 +225,17 @@ def summarize(out, raw):
                                  "range_offers": sum(bool(e["offered_ranges"]) for e in evidence),
                                  "followed_offers": sum(bool((e["next_same_anchor"] or {}).get("used_offered_range")) for e in evidence),
                                  "completed_report_reads": reports})
+    if set(journals) != set(trials):
+        raise ValueError("Journal and receipt trial sets differ")
+    if raw is not None:
+        lines = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in journals.values())
+        evidence_path.write_bytes(gzip.compress(lines.encode(), mtime=0))
     return {"groups": totals, "trials": trials}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--raw", required=True, type=Path, help="Retained per-trial compressed journals and stdout")
+    parser.add_argument("--raw", type=Path, help="Export diagnostic events from the original compressed journals and stdout")
     parser.add_argument("--output", type=Path, default=HERE)
     opts = parser.parse_args()
     result = summarize(opts.output, opts.raw)

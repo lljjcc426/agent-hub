@@ -1,0 +1,2342 @@
+{
+  "groups": {
+    "edit-delivery/single/after": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 18,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 0,
+        "search_hints": 12,
+        "hint_with_next_reply": 12,
+        "same_search_in_next_reply": 3,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "Model provider returned HTTP 400": 3,
+        "completed": 12,
+        "Run token budget exhausted": 3,
+        "output acceptance failed": 3
+      }
+    },
+    "edit-delivery/single/before": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 18,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 3,
+        "search_hints": 12,
+        "hint_with_next_reply": 12,
+        "same_search_in_next_reply": 3,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "Model provider returned HTTP 400": 3,
+        "completed": 12,
+        "Run token budget exhausted": 4,
+        "output acceptance failed": 2
+      }
+    },
+    "edit-delivery/team/after": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 0,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 0,
+        "search_hints": 0,
+        "hint_with_next_reply": 0,
+        "same_search_in_next_reply": 0,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "Run token budget exhausted": 8,
+        "Model provider returned HTTP 400": 5,
+        "completed": 8
+      }
+    },
+    "edit-delivery/team/before": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 0,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 0,
+        "search_hints": 0,
+        "hint_with_next_reply": 0,
+        "same_search_in_next_reply": 0,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "completed": 9,
+        "Run token budget exhausted": 4,
+        "Model provider returned HTTP 400": 8
+      }
+    },
+    "empty-search/single/after": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 18,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 3,
+        "search_hints": 12,
+        "hint_with_next_reply": 12,
+        "same_search_in_next_reply": 3,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "Model provider returned HTTP 400": 3,
+        "completed": 12,
+        "Run token budget exhausted": 4,
+        "output acceptance failed": 2
+      }
+    },
+    "empty-search/single/before": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 54,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 0,
+        "search_hints": 0,
+        "hint_with_next_reply": 0,
+        "same_search_in_next_reply": 0,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "Model provider returned HTTP 400": 3,
+        "completed": 15,
+        "output acceptance failed": 3
+      }
+    },
+    "empty-search/team/after": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 0,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 0,
+        "search_hints": 0,
+        "hint_with_next_reply": 0,
+        "same_search_in_next_reply": 0,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "Run token budget exhausted": 5,
+        "Model provider returned HTTP 400": 5,
+        "completed": 9,
+        "Task model step budget exhausted": 2
+      }
+    },
+    "empty-search/team/before": {
+      "events": {
+        "trials": 21,
+        "repeat_empty_later_turn": 4,
+        "repeat_empty_same_turn": 0,
+        "ambiguous_edits": 0,
+        "search_hints": 0,
+        "hint_with_next_reply": 0,
+        "same_search_in_next_reply": 0,
+        "range_offers": 0,
+        "followed_offers": 0,
+        "completed_report_reads": 0
+      },
+      "stops": {
+        "Run token budget exhausted": 6,
+        "completed": 9,
+        "Model provider returned HTTP 400": 6
+      }
+    }
+  },
+  "trials": {
+    "edit-delivery/pallets__flask-5014/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pallets__flask-5014/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pallets__flask-5014/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pallets__flask-5014/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pallets__flask-5014/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pallets__flask-5014/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pallets__flask-5014/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pallets__flask-5014/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pallets__flask-5014/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pallets__flask-5014/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pallets__flask-5014/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pallets__flask-5014/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/psf__requests-1921/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-1921/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-1921/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-1921/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-1921/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-1921/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-1921/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/psf__requests-1921/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/psf__requests-1921/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/psf__requests-1921/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/psf__requests-1921/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/psf__requests-1921/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/psf__requests-2931/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/psf__requests-2931/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-10081/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-6202/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "edit-delivery/pytest-dev__pytest-7571/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/tree-building/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "edit-delivery/tree-building/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [
+        {
+          "role": "parent",
+          "turn": 9,
+          "path": "tree_building.py",
+          "edit_index": 2,
+          "matches": 2,
+          "offered_ranges": [],
+          "next_same_anchor": {
+            "turn": 10,
+            "range": [
+              null,
+              null
+            ],
+            "outcome": "tool.rejected",
+            "used_offered_range": false
+          }
+        },
+        {
+          "role": "parent",
+          "turn": 10,
+          "path": "tree_building.py",
+          "edit_index": 0,
+          "matches": 2,
+          "offered_ranges": [],
+          "next_same_anchor": {
+            "turn": 11,
+            "range": [
+              29,
+              29
+            ],
+            "outcome": "tool.completed",
+            "used_offered_range": false
+          }
+        },
+        {
+          "role": "parent",
+          "turn": 14,
+          "path": "tree_building.py",
+          "edit_index": 0,
+          "matches": 2,
+          "offered_ranges": [],
+          "next_same_anchor": {
+            "turn": 15,
+            "range": [
+              29,
+              29
+            ],
+            "outcome": "tool.completed",
+            "used_offered_range": false
+          }
+        }
+      ],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/tree-building/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "edit-delivery/tree-building/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "edit-delivery/tree-building/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "edit-delivery/tree-building/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "edit-delivery/tree-building/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/tree-building/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/tree-building/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/tree-building/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "edit-delivery/tree-building/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "edit-delivery/tree-building/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pallets__flask-5014/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pallets__flask-5014/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pallets__flask-5014/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pallets__flask-5014/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pallets__flask-5014/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pallets__flask-5014/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pallets__flask-5014/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pallets__flask-5014/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pallets__flask-5014/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pallets__flask-5014/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pallets__flask-5014/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pallets__flask-5014/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-1921/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-1921/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 8,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-1921/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-1921/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 8,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-1921/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "session.headers['Accept-Encoding'] = None",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_search"
+          ],
+          "same_search_next": true
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-1921/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 8,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-1921/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/psf__requests-1921/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/psf__requests-1921/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/psf__requests-1921/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/psf__requests-1921/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/psf__requests-1921/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/psf__requests-2931/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/psf__requests-2931/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-10081/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-10081/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 5,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-10081/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-10081/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 5,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-10081/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 2,
+          "query": "test_repro_skip_class.py",
+          "next_saved_turn": 3,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-10081/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 5,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-10081/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Task model step budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-10081/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-10081/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Task model step budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-10081/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pytest-dev__pytest-10081/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/pytest-dev__pytest-10081/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-6202/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 3,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 3,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 1,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 1,
+          "query": "return s.replace(\".\"[\", \"[\"",
+          "next_saved_turn": 2,
+          "next_actions": [
+            "file_read"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 3,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-6202/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [
+        {
+          "role": "parent",
+          "turn": 3,
+          "query": "caplog",
+          "next_saved_turn": 4,
+          "next_actions": [
+            "file_list"
+          ],
+          "same_search_next": false
+        }
+      ],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 2,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/pytest-dev__pytest-7571/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/pytest-dev__pytest-7571/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "completed"
+    },
+    "empty-search/tree-building/single/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [
+        {
+          "role": "parent",
+          "turn": 9,
+          "path": "tree_building.py",
+          "edit_index": 2,
+          "matches": 2,
+          "offered_ranges": [],
+          "next_same_anchor": {
+            "turn": 10,
+            "range": [
+              null,
+              null
+            ],
+            "outcome": "tool.rejected",
+            "used_offered_range": false
+          }
+        },
+        {
+          "role": "parent",
+          "turn": 10,
+          "path": "tree_building.py",
+          "edit_index": 0,
+          "matches": 2,
+          "offered_ranges": [],
+          "next_same_anchor": {
+            "turn": 11,
+            "range": [
+              29,
+              29
+            ],
+            "outcome": "tool.completed",
+            "used_offered_range": false
+          }
+        },
+        {
+          "role": "parent",
+          "turn": 14,
+          "path": "tree_building.py",
+          "edit_index": 0,
+          "matches": 2,
+          "offered_ranges": [],
+          "next_same_anchor": {
+            "turn": 15,
+            "range": [
+              29,
+              29
+            ],
+            "outcome": "tool.completed",
+            "used_offered_range": false
+          }
+        }
+      ],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/tree-building/single/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "empty-search/tree-building/single/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "empty-search/tree-building/single/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "empty-search/tree-building/single/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "empty-search/tree-building/single/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "output acceptance failed"
+    },
+    "empty-search/tree-building/team/1-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/tree-building/team/1-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/tree-building/team/2-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/tree-building/team/2-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    },
+    "empty-search/tree-building/team/3-after": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Run token budget exhausted"
+    },
+    "empty-search/tree-building/team/3-before": {
+      "repeat_searches": {
+        "later_turn": 0,
+        "same_turn": 0
+      },
+      "hint_followups": [],
+      "ambiguous_edits": [],
+      "completed_report_reads": 0,
+      "stop": "Model provider returned HTTP 400"
+    }
+  }
+}

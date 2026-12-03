@@ -43,13 +43,15 @@ def render(out,partial):
                         assert sum(x.get("cached_input_tokens",0) for x in measured)==usage["cached_input"]
                         assert usage["input"]+usage["output"]<=PLAN["shared_token_cap"]
                         children=sum(1 for role,v in r["roles"].items() if role!="parent" and v.get("model.started",0))
+                        steps=sum(role.get("model.started",0) for role in r["roles"].values())
+                        assert 0 < steps <= PLAN["shared_step_cap"] and children <= 2
                         if mode=="single":assert not children
                         tools=r["tools"]
                         total=usage["input"]+usage["output"]
                         records.append(dict(stage=stage,case=case,mode=mode,rep=rep,arm=arm,prompt=r["prompt_sha256"],
                             resolved=int(grade["resolved"]),clean=int(r["exit"]==0 and r["status"]=="completed"),
                             seconds=r["seconds"],timeout=int(r["timeout"]),patch_bytes=r["patch_bytes"],
-                            aider_tests=grade.get("passed_tests"),children=children,requests=len(req),covered=len(measured),
+                            aider_tests=grade.get("passed_tests"),children=children,model_steps=steps,requests=len(req),covered=len(measured),
                             input=usage["input"],output=usage["output"],cached=usage["cached_input"],known_tokens=total,
                             complete_tokens=total if len(measured)==len(req) else None,empty_searches=sum(t.get("hits")==0 for t in tools),
                             search_hints=sum(n.get("reason")=="repeated-empty-search" for n in r["notes"]),

@@ -50,6 +50,16 @@
     }
   },
   "swebench_version": "3.0.10",
+  "host": {
+    "cpu": "Apple M5 Pro",
+    "cores": 18,
+    "memory_bytes": 51539607552,
+    "architecture": "arm64",
+    "macos": "26.6",
+    "grading_python": "3.12.13",
+    "grading_docker": "29.5.2",
+    "swe_image_platform": "linux/amd64"
+  },
   "node": "24.15.0",
   "weights_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
   "llama_server_sha256": "4cb97b60a12a14310035bc2f5066347b9f059872346ecc1145003f19492762e5",

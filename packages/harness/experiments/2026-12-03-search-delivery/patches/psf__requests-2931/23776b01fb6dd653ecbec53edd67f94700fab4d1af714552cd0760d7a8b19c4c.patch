@@ -1,0 +1,15 @@
+diff --git a/requests/utils.py b/requests/utils.py
+index 132cd2b..b942036 100644
+--- a/requests/utils.py
++++ b/requests/utils.py
+@@ -691,7 +691,9 @@ def to_native_string(string, encoding='ascii'):
+     """
+     out = None
+ 
+-    if isinstance(string, builtin_str):
++    if isinstance(string, bytes):
++        out = string.decode(encoding)
++    elif isinstance(string, str):
+         out = string
+     else:
+         if is_py2:

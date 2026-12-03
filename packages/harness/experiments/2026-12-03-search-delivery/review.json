@@ -34,6 +34,18 @@
     }
   ],
   "entry": "PATH=<Node 24.15.0 bin>:$PATH npm test --prefix packages/harness",
+  "holdout_check": {
+    "baseline": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+    "scope": "packages/harness",
+    "heldout_instance_ids_found_in_baseline": 0,
+    "benchmark_instance_ids_found_in_candidate_runtime_diff": 0
+  },
+  "integrated_sdk": {
+    "commit": "08c8b2edbd19ca5b6a97c915a6e54228553560d0",
+    "passed": 182,
+    "tests": 182,
+    "comparison": "SDK source, tests, package manifest and lockfile match the frozen edit-delivery candidate"
+  },
   "packed_install": {
     "commit": "bbba95db762f5d98c36b314eae0dedaf6f205e7c",
     "entry": "npm run test:packed --prefix packages/harness",

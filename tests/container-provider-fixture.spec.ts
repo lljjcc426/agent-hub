@@ -1,9 +1,20 @@
+import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
 import {readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {runInNewContext} from 'node:vm'
 import {Ajv} from 'ajv'
 import {expect,it} from 'vitest'
 import {reportSchema} from '../src/schemas.ts'
+import {ApiModel,type ThreadStore} from '../src/backends/api.ts'
+import {backendDefinition,type ApiDefinition} from '../src/backend-config.ts'
+
+function fixtureHandler(){
+ let handler:any
+ const source=readFileSync(new URL('../examples/container-provider-fixture.mjs',import.meta.url),'utf8').replace(/^import .*$/gm,'')
+ runInNewContext(source,{Buffer,createHash,createServer:(fn:any)=>{handler=fn;return {listen(){}}},appendFileSync(){},readFileSync(){return '0'}})
+ return handler
+}
 
 async function request(input:unknown){
  let handler:any,type='',body=''
@@ -34,4 +45,22 @@ it.each([['container-router','roppo_worker_manage'],['container-worker','roppo_s
  const [call,end]=frames.map(line=>JSON.parse(line).choices[0])
  expect(call.delta.tool_calls[0]).toMatchObject({index:0,function:{name}})
  expect(end.finish_reason).toBe('tool_calls')
+})
+
+it.each(['router','worker'])('streams the %s tool call and final reply through the real API parser',async role=>{
+ const server=createServer(fixtureHandler())
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+ try{
+  const records=new Map<string,any>(),store:ThreadStore={get:(kind,id)=>records.get(kind+':'+id),put:(kind,id,value)=>{records.set(kind+':'+id,value)}}
+  const definition=backendDefinition.parse({kind:'openai-chat',baseUrl:'http://127.0.0.1:'+(server.address() as {port:number}).port+'/v1',model:'container-'+role}) as ApiDefinition
+  const model=new ApiModel('container-fixture',definition,store,3000)
+  const name=role==='worker'?'roppo_superagent_shell':'roppo_worker_manage',calls:string[]=[]
+  const result=await model.run({cwd:tmpdir(),instructions:'Exercise the container protocol fixture',input:'Read input.txt',managed:true,
+   schema:role==='worker'?reportSchema:{type:'object',properties:{reply:{type:'string'}},required:['reply']},
+   tools:[{type:'function',name,description:'Container acceptance tool',inputSchema:{type:'object',properties:{}}}],
+   onTool:async tool=>{calls.push(tool);return {success:true,contentItems:[{type:'inputText',text:'2\n'}]}}
+  })
+  expect(calls).toEqual([name])
+  expect(JSON.parse(result.text)).toMatchObject(role==='worker'?{state:'ready',reply:'2'}:{reply:''})
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
 })

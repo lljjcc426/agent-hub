@@ -63,8 +63,10 @@ export async function searchText(
   chunks: AsyncIterable<string> | Iterable<string>,
   query: string,
   skipLines: number,
-  count: number
+  count: number,
+  options?: { match(line: string): number; radius: number }
 ) {
+  if (options) return searchLines(chunks, skipLines, count, options.match, options.radius)
   const matches: { line: number; text: string }[] = []
   let tail = '',
     snippet: string | undefined,
@@ -99,5 +101,40 @@ export async function searchText(
     if (part.newline) finish(part.line)
   }
   if (snippet !== undefined) finish(lastLine)
+  return { matches, nextLine }
+}
+
+
+async function searchLines(chunks: AsyncIterable<string> | Iterable<string>, skip: number, count: number,
+  match: (line: string) => number, radius: number) {
+  type Hit = { line: number; text: string; before?: string[]; after?: string[] }
+  const matches: Hit[] = [], previous: string[] = []
+  let line = '', last = 0, nextLine = 0
+  const finish = (n: number) => {
+    const clipped = Array.from(line.slice(0, 320)).slice(0, 160).join('')
+    if (radius) {
+      for (let i = matches.length - 1; i >= 0 && n - matches[i]!.line <= radius; i--) matches[i]!.after!.push(clipped)
+    }
+    if (n > skip && !nextLine) {
+      const at = match(line)
+      if (at >= 0) {
+        if (matches.length === count) nextLine = n - 1
+        else {
+          const start = Math.max(0, at - 60)
+          matches.push({ line: n, text: Array.from(line.slice(start, start + 350)).slice(0, 200).join(''),
+            ...(radius ? { before: [...previous], after: [] } : {}) })
+        }
+      }
+    }
+    if (radius) { previous.push(clipped); if (previous.length > radius) previous.shift() }
+    line = ''
+  }
+  for await (const part of textParts(chunks)) {
+    last = part.line
+    line += part.text
+    if (line.length > 1024 * 1024) throw Error('Regex and context search require lines no longer than 1 MiB')
+    if (part.newline) finish(last)
+  }
+  if (line) finish(last)
   return { matches, nextLine }
 }

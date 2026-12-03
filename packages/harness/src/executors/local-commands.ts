@@ -1,0 +1,114 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, writeFileSync, writeSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { ToolNotExecutedError } from '../contracts/errors.js'
+import { createSandboxTools, type SandboxJob } from '../environments/sandbox.js'
+import { hasSystemTerminal, terminalCommand, writeCommandInput, type InputMode } from './terminal.js'
+
+const hash = (s: string) => createHash('sha256').update(s).digest('hex')
+type Info = { state: SandboxJob['state']; exitCode: number | null; request: string; mode?: InputMode }
+type Live = { child: ChildProcess; closed: Promise<void>; inputClosed: boolean; stop(): void }
+
+/** Explicit trusted local CLI adapter. State lives beside the private run ledger; children never inherit its tools. */
+export async function localCommands(workspace: string, directory: string) {
+  const cwd = realpathSync(workspace)
+  directory = join(realpathSync(dirname(directory)), basename(directory))
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  if (realpathSync(directory) !== directory) throw Error('Command journal must be a private directory beside the database')
+  const live = new Map<string, Live>()
+  const meta = (id: string) => join(directory, id + '.json')
+  const log = (id: string) => join(directory, id + '.out')
+  const load = (id: string): Info | undefined => existsSync(meta(id)) ? JSON.parse(readFileSync(meta(id), 'utf8')) : undefined
+  const save = (id: string, info: Info) => {
+    const temp = meta(id) + '.' + randomUUID()
+    writeFileSync(temp, JSON.stringify(info), { flag: 'wx', mode: 0o600 })
+    renameSync(temp, meta(id))
+  }
+  function inspect(id: string, offset: number, limit: number): SandboxJob | null {
+    const info = load(id)
+    if (!info) return null
+    const state = (info.state === 'running' || info.state === 'stopping') && !live.has(id) ? 'unknown' : info.state
+    const bytes = existsSync(log(id)) ? readFileSync(log(id)) : Buffer.alloc(0)
+    // TextDecoder streaming suppresses an incomplete trailing UTF-8 character at a page boundary.
+    const page = bytes.subarray(offset, offset + limit)
+    let end = offset + page.length
+    if (end < bytes.length) while (end > offset && (bytes[end]! & 0xc0) === 0x80) end--
+    const output = bytes.subarray(offset, end).toString('utf8')
+    // Keep even binary subprocess output within the JSON tool's UTF-8 budget.
+    const bounded = Buffer.byteLength(output) > limit ? '[binary command output omitted]' : output
+    return { state, exitCode: info.exitCode, output: bounded, nextOffset: end < bytes.length ? end : null }
+  }
+  const tools = await createSandboxTools({
+    probe: async () => true, authorize: async (_action, ctx) => ctx.taskId === ctx.runId,
+    inputModes: hasSystemTerminal() ? ['pipe', 'terminal'] : ['pipe'],
+    async start(id, command, context, mode) {
+      const request = hash(JSON.stringify([cwd, command, mode]))
+      const existing = load(id)
+      if (existing) {
+        if (existing.request !== request) throw new ToolNotExecutedError('Job ID reused with different arguments')
+        return inspect(id, 0, 8192)!
+      }
+      if (live.size >= 8) throw new ToolNotExecutedError('Finish an active command before starting another (limit 8).')
+      const windows = process.platform === 'win32'
+      const launch = terminalCommand(windows ? 'cmd.exe' : '/bin/sh', windows ? ['/d', '/s', '/c', command] : ['-c', command], mode)
+      const info: Info = { state: 'running', exitCode: null, request, mode }
+      writeFileSync(meta(id), JSON.stringify(info), { flag: 'wx', mode: 0o600 })
+      const fd = openSync(log(id), 'wx', 0o600)
+      const env = { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: process.env.TMPDIR, SystemRoot: process.env.SystemRoot }
+      const child = spawn(launch.command, launch.args, { cwd, env, detached: !windows, stdio: [mode ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
+      let retained = 0, timer: NodeJS.Timeout | undefined, failed = false
+      const cap = 1024 * 1024
+      const append = (chunk: Buffer) => {
+        if (retained >= cap) return
+        const part = chunk.subarray(0, cap - retained)
+        writeSync(fd, part); retained += part.length
+        if (retained === cap) writeSync(fd, '\n[output limit reached]\n')
+      }
+      child.stdout!.on('data', append); child.stderr!.on('data', append)
+      child.stdin?.on('error', () => {})
+      child.once('error', err => { failed = true; append(Buffer.from(err.message)) })
+      const kill = (signal: NodeJS.Signals) => {
+        if (child.pid) try { windows ? child.kill(signal) : process.kill(-child.pid, signal) }
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e }
+      }
+      const stop = () => {
+        if (info.state !== 'running') return
+        info.state = 'stopping'; save(id, info); kill('SIGTERM')
+        timer = setTimeout(() => kill('SIGKILL'), 750)
+      }
+      const closed = new Promise<void>(resolve => child.once('close', code => {
+        clearTimeout(timer); closeSync(fd)
+        info.exitCode = code
+        info.state = info.state === 'stopping' ? 'cancelled' : !failed && code === 0 ? 'completed' : 'failed'
+        save(id, info); live.delete(id); context.signal.removeEventListener('abort', stop); resolve()
+      }))
+      live.set(id, { child, closed, inputClosed: false, stop })
+      context.signal.addEventListener('abort', stop, { once: true })
+      if (context.signal.aborted) stop()
+      return inspect(id, 0, 8192)!
+    },
+    inspect: async (id, offset, limit) => inspect(id, offset, limit),
+    async stop(id) {
+      live.get(id)?.stop()
+      const result = inspect(id, 0, 8192)
+      if (!result) throw new ToolNotExecutedError('Unknown job')
+      return result
+    },
+    async input(id, text, eof, ctx) {
+      const liveJob = live.get(id), mode = load(id)?.mode
+      const key = join(directory, id + '.input-' + hash(ctx.operationId)), digest = hash(JSON.stringify([text, eof]))
+      if (existsSync(key)) {
+        const saved = readFileSync(key, 'utf8')
+        if (saved === digest + ':done') return
+        throw Error('Input outcome unknown or ID reused. Inspect the job before sending more.')
+      }
+      if (!liveJob || !mode || liveJob.inputClosed || !liveJob.child.stdin?.writable) throw new ToolNotExecutedError('stdin_closed: Start an interactive job.')
+      writeFileSync(key, digest, { flag: 'wx', mode: 0o600 })
+      if (eof) liveJob.inputClosed = true
+      await writeCommandInput(liveJob.child.stdin, mode, text, eof)
+      writeFileSync(key, digest + ':done')
+    },
+  })
+  return { tools, async close() { const jobs = [...live.values()]; jobs.forEach(job => job.stop()); await Promise.all(jobs.map(job => job.closed)) } }
+}

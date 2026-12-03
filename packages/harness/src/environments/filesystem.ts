@@ -14,7 +14,8 @@ import {
   textVersion,
   validSegment,
 } from './file-tools.js'
-import { patchTool, searchTool } from './text-operations.js'
+import { fileChangeTool, type ChangeDriver } from './file-change.js'
+import { patchTool, searchTool, withFileGlob } from './text-operations.js'
 
 export interface FilePage {
   entries: { name: string; type: 'file' | 'directory' }[]
@@ -28,6 +29,7 @@ export interface FileSystemDriver {
   readonly scopeKey: string
   snapshot(paths: readonly string[], context: ToolContext): Promise<WorkspaceFiles>
   list?(directory: string, offset: number, limit: number, context: ToolContext): Promise<FilePage>
+  changeFile?: ChangeDriver
   compareAndSwap?(
     path: string,
     expectedRevision: string,
@@ -114,6 +116,7 @@ export function createFileSystemWorkspace(
         return { entries: entries.map(({ name, type }) => ({ name, kind: type })), nextOffset }
       },
     })
+  if (driver.list) tools[0] = withFileGlob(tools[0]!)
   tools.push(readTool(load))
   if (options.extendedTools) tools.push(searchTool(load, { list: tools.find((tool) => tool.name === 'file_list') }))
   if (options.writable) {
@@ -149,7 +152,10 @@ export function createFileSystemWorkspace(
       },
     }
     tools.push(builtinFileTool('whole-file-edit', write))
-    if (options.extendedTools) tools.push(patchTool(load, write))
+    if (options.extendedTools) {
+      tools.push(patchTool(load, write))
+      if (driver.changeFile) tools.push(fileChangeTool((change, context) => driver.changeFile!(change, context)))
+    }
   }
   return {
     scopeKey: JSON.stringify(['mounted-fs/v1', driver.scopeKey, !!options.writable, !!options.extendedTools]),

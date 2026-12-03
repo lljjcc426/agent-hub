@@ -15,6 +15,7 @@ import type {
   ToolDefinition,
   WorkspaceFiles,
 } from '../contracts/index.js'
+import { InFlight } from '../environments/in-flight.js'
 import { createProposalWorkspace } from '../environments/proposals.js'
 import { createArtifactReader, unavailableProposal, type ArtifactRead } from './artifact-reader.js'
 import { reviewProposal } from './proposal-review.js'
@@ -24,9 +25,9 @@ import { outputAcceptance } from './acceptance.js'
 import { awaitApproval } from './approval.js'
 import { budget } from './budget.js'
 import { handoffs, inlineDelegation, reportPage, reportReader } from './handoff.js'
-import { Team, teamTools } from './team.js'
+import { Team, teamDefinitions } from './team.js'
 import { TaskControls } from './control.js'
-import { delegateSchema, parseDelegation, schedule } from './delegate.js'
+import { delegationSchema, parseDelegation, schedule } from './delegate.js'
 import { executionLog, stableId } from './journal.js'
 import {
   canonical,
@@ -39,12 +40,6 @@ import {
   type Registered,
 } from './registry.js'
 
-const delegate: ToolDefinition = {
-  name: 'delegate',
-  description:
-    'Delegate a batch of tasks. Each receives its prompt and selected files. Optional key and after declare dependencies. writeFiles permits private proposals only. Return all reports.',
-  inputSchema: delegateSchema,
-}
 const artifactInput: JsonObject = {
   type: 'object',
   additionalProperties: false,
@@ -145,6 +140,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   const approvalTools = options.approvals?.tools ?? []
   const protectedFileOps = new Set(approvalTools.map(name => rootTools.get(name)?.fileOperation))
   const protectWholeFile = approvalTools.includes('file_edit') || protectedFileOps.has('whole-file-edit')
+  const delegateSchema = delegationSchema([...roles.keys()])
+  const teamTools = teamDefinitions(delegateSchema)
+  const delegate: ToolDefinition = {
+    name: 'delegate',
+    description:
+      'Delegate a batch of tasks. Each receives its prompt and selected files. Optional key and after declare dependencies. writeFiles permits private proposals only. Return all reports.',
+    inputSchema: delegateSchema,
+  }
   const validateDelegate = compile(delegateSchema)
   if (options.resume && !store.takeOver) throw new Error('This store does not support recovery')
   const claim = options.resume
@@ -217,6 +220,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   }
 
   async function dispatchChildren(args: JsonObject, parent: Task, owner: ToolContext): Promise<JsonObject[]> {
+    const searches = new InFlight<import('../contracts/index.js').Json>()
     const plans = parseDelegation(args)
     meter.children(plans.length, 'batch/' + owner.operationId)
     const reports = await schedule(plans, concurrency, parent.signal, async (plan, index, deps) => {
@@ -273,7 +277,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           if (plan.writeFiles.length && parent.tools.get('file_edit')?.effect !== 'write')
             throw new Error('Parent has no file write grant')
           workspace = createProposalWorkspace(inputs, plan.writeFiles, {
-            search: parent.tools.has('file_search'),
+            search: parent.tools.has('file_search'), searches,
             patch: parent.tools.has('file_patch'),
           })
         } else if (plan.writeFiles.length || (plan.files.length && !options.childTools))
@@ -444,6 +448,12 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (!tool && !delegating && !coordination && !artifact)
         throw new Error('Tool is not available to this task')
       args = parseArgs(call)
+      if ((delegating || coordination?.name === 'spawn_tasks') && Array.isArray(args.tasks)) {
+        for (const task of args.tasks) {
+          if (task && typeof task === 'object' && !Array.isArray(task) && typeof task.role === 'string' && !roles.has(task.role))
+            throw new Error('unknown_role: Omit role for the default assistant.' + (roles.size ? ' Available: ' + [...roles.keys()].join(', ') : ''))
+        }
+      }
       if (tool && !tool.validate(args)) throw schemaError(tool.validate)
       if (
         (delegating && !validateDelegate(args)) ||
@@ -480,7 +490,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const filePatch = call.name === 'file_patch' || tool?.fileOperation === 'file-patch'
     const requiresApproval =
       approvalTools.includes(call.name) ||
-      (protectWholeFile && (call.name === 'apply_artifact' || tool?.fileOperation === 'whole-file-edit' || filePatch)) ||
+      (call.name === 'job_input' && approvalTools.includes('job_start')) ||
+      (protectWholeFile && (call.name === 'apply_artifact' || tool?.fileOperation === 'whole-file-edit' || filePatch || tool?.fileOperation === 'file-change')) ||
       (filePatch && protectedFileOps.has('file-patch'))
     const approval =
       requiresApproval && options.approvals

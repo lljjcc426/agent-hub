@@ -34,6 +34,7 @@
     "adm-zip": "0.6.1",
     "agent-browser": "0.27.0",
     "ajv": "8.20.0",
+    "diff": "9.0.0",
     "esbuild": "0.28.2",
     "eventsource-parser": "3.1.1",
     "jsonc-parser": "3.3.1",
@@ -41,6 +42,7 @@
     "lucide-react": "1.70.0",
     "playwright-core": "1.65.1",
     "quickjs-emscripten": "0.32.0",
+    "re2js": "2.10.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -84,9 +86,16 @@
       "roppo-production": "./packages/harness/dist/cli/main.js",
       "default": "./packages/harness/src/cli/main.ts"
     },
+    "#roppo-harness/terminal": {
+      "roppo-production": "./packages/harness/dist/executors/terminal.js",
+      "default": "./packages/harness/src/executors/terminal.ts"
+    },
     "#roppo-harness/dispatch": {
       "roppo-production": "./packages/harness/dist/tools/dispatch.js",
       "default": "./packages/harness/src/tools/dispatch.ts"
     }
+  },
+  "optionalDependencies": {
+    "@lydell/node-pty": "1.2.0-beta.18"
   }
 }

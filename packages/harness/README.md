@@ -16,9 +16,15 @@ node dist/cli/bin.js run --workspace ./project --write --delegate \
   '用两个助手审阅两个文件。助手若有修改建议，在自己的 writeFiles 中编辑，父任务核查后调用 apply_artifact。'
 ```
 
-工作区目录须已存在。省略 `--workspace` 可进行纯问答。`--write` 启用按版本的写入，`--extended-files` 增加字面量搜索和批量局部替换。支持目录列举的挂载可搜索授权目录树；助手在自己的快照中搜索，命中按文件分组，共用一份路径和版本。`--output-schema FILE` 验证根任务的 JSON 输出，`--require-file PATH` 可重复使用，收尾时重新读取交付文件并记录内容摘要。`--require-change PATH` 在首次推理前固定该文件的内容摘要，收尾时检查新建或改动已经落盘。要求程序语义正确时，宿主可用 `acceptOutput` 运行独立验收程序并返回修正意见。
+工作区目录须已存在。省略 `--workspace` 可进行纯问答。`--write` 启用按版本的写入，`--extended-files` 增加内容搜索、批量局部替换和写挂载支持的文件移动与删除。支持目录列举的挂载可搜索授权目录树；助手在自己的快照中搜索，命中按文件分组，共用一份路径和版本。`--output-schema FILE` 验证根任务的 JSON 输出，`--require-file PATH` 可重复使用，收尾时重新读取交付文件并记录内容摘要。`--require-change PATH` 在首次推理前固定该文件的内容摘要，收尾时检查新建或改动已经落盘。要求程序语义正确时，宿主可用 `acceptOutput` 运行独立验收程序并返回修正意见。
 
 通过模型调用内置 `file_edit` 整体替换已有文件时，同一任务须先用 `file_read` 完整读取该路径的当前版本。读取可分页、乱序或并行，偏移量按 Unicode 码点计算。若有缺页，工具回执给出下一处待补读的偏移量。局部修改可直接用 `file_patch` 在指定版本上匹配原文。创建文件使用 `revision: "new"`。助手与父任务各自记录读取范围，父任务仍可按基线版本应用助手已提交的完整提案。
+
+可用 `file_list({directory, glob: "**/*.ts"})` 查找文件，再用 `file_search({query, regex: true, contextLines: 1})` 查找 RE2 正则。目录和显式路径同时传入时取交集。助手的候选始终来自自己的快照。同一批助手同时搜索同一授权快照和相同参数时共用正在进行的搜索；独立调用直接执行。拿到命中后调用 `file_read({path, revision, startLine, lineCount})`。行号从 1 开始，字符页继续用 `nextOffset`。范围内有重复原文时，在每项替换上设置包含首尾的 `startLine`、`endLine`。
+
+本地可写扩展工具提供 `file_change({action: "move", path, revision, to})` 和 `action: "delete"`。移动要求目标目录存在、目标文件缺席且位于同一文件系统。SDK 挂载可通过 `changeFile` 提供同样的条件修改。
+
+`run --workspace DIR --write --shell` 允许主 Agent 以当前用户权限在可信项目运行通用命令。用 `job_start` 开始，`job_status` 查看结果，`job_stop` 停止。需要继续输入时启动参数加 `inputMode: "pipe"` 或 `"terminal"`，再用 `job_input({jobId,text,eof})`。终端依赖可选的 node-pty 平台包，管道使用 Node 原生接口。普通运行默认只挂载显式授权的工具。SDK 宿主可继续注入自己的 SandboxDriver。
 
 ## 模型连接
 
@@ -74,7 +80,7 @@ try {
 - 新运行默认保留合计不超过 3 KiB 的一批报告原文。长报告返回 `taskId`、`preview`、`characters` 和 `nextOffset`。只需结尾时，可按总字符数直接定位最后一页。有省略时才向同步调用方展示 `task_result`。父任务和显式声明了该上游依赖的助手可在本次运行中调用 `task_result({id, offset, limit})` 继续读取，偏移按 Unicode 码点计；`section: "artifacts"` 分页取提案元数据。宿主日志保留完整报告。有连续会话时，根会话历史按原内联上限保留本轮已交付的报告，下一轮可以据此继续提问。SDK 的 `reportDelivery: "inline"` 可使用原交接方式进行对照。
 - `--async-team` 或 SDK 的 `asyncTeam: true, allowDelegation: true` 开放 `spawn_tasks`、`wait_tasks`（任一或全部）、`task_result`、`message_task` 和 `stop_task`。父任务仅能控制自己的直接子任务。取消会沿子树传播。父任务准备结束时会等待尚未领取的结果并进行汇总。
 - 默认最多委派一层。`--depth N` 可开启嵌套。各助手拥有独立消息、任务 ID 和工具授权，可读取指定版本的快照。`writeFiles` 必须是其输入文件的子集。私有文件提案保留原始版本、修改内容和摘要。父任务用 `apply_artifact` 在原始版本仍匹配时提交到工作区，冲突会生成可读回执。多文件提案逐文件应用。
-- 开启扩展文件工具后，有写权限的助手可从搜索命中取得版本，直接用 `file_patch` 提出局部更改。父任务收到候选后，可用 `read_artifact({id, view: "change"})` 检查首尾实际差异之间的范围和邻近文本。同一文件有多处分散改动时，该范围可能包含中间的未改文本。`view: "file"` 支持 `offset`、`limit`，返回完整候选的指定页。省略选项时，小候选沿用完整结果，大到超过单次回执上限的候选自动展示变更范围。
+- 开启扩展文件工具后，有写权限的助手可从搜索命中取得版本，直接用 `file_patch` 提出局部更改。父任务收到候选后，可用 `read_artifact({id, view: "change"})` 审阅修改。单处分歧返回原文和替换文本，多处分散修改按行分成独立 diff hunk。使用 `view: "hunks"`、`offset` 和 `limit` 按 hunk 索引分页；超大重写可按提示切到文件页。`view: "file"` 支持 `offset`、`limit`，返回完整候选的指定页。省略选项时，分散修改优先展示 hunk，小型单处修改沿用完整结果。
 - 多份提案一起审阅可调用 `read_artifact({ids: [id1, id2]})`。一次接受 1 至 8 个 ID，`items` 按首次出现的顺序返回各自的改动摘要。格式错误用从 0 开始的输入索引标记，找不到的 ID 返回 `unavailable`。同类错误共用一条修正提示，其他项仍可读取。单项和批量都支持 `view:"file"`，同一偏移和页长分别作用于每个文件。越界项返回本文件的最大合法偏移。应用时每次传一个已审阅的 ID。
 - `--steps`、`--max-children`、`--concurrency`、`--timeout-ms` 管理整次运行的资源。SDK 可限制工具调用数和角色模型轮数。模型步骤、工具调用和失败尝试均有记录。跨层等待会释放推理槽。角色还可指定 `outputSchema`，上游报告通过校验后才会交给依赖任务。
 - 需要严格 token 或金额上限时，模型适配器须提供每次推理的保证上界。已知部署上限可用 `meteredProvider` 或 CLI 的 `HARNESS_CONTEXT_TOKENS`、`HARNESS_MAX_OUTPUT_TOKENS` 绑定。金额还须配置输入和输出每百万 token 的价格，单位为货币最小计量的百万分之一（例如美元的 microdollar），用 `HARNESS_INPUT_MICROS_PER_MILLION`、`HARNESS_OUTPUT_MICROS_PER_MILLION` 指定。`--max-tokens` 与 `--max-cost-micros` 在并发推理前预留额度。缺失用量的请求消耗预留额。模型端的上下文和输出上限须与宿主声明相符。

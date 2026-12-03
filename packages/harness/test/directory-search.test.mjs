@@ -25,7 +25,10 @@ test('recursive search through mounted directory pages preserves line pagination
   assert.equal(first.nextOffset, 2)
   assert.equal(second.nextOffset, null)
   assert.equal(first.matches[1].revision, second.matches[0].revision)
-  await assert.rejects(search(ws, { paths: ['src/z'], directory: 'src', query: 'needle' }), /either paths or directory/)
+  const subset = await search(ws, { paths: ['src/z', 'other'], directory: 'src', query: 'needle' })
+  assert.deepEqual(subset.matches.map(hit => hit.path), ['src/z'])
+  assert.deepEqual((await search(ws, { paths: ['other'], directory: 'src', query: 'needle' })).matches, [])
+  assert.deepEqual((await search(ws, { paths: [], directory: 'src', query: 'needle' })).matches.length, 3)
   assert.ok((await search(ws, { query: 'needle' })).matches.some(hit => hit.path === 'other'))
 })
 
@@ -62,8 +65,9 @@ test('snapshot search groups hits per file, preserves line offsets and refuses a
   ])
   const count = visits.length
   await assert.rejects(page({ paths: ['a', 'ungranted'] }), /outside/)
-  await assert.rejects(page({ directory: '.' }), /Unknown tool argument/)
+  assert.deepEqual((await page({ directory: 'ungranted' })).matches, [])
   assert.equal(visits.length, count)
+  assert.deepEqual((await page({ directory: '.' })).matches.map(file => file.path), ['a', 'b'])
   assert.deepEqual(await searchTool(async () => assert.fail(), { snapshotPaths: () => [] }).execute({ query: 'x' }, ctx),
     { matches: [], nextOffset: null })
 })

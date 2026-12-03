@@ -89,10 +89,10 @@ export function sandboxEnvironment(scratch:string,developerBin?:string,network=f
  }
  return env
 }
-export function startSandboxRunner(specPath:string){
+export function startSandboxRunner(specPath:string,interactive=false){
  const runner=fileURLToPath(new URL('./work-runner.ts',import.meta.url))
  const loader=fileURLToPath(new URL('../node_modules/tsx/dist/loader.mjs',import.meta.url))
- return spawn(process.execPath,['--import',loader,runner,specPath],{detached:process.platform!=='win32',stdio:'ignore',shell:false})
+ return spawn(process.execPath,['--import',loader,runner,specPath],{detached:process.platform!=='win32',stdio:interactive?['ignore','ignore','ignore','ipc']:'ignore',shell:false})
 }
 /** Check actual namespace/process startup, rather than just finding bwrap on PATH. */
 export async function probeSandbox(driver:SandboxDriver,codex:string){

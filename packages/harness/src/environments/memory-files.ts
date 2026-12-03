@@ -45,6 +45,18 @@ export function createMemoryWorkspace(
         const end = offset + limit
         return { entries: entries.slice(offset, end), nextOffset: end < entries.length ? end : null }
       },
+      async changeFile({ path, revision, to }) {
+        const file = files.get(path)
+        if (!file || file.revision !== revision) return false
+        if (to) {
+          const parent = to.includes('/') ? to.slice(0, to.lastIndexOf('/')) : ''
+          if (files.has(to) || directories.has(to)) throw new ToolNotExecutedError('destination_exists: Choose an unused path.')
+          if (!directories.has(parent)) throw new ToolNotExecutedError('Choose an existing directory')
+          files.set(to, file)
+        }
+        files.delete(path)
+        return true
+      },
       async compareAndSwap(path, revision, text) {
         const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
         if (directories.has(path) || !directories.has(parent))

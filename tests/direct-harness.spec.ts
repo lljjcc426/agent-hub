@@ -1052,3 +1052,38 @@ it('reviews Direct proposal batches in order, isolates invalid IDs and reads eac
   expect(f.h.permissions.forChat(f.c.id)).toHaveLength(0)
   for (const path of paths) expect(readFileSync(join(f.cwd,path),'utf8')).toBe(path === paths[0] ? 'v=0' : 'value=0')
 })
+
+it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by ID and version-checks move and delete through Direct', async () => {
+  const source = 'unique\nsame\nend\nsame\n'
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const search = await use(r, 'direct_search', {query:'^same$',regex:true,contextLines:1})
+      expect(search.groups.map((g: {path:string}) => g.path)).toEqual(['source'])
+      expect(search.groups[0].matches.map((h: {line:number}) => h.line)).toEqual([2,4])
+      expect((await r.onTool!('direct_search',{paths:['outside'],query:'x'},randomUUID())).success).toBe(false)
+      expect((await r.onTool!('file_patch',{path:'outside', revision:'new', edits:[{oldText:'',newText:'bad'}]},randomUUID())).success).toBe(false)
+      const conflict = await r.onTool!('file_patch',{path:'source',revision:fileDigest(source),edits:[{oldText:'same',newText:'new'}]},randomUUID())
+      expect(JSON.parse(conflict.contentItems[0]!.text!)).toMatchObject({matchCount:2,excerpts:[{focusLine:2},{focusLine:4}]})
+      const draft = await use(r,'file_patch',{path:'added',revision:'new',edits:[{oldText:'',newText:'version one'}]})
+      await use(r,'file_patch',{path:'added',revision:draft.revision,edits:[{oldText:'one',newText:'two'}]})
+      return 'created'
+    }
+    const [child] = await use(r,'direct_delegate',{tasks:[{task:'Create added',files:['source'],createFiles:['added'],proposeEdits:true}]})
+    const {id} = child.result.artifacts[0]
+    expect(existsSync(join(f.cwd,'added'))).toBe(false)
+    expect((await use(r,'read_artifact',{ids:[id],view:'hunks'})).items[0].hunks[0].lines).toContain('+version two')
+    await use(r,'apply_artifact',{id})
+    const revision = fileDigest('version two')
+    const stale = await r.onTool!('file_change',{action:'delete',path:'added',revision:fileDigest('other')},randomUUID())
+    expect(stale.success).toBe(false)
+    await use(r,'file_change',{action:'move',path:'added',revision,to:'renamed'})
+    expect(readFileSync(join(f.cwd,'renamed'),'utf8')).toBe('version two')
+    await use(r,'file_change',{action:'delete',path:'renamed',revision})
+    return 'verified'
+  })
+  writeFileSync(join(f.cwd,'source'),source)
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('build',true))
+  expect(existsSync(join(f.cwd,'renamed'))).toBe(false)
+  expect(readFileSync(join(f.cwd,'source'),'utf8')).toBe(source)
+})

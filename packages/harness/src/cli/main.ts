@@ -3,6 +3,7 @@ import { lstat, realpath, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
+import { localCommands } from '../executors/local-commands.js'
 import { createPublicTestCommand } from '../executors/public-test-command.js'
 import { createWorkspace } from '../environments/workspace.js'
 import { createModelProvider, defaultModelBaseUrl, parseModelProtocol } from '../providers/model-provider.js'
@@ -35,6 +36,7 @@ chat-completions, responses, anthropic or gemini. HARNESS_STREAM=1 enables strea
 HARNESS_API_KEY is optional. HARNESS_CHILD_MODEL can select another model on that endpoint for delegates.
 Results and events are JSON. Ctrl-C cancels the run.
 Files are exposed only with --workspace. --write enables version-checked edits.
+--shell with --workspace and --write enables host commands for trusted projects, with optional interactive stdin/PTY.
 --public-test-command JSON configures a fixed argv to run public tests in a trusted workspace; --public-test-timeout-ms defaults to 60000.
 --delegate enables assistants on selected snapshots. With --write they can propose file changes.`
 
@@ -115,6 +117,7 @@ export async function main(args: string[]): Promise<number> {
       options: {
         db: { type: 'string' },
         workspace: { type: 'string' },
+        shell: { type: 'boolean' },
         write: { type: 'boolean' },
         delegate: { type: 'boolean' },
         'request-id': { type: 'string' },
@@ -153,7 +156,7 @@ export async function main(args: string[]): Promise<number> {
         ? [
             'db',
             'workspace',
-            'write',
+            'write', 'shell',
             'delegate',
             'request-id',
             'resume',
@@ -189,6 +192,7 @@ export async function main(args: string[]): Promise<number> {
                   : ['db']
     if (Object.keys(values).some((name) => !allowed.includes(name)))
       throw new Error('Option unavailable for this command')
+    if (values.shell && (!values.workspace || !values.write)) throw new Error('--shell requires --workspace and --write for trusted local commands')
     if (values.write && !values.workspace) throw new Error('--write requires --workspace')
     if (values.resume && !values['request-id']) throw new Error('--resume requires the original --request-id')
     if (positionals.length !== (command === 'message' ? 2 : 1) || !positionals[0]?.trim()) {
@@ -309,6 +313,7 @@ export async function main(args: string[]): Promise<number> {
     const outputSchema = values['output-schema']
       ? JSON.parse(await readFile(values['output-schema'], 'utf8'))
       : undefined
+    const commands = values.shell ? await localCommands(values.workspace!, file + '.jobs') : undefined
     const controller = new AbortController()
     const interrupt = () => controller.abort(new Error('Run interrupted'))
     process.once('SIGINT', interrupt)
@@ -351,11 +356,11 @@ export async function main(args: string[]): Promise<number> {
         prompt: argument,
         instructions: workspace ? [
           workspaceInstructions,
-          values['extended-files'] && 'For local changes use file_search and file_patch. Use a short unique piece of existing source as oldText. After a mismatch, use the returned real source excerpt to rebuild both sides of the edit.',
+          values['extended-files'] && 'Find a line with file_search, then file_read at startLine for the original source. Use file_patch at the returned revision. For repeated oldText, set startLine and endLine on the edit.',
           publicTests && 'After editing, call run_public_tests. Use its failing assertions to correct the implementation and retest before submitting.',
         ].filter(Boolean).join(' ') : undefined,
-        scopeKey: workspace?.scopeKey ?? 'no-environment',
-        tools: workspace?.tools,
+        scopeKey: (workspace?.scopeKey ?? 'no-environment') + (commands ? '/trusted-shell-v1' : ''),
+        tools: commands ? [...workspace!.tools, ...commands.tools] : workspace?.tools,
         childTools: workspace?.childTools,
         signal: controller.signal,
         allowDelegation: delegate === true,
@@ -364,6 +369,7 @@ export async function main(args: string[]): Promise<number> {
       console.log(JSON.stringify(run))
       return run.status === 'completed' || run.status === 'running' ? 0 : run.status === 'cancelled' ? 130 : 1
     } finally {
+      await commands?.close()
       process.off('SIGINT', interrupt)
       process.off('SIGTERM', interrupt)
     }

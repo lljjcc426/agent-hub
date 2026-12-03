@@ -1,3 +1,4 @@
+import {terminalCommand,writeCommandInput} from '#roppo-harness/terminal'
 import {spawn} from 'node:child_process'
 import {readFileSync,writeFileSync,renameSync,openSync,writeSync,closeSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
@@ -12,10 +13,25 @@ let launch:ReturnType<typeof sandboxCommand>
 try{launch=sandboxCommand({...spec,scratch})}catch(error){closeSync(output);rmSync(scratch,{recursive:true,force:true});throw error}
 const env=sandboxEnvironment(scratch,launch.developerBin,spec.network)
 const captures=(spec.patchRoots??[]).map(({root,index}:{root:string;index:number})=>({index,capture:beginWorkPatch({...spec,cwd:root})}))
-const child=spawn(launch.command,launch.args,{cwd:spec.cwd,env,stdio:['ignore','pipe','pipe'],shell:false})
+const run=terminalCommand(launch.command,launch.args,spec.inputMode)
+const child=spawn(run.command,run.args,{cwd:spec.cwd,env,stdio:[spec.inputMode?'pipe':'ignore','pipe','pipe'],shell:false})
+child.stdin?.on('error',()=>{})
+if(spec.inputMode){
+ let queue=Promise.resolve(),closed=false
+ process.on('message',(message: {request:string;text:string;eof:boolean})=>{
+  queue=queue.then(async()=>{
+   try{
+    if(closed)throw Error('stdin_closed: Input has ended.')
+    if(message.eof)closed=true
+    await writeCommandInput(child.stdin,spec.inputMode,message.text,message.eof)
+    process.send?.({request:message.request,accepted:true})
+   }catch(error){process.send?.({request:message.request,error:error instanceof Error?error.message:'Input failed'})}
+  })
+ })
+}
 
 const append=(chunk:Buffer)=>{const count=Math.min(chunk.length,Math.max(0,spec.maxOutputBytes-bytes));if(count)writeSync(output,chunk.subarray(0,count));bytes+=count;droppedBytes+=chunk.length-count}
-child.stdout.on('data',append);child.stderr.on('data',append)
+child.stdout!.on('data',append);child.stderr!.on('data',append)
 const stop=()=>{
  if(stopping)return;stopping=true
  try{process.platform==='win32'?child.kill('SIGTERM'):process.kill(-process.pid,'SIGTERM')}catch{}
@@ -26,7 +42,7 @@ const monitor=setInterval(()=>{try{process.kill(spec.hostPid,0);if(readFileSync(
 let failure:string|undefined
 child.once('error',error=>{failure=String(error)})
 child.once('close',(exitCode,signal)=>{
- clearInterval(monitor);if(killTimer)clearTimeout(killTimer);closeSync(output);rmSync(scratch,{recursive:true,force:true})
+ if(process.connected)process.disconnect?.();clearInterval(monitor);if(killTimer)clearTimeout(killTimer);closeSync(output);rmSync(scratch,{recursive:true,force:true})
  for(const {index,capture} of captures){
   if(stopping){capture?.discard();continue}
   capture?.finish(join(spec.directory,spec.id+'.'+index+'.patch'))

@@ -1,4 +1,6 @@
 import { maxResultBytes, type HarnessTool, type JsonObject, type ToolContext } from '../contracts/index.js'
+import { matchesGlob } from 'node:path'
+import { hitContext, lineSpan, searchMatcher } from './text-location.js'
 import { patchMismatch } from './patch-diagnostic.js'
 import { builtinFileTool } from '../contracts/file-operation.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
@@ -42,23 +44,48 @@ async function* directoryFiles(list: HarnessTool, root: string, context: ToolCon
   }
 }
 
+export function withFileGlob(list: HarnessTool): HarnessTool {
+  return {
+    ...list, description: list.description + ' Set glob for recursive file paths relative to directory.',
+    inputSchema: { ...list.inputSchema, properties: { ...(list.inputSchema.properties as JsonObject),
+      glob: { type: 'string', minLength: 1, maxLength: 200 } } },
+    async execute(args, context) {
+      if (args.glob === undefined) return list.execute(args, context)
+      fields(args, ['directory', 'glob', 'offset', 'limit'])
+      const root = directoryValue(args.directory)
+      const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER), limit = integer(args.limit, 50, 1, 100)
+      const glob = args.glob
+      if (typeof glob !== 'string' || !glob || glob.length > 200) throw new Error('Choose a filename glob of 1–200 characters')
+      let found = 0
+      const files: string[] = []
+      for await (const path of directoryFiles(list, root, context)) {
+        if (!matchesGlob(root ? path.slice(root.length + 1) : path, glob) || found++ < offset) continue
+        if (files.length === limit) return { files, nextOffset: offset + files.length }
+        files.push(path)
+      }
+      return { files, nextOffset: null }
+    },
+  }
+}
+
 export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}): HarnessTool {
   const properties: JsonObject = {
-    paths: { type: 'array', items: pathSchema, minItems: 1, maxItems: 24 },
+    paths: { type: 'array', items: pathSchema, maxItems: 24 },
+    regex: { type: 'boolean' }, contextLines: { type: 'integer', minimum: 0, maximum: 3 },
     query: { type: 'string', minLength: 1, maxLength: 1024 },
     offset: { type: 'integer', minimum: 0 },
     limit: { type: 'integer', minimum: 1, maximum: 100 },
   }
-  if (list) properties.directory = { type: 'string', maxLength: 4096 }
+  if (list || snapshotPaths) properties.directory = { type: 'string', maxLength: 4096 }
   const scopeHint = snapshotPaths
     ? 'Omit paths to search all assigned files. Hits are grouped by file.'
     : list
-      ? 'Set directory to search its visible tree, or paths for specific files. Defaults to the project root.'
+      ? 'Directory narrows paths. Omit paths to search the directory. Defaults to the project root.'
       : 'Set paths to the files to search.'
   return {
     name: 'file_search',
     effect: 'read',
-    description: 'Find literal text. Returns matching lines with file revision, snippet and nextOffset. ' + scopeHint,
+    description: 'Find text (regex=true for RE2, contextLines=0–3). Returns matching lines with file revision, snippet and nextOffset. ' + scopeHint,
     inputSchema: schema(properties, list || snapshotPaths ? ['query'] : ['paths', 'query']),
     async execute(args, context) {
       const { signal } = context
@@ -66,14 +93,17 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
       const { paths, query } = args
       if (typeof query !== 'string' || !query.length || query.length > 1024 || /[\r\n]/u.test(query))
         throw new Error('Choose a non-empty single-line query')
-      if (paths !== undefined && (!Array.isArray(paths) || !paths.length || paths.length > 24))
+      if (paths !== undefined && (!Array.isArray(paths) || paths.length > 24))
         throw new Error('Choose a non-empty single-line query and 1–24 files')
-      if (args.directory !== undefined && paths !== undefined) throw new Error('Choose either paths or directory')
+      const root = directoryValue(args.directory)
+      const match = searchMatcher(query, args.regex === true)
+      const radius = integer(args.contextLines, 0, 0, 3)
       const allowed = snapshotPaths && new Set(snapshotPaths())
-      const selected = Array.isArray(paths) ? [...new Set(paths.map(pathValue))] : allowed && [...allowed]
+      let selected = Array.isArray(paths) && paths.length ? [...new Set(paths.map(pathValue))] : allowed && [...allowed]
       if (allowed && selected?.some(path => !allowed.has(path))) throw new Error('File outside the assistant snapshot')
+      if (selected && root) selected = selected.filter(path => path.startsWith(root + '/'))
       if (!selected && !list) throw new Error('Choose the files to search')
-      const candidates = selected ?? directoryFiles(list!, directoryValue(args.directory), context)
+      const candidates = selected ?? directoryFiles(list!, root, context)
       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER),
         limit = integer(args.limit, 25, 1, 100)
       const matches: JsonObject[] = []
@@ -113,14 +143,15 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
           throw new Error(selected ? 'Select at most 1 MiB of files per search' : 'Search exceeds 32 MiB. Choose a narrower directory.')
         let line = 0
         const hits: JsonObject[] = []
-        for (const raw of file.text.split('\n')) {
+        const lines = file.text.split('\n')
+        for (const raw of lines) {
           line++
-          const index = raw.indexOf(query)
+          const index = match(raw)
           if (index < 0 || found++ < offset) continue
           if (emitted === limit) return response(offset + emitted)
           // Bound returned snippets even when the file is a single long line.
           const snippet = Array.from(raw.slice(index, index + 400)).slice(0, 200).join('')
-          const hit = { line, snippet }
+          const hit = { line, snippet, ...hitContext(lines, line - 1, radius) }
           const group = { path, revision: file.revision, hits }
           const added = snapshotPaths
             ? hits.length ? hit : { ...group, hits: [hit] }
@@ -147,13 +178,22 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
 
 export function planTextReplacements(
   text: string,
-  edits: readonly { oldText: string; newText: string }[],
+  edits: readonly { oldText: string; newText: string; startLine?: number; endLine?: number }[],
   revision?: string,
 ) {
-  const ranges = edits.map(({ oldText, newText }, index) => {
-    const at = text.indexOf(oldText)
-    if (!oldText || at < 0 || text.indexOf(oldText, at + 1) >= 0) {
-      if (oldText && revision !== undefined) throw patchMismatch(text, oldText, index, revision)
+  const ranges = edits.map(({ oldText, newText, startLine, endLine }, index) => {
+    let left = 0, right = text.length
+    if (startLine !== undefined || endLine !== undefined) {
+      if (!revision || !Number.isSafeInteger(startLine) || startLine! < 1 ||
+          !Number.isSafeInteger(endLine ?? startLine) || (endLine ?? startLine)! < startLine!)
+        throw new Error('invalid_range: Set startLine and optional inclusive endLine on a pinned revision.')
+      const span = lineSpan(text, startLine!, (endLine ?? startLine)! - startLine! + 1)
+      left = span.start
+      right = span.end
+    }
+    const at = text.indexOf(oldText, left), again = at < 0 ? -1 : text.indexOf(oldText, at + 1)
+    if (!oldText || at < 0 || at + oldText.length > right || (again >= 0 && again + oldText.length <= right)) {
+      if (oldText && revision !== undefined) throw patchMismatch(text, oldText, index, revision, 'match-count', left, right)
       throw new Error('Each oldText must match exactly once')
     }
     return { at, end: at + oldText.length, text: newText, index }
@@ -185,6 +225,7 @@ export function applyTextReplacements(text: string, ranges: ReturnType<typeof pl
 export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
   const editSchema = schema(
     {
+      startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 },
       oldText: { type: 'string', minLength: 1 },
       newText: { type: 'string' },
     },
@@ -194,7 +235,7 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
     name: 'file_patch',
     effect: 'write',
     description:
-      'Apply a batch of unique, non-overlapping literal replacements against the original file_read revision. All edits commit in one version-checked write.',
+      'Apply a batch of unique, non-overlapping literal replacements against the original file_read revision. Use startLine/endLine (inclusive) to select one occurrence.',
     inputSchema: schema(
       {
         path: pathSchema,
@@ -214,10 +255,10 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
         const source = await load(path, context)
         const edits = args.edits.map((item) => {
           if (!item || Array.isArray(item) || typeof item !== 'object') throw new Error('Invalid replacement')
-          fields(item, ['oldText', 'newText'])
+          fields(item, ['oldText', 'newText', 'startLine', 'endLine'])
           if (typeof item.oldText !== 'string' || !item.oldText.length || typeof item.newText !== 'string')
             throw new Error('Invalid replacement text')
-          return { oldText: item.oldText, newText: item.newText }
+          return { oldText: item.oldText, newText: item.newText, startLine: item.startLine as number | undefined, endLine: item.endLine as number | undefined }
         })
         if (args.revision !== source.revision)
           throw patchMismatch(source.text, edits[0]!.oldText, 0, source.revision, 'revision-conflict')

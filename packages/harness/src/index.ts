@@ -53,3 +53,9 @@ export { createGitWorkspace } from './environments/git-files.js'
 export { runMetrics } from './runtime/metrics.js'
 
 export { createPublicTestCommand } from './executors/public-test-command.js'
+
+export { searchMatcher, hitContext } from './environments/text-location.js'
+export { patchMismatch } from './environments/patch-diagnostic.js'
+export { fileChangeCommand, parseFileChange, changeSchema, type FileChange } from './environments/file-change.js'
+export { terminalCommand, writeCommandInput, hasSystemTerminal, type InputMode } from './executors/terminal.js'
+export { InFlight } from './environments/in-flight.js'

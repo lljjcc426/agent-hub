@@ -1,3 +1,4 @@
+import { lineSpan } from './text-location.js'
 import { createHash } from 'node:crypto'
 import { builtinFileTool } from '../contracts/file-operation.js'
 import type { HarnessTool, JsonObject, ToolContext } from '../contracts/index.js'
@@ -54,20 +55,34 @@ export function readTool(load: (path: string, context: ToolContext) => Promise<F
     name: 'file_read',
     effect: 'read',
     description:
-      'Read a UTF-8 file and its SHA-256 revision. Offset and limit count Unicode code points. Continue from nextOffset.',
+      'Read a UTF-8 file and its SHA-256 revision. Use startLine (1-based) and lineCount after a search, or offset and limit in Unicode characters. Optional revision pins either read.',
     inputSchema: schema(
-      { path: pathSchema, offset: integerSchema, limit: { type: 'integer', minimum: 1, maximum: 8000 } },
+      { path: pathSchema, offset: integerSchema, startLine: { type: 'integer', minimum: 1 }, lineCount: { type: 'integer', minimum: 1, maximum: 1000 }, revision: { type: 'string', pattern: '^[a-f0-9]{64}$' }, limit: { type: 'integer', minimum: 1, maximum: 8000 } },
       ['path'],
     ),
-    async execute(args, context) {
+    async execute(args, context): Promise<JsonObject> {
       const { signal } = context
-      fields(args, ['path', 'offset', 'limit'])
+      fields(args, ['path', 'offset', 'limit', 'startLine', 'lineCount', 'revision'])
       const path = pathValue(args.path)
       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER)
       const limit = integer(args.limit, 4000, 1, 8000)
       signal.throwIfAborted()
       const file = await load(path, context)
       signal.throwIfAborted()
+      if (args.revision !== undefined && args.revision !== file.revision)
+        throw new Error('revision_conflict: Repeat the search or read the current revision.')
+      if (args.startLine !== undefined || args.lineCount !== undefined) {
+        if (args.offset !== undefined) throw new Error('Use startLine or offset, not both.')
+        const startLine = integer(args.startLine, 1, 1, Number.MAX_SAFE_INTEGER)
+        const count = integer(args.lineCount, 40, 1, 1000)
+        const { start, end } = lineSpan(file.text, startLine, count)
+        const startOffset = Array.from(file.text.slice(0, start)).length
+        const text = Array.from(file.text.slice(start, end)).slice(0, limit).join('')
+        const last = start + text.length
+        return { path, revision: file.revision, text, startLine, offset: startOffset,
+          nextLine: last === end && last < file.text.length ? startLine + count : null,
+          nextOffset: last < file.text.length ? startOffset + Array.from(text).length : null }
+      }
       const chars = Array.from(file.text)
       const end = Math.min(chars.length, offset + limit)
       return {

@@ -1,6 +1,6 @@
-import { applyTextReplacements, createArtifactReader, planTextReplacements, reviewProposal, type ArtifactPage } from '#roppo-harness'
+import { applyTextReplacements, createArtifactReader, planTextReplacements, patchMismatch, reviewProposal, type ArtifactPage } from '#roppo-harness'
 import { z } from 'zod'
-import { fileDigest, patchInput, type sourceText } from './direct-files.ts'
+import { fileDigest, patchInput, validateEdit, type sourceText } from './direct-files.ts'
 
 type Snapshot = Awaited<ReturnType<typeof sourceText>>
 export type DirectFileProposal = {
@@ -26,9 +26,11 @@ export class AssistantPatches {
   patch(args: unknown) {
     const { path, revision, edits } = patchInput.parse(args)
     const current = this.read(path)
-    if (revision !== current.revision) throw Error('Revision conflict. Read the current version.')
+    if (revision !== current.revision) throw patchMismatch(current.text, edits[0]!.oldText, 0, current.revision, 'revision-conflict')
     if (this.count >= 12) throw Error('Assistant patch limit reached')
-    const ranges = planTextReplacements(current.text, edits)
+    const ranges = current.revision === 'new'
+      ? [{ at: 0, end: 0, text: validateEdit({ path, revision, edits }) }]
+      : planTextReplacements(current.text, edits, current.revision)
     const text = applyTextReplacements(current.text, ranges)
     if (Buffer.byteLength(text) > 512 * 1024) throw Error('Proposed file exceeds 512 KiB')
     const next = fileDigest(text)

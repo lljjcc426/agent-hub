@@ -1,7 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { JsonObject, ToolDefinition } from '../contracts/index.js'
 import type { ExecutionLog } from './journal.js'
-import { delegateSchema } from './delegate.js'
 
 const id = { type: 'string', pattern: '^[0-9a-f]{64}$' }
 const inputs = (properties: JsonObject, required: string[]): JsonObject => ({
@@ -10,7 +9,7 @@ const inputs = (properties: JsonObject, required: string[]): JsonObject => ({
   required,
   additionalProperties: false,
 })
-export const teamTools: ToolDefinition[] = [
+export function teamDefinitions(delegateSchema: JsonObject): ToolDefinition[] { return [
   {
     name: 'spawn_tasks',
     description:
@@ -40,7 +39,7 @@ export const teamTools: ToolDefinition[] = [
     description: 'Cancel a running direct child and its descendants.',
     inputSchema: inputs({ id, reason: { type: 'string', minLength: 1, maxLength: 2048 } }, ['id', 'reason']),
   },
-]
+] }
 
 /** Each parent can subscribe only to its own children. A batch's rejection is always joined. */
 export class Team {

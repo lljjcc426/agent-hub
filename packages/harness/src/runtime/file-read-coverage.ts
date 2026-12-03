@@ -23,7 +23,7 @@ export class FileReadCoverage {
       return
     const args = JSON.parse(argumentsJson) as JsonObject
     if (page.path !== args.path) return
-    const start = args.offset ?? 0
+    const start = args.startLine !== undefined || args.lineCount !== undefined ? page.offset : args.offset ?? 0
     if (typeof start !== 'number' || !Number.isSafeInteger(start) || start < 0) return
     const end = start + Array.from(page.text).length
     if (!Number.isSafeInteger(end) || (page.nextOffset !== null && page.nextOffset !== end)) return

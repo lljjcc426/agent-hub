@@ -7,7 +7,7 @@ const paths = {
   uniqueItems: true,
   items: { type: 'string', minLength: 1, maxLength: 1024 },
 }
-export const delegateSchema: JsonObject = {
+export function delegationSchema(roles: readonly string[]): JsonObject { return {
   type: 'object',
   additionalProperties: false,
   required: ['tasks'],
@@ -25,13 +25,13 @@ export const delegateSchema: JsonObject = {
           files: paths,
           writeFiles: paths,
           key: short,
-          role: short,
+          ...(roles.length ? { role: { ...short, enum: [...roles], description: 'Optional. Omit for the default assistant.' } } : {}),
           after: { type: 'array', maxItems: 15, uniqueItems: true, items: short },
         },
       },
     },
   },
-}
+} }
 
 export interface DelegatedTask {
   prompt: string

@@ -1,4 +1,5 @@
-import { applyTextReplacements, planTextReplacements } from '#roppo-harness'
+import { applyTextReplacements, planTextReplacements, patchMismatch, searchMatcher } from '#roppo-harness'
+import { lstat, realpath } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { isAbsolute, join, posix, relative, sep } from 'node:path'
 import { linePage, searchText } from './workspace-text.ts'
@@ -24,6 +25,7 @@ export const searchInput = z
   .object({
     directory: directoryInput,
     query: z.string().min(1).max(200),
+    regex: z.boolean().optional(), contextLines: z.number().int().min(0).max(3).optional(),
     pattern: z.string().max(200).optional(),
     glob: z.string().min(1).max(200).optional(),
     offset: pageOffset,
@@ -35,19 +37,22 @@ export const readInput = z
     path: pathSchema,
     offset: pageOffset,
     limit: z.number().int().min(4).max(20000).default(10000),
+    revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     startLine: z.number().int().positive().optional(),
     lineCount: z.number().int().min(1).max(1000).optional()
   })
   .strict()
-const editBlock = z.object({ oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
+const lineBounds = { startLine: z.number().int().positive().optional(), endLine: z.number().int().positive().optional() }
+const editBlock = z.object({ ...lineBounds, oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
 const validPatchText = (text: string) => !/[\u0000\uD800-\uDFFF]/u.test(text)
 const patchBlock = z.object({
-  oldText: editBlock.shape.oldText.min(1).refine(validPatchText, 'Expected UTF-8 text without NUL'),
+  ...lineBounds,
+  oldText: editBlock.shape.oldText.refine(validPatchText, 'Expected UTF-8 text without NUL'),
   newText: editBlock.shape.newText.refine(validPatchText, 'Expected UTF-8 text without NUL')
 }).strict()
 export const patchInput = z.object({
   path: pathSchema,
-  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  revision: z.string().regex(/^(new|[a-f0-9]{64})$/),
   edits: z.array(patchBlock).min(1).max(32)
 }).strict()
 export const editInput = z
@@ -89,7 +94,7 @@ export const workspaceFileDefinitions = {
   ),
   search: fileDefinition(
     'direct_search',
-    'Find literal text in visible UTF-8 files, optionally restricted by directory and glob. Results include line numbers. Continue with nextOffset and nextLineOffset.',
+    'Search visible UTF-8 files. revisions maps matched editable paths to versions. Set regex for RE2 or contextLines for nearby lines. Restrict by directory and glob. Results include line numbers. Continue with nextOffset and nextLineOffset.',
     searchInput
   ),
   edit: fileDefinition(
@@ -181,6 +186,18 @@ export async function sourceText(root: string, path: string) {
   }
 }
 
+export async function newFileSnapshot(root: string, path: string) {
+  if (!visibleWorkbenchPath(path) || isHostPrivateFile(join(root, path))) throw Error('File is unavailable')
+  const parent = join(root, ...path.split('/').slice(0, -1))
+  if (await realpath(parent) !== parent || !(await lstat(parent)).isDirectory()) throw Error('Choose an existing workspace directory')
+  try { await lstat(join(root, path)) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { path, revision: 'new', text: '' }
+    throw error
+  }
+  throw Error('destination_exists: Select a new path or grant the existing file.')
+}
+
 type OpenFile = Awaited<ReturnType<typeof openWorkbenchFile>>
 async function readBytes(file: OpenFile, start: number, length: number) {
   const bytes = Buffer.alloc(length)
@@ -228,6 +245,7 @@ function bytePage(bytes: Buffer, input: ReadInput, size: number) {
   return { text, nextOffset: next < size ? next : null }
 }
 export async function readSnapshot(file: { path: string; revision: string; text: string }, input: ReadInput) {
+  if (input.revision && input.revision !== file.revision) throw Error('revision_conflict: Read the current version.')
   const bytes = Buffer.from(file.text)
   if (input.offset > bytes.length) throw Error('Offset is beyond the end of the file')
   const page = byLine(input)
@@ -243,18 +261,21 @@ export async function readPage(root: string, input: ReadInput, signal?: AbortSig
     if (file.size <= editableBytes) {
       const bytes = await readBytes(file, 0, file.size)
       await file.verify()
+      const revision = fileDigest(bytes)
+      if (input.revision && input.revision !== revision) throw Error('revision_conflict: Read the current version.')
       if (byLine(input)) {
         if (bytes.includes(0)) throw Error('Binary file; choose a text file')
         const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-        return readSnapshot({ path: input.path, revision: fileDigest(bytes), text }, input)
+        return readSnapshot({ path: input.path, revision, text }, input)
       }
       return {
         path: input.path,
-        revision: fileDigest(bytes),
+        revision,
         size: file.size,
         ...bytePage(bytes.subarray(input.offset, input.offset + input.limit), input, file.size)
       }
     }
+    if (input.revision) throw Error('This large file has no editable revision.')
     if (byLine(input)) {
       const page = await linePage(
         decodeFile(file, signal),
@@ -275,29 +296,40 @@ export async function readPage(root: string, input: ReadInput, signal?: AbortSig
 }
 
 export async function searchFiles(root: string, input: z.infer<typeof searchInput>, signal?: AbortSignal) {
+  const match = searchMatcher(input.query, input.regex)
   const matches: { path: string; line: number; text: string }[] = []
+  const revisions: Record<string, string> = Object.create(null)
+  const pageLimit = input.contextLines ? 8 : 60
   let scanned = 0,
     unreadable = 0,
     offset = 0
   for await (const path of pathsIn(root, input.directory, input.pattern, input.glob, signal)) {
     if (offset++ < input.offset) continue
-    if (scanned === 64 || matches.length === 60)
-      return { matches, scanned, unreadable, truncated: false, nextOffset: offset - 1, nextLineOffset: 0 }
+    if (scanned === 64 || matches.length === pageLimit)
+      return { matches, revisions, scanned, unreadable, truncated: false, nextOffset: offset - 1, nextLineOffset: 0 }
     scanned++
     try {
       const file = await openWorkbenchFile(root, path)
       try {
+        // Editable results can be read or patched at exactly the returned revision.
+        const hash = file.size <= editableBytes ? createHash('sha256') : undefined
+        async function* chunks() {
+          for await (const chunk of decodeFile(file, signal)) { hash?.update(chunk); yield chunk }
+        }
         const result = await searchText(
-          decodeFile(file, signal),
+          chunks(),
           input.query,
           scanned === 1 ? input.lineOffset : 0,
-          60 - matches.length
+          pageLimit - matches.length,
+          input.regex || input.contextLines ? { match, radius: input.contextLines ?? 0 } : undefined
         )
         await file.verify()
-        matches.push(...result.matches.map((match) => ({ path, ...match })))
+        const revision = hash?.digest('hex')
+        if (revision && result.matches.length) revisions[path] = revision
+        matches.push(...result.matches.map(match => ({ path, ...match })))
         if (result.nextLine)
           return {
-            matches,
+            matches, revisions,
             scanned,
             unreadable,
             truncated: false,
@@ -312,7 +344,7 @@ export async function searchFiles(root: string, input: z.infer<typeof searchInpu
       unreadable++
     }
   }
-  return { matches, scanned, unreadable, truncated: false, nextOffset: null, nextLineOffset: 0 }
+  return { matches, revisions, scanned, unreadable, truncated: false, nextOffset: null, nextLineOffset: 0 }
 }
 
 function editBlocks(input: EditInput) {
@@ -321,13 +353,13 @@ function editBlocks(input: EditInput) {
 function editPlan(input: EditInput, current?: { revision: string; text: string }) {
   const blocks = editBlocks(input)
   if (!current) {
-    if (input.revision !== 'new' || blocks.length !== 1 || blocks[0]!.oldText !== '')
+    if (input.revision !== 'new' || blocks.length !== 1 || blocks[0]!.oldText !== '' || blocks[0]!.startLine !== undefined || blocks[0]!.endLine !== undefined)
       throw Error('Creating a file requires revision new and one empty oldText')
     return [{ at: 0, end: 0, text: blocks[0]!.newText }]
   }
   if (input.revision !== current.revision)
-    throw Error('File changed. Read its current revision before editing')
-  return planTextReplacements(current.text, blocks)
+    throw patchMismatch(current.text, blocks[0]!.oldText, 0, current.revision, 'revision-conflict')
+  return planTextReplacements(current.text, blocks, current.revision)
 }
 export function validateEdit(input: EditInput, current?: { revision: string; text: string }) {
   return applyTextReplacements(current?.text ?? '', editPlan(input, current))
@@ -356,6 +388,9 @@ export function versionedEditCommand(root: string, path: string, revision: strin
     const {expectedRoot,path,revision,operations}=JSON.parse(Buffer.from(process.argv[1],'base64'))
     const parent=p.dirname(path),file=p.resolve(path),root=fs.realpathSync('.')
     if(root!==expectedRoot||!file.startsWith(root+p.sep)||fs.realpathSync(parent)!==p.dirname(file))throw Error('Parent directory changed')
+    const lock=p.join(p.dirname(file),'.roppo-lock-'+crypto.createHash('sha256').update(p.basename(file).normalize('NFC').toLowerCase()).digest('hex'))
+    const lockFd=fs.openSync(lock,'wx',0o600)
+    try{
     if(revision==='new'){
       const newText=operations[0].text
       const temp=p.join(p.dirname(file),'.roppo-edit-'+crypto.randomUUID())
@@ -383,6 +418,7 @@ export function versionedEditCommand(root: string, path: string, revision: strin
       }finally{fs.closeSync(fd)}
     }
     console.log(JSON.stringify({path,revision:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}))
+    }finally{fs.closeSync(lockFd);fs.unlinkSync(lock)}
   `
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
   const encoded = Buffer.from(

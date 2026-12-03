@@ -1,5 +1,6 @@
+import type { InFlight } from './in-flight.js'
 import { builtinFileTool } from '../contracts/file-operation.js'
-import type { HarnessTool, JsonObject, WorkspaceFiles, WorkspaceFile } from '../contracts/index.js'
+import type { HarnessTool, Json, JsonObject, WorkspaceFiles, WorkspaceFile } from '../contracts/index.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import { patchTool, searchTool } from './text-operations.js'
 import {
@@ -16,7 +17,7 @@ import {
 export function createProposalWorkspace(
   base: WorkspaceFiles,
   writable: readonly string[],
-  extensions: { search: boolean; patch: boolean } = { search: false, patch: false },
+  extensions: { search: boolean; patch: boolean; searches?: InFlight<Json> } = { search: false, patch: false },
 ) {
   const origin = new Map<string, WorkspaceFile | null>()
   let originalBytes = 0
@@ -123,10 +124,22 @@ export function createProposalWorkspace(
     current = draft
   }
   const tools = [read]
-  if (extensions.search && origin.size)
-    tools.push(searchTool(load, {
-      snapshotPaths: () => [...current].filter(([, file]) => file !== null).map(([path]) => path),
-    }))
+  if (extensions.search && origin.size) {
+    const search = (view: typeof current) => searchTool(async path => {
+      const file = view.get(path)
+      if (!file) throw Error('File outside the assistant snapshot')
+      return file
+    }, { snapshotPaths: () => [...view].filter(([, file]) => file !== null).map(([path]) => path) })
+    const definition = search(current)
+    tools.push({ ...definition, async execute(args, ctx) {
+      const view = current // Edits replace the map. A running search stays pinned to this view.
+      const execute = (signal: AbortSignal) => search(view).execute(args, { ...ctx, signal })
+      if (!extensions.searches) return execute(ctx.signal)
+      const key = JSON.stringify([ctx.principal, ctx.runId, ctx.grantDigest, [...grants],
+        [...view].map(([path, file]) => [path, file?.revision]), args])
+      return structuredClone(await extensions.searches.read(key, ctx.signal, execute))
+    } })
+  }
   if (grants.size) {
     tools.push(builtinFileTool('whole-file-edit', edit))
     if (extensions.patch) tools.push(patchTool(load, edit))

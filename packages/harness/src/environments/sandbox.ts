@@ -1,3 +1,4 @@
+import type { InputMode } from '../executors/terminal.js'
 import { createHash } from 'node:crypto'
 import type { HarnessTool, JsonObject, ToolContext } from '../contracts/index.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
@@ -11,7 +12,8 @@ export interface SandboxJob {
 }
 
 export type SandboxAction =
-  | { type: 'start'; jobId: string; command: string }
+  | { type: 'start'; jobId: string; command: string; inputMode?: InputMode }
+  | { type: 'input'; jobId: string; text: string; eof: boolean }
   | { type: 'inspect' | 'stop'; jobId: string }
 
 /** A host-owned isolated environment bound to one workspace/grant. */
@@ -20,7 +22,10 @@ export interface SandboxDriver {
   probe(): Promise<boolean>
   authorize(action: SandboxAction, context: ToolContext): Promise<boolean>
   /** Reserve jobId durably before launching; the same ID and payload must never start a second process. */
-  start(jobId: string, command: string, context: ToolContext): Promise<SandboxJob>
+  start(jobId: string, command: string, context: ToolContext, mode?: InputMode): Promise<SandboxJob>
+  readonly inputModes?: readonly InputMode[]
+  /** Deduplicate input against context.operationId. A lost acknowledgment must never replay keystrokes. */
+  input?(jobId: string, text: string, eof: boolean, context: ToolContext): Promise<void>
   inspect(jobId: string, offset: number, byteLimit: number, context: ToolContext): Promise<SandboxJob | null>
   /** May return stopping. Only report cancelled after observing termination. */
   stop(jobId: string, context: ToolContext): Promise<SandboxJob>
@@ -62,22 +67,26 @@ export async function createSandboxTools(driver: SandboxDriver): Promise<Harness
     if (!authorized) throw new ToolNotExecutedError('Sandbox operation is not authorized')
     if (context.signal.aborted) throw new ToolNotExecutedError('Sandbox operation cancelled before dispatch')
   }
-  return [
+  const modes = driver.input ? driver.inputModes ?? [] : []
+  const tools: HarnessTool[] = [
     {
       name: 'job_start', effect: 'write',
       description: 'Start a command in the authorized sandbox. Use its jobId to read output and confirm the final exit state.',
-      inputSchema: { type: 'object', additionalProperties: false, properties: { command: { type: 'string', minLength: 1, maxLength: 8000 } }, required: ['command'] },
-      async execute({ command }, context) {
+      inputSchema: { type: 'object', additionalProperties: false, properties: { command: { type: 'string', minLength: 1, maxLength: 8000 }, ...(modes.length ? { inputMode: { enum: [...modes] } } : {}) }, required: ['command'] },
+      async execute({ command, inputMode }, context) {
         if (typeof command !== 'string' || !command.trim() || command.includes('\0') || command.length > 8000) {
           throw new ToolNotExecutedError('Invalid command')
         }
+        const mode = inputMode as InputMode | undefined
+        if (mode !== undefined && !modes.includes(mode)) throw new ToolNotExecutedError('Unsupported job input mode')
         const jobId = sandboxJobId(context)
-        await permit({ type: 'start', jobId, command }, context)
+        await permit({ type: 'start', jobId, command, ...(mode && { inputMode: mode }) }, context)
         try {
-          const result = await driver.start(jobId, command, context)
+          const result = await driver.start(jobId, command, context, mode)
           if (result.state === 'unknown') throw new Error('Unconfirmed start')
           return receipt(jobId, result)
-        } catch {
+        } catch (e) {
+          if (e instanceof ToolNotExecutedError) throw e
           // The transport can lose the response after starting the command. Retain the
           // address for read-only reconciliation and let the runtime hold the write.
           throw new Error('Job start is unconfirmed. Inspect job ' + jobId)
@@ -109,10 +118,26 @@ export async function createSandboxTools(driver: SandboxDriver): Promise<Harness
           const job = await driver.stop(jobId, context)
           if (job.state === 'unknown') throw new Error('Unconfirmed stop')
           return receipt(jobId, job)
-        } catch {
+        } catch (e) {
+          if (e instanceof ToolNotExecutedError) throw e
           throw new Error('Job stop is unconfirmed. Inspect job ' + jobId)
         }
       }
     }
   ]
+  if (modes.length) tools.push({
+    name: 'job_input', effect: 'write',
+    description: 'Send text to an owned running interactive job. Include a newline to submit a line, or eof to finish input.',
+    inputSchema: { type: 'object', additionalProperties: false, properties: { jobId: jobIdField,
+      text: { type: 'string', maxLength: 8192 }, eof: { type: 'boolean' } }, required: ['jobId'] },
+    async execute(args, context) {
+      const jobId = ownedJob(args.jobId, context), text = args.text ?? '', eof = args.eof ?? false
+      if (typeof text !== 'string' || text.length > 8192 || typeof eof !== 'boolean' || (!text && !eof))
+        throw new ToolNotExecutedError('Supply text or eof=true.')
+      await permit({ type: 'input', jobId, text, eof }, context)
+      await driver.input!(jobId, text, eof, context)
+      return { jobId, accepted: true }
+    },
+  })
+  return tools
 }

@@ -3,7 +3,7 @@ import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { AssistantPatches, applyArtifactInput, directArtifactReader, reviewDirectProposal, type DirectFileProposal } from './direct-proposals.ts'
-import { readReportText } from '#roppo-harness'
+import { InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, searchMatcher, readReportText, ToolNotExecutedError } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
@@ -22,6 +22,8 @@ import { browserToolSchema, browserToolDefinition } from './browser-contract.ts'
 import { actionFacts, workerRisk } from './chat-permissions.ts'
 import { workerDefinitions, connectionCatalogInput, connectionCallInput } from './worker-tools.ts'
 import { setupWorkspace } from './onboarding.ts'
+import { visibleWorkbenchPath } from './chat-workbench-files.ts'
+import { isHostPrivateFile } from './private-files.ts'
 import { validRetainedPath } from './chat-file-handoff.ts'
 import { chatDownloadMaxBytes } from './execution-limits.ts'
 import {
@@ -39,7 +41,7 @@ import {
   readPage,
   searchFiles,
   searchInput,
-  sourceText,
+  sourceText, newFileSnapshot,
   validateEdit,
   type EditInput
 } from './direct-files.ts'
@@ -48,12 +50,14 @@ const pathInput = z.string().refine(validRetainedPath)
 const shellInput = z
   .object({
     command: z.string().trim().min(1).max(24000), network: z.boolean().default(false),
+    inputMode: z.enum(['pipe','terminal']).optional(),
     yieldMs: jobInput.shape.yieldMs, outputMode: commandOutputMode.optional()
   })
   .strict()
-const directJobInput = jobInput.extend({ outputMode: commandOutputMode.optional() })
+const directJobInput = jobInput.extend({ action: z.enum([...jobInput.shape.action.options, 'input']),
+  text: z.string().max(8192).optional(), eof: z.boolean().optional(), outputMode: commandOutputMode.optional() })
 const assistantJobInput = directJobInput.extend({
-  action: z.enum([...jobInput.shape.action.options, 'report']),
+  action: z.enum([...directJobInput.shape.action.options, 'report']),
   offset: z.number().int().default(0)
 })
 const oneFile = z.object({ path: pathInput }).strict()
@@ -72,6 +76,7 @@ const delegateInput = z
             task: z.string().trim().min(1).max(8000),
             template: z.string().max(130).optional(),
             files: z.array(pathInput).max(24),
+            createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
           })
           .strict()
@@ -136,21 +141,41 @@ const proposeTool = spec(
   editInput
 )
 const patchTool = spec('file_patch',
-  'Replace unique literal text in an existing file at its direct_read revision. Submit all replacements for that revision in one edits array.', patchInput)
+  'Replace exact spans at a file revision; startLine/endLine select repeated text. For a granted new path use revision new and one empty oldText.', patchInput)
+const changeTool: ToolSpec = { type: 'function', name: 'file_change', description: 'Move/rename or delete a file at its revision. Set to for a move; destination must be absent.', inputSchema: changeSchema }
 const stagePatchTool = { ...patchTool, description: patchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
 const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.definition }
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
 const snapshotSearchInput = z.object({
-  path: pathInput, query: z.string().min(1).max(200),
+  path: pathInput.optional(), paths: z.array(pathInput).max(24).optional(), query: z.string().min(1).max(200),
+  regex: z.boolean().optional(), contextLines: z.number().int().min(0).max(3).optional(),
+  offset: z.number().int().nonnegative().default(0),
   lineOffset: z.number().int().nonnegative().default(0),
   limit: z.number().int().min(1).max(60).default(12)
 }).strict()
+async function searchSnapshotPage(files: Awaited<ReturnType<typeof sourceText>>[], page: z.infer<typeof snapshotSearchInput>, signal: AbortSignal) {
+  const match = searchMatcher(page.query, page.regex)
+  const groups = []
+  let remaining = page.contextLines ? Math.min(page.limit, 8) : page.limit
+  for (let i = page.offset; i < files.length; i++) {
+    const file = files[i]!
+    const { matches, nextLine } = await searchText([file.text], page.query, i === page.offset ? page.lineOffset : 0,
+      remaining, page.regex || page.contextLines ? { match, radius: page.contextLines ?? 0 } : undefined)
+    signal.throwIfAborted()
+    if (page.path) return response({ path: file.path, revision: file.revision, matches, nextLineOffset: nextLine || null })
+    if (matches.length) groups.push({ path: file.path, revision: file.revision, matches })
+    remaining -= matches.length
+    if (nextLine || (!remaining && i + 1 < files.length))
+      return response({ groups, nextOffset: nextLine ? i : i + 1, nextLineOffset: nextLine })
+  }
+  return response({ groups, nextOffset: null, nextLineOffset: 0 })
+}
 const snapshotSearchTool = spec('direct_search',
-  'Find literal text in one granted snapshot. Returns matching lines, the file revision and nextLineOffset.',
+  'Search granted files. Specify path for one file, paths for a subset, or omit both for all. Use regex and contextLines as needed.',
   snapshotSearchInput)
 const shellTool = spec(
   'superagent_shell',
-  'Run a workspace command. Set yieldMs to return while it runs (default 5000 ms). Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
+  'Run a workspace command. Set inputMode=pipe or terminal to allow input. Set yieldMs to return while it runs (default 5000 ms). Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
   shellInput
 )
 const receiptInput = z
@@ -167,11 +192,11 @@ const receiptTool = spec(
 )
 const jobTool = spec(
   'superagent_job',
-  'Read, wait for or stop a job started in this turn. Use offset and limit to page through command output.',
+  'Read, wait, stop or send input to a job started in this turn. For action=input send text (include a newline) or eof=true. Use offset and limit to page through command output.',
   directJobInput
 )
 const assistantJobTool = spec('superagent_job',
-  'Read, wait for or stop a job. Use action=report to read up to 2048 Unicode characters of assistant text. Negative offset reads from the end. Use action=read for command output or the full result with proposed edits.',
+  'Read, wait, stop or send input with text/eof to an interactive command. Use action=report to read up to 2048 Unicode characters of assistant text. Negative offset reads from the end. Use action=read for command output or the full result with proposed edits.',
   assistantJobInput)
 const deliverTool = spec(
   'direct_deliver',
@@ -185,7 +210,7 @@ const attachmentTool = spec(
 )
 const delegateTool = spec(
   'direct_delegate',
-  'Run up to four independent temporary assistants in parallel on named workspace file snapshots. Choose an installed role template if requested. Set background to work independently and collect each job with superagent_job. Each receives only its task and selected files.',
+  'Run up to four independent temporary assistants in parallel on named workspace file snapshots. For new proposals grant exact absent paths in createFiles with proposeEdits. Choose an installed role template if requested. Set background to work independently and collect each job with superagent_job. Each receives only its task and selected files.',
   delegateInput
 )
 type TurnRef = Pick<ModelResult, 'threadId' | 'turnId'>
@@ -253,6 +278,7 @@ function assistantResultPage(result: unknown, id: string, full: boolean, offset:
   }
 }
 type Active = {
+  searches: InFlight<ToolResult>
   conversationId: string
   controller: AbortController
   owner?: WorkOwner
@@ -602,9 +628,15 @@ export class DirectHarness {
     for (const task of tasks) {
       const materials: Materials = []
       let bytes = 0
-      for (const path of new Set(task.files)) {
+      const creates = new Set(task.createFiles ?? [])
+      if (creates.size && !task.proposeEdits) throw Error('createFiles requires proposeEdits')
+      if (task.files.some(path => creates.has(path))) throw Error('Put new paths only in createFiles')
+      const assigned = new Set([...task.files, ...creates])
+      if (assigned.size > 24) throw Error('Grant up to 24 paths per assistant')
+      for (const path of assigned) {
         this.assert(owner, signal)
-        const file = sources.get(path) ?? await sourceText(owner.cwd, path)
+        const file = sources.get(path) ?? (creates.has(path) ? await newFileSnapshot(owner.cwd, path) : await sourceText(owner.cwd, path))
+        if ((file.revision === 'new') !== creates.has(path)) throw Error('Conflicting grants for ' + path)
         sources.set(path, file)
         bytes += Buffer.byteLength(file.text)
         if (bytes > 512 * 1024)
@@ -699,22 +731,28 @@ export class DirectHarness {
             return response(await readSnapshot(patches.read(page.path),page))
           }
           if (name === 'direct_search') {
-            const page = snapshotSearchInput.parse(args), file = patches.read(page.path)
-            const { matches, nextLine } = await searchText([file.text], page.query, page.lineOffset, page.limit)
+            const page = snapshotSearchInput.parse(args)
+            if (page.path && page.paths) throw Error('Supply path or paths for the assigned snapshot.')
+            const selected = page.path ? [page.path] : [...new Set(page.paths?.length ? page.paths : input.materials.map(f => f.path))]
+            const files = selected.map(path => patches.read(path))
+            const key = JSON.stringify([input.proposeEdits, input.materials.map(({path}) => [path,patches.read(path).revision]), page])
+            const result = await this.active.get(owner.assignmentId)!.searches.read(key, signal, shared =>
+              searchSnapshotPage(files, page, shared))
             this.assert(owner, signal)
-            return response({ path: file.path, revision: file.revision, matches, nextLineOffset: nextLine || null })
+            return structuredClone(result)
           }
           if (name === 'file_patch' && input.proposeEdits) return response(patches.patch(args))
           if (name === 'direct_propose' && input.proposeEdits) {
             const edit = editInput.parse(args)
-            validateEdit(edit, get(edit.path))
+            const base = get(edit.path)
+            validateEdit(edit, base.revision === 'new' ? undefined : base)
             if (edits.length >= 12) throw Error('Proposal limit reached')
             edits.push(edit)
             return response({ staged: true, path: edit.path })
           }
           throw Error('Tool is outside this assistant snapshot')
         } catch (error) {
-          return response(report(error), false)
+          return response(error instanceof ToolNotExecutedError && error.details ? { error: error.message, ...error.details } : report(error), false)
         }
       },
       onThread: (threadId) => {
@@ -782,8 +820,11 @@ export class DirectHarness {
           if (owner.sandbox !== 'workspace-write' || this.host.config.work.sandboxDriver === 'disabled')
             throw Error('This workspace does not allow edits')
           const facts = { path: source.path, revision: source.revision, proposedRevision: proposal.revision,
-            change: JSON.stringify(preview.change) }
-          const command = versionedEditCommand(owner.cwd, source.path, source.revision, proposal.batches.flat())
+            change: JSON.stringify(preview.change ?? preview.hunks) }
+          const operations = source.revision === 'new'
+            ? [{ at: 0, end: 0, text: proposal.batches.reduce(applyTextReplacements, '') }]
+            : proposal.batches.flat()
+          const command = versionedEditCommand(owner.cwd, source.path, source.revision, operations)
           return await this.effect(owner, name, input, facts, signal, async permissionId => {
             const result = await this.runEdit(owner, command, permissionId, signal)
             return result.success ? response({ id: input.id, path: source.path, applied: true }) : result
@@ -888,12 +929,30 @@ export class DirectHarness {
             return response({ id, state: job.state, result: page })
           }
           const input = directJobInput.parse(args)
-          const view = await this.host.work.inspectJob(owner, input)
+          if (input.action === 'input') {
+            const { id, text = '', eof = false } = input
+            if (!text && !eof) throw Error('Supply text or eof=true.')
+            const facts = { job: id, input: text, ...(eof && { eof: 'true' }) }
+            return await this.effect(owner, name, { id, text, eof, callId }, facts, signal,
+              key => this.host.work.sendInput(owner, id, text, eof, key).then(receipt => response(receipt)))
+          }
+          if (input.text !== undefined || input.eof !== undefined) throw Error('Use action=input to send stdin.')
+          const view = await this.host.work.inspectJob(owner, { ...input, action: input.action })
           const active = this.active.get(owner.assignmentId)!
           if (view.state !== 'starting' && view.state !== 'running')
             (view.kind === 'shell' ? active.commands : active.outstanding).delete(input.id)
           const explicitPage = Object.hasOwn(args as object, 'offset') || Object.hasOwn(args as object, 'limit')
           return response(this.receipt(owner, view, explicitPage ? 'full' : input.outputMode, input.offset, input.limit))
+        }
+        case 'file_change': {
+          if (owner.sandbox !== 'workspace-write' || this.host.config.work.sandboxDriver === 'disabled') throw Error('This workspace does not allow edits')
+          const change = parseFileChange(args as JsonObject)
+          for (const path of [change.path, change.to]) {
+            if (path && (!visibleWorkbenchPath(path) || isHostPrivateFile(join(owner.cwd, path)))) throw Error('File is unavailable')
+          }
+          const { path, revision, action, to } = change
+          const facts = { path, revision, action, ...(to && { to }) }
+          return await this.effect(owner, name, facts, facts, signal, id => this.runEdit(owner, fileChangeCommand(owner.cwd, change, 512 * 1024), id, signal))
         }
         case 'direct_delegate':
           return await this.delegate(owner, args, signal)
@@ -929,7 +988,7 @@ export class DirectHarness {
               return response(this.receipt(owner, job, outputMode), !['failed', 'interrupted', 'cancelled'].includes(job.state))
             }
             return await this.effect(owner, name, action, facts, signal,
-              async id => present(await this.host.work.shell(shellOwner, command, id, input.yieldMs)),
+              async id => present(await this.host.work.shell(shellOwner, command, id, input.yieldMs, undefined, 'superagent_shell', input.inputMode)),
               callId, id => present(this.host.work.read(owner, id)))
           }
           return await this.effect(owner, name, input, facts, signal, id => this.runEdit(owner, command, id, signal))
@@ -939,7 +998,7 @@ export class DirectHarness {
       }
     } catch (error) {
       signal.throwIfAborted()
-      return response(report(error), false)
+      return response(error instanceof ToolNotExecutedError && error.details ? { error: error.message, ...error.details } : report(error), false)
     }
   }
   private settle(id: string, text: string) {
@@ -993,6 +1052,7 @@ export class DirectHarness {
       finish = resolve
     })
     const active: Active = {
+      searches: new InFlight(),
       conversationId,
       controller,
       finished,
@@ -1057,7 +1117,7 @@ export class DirectHarness {
       if (this.host.config.work.sandboxDriver !== 'disabled') {
         tools.push(shellTool)
         if (source.sandbox === 'workspace-write') {
-          tools.push(editTool, patchTool)
+          tools.push(editTool, patchTool, changeTool)
           if (run.allowSubagents) tools.push(applyArtifactTool)
         }
       }

@@ -3,7 +3,7 @@ import { ToolNotExecutedError } from '../contracts/errors.js'
 import { ProposalOffsetError } from './proposal-review.js'
 import { schemaCompiler, schemaError } from './registry.js'
 
-export type ArtifactPage = { view?: 'change' | 'file'; offset?: number; limit?: number }
+export type ArtifactPage = { view?: 'change' | 'file' | 'hunks'; offset?: number; limit?: number }
 export type ArtifactRead = ({ id: string } | { ids: string[] }) & ArtifactPage
 type Review = (id: string, page: ArtifactPage) => JsonObject | undefined
 
@@ -24,7 +24,7 @@ const inputSchema: JsonObject = {
   properties: {
     id: { type: 'string' },
     ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: maxIds },
-    view: { type: 'string', enum: ['change', 'file'] },
+    view: { type: 'string', enum: ['change', 'file', 'hunks'] },
     offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
     limit: { type: 'integer', minimum: 1, maximum: 2048 },
   },
@@ -34,7 +34,7 @@ const validate = schemaCompiler()(inputSchema)
 export function createArtifactReader(idPattern: RegExp, singleDescription: string) {
   const definition: ToolDefinition = {
     name: 'read_artifact',
-    description: 'Review id or up to ' + maxIds + ' ids. With ids, omit other fields for change previews. view=file pages each file. ' + singleDescription,
+    description: 'Review id or up to ' + maxIds + ' ids. With ids, omit other fields for change previews. view=hunks pages separate changes by hunk index; view=file pages text. ' + singleDescription,
     inputSchema: structuredClone(inputSchema),
   }
   function parse(args: unknown): ArtifactRead {
@@ -77,7 +77,7 @@ export function createArtifactReader(idPattern: RegExp, singleDescription: strin
         advice.invalid_offset = hints.invalid_offset
         continue
       }
-      if (item && (page.view === 'file' || item.change)) {
+      if (item && (page.view === 'file' || item.change || item.hunks)) {
         const { baseRevision, revision, ...preview } = item
         items.push(preview)
       } else if (item) {

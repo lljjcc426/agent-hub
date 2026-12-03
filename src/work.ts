@@ -1,6 +1,7 @@
 import {hasSystemTerminal,type InputMode} from '#roppo-harness/terminal'
 import type { DirectFileProposal } from './direct-proposals.ts'
 import {StringDecoder} from 'node:string_decoder'
+import {EventEmitter} from 'node:events'
 import {z} from 'zod'
 import {textPage} from './context-budget.ts'
 import {resourcePage,maxJobWaitMs} from './execution-limits.ts'
@@ -60,6 +61,7 @@ const workAssignment="json_extract(body,'$.assignmentId')"
 /** Work survives a model turn. A process restart interrupts work rather than silently replaying it. */
 export class WorkManager {
  private agents=new Map<string,{controller:AbortController;promise:Promise<void>}>()
+ private readonly agentCompletions = new EventEmitter()
  private waits=new Map<string,number>()
  private runners=new Map<string,ChildProcess>()
  private stopping=false
@@ -132,7 +134,11 @@ export class WorkManager {
   if(item.state==='completed'||item.state==='failed'||!item.pid)return false
   return this.previousRunnerMayBeAlive(item)
  }
- private put(item:WorkItem){this.store.put('work',item.id,item);return item}
+ private put(item:WorkItem){
+  this.store.put('work',item.id,item)
+  if(item.kind==='agent' && terminal(item))this.agentCompletions.emit(item.id)
+  return item
+ }
  private assert(owner:WorkOwner){if(this.stopping||!this.hooks.valid(owner))throw Error('This assignment no longer owns work tools')}
  private matching(owner:WorkOwner,item:WorkItem){return item.ticketId===owner.ticketId&&item.assignmentId===owner.assignmentId&&item.agentId===owner.agentId}
  private own(owner:WorkOwner,id:string){this.assert(owner);const item=this.store.get<WorkItem>('work',id);if(!item||!this.matching(owner,item))throw new WorkItemUnavailable();return item}
@@ -240,6 +246,42 @@ export class WorkManager {
    this.agents.set(item.id,{controller,promise})
   }
   return this.view(this.store.get<WorkItem>('work',item.id)!)
+ }
+ /** Wait on actual agent transitions. Ordinary successes are delivered together. */
+ async waitAgents(owner: WorkOwner, groups: readonly (readonly string[])[], signal: AbortSignal, urgent: (item: WorkItem) => boolean) {
+  const keys = [...new Set(groups.flat())]
+  if (!keys.length) return []
+  let changed: (() => void) | undefined
+  const notify = () => changed?.()
+  for (const id of keys) {
+   this.waits.set(id, (this.waits.get(id) ?? 0) + 1)
+   this.agentCompletions.on(id, notify)
+  }
+  signal.addEventListener('abort', notify, { once: true })
+  try {
+   for (;;) {
+    signal.throwIfAborted()
+    const current = keys.map(id => this.own(owner, id))
+    if (current.some(item => item.kind !== 'agent')) throw new WorkItemUnavailable()
+    const done = current.filter(terminal)
+    const finished = new Set(done.map(item => item.id))
+    const ready = new Set(groups.filter(group => group.length && group.every(id => finished.has(id))).flat())
+    const deliver = done.some(urgent) ? done : done.filter(item => ready.has(item.id))
+    if (deliver.length) {
+     return deliver.map(item => this.view(item.notify === 'auto' ? this.put({...item, notify:'collected'}) : item))
+    }
+    // The snapshot and registration of this resolver complete in one JS turn.
+    await new Promise<void>(resolve => { changed = resolve })
+   }
+  } finally {
+   signal.removeEventListener('abort', notify)
+   for (const id of keys) {
+    this.agentCompletions.off(id, notify)
+    const count = this.waits.get(id)! - 1
+    if (count) this.waits.set(id,count)
+    else this.waits.delete(id)
+   }
+  }
  }
  async wait(owner:WorkOwner,id:string,yieldMs=0){
   this.own(owner,id)

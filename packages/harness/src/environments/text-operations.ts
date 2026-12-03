@@ -1,7 +1,7 @@
 import { maxResultBytes, type HarnessTool, type JsonObject, type ToolContext } from '../contracts/index.js'
 import { patchMismatch } from './patch-diagnostic.js'
 import { builtinFileTool } from '../contracts/file-operation.js'
-import { ToolNotExecutedError } from '../contracts/errors.js'
+import { ToolNotExecutedError, ToolArgumentError } from '../contracts/errors.js'
 import {
   directoryValue,
   fields,
@@ -65,14 +65,14 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
       fields(args, Object.keys(properties))
       const { paths, query } = args
       if (typeof query !== 'string' || !query.length || query.length > 1024 || /[\r\n]/u.test(query))
-        throw new Error('Choose a non-empty single-line query')
+        throw new ToolArgumentError('Choose a non-empty single-line query')
       if (paths !== undefined && (!Array.isArray(paths) || !paths.length || paths.length > 24))
-        throw new Error('Choose a non-empty single-line query and 1–24 files')
-      if (args.directory !== undefined && paths !== undefined) throw new Error('Choose either paths or directory')
+        throw new ToolArgumentError('Choose a non-empty single-line query and 1–24 files')
+      if (args.directory !== undefined && paths !== undefined) throw new ToolArgumentError('Choose either paths or directory')
       const allowed = snapshotPaths && new Set(snapshotPaths())
       const selected = Array.isArray(paths) ? [...new Set(paths.map(pathValue))] : allowed && [...allowed]
       if (allowed && selected?.some(path => !allowed.has(path))) throw new Error('File outside the assistant snapshot')
-      if (!selected && !list) throw new Error('Choose the files to search')
+      if (!selected && !list) throw new ToolArgumentError('Choose the files to search')
       const candidates = selected ?? directoryFiles(list!, directoryValue(args.directory), context)
       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER),
         limit = integer(args.limit, 25, 1, 100)
@@ -209,7 +209,7 @@ export function patchTool(load: Load, edit: HarnessTool): HarnessTool {
         fields(args, ['path', 'revision', 'edits'])
         const path = pathValue(args.path)
         if (!Array.isArray(args.edits) || !args.edits.length || args.edits.length > 32)
-          throw new Error('Choose between 1 and 32 edits')
+          throw new ToolArgumentError('Choose between 1 and 32 edits')
         context.signal.throwIfAborted()
         const source = await load(path, context)
         const edits = args.edits.map((item) => {

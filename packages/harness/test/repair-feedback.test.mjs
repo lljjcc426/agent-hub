@@ -179,3 +179,74 @@ test('a denied public test does not execute or issue a passing receipt', async t
   assert.match(run.output, /run_public_tests/)
   assert.equal(started, 0)
 })
+
+test('repeat feedback follows failed call order and is replayed once across recovery', async t => {
+  const { dir, store, workspace } = await setup(t)
+  await writeFile(join(dir, 'notes'), 'first\nsecond\nthird\n')
+  let interrupt = true
+  const provider = { id: 'recover', step({ messages }) {
+    const last = messages.at(-1)
+    const search = i => call('s' + i, 'file_search', { query: String(i), directory: '', paths: ['notes'] }).calls[0]
+    if (last.role === 'user') return { text: '', calls: [search(1), search(2), search(3)] }
+    if (last.callId === 's3') {
+      const receipts = messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content))
+      assert.deepEqual(receipts.map(r => !!r.runtimeHint), [false, false, true])
+      assert.match(receipts[2].runtimeHint, /3 times/)
+      if (interrupt) throw new Error('offline')
+      return call('correct', 'file_search', { paths:['notes'], query:'second' })
+    }
+    if (last.callId === 'correct') return { text: '', calls: [search(4), search(5)] }
+    assert.ok(!JSON.parse(last.content).runtimeHint)
+    return finish
+  } }
+  const opts = { ...workspace, store, provider, principal: 'p', requestId: 'id', prompt: 'read' }
+  const run = await runHarness(opts)
+  assert.equal(run.status, 'failed')
+  interrupt = false
+  store.retryTask('p', run.runId, run.runId, 'online')
+  assert.equal((await runHarness({ ...opts, resume: true })).status, 'completed')
+  assert.equal(store.events('p',run.runId).filter(e => e.type === 'task.progress_hint').length, 1)
+})
+
+test('edit feedback distinguishes file revisions and anchors, preserves reads and admits the corrected edit', async t => {
+  const { dir, store, workspace } = await setup(t)
+  await writeFile(join(dir, 'notes'), 'archive X\nactive X\n')
+  let revision, count = 0
+  const provider = { id: 'edit', step({ messages }) {
+    const last = messages.at(-1)
+    if (last.role === 'user') return call('r0','file_read',{path:'notes'})
+    const value = JSON.parse(last.content)
+    if (last.callId.startsWith('r')) revision = value.revision
+    if (last.callId === 'bad3') {
+      assert.match(value.runtimeHint, /same file revision/)
+      return call('ok','file_patch',{path:'notes',revision,edits:[{oldText:'active X',newText:'active Y'}]})
+    }
+    assert.equal(value.runtimeHint, undefined)
+    if (last.callId === 'ok') return call('r4','file_read',{path:'notes'})
+    if (last.callId === 'r4') return finish
+    if (last.callId === 'bad1') return call('other','file_patch',{path:'notes',revision,edits:[{oldText:'Z',newText:'Y'}]})
+    if (last.callId === 'bad2') return call('r2','file_read',{path:'notes',offset:2,limit:5})
+    return call('bad' + ++count,'file_patch',{path:'notes',revision,edits:[{oldText:'X',newText:'Y'}]})
+  } }
+  const run = await runHarness({ ...workspace,store,provider,principal:'p',requestId:'id',prompt:'edit' })
+  assert.equal(run.status, 'completed', run.output)
+  assert.equal(await readFile(join(dir,'notes'),'utf8'), 'archive X\nactive Y\n')
+  assert.equal(store.events('p',run.runId).filter(e => e.type === 'task.progress_hint').length, 1)
+})
+
+test('a changed revision, a distinct path, and successful forward reads do not inherit an edit warning', async () => {
+  const { TaskProgress } = await import('../dist/runtime/progress.js')
+  const monitor = new TaskProgress()
+  const fail = (path, revision) => monitor.observe(
+    call('trial','file_patch',{path,revision,edits:[{oldText:'X',newText:'Y'}]}).calls[0],
+    { outcome:'tool.rejected',checkFailure:true,content:JSON.stringify({error:'ambiguous',
+      diagnostic:{revision,reason:'match-count',editIndex:0}}) },true)
+  assert.equal(fail('a','old'), undefined)
+  assert.equal(fail('a','old'), undefined)
+  assert.equal(fail('a','new'), undefined)
+  assert.equal(fail('b','old'), undefined)
+  for (let i=0;i<5;i++)
+    assert.equal(monitor.observe(call('page'+i,'file_read',{path:'a',offset:i*64}).calls[0],
+      {outcome:'tool.completed',content:'{}'},false), undefined)
+  assert.equal(fail('a','old').count, 3)
+})

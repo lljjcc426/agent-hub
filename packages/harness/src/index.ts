@@ -1,5 +1,5 @@
 export type * from './contracts/index.js'
-export { ToolNotExecutedError } from './contracts/errors.js'
+export { ToolNotExecutedError, ToolArgumentError } from './contracts/errors.js'
 export { runHarness } from './runtime/run.js'
 export { planTextReplacements, applyTextReplacements } from './environments/text-operations.js'
 export { createArtifactReader, type ArtifactPage } from './runtime/artifact-reader.js'

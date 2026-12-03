@@ -1,7 +1,8 @@
 import { PublicTestGate, publicTestName } from './public-tests.js'
+import { TaskProgress, type ToolReceipt } from './progress.js'
 import { FileReadCoverage } from './file-read-coverage.js'
 import { createHash } from 'node:crypto'
-import { ToolNotExecutedError } from '../contracts/errors.js'
+import { ToolNotExecutedError, ToolArgumentError } from '../contracts/errors.js'
 import { inferenceRunner } from './inference.js'
 import type {
   Json,
@@ -351,7 +352,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return reports
   }
 
-  async function callTool(task: Task, call: ToolCall): Promise<string> {
+  async function callTool(task: Task, call: ToolCall): Promise<ToolReceipt> {
     const op = stableId(runId, task.id, call.id),
       key = 'tool/' + op
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
@@ -400,19 +401,19 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           previous.observed.map((taskId) => ({ taskId })),
         )
       if (tool?.fileOperation === 'page-read') task.fileReads.observe(call.arguments, String(previous.content))
-      return String(previous.content)
+      return { content: String(previous.content), outcome: previous.outcome as string | undefined, checkFailure: previous.checkFailure === true }
     }
     const sessionReport = !!options.sessionId && !task.depth && compactReports
     let sessionContent: string | undefined
     const intent = { ...details, effect, inputDigest: digest, taskId: task.id }
-    const done = (content: string, type: string, data: JsonObject, observed?: JsonObject[]) => {
+    const done = (content: string, type: string, data: JsonObject, observed?: JsonObject[], checkFailure = false) => {
       const changes = task.workspace && effect === 'write' ? task.workspace.changes() : undefined
       log.commit(
         key,
         {
           ...intent,
           phase: 'done',
-          content,
+          content, outcome: type, ...(checkFailure && { checkFailure }),
           ...(changes && { changes }),
           ...(sessionContent !== undefined && { sessionContent }),
           ...(coordination || delegating ? { canPageReports: !!task.canPageReports } : {}),
@@ -424,7 +425,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (sessionContent !== undefined) sessionToolText.set(call.id, sessionContent)
       if (observed) team.observed(task.id, observed)
       observeTest(content, false)
-      return content
+      return { content, outcome: type, checkFailure }
     }
     const unknown = (message: string): never => {
       if (!previous?.unknown)
@@ -475,7 +476,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       }
     } catch (error) {
       const message = errorMessage(error)
-      return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', { error: message })
+      return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', { error: message }, undefined, true)
     }
     task.signal.throwIfAborted()
     const filePatch = call.name === 'file_patch' || tool?.fileOperation === 'file-patch'
@@ -588,7 +589,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           const rejection = { error: message, executed: false, ...(error.details && { diagnostic: error.details }) }
           const bounded = boundedResult(rejection)
           const receipt = bounded.bytes <= maxResultBytes ? rejection : { error: message, executed: false }
-          return done(JSON.stringify(receipt), 'tool.rejected', receipt)
+          return done(JSON.stringify(receipt), 'tool.rejected', receipt, undefined, error instanceof ToolArgumentError || !!error.details)
         }
         if (effect === 'write') return unknown(message)
         task.signal.throwIfAborted()
@@ -599,7 +600,19 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return delegating || coordination ? execute() : io.run(effect === 'read', execute)
   }
 
-  async function appendResults(task: Task, calls: ToolCall[], messages: Message[]) {
+  async function appendResults(task: Task, calls: ToolCall[], messages: Message[], progress: TaskProgress) {
+    function append(call: ToolCall, receipt: ToolReceipt) {
+      const operation = task.tools.get(call.name)?.fileOperation
+      const hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
+      let content = receipt.content
+      if (hint) {
+        const op = stableId(runId, task.id, call.id), key = 'progress/' + op
+        if (!log.read(key)) log.commit(key, hint, { taskId: task.id, type: 'task.progress_hint',
+          data: { name: call.name, operationId: op, ...hint } })
+        content = JSON.stringify({ ...JSON.parse(content), runtimeHint: hint.message })
+      }
+      messages.push({ role: 'tool', callId: call.id, content })
+    }
     let index = 0
     while (index < calls.length) {
       task.signal.throwIfAborted()
@@ -610,12 +623,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         const results = await Promise.allSettled(reads.map((call) => callTool(task, call)))
         for (const [i, r] of results.entries()) {
           if (r.status === 'rejected') throw r.reason
-          messages.push({ role: 'tool', callId: reads[i]!.id, content: r.value })
+          append(reads[i]!, r.value)
         }
       } else {
         const call = calls[index++]!
-        const content = await callTool(task, call)
-        messages.push({ role: 'tool', callId: call.id, content })
+        append(call, await callTool(task, call))
       }
     }
   }
@@ -633,6 +645,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     }
     const seen = new Set<string>(),
       consumed = new Set<string>()
+    const progress = new TaskProgress()
     let repairs = 0
     for (let turn = 0; turn < task.maxSteps; turn++) {
       task.signal.throwIfAborted()
@@ -670,7 +683,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         ...(reply.providerState && { providerState: reply.providerState }),
       })
       if (reply.calls.length) {
-        await appendResults(task, reply.calls, messages)
+        await appendResults(task, reply.calls, messages, progress)
         continue
       }
       const joinKey = 'join/' + task.id + '/' + turn

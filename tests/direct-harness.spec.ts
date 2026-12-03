@@ -1373,7 +1373,7 @@ it('binds a real API session to consecutive chat runs and every assistant to its
   expect(second).not.toBe(first)
   const view = f.h.chat.view(f.c.id,'owner')
   expect(view.messages.at(-1)?.text).toBe('received both reports')
-  expect(view.run).toMatchObject({id:second, sessionId:f.c.id, taskId:second})
+  expect(view.run).toMatchObject({id:second, runId:second, sessionId:f.c.id, taskId:second})
   expect(view.assistants).toHaveLength(2)
   const ids = [second,...view.assistants.map(x=>x.id)].sort()
   const activations = view.run!.harnessTurns!

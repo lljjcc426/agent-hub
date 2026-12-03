@@ -231,6 +231,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   const sessionToolText = new Map<string, string>()
   const sessionJoinText = new WeakMap<Message, string>()
   const acceptance = outputAcceptance(options, log, runId)
+  const sessionId = options.sessionId ?? claim.run.sessionId
   const rootTaskId = claim.run.taskId ?? runId
   const rootSignal = controls.attach(rootTaskId, runSignal)
   const io = new ToolDispatch(runSignal, concurrency),
@@ -443,7 +444,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const effectiveGrant = task.connectors ? stableId(grantDigest, task.connectors.key) : grantDigest
     const context = {
       principal,
-      ...(options.sessionId && {sessionId: options.sessionId, scopeKey}),
+      ...(sessionId && {sessionId, scopeKey}),
       runId,
       taskId: task.id,
       attemptId: details.attemptId,

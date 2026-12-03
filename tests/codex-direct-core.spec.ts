@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
+import { runHarness, type ToolContext } from '#roppo-harness'
+import { HarnessTurnStore } from '../src/backends/harness-turn-store.ts'
 import { CodexModel } from '../plugins/backend-codex/model.ts'
 import { runCodexDirect } from '../src/backends/codex-direct.ts'
 import { BackendRegistry } from '../src/backends/registry.ts'
@@ -77,4 +79,23 @@ it('interrupts a waiting native transport and closes the SDK run when Direct is 
   cancel.abort()
   await expect(run).rejects.toThrow()
   expect(finalStatus).toBe('cancelled')
+})
+
+it('propagates a host-owned session and child task to SDK tools without attaching another session history', async () => {
+  const task = {sessionId:'conversation', runId:'chat-run', taskId:'assistant', parentTaskId:'chat-run'}
+  let observed: ToolContext | undefined
+  const result = await runHarness({
+    store: new HarnessTurnStore(() => {}, task),
+    provider: {id:'model-api', async step({messages}) {
+      return messages.at(-1)?.role === 'tool'
+        ? {text:'done', calls:[]}
+        : {text:'', calls:[{id:'tool-call', name:'observe', arguments:'{}'}]}
+    }},
+    requestId:'activation', principal:'owner', scopeKey:'workspace', prompt:'read',
+    tools:[{name:'observe', description:'Record the task identity', effect:'read',
+      inputSchema:{type:'object',properties:{},additionalProperties:false},
+      async execute(_args, context) {observed = context; return {ok:true}}}],
+  })
+  expect(result).toMatchObject({runId:task.runId, taskId:task.taskId, sessionId:task.sessionId, status:'completed'})
+  expect(observed).toMatchObject({runId:task.runId, taskId:task.taskId, sessionId:task.sessionId, scopeKey:'workspace'})
 })

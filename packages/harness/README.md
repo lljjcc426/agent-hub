@@ -20,7 +20,7 @@ node dist/cli/bin.js run --workspace ./project --write --delegate \
 
 通过模型调用内置 `file_edit` 整体替换已有文件时，同一任务须先用 `file_read` 完整读取该路径的当前版本。读取可分页、乱序或并行，偏移量按 Unicode 码点计算。若有缺页，工具回执给出下一处待补读的偏移量。局部修改可直接用 `file_patch` 在指定版本上匹配原文。创建文件使用 `revision: "new"`。助手与父任务各自记录读取范围，父任务仍可按基线版本应用助手已提交的完整提案。
 
-可用 `file_list({directory, glob: "**/*.ts"})` 查找文件，再用 `file_search({query, regex: true, contextLines: 1})` 查找 RE2 正则。目录和显式路径同时传入时取交集。助手的候选始终来自自己的快照。同一批助手同时搜索同一授权快照和相同参数时共用正在进行的搜索；独立调用直接执行。拿到命中后调用 `file_read({path, revision, startLine, lineCount})`。行号从 1 开始，字符页继续用 `nextOffset`。范围内有重复原文时，在每项替换上设置包含首尾的 `startLine`、`endLine`。
+可用 `file_list({directory, glob: "**/*.ts"})` 查找文件，再用 `file_search({query, regex: true, contextLines: 1})` 查找 RE2 正则。路径列表可含文件和子目录，与 `directory` 同时传入时取交集。助手的候选始终来自自己的快照。同一批助手同时搜索同一授权快照和相同参数时共用正在进行的搜索；独立调用直接执行。拿到命中后调用 `file_read({path, revision, startLine, lineCount})`。行号从 1 开始，字符页继续用 `nextOffset`。范围内有重复原文时，在每项替换上设置包含首尾的 `startLine`、`endLine`。
 
 本地可写扩展工具提供 `file_change({action: "move", path, revision, to})` 和 `action: "delete"`。移动要求目标目录存在、目标文件缺席且位于同一文件系统。SDK 挂载可通过 `changeFile` 提供同样的条件修改。
 

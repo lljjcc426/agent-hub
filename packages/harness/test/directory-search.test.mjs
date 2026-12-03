@@ -27,6 +27,10 @@ test('recursive search through mounted directory pages preserves line pagination
   assert.equal(first.matches[1].revision, second.matches[0].revision)
   const subset = await search(ws, { paths: ['src/z', 'other'], directory: 'src', query: 'needle' })
   assert.deepEqual(subset.matches.map(hit => hit.path), ['src/z'])
+  // Exact shape returned in the pytest #10081 model trace.
+  assert.equal((await search(ws, {paths:['src'],directory:'',query:'needle'})).matches.length,3)
+  assert.deepEqual((await search(ws, {paths:['src','src/nested'],directory:'src/nested',query:'needle'})).matches.map(hit=>hit.path),
+    ['src/nested/file','src/nested/file'])
   assert.deepEqual((await search(ws, { paths: ['other'], directory: 'src', query: 'needle' })).matches, [])
   assert.deepEqual((await search(ws, { paths: [], directory: 'src', query: 'needle' })).matches.length, 3)
   assert.ok((await search(ws, { query: 'needle' })).matches.some(hit => hit.path === 'other'))

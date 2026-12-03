@@ -68,6 +68,46 @@ export function withFileGlob(list: HarnessTool): HarnessTool {
   }
 }
 
+const within = (path: string, directory: string) => !directory || path === directory || path.startsWith(directory + '/')
+
+interface Candidate { path: string; exact: boolean; file?: FileVersion }
+async function* scopedFiles(load: Load, list: HarnessTool | undefined, snapshot: readonly string[] | undefined,
+  selected: string[], directory: string, context: ToolContext): AsyncGenerator<Candidate> {
+  if (snapshot) {
+    for (const scope of selected) if (!snapshot.some(path => within(path, scope)))
+      throw new Error('File outside the assistant snapshot')
+    const ordered = selected.length ? new Set(selected.flatMap(scope => snapshot.filter(path => within(path, scope)))) : snapshot
+    for (const path of ordered) if (within(path, directory)) yield { path, exact: true }
+    return
+  }
+  if (!list && !selected.length) throw new Error('Choose the files to search')
+  const seen = new Set<string>(), traversed: string[] = []
+  for (const scope of selected.length ? selected : [directory]) {
+    // Intersect two subtrees before accessing either one. Disjoint inputs produce an empty page.
+    const path = within(scope, directory) ? scope : within(directory, scope) ? directory : undefined
+    if (path === undefined || seen.has(path) || traversed.some(parent => within(path, parent))) continue
+    if (selected.length && path) {
+      let file: FileVersion | undefined
+      try { file = await load(path, context) }
+      catch (error) {
+        context.signal.throwIfAborted()
+        if (!list) throw error
+        try { await list.execute({ directory: path, limit: 1 }, context) }
+        catch { context.signal.throwIfAborted(); throw error } // Explicit unreadable or missing file.
+      }
+      if (file) { seen.add(path); yield { path, exact: true, file }; continue }
+    }
+    if (!list) throw new Error('This mount requires explicit file paths')
+    traversed.push(path)
+    for await (const child of directoryFiles(list, path, context)) {
+      if (seen.has(child)) continue
+      seen.add(child)
+      if (seen.size > 10_000) throw new Error('Search exceeds 10,000 files. Choose a narrower directory.')
+      yield { path: child, exact: false }
+    }
+  }
+}
+
 export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}): HarnessTool {
   const properties: JsonObject = {
     paths: { type: 'array', items: pathSchema, maxItems: 24 },
@@ -80,7 +120,7 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
   const scopeHint = snapshotPaths
     ? 'Omit paths to search all assigned files. Hits are grouped by file.'
     : list
-      ? 'Directory narrows paths. Omit paths to search the directory. Defaults to the project root.'
+      ? 'Paths may be files or subdirectories. Directory narrows that selection. Defaults to the project root.'
       : 'Set paths to the files to search.'
   return {
     name: 'file_search',
@@ -98,16 +138,12 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
       const root = directoryValue(args.directory)
       const match = searchMatcher(query, args.regex === true)
       const radius = integer(args.contextLines, 0, 0, 3)
-      const allowed = snapshotPaths && new Set(snapshotPaths())
-      let selected = Array.isArray(paths) && paths.length ? [...new Set(paths.map(pathValue))] : allowed && [...allowed]
-      if (allowed && selected?.some(path => !allowed.has(path))) throw new Error('File outside the assistant snapshot')
-      if (selected && root) selected = selected.filter(path => path.startsWith(root + '/'))
-      if (!selected && !list) throw new Error('Choose the files to search')
-      const candidates = selected ?? directoryFiles(list!, root, context)
+      const selected = Array.isArray(paths) ? [...new Set(paths.map(path => directoryValue(path)))] : []
+      const candidates = scopedFiles(load, list, snapshotPaths?.(), selected, root, context)
       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER),
         limit = integer(args.limit, 25, 1, 100)
       const matches: JsonObject[] = []
-      let found = 0, emitted = 0, bytes = 0, skipped = 0
+      let found = 0, emitted = 0, bytes = 0, exactBytes = 0, skipped = 0
       const skippedPaths: string[] = []
       // Reserve even a maximal cursor and skipped count so diagnostics discovered late
       // can never cause the dispatcher to replace a valid page with a generic preview.
@@ -124,23 +160,25 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
         }
         return page
       }
-      for await (const path of candidates) {
+      for await (const candidate of candidates) {
         signal.throwIfAborted()
+        const { path, exact } = candidate
         let file: FileVersion
         try {
-          file = await load(path, context)
+          file = candidate.file ?? await load(path, context)
         } catch (error) {
           signal.throwIfAborted()
-          if (selected) throw error
+          if (exact) throw error
           // Directory listings can include binary, oversized, or concurrently removed files.
           skipped++
           if (skippedPaths.length < 3) skippedPaths.push(path)
           continue
         }
         signal.throwIfAborted()
-        bytes += Buffer.byteLength(file.text)
-        if (bytes > (selected ? maxSnapshotBytes : 32 * maxSnapshotBytes))
-          throw new Error(selected ? 'Select at most 1 MiB of files per search' : 'Search exceeds 32 MiB. Choose a narrower directory.')
+        const size = Buffer.byteLength(file.text)
+        bytes += size
+        if (exact && (exactBytes += size) > maxSnapshotBytes) throw new Error('Select at most 1 MiB of files per search')
+        if (bytes > 32 * maxSnapshotBytes) throw new Error('Search exceeds 32 MiB. Choose a narrower directory.')
         let line = 0
         const hits: JsonObject[] = []
         const lines = file.text.split('\n')

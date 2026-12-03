@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { ToolNotExecutedError } from '../contracts/errors.js'
 import { createSandboxTools, type SandboxJob } from '../environments/sandbox.js'
@@ -29,15 +29,23 @@ export async function localCommands(workspace: string, directory: string) {
     const info = load(id)
     if (!info) return null
     const state = (info.state === 'running' || info.state === 'stopping') && !live.has(id) ? 'unknown' : info.state
-    const bytes = existsSync(log(id)) ? readFileSync(log(id)) : Buffer.alloc(0)
-    // TextDecoder streaming suppresses an incomplete trailing UTF-8 character at a page boundary.
-    const page = bytes.subarray(offset, offset + limit)
-    let end = offset + page.length
-    if (end < bytes.length) while (end > offset && (bytes[end]! & 0xc0) === 0x80) end--
-    const output = bytes.subarray(offset, end).toString('utf8')
-    // Keep even binary subprocess output within the JSON tool's UTF-8 budget.
+    let page: Buffer = Buffer.alloc(0), size = 0
+    if (existsSync(log(id))) {
+      const fd = openSync(log(id), 'r')
+      try {
+        size = fstatSync(fd).size
+        // One lookahead byte prevents a split multibyte character at the page boundary.
+        const bytes = Buffer.alloc(Math.min(limit + 1, Math.max(0, size - offset)))
+        const count = bytes.length ? readSync(fd, bytes, 0, bytes.length, offset) : 0
+        let length = Math.min(limit, count)
+        if (length < count) while (length > 0 && (bytes[length]! & 0xc0) === 0x80) length--
+        // Invalid/binary data must still advance the byte cursor.
+        page = bytes.subarray(0, length || Math.min(limit, count))
+      } finally { closeSync(fd) }
+    }
+    const output = page.toString('utf8'), end = offset + page.length
     const bounded = Buffer.byteLength(output) > limit ? '[binary command output omitted]' : output
-    return { state, exitCode: info.exitCode, output: bounded, nextOffset: end < bytes.length ? end : null }
+    return { state, exitCode: info.exitCode, output: bounded, nextOffset: end < size ? end : null }
   }
   const tools = await createSandboxTools({
     probe: async () => true, authorize: async (_action, ctx) => ctx.taskId === ctx.runId,
@@ -77,6 +85,7 @@ export async function localCommands(workspace: string, directory: string) {
         info.state = 'stopping'; save(id, info); kill('SIGTERM')
         timer = setTimeout(() => kill('SIGKILL'), 750)
       }
+      if (!windows) child.once('exit', () => kill('SIGKILL'))
       const closed = new Promise<void>(resolve => child.once('close', code => {
         clearTimeout(timer); closeSync(fd)
         info.exitCode = code

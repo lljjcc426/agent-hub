@@ -27,6 +27,9 @@ process.on('SIGTERM', stop)
 process.on('SIGINT', stop)
 process.stdout.on('error', stop)
 term.onExit(({exitCode, signal}) => {
+  if (process.platform !== 'win32') {
+    try { process.kill(-term.pid, 'SIGKILL') } catch {}
+  }
   process.stdin.destroy()
   process.exitCode = signal ? 128 + signal : exitCode
 })

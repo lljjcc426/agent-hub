@@ -45,4 +45,3 @@ export function needsParent(item: Pick<WorkItem, 'state' | 'result'>) {
   return !!result && typeof result === 'object' && 'attention' in result &&
     (result.attention === 'blocked' || result.attention === 'conflict' || result.attention === 'dependency')
 }
-

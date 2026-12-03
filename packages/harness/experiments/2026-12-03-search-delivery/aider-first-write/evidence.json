@@ -1,0 +1,335 @@
+{
+  "context_capacity": 16384,
+  "trials": {
+    "1-after": {
+      "stop": "Run token budget exhausted",
+      "phases": {
+        "parent_through_delegation": {
+          "input_tokens": 14023,
+          "output_tokens": 245,
+          "cached_input_tokens": 9571,
+          "total_tokens": 14268
+        },
+        "assistant": {
+          "input_tokens": 4809,
+          "output_tokens": 1117,
+          "cached_input_tokens": 1215,
+          "total_tokens": 5926
+        },
+        "parent_after_report": {
+          "input_tokens": 120232,
+          "output_tokens": 459,
+          "cached_input_tokens": 104310,
+          "total_tokens": 120691
+        }
+      },
+      "known_tokens": 140885,
+      "before_next_request_remaining": 19115,
+      "ledger_final_charge": 140885,
+      "reservation": 20480,
+      "workspace_search_calls": 13,
+      "root_edit_calls": 0,
+      "root_report_reads": 0,
+      "root_public_tests": 0,
+      "terminal_request": {
+        "sent_in_original": false,
+        "input_tokens": 16855,
+        "json_bytes": 46239,
+        "sha256": "4c3e1f84607986166bc8f9e8ee410bdf8c97ee262567fe5985f18fea4c316ef2",
+        "live_rejection_replay": null,
+        "identical_complete_positive_results": 3,
+        "prompt_tokens_with_repeated_responses_replaced": 13086,
+        "one_turn_counterfactual": null
+      }
+    },
+    "1-before": {
+      "stop": "Run token budget exhausted",
+      "phases": {
+        "parent_through_delegation": {
+          "input_tokens": 14023,
+          "output_tokens": 245,
+          "cached_input_tokens": 9571,
+          "total_tokens": 14268
+        },
+        "assistant": {
+          "input_tokens": 4809,
+          "output_tokens": 1104,
+          "cached_input_tokens": 1215,
+          "total_tokens": 5913
+        },
+        "parent_after_report": {
+          "input_tokens": 120554,
+          "output_tokens": 461,
+          "cached_input_tokens": 104788,
+          "total_tokens": 121015
+        }
+      },
+      "known_tokens": 141196,
+      "before_next_request_remaining": 18804,
+      "ledger_final_charge": 141196,
+      "reservation": 20480,
+      "workspace_search_calls": 13,
+      "root_edit_calls": 0,
+      "root_report_reads": 0,
+      "root_public_tests": 0,
+      "terminal_request": {
+        "sent_in_original": false,
+        "input_tokens": 17344,
+        "json_bytes": 47443,
+        "sha256": "2717dcc0612f9077f4945b0dfed713e08a296ce251d74e737de19cddc3786f1c",
+        "live_rejection_replay": null,
+        "identical_complete_positive_results": 4,
+        "prompt_tokens_with_repeated_responses_replaced": 12020,
+        "one_turn_counterfactual": null
+      }
+    },
+    "2-after": {
+      "stop": "Model provider returned HTTP 400",
+      "phases": {
+        "parent_through_delegation": {
+          "input_tokens": 14023,
+          "output_tokens": 245,
+          "cached_input_tokens": 9571,
+          "total_tokens": 14268
+        },
+        "assistant": {
+          "input_tokens": 4809,
+          "output_tokens": 1117,
+          "cached_input_tokens": 1215,
+          "total_tokens": 5926
+        },
+        "parent_after_report": {
+          "input_tokens": 113444,
+          "output_tokens": 424,
+          "cached_input_tokens": 97929,
+          "total_tokens": 113868
+        }
+      },
+      "known_tokens": 134062,
+      "before_next_request_remaining": 25938,
+      "ledger_final_charge": 154542,
+      "reservation": 20480,
+      "workspace_search_calls": 12,
+      "root_edit_calls": 0,
+      "root_report_reads": 0,
+      "root_public_tests": 0,
+      "terminal_request": {
+        "sent_in_original": true,
+        "input_tokens": 16998,
+        "json_bytes": 46275,
+        "sha256": "9eff01ef1c81fae8d2a01f0d27b7a7182c2debcb67b51a3c883310367e01b8ba",
+        "live_rejection_replay": {
+          "status": 400,
+          "error": {
+            "code": 400,
+            "message": "request (16998 tokens) exceeds the available context size (16384 tokens), try increasing it",
+            "type": "exceed_context_size_error",
+            "n_prompt_tokens": 16998,
+            "n_ctx": 16384
+          }
+        },
+        "identical_complete_positive_results": 1,
+        "prompt_tokens_with_repeated_responses_replaced": 15694,
+        "one_turn_counterfactual": {
+          "status": 200,
+          "finish": "tool_calls",
+          "usage": {
+            "completion_tokens": 39,
+            "prompt_tokens": 15694,
+            "total_tokens": 15733,
+            "prompt_tokens_details": {
+              "cached_tokens": 15693
+            }
+          },
+          "probe_wall_seconds": 1.213,
+          "tool_calls": [
+            {
+              "name": "file_search",
+              "arguments": "{\"query\": \"root\", \"paths\": [\"tree_building.py\", \"tree_building_test.py\"], \"directory\": \".\"}"
+            }
+          ],
+          "text": ""
+        }
+      }
+    },
+    "2-before": {
+      "stop": "Model provider returned HTTP 400",
+      "phases": {
+        "parent_through_delegation": {
+          "input_tokens": 14023,
+          "output_tokens": 245,
+          "cached_input_tokens": 9571,
+          "total_tokens": 14268
+        },
+        "assistant": {
+          "input_tokens": 4809,
+          "output_tokens": 1104,
+          "cached_input_tokens": 1215,
+          "total_tokens": 5913
+        },
+        "parent_after_report": {
+          "input_tokens": 113937,
+          "output_tokens": 431,
+          "cached_input_tokens": 97596,
+          "total_tokens": 114368
+        }
+      },
+      "known_tokens": 134549,
+      "before_next_request_remaining": 25451,
+      "ledger_final_charge": 155029,
+      "reservation": 20480,
+      "workspace_search_calls": 12,
+      "root_edit_calls": 0,
+      "root_report_reads": 0,
+      "root_public_tests": 0,
+      "terminal_request": {
+        "sent_in_original": true,
+        "input_tokens": 17278,
+        "json_bytes": 47562,
+        "sha256": "78047869eb96e6f5dbc90b388b3108c9d478f2e5c27efe09d8bb3bfb37f7278f",
+        "live_rejection_replay": {
+          "status": 400,
+          "error": {
+            "code": 400,
+            "message": "request (17278 tokens) exceeds the available context size (16384 tokens), try increasing it",
+            "type": "exceed_context_size_error",
+            "n_prompt_tokens": 17278,
+            "n_ctx": 16384
+          }
+        },
+        "identical_complete_positive_results": 6,
+        "prompt_tokens_with_repeated_responses_replaced": 9883,
+        "one_turn_counterfactual": {
+          "status": 200,
+          "finish": "tool_calls",
+          "usage": {
+            "completion_tokens": 34,
+            "prompt_tokens": 9883,
+            "total_tokens": 9917,
+            "prompt_tokens_details": {
+              "cached_tokens": 4731
+            }
+          },
+          "probe_wall_seconds": 7.232,
+          "tool_calls": [
+            {
+              "name": "file_search",
+              "arguments": "{\"query\": \"BuildTree\", \"paths\": [\"tree_building.py\"], \"directory\": \".\"}"
+            }
+          ],
+          "text": ""
+        }
+      }
+    },
+    "3-after": {
+      "stop": "Run token budget exhausted",
+      "phases": {
+        "parent_through_delegation": {
+          "input_tokens": 14023,
+          "output_tokens": 245,
+          "cached_input_tokens": 9571,
+          "total_tokens": 14268
+        },
+        "assistant": {
+          "input_tokens": 4809,
+          "output_tokens": 1117,
+          "cached_input_tokens": 1215,
+          "total_tokens": 5926
+        },
+        "parent_after_report": {
+          "input_tokens": 128871,
+          "output_tokens": 451,
+          "cached_input_tokens": 113306,
+          "total_tokens": 129322
+        }
+      },
+      "known_tokens": 149516,
+      "before_next_request_remaining": 10484,
+      "ledger_final_charge": 149516,
+      "reservation": 20480,
+      "workspace_search_calls": 13,
+      "root_edit_calls": 0,
+      "root_report_reads": 0,
+      "root_public_tests": 0,
+      "terminal_request": {
+        "sent_in_original": false,
+        "input_tokens": 15653,
+        "json_bytes": 43773,
+        "sha256": "079486861fd12085b00630a2e041664cfe31dd4db9c324c2bc07b08148290664",
+        "live_rejection_replay": null,
+        "identical_complete_positive_results": 2,
+        "prompt_tokens_with_repeated_responses_replaced": 14281,
+        "one_turn_counterfactual": null
+      }
+    },
+    "3-before": {
+      "stop": "Model provider returned HTTP 400",
+      "phases": {
+        "parent_through_delegation": {
+          "input_tokens": 14023,
+          "output_tokens": 245,
+          "cached_input_tokens": 9571,
+          "total_tokens": 14268
+        },
+        "assistant": {
+          "input_tokens": 4809,
+          "output_tokens": 1104,
+          "cached_input_tokens": 1215,
+          "total_tokens": 5913
+        },
+        "parent_after_report": {
+          "input_tokens": 113913,
+          "output_tokens": 431,
+          "cached_input_tokens": 97574,
+          "total_tokens": 114344
+        }
+      },
+      "known_tokens": 134525,
+      "before_next_request_remaining": 25475,
+      "ledger_final_charge": 155005,
+      "reservation": 20480,
+      "workspace_search_calls": 12,
+      "root_edit_calls": 0,
+      "root_report_reads": 0,
+      "root_public_tests": 0,
+      "terminal_request": {
+        "sent_in_original": true,
+        "input_tokens": 17276,
+        "json_bytes": 47562,
+        "sha256": "45c0f56a0c70bc832e744efdee4a34fcef95e23a2739cdb0102eb66dbc924928",
+        "live_rejection_replay": {
+          "status": 400,
+          "error": {
+            "code": 400,
+            "message": "request (17276 tokens) exceeds the available context size (16384 tokens), try increasing it",
+            "type": "exceed_context_size_error",
+            "n_prompt_tokens": 17276,
+            "n_ctx": 16384
+          }
+        },
+        "identical_complete_positive_results": 6,
+        "prompt_tokens_with_repeated_responses_replaced": 9881,
+        "one_turn_counterfactual": {
+          "status": 200,
+          "finish": "tool_calls",
+          "usage": {
+            "completion_tokens": 37,
+            "prompt_tokens": 9881,
+            "total_tokens": 9918,
+            "prompt_tokens_details": {
+              "cached_tokens": 4731
+            }
+          },
+          "probe_wall_seconds": 7.568,
+          "tool_calls": [
+            {
+              "name": "file_search",
+              "arguments": "{\"query\": \"assert_node_is_leaf\", \"paths\": [\"tree_building_test.py\"], \"directory\": \".\"}"
+            }
+          ],
+          "text": ""
+        }
+      }
+    }
+  }
+}

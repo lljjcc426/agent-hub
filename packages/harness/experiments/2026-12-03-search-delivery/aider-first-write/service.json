@@ -1,0 +1,18 @@
+{
+  "llama_server_sha256": "4cb97b60a12a14310035bc2f5066347b9f059872346ecc1145003f19492762e5",
+  "weights_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "service_log_last_write": "2026-12-03T12:14:48+08:00",
+  "service_started_before_original_runs": true,
+  "local_port": 19272,
+  "context_per_slot": 16384,
+  "slots": 2,
+  "candidate_invocations_completed": 3,
+  "incomplete_counterfactual_attempts": [
+    {
+      "trial": "2-after",
+      "client_timeout_s": 25,
+      "status": "client timed out before receiving a result",
+      "retry": "both slots idle before retry, same model and application data, 150s diagnostic client timeout"
+    }
+  ]
+}

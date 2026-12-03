@@ -1,0 +1,7 @@
+trial,stop,parent_through_delegation,assistants,parent_after_report,known_total,cached_input,remaining_before_terminal,parent_searches,positive_searches,terminal_sent,terminal_prompt_tokens,exact_repeats,shortened_prompt_tokens,probe_next_action
+1-after,Run token budget exhausted,14268,5926,120691,140885,115096,19115,13,11,0,16855,3,13086,
+1-before,Run token budget exhausted,14268,5913,121015,141196,115574,18804,13,11,0,17344,4,12020,
+2-after,Model provider returned HTTP 400,14268,5926,113868,134062,108715,25938,12,10,1,16998,1,15694,file_search
+2-before,Model provider returned HTTP 400,14268,5913,114368,134549,108382,25451,12,12,1,17278,6,9883,file_search
+3-after,Run token budget exhausted,14268,5926,129322,149516,124092,10484,13,10,0,15653,2,14281,
+3-before,Model provider returned HTTP 400,14268,5913,114344,134525,108360,25475,12,12,1,17276,6,9881,file_search

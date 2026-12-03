@@ -1,0 +1,41 @@
+{
+  "test_file_bytes": 6545,
+  "initial_read_chars": 4000,
+  "last_line_partly_visible": 124,
+  "starter_passed": 7,
+  "starter_failed": 6,
+  "failures": [
+    {
+      "test": "test_cycle_directly",
+      "expected_message_line": 154,
+      "fully_inside_initial_file_read": false
+    },
+    {
+      "test": "test_cycle_indirectly",
+      "expected_message_line": 170,
+      "fully_inside_initial_file_read": false
+    },
+    {
+      "test": "test_higher_id_parent_of_lower_id",
+      "expected_message_line": 182,
+      "fully_inside_initial_file_read": false
+    },
+    {
+      "test": "test_no_root_node",
+      "expected_message_line": 125,
+      "fully_inside_initial_file_read": false
+    },
+    {
+      "test": "test_non_continuous",
+      "expected_message_line": 138,
+      "fully_inside_initial_file_read": false
+    },
+    {
+      "test": "test_root_node_has_parent",
+      "expected_message_line": 114,
+      "fully_inside_initial_file_read": true
+    }
+  ],
+  "test_sha256": "074179d36fb946588411674c0441328c123c2107737ff419ff3aca8c230744b7",
+  "local_starter_tests": "python -B -m unittest -v tree_building_test"
+}

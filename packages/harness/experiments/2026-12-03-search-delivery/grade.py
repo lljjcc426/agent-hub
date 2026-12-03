@@ -20,6 +20,11 @@ def grade(state, dest, controls, selected=None):
         command = [sys.executable, "-B", str(BENCH / "score_swe.py"), "--instance", str(state / "inputs/instances.json"),
                    "--instance-id", case, "--image-digest", image.split("@")[1], "--output", str(output),
                    "--submissions", str(predictions)]
+        fixture = state / "inputs" / (case + ".httpbin.json")
+        if fixture.is_file():
+            if json.loads(fixture.read_text())["image"] != image:
+                raise ValueError("The test-service descriptor belongs to a different pinned image")
+            command[2:3] = [str(HERE / "httpbin_fixture.py"), "score", str(fixture)]
         if controls:
             if not (output / "reference.json").exists() or not (output / "starter.json").exists():
                 subprocess.run(command + ["--controls"], check=True)

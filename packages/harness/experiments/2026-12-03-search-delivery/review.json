@@ -33,5 +33,12 @@
       ]
     }
   ],
-  "entry": "PATH=<Node 24.15.0 bin>:$PATH npm test --prefix packages/harness"
+  "entry": "PATH=<Node 24.15.0 bin>:$PATH npm test --prefix packages/harness",
+  "packed_install": {
+    "commit": "bbba95db762f5d98c36b314eae0dedaf6f205e7c",
+    "entry": "npm run test:packed --prefix packages/harness",
+    "passed": 7,
+    "tests": 7,
+    "additional_checks": ["Package installed into an empty project", "Installed CLI help", "Public SDK and SQLite exports"]
+  }
 }

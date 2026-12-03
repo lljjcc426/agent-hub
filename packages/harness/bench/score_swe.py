@@ -23,7 +23,7 @@ new file mode 100644
 """
 
 
-def main():
+def main(client=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--instance", required=True, type=Path)
     cli.add_argument("--instance-id", default=INSTANCE)
@@ -44,7 +44,8 @@ def main():
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     os.chdir(out)
-    client = docker.from_env(timeout=120)
+    if client is None:
+        client = docker.from_env(timeout=120)
     verified = client.images.get(image + "@" + digest)
     # Select the official x86_64 image pulled by digest, including on Apple
     # silicon. The upstream runner uses a tag to identify its prebuilt image.

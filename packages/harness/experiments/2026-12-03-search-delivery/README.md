@@ -7,7 +7,7 @@
 1. 搜索恢复比较 `b39d0d9` 和 `f7fb31e`。当同一 Agent 两次用相同查询在相同范围读到相同文件版本、第一页均无结果时，运行时指出已经使用的内容搜索范围，建议按文件名列举路径或更换源码线索。文件版本、查询、搜索范围、正则模式和分页均有独立处理。子任务单独计数。判重依据来自本次扫描读到的修订号，模型收到的消息只携带下一步需要的信息。
 2. 编辑交付比较 `f7fb31e` 和 `11b35f6`。遇到重复锚点时，回执提供最多两个已校验、能单独选中一次出现的行范围，并标明失败编辑在批次中的位置。模型选择后才重新提交原子批次。同一行里重复且用行范围无法区分时，回执保留源码片段。若当前任务收到过助手报告的预览，且助手拿到的文件路径和修订号均匹配，回执还提供继续读取这份报告的参数。
 
-Aider 旧交付版的两名助手都读到了分配的文件。主 Agent 已运行公开测试，并在同一份源码上连续五次提交包含重复锚点的编辑。锚点位于第 29 和 34 行，第一次是批次中的第三项，后四次是第一项。五次均在写入前整体拒绝。在保留 Qwen 原始替换文本的离线重放中，第一次的两种行选择都产生 Python 语法错误；后四次选择第 29 行时产生语法错误，选择第 34 行时与另一项编辑重叠。该记录分别解释了运行时拒绝的原因以及模型补丁自身的问题。[原始编辑与十种诊断重放](aider-rejections.json) · [历史运行记录](../2026-12-03-foundation-tools/runs/delivery/tree-building-team.json)
+Aider 旧交付版的两名助手都读到了分配的文件。主 Agent 已运行公开测试，并在同一份源码上连续五次提交包含重复锚点的编辑。锚点位于第 29 和 34 行，第一次是批次中的第三项，后四次是第一项。五次均在写入前整体拒绝。在保留 Qwen 原始替换文本的离线重放中，第一次的两种行选择都产生 Python 语法错误。后四次选择第 29 行时产生语法错误，选择第 34 行时与另一项编辑重叠。该记录分别解释了运行时拒绝的原因以及模型补丁自身的问题。[原始编辑与十种诊断重放](aider-rejections.json) · [历史运行记录](../2026-12-03-foundation-tools/runs/delivery/tree-building-team.json)
 
 ## 实验与复核
 
@@ -27,6 +27,8 @@ SWE 公开测试使用基础仓库中原有的测试，最终工作树由独立�
 
 ```sh
 python -B "$EXP/prepare.py" --dataset "$VERIFIED_PARQUET" --state "$TRIAL_DIR/inputs" --pull
+docker pull --platform linux/amd64 kennethreitz/httpbin@sha256:599fe5e5073102dbb0ee3dbb65f049dab44fa9fc251f6835c9990f8fb196a72b
+python -B "$EXP/httpbin_fixture.py" --image "swebench/sweb.eval.x86_64.psf_1776_requests-1921@sha256:2ee0a4c706f04d2926a1622ec51b53d4ce6010b80d3ee10d414ea2a276c26cc9" --trust-path /testbed/requests/cacert.pem --output "$TRIAL_DIR/inputs/psf__requests-1921.httpbin.json"
 for rev in b39d0d905a107651901c4713a9d49f0b14f4463a f7fb31e3bcee08eea9446831dcee52e0fc6d692f 11b35f61e4dd1a0aa8f293cf23cdf199c0c20ec5
 do
   python -B "$EXP/freeze.py" "$REPO" "$TRIAL_DIR" "$rev"
@@ -38,4 +40,5 @@ python -B "$EXP/run.py" --state "$TRIAL_DIR" --polyglot "$AIDER" --docker-host "
 python -B "$EXP/grade.py" --state "$TRIAL_DIR" --output "$NEW_RESULTS"
 python -B "$EXP/summarize.py" --output "$NEW_RESULTS"
 python -B "$EXP/diagnose.py" --raw "$TRIAL_DIR/raw" --output "$NEW_RESULTS"
+python -B "$EXP/httpbin_fixture.py" stop "$TRIAL_DIR/inputs/psf__requests-1921.httpbin.json"
 ```

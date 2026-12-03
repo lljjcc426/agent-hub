@@ -1,0 +1,37 @@
+{
+  "reviews": [
+    {
+      "base": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+      "candidate": "f7fb31e3bcee08eea9446831dcee52e0fc6d692f",
+      "tests": 178,
+      "passed": 178,
+      "issues_checked": [
+        "Empty first page versus later pages with no remaining hits",
+        "Same snapshot versus external edits and fresh search scopes",
+        "Per-task isolation and deterministic recovery from tool checkpoints",
+        "Keeping model-visible search results within their byte budget"
+      ],
+      "adjustments": [
+        "Preserved a valid JSON receipt when a hint would push optional unreadable path examples over budget",
+        "Exercised real store retry before resuming the interrupted model turn"
+      ]
+    },
+    {
+      "base": "f7fb31e3bcee08eea9446831dcee52e0fc6d692f",
+      "candidate": "11b35f61e4dd1a0aa8f293cf23cdf199c0c20ec5",
+      "tests": 182,
+      "passed": 182,
+      "issues_checked": [
+        "Single line, multiple lines, CRLF, Unicode, overlapping matches and duplicates on one line",
+        "Atomicity, pinned revisions, allowed scoped retries and genuine child reports",
+        "Reading a previously truncated assistant result and ignoring a changed input revision",
+        "Malformed model tool arguments after delegation remain a recoverable tool rejection"
+      ],
+      "adjustments": [
+        "Parse a rejected edit's arguments only when a validated range diagnostic is present",
+        "Tested both matching and stale child input revisions through the normal root editing loop"
+      ]
+    }
+  ],
+  "entry": "PATH=<Node 24.15.0 bin>:$PATH npm test --prefix packages/harness"
+}

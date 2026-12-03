@@ -1,0 +1,242 @@
+{
+  "submitted_source_sha256": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+  "note": "Historical run. The alternative ranges are diagnostic replays, not autonomous completions.",
+  "attempts": [
+    {
+      "turn": 15,
+      "path": "tree_building.py",
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "edits": [
+        {
+          "oldText": "raise ValueError('broken tree')",
+          "newText": "raise ValueError('Record id is invalid or out of order.')"
+        },
+        {
+          "oldText": "raise ValueError('invalid')",
+          "newText": "raise ValueError('Record id is invalid or out of order.')"
+        },
+        {
+          "oldText": "raise ValueError('error!')",
+          "newText": "raise ValueError('Only root should have equal record and parent id.')"
+        },
+        {
+          "oldText": "raise ValueError('something went wrong!')",
+          "newText": "raise ValueError('Node parent_id should be smaller than it's record_id.')"
+        },
+        {
+          "oldText": "if j.record_id == j.parent_id:",
+          "newText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('Only root should have equal record and parent id.')"
+        }
+      ],
+      "rejected_index": 2,
+      "match_count": 2,
+      "reason": "match-count",
+      "focus_lines": [
+        29,
+        34
+      ],
+      "alternatives": [
+        {
+          "range": {
+            "startLine": 29,
+            "endLine": 29
+          },
+          "source_sha256": "11b8f9234a87d8db2e5d2fa070e9349aa92f8f9786f4c2ebcb3b0930c08ff2de",
+          "python_syntax": "invalid",
+          "syntax_error": "unterminated string literal (detected at line 31)",
+          "syntax_error_line": 31
+        },
+        {
+          "range": {
+            "startLine": 34,
+            "endLine": 34
+          },
+          "source_sha256": "4272467fe439263b79f6cc604eb0157a969560c0d35e433090d2846f7ad27276",
+          "python_syntax": "invalid",
+          "syntax_error": "unterminated string literal (detected at line 31)",
+          "syntax_error_line": 31
+        }
+      ]
+    },
+    {
+      "turn": 16,
+      "path": "tree_building.py",
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "edits": [
+        {
+          "oldText": "raise ValueError('error!')",
+          "newText": "raise ValueError('Only root should have equal record and parent id.')"
+        },
+        {
+          "oldText": "raise ValueError('something went wrong!')",
+          "newText": "raise ValueError('Node parent_id should be smaller than it's record_id.')"
+        },
+        {
+          "oldText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('error!')",
+          "newText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('Only root should have equal record and parent id.')"
+        }
+      ],
+      "rejected_index": 0,
+      "match_count": 2,
+      "reason": "match-count",
+      "focus_lines": [
+        29,
+        34
+      ],
+      "alternatives": [
+        {
+          "range": {
+            "startLine": 29,
+            "endLine": 29
+          },
+          "source_sha256": "fb268234bbac314a6682475b0c96de0a6a7b6c4cac7dfc23a67d0ca0cbe2ebd6",
+          "python_syntax": "invalid",
+          "syntax_error": "unterminated string literal (detected at line 31)",
+          "syntax_error_line": 31
+        },
+        {
+          "range": {
+            "startLine": 34,
+            "endLine": 34
+          },
+          "rejection": "overlap"
+        }
+      ]
+    },
+    {
+      "turn": 17,
+      "path": "tree_building.py",
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "edits": [
+        {
+          "oldText": "raise ValueError('error!')",
+          "newText": "raise ValueError('Only root should have equal record and parent id.')"
+        },
+        {
+          "oldText": "raise ValueError('something went wrong!')",
+          "newText": "raise ValueError('Node parent_id should be smaller than it's record_id.')"
+        },
+        {
+          "oldText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('error!')",
+          "newText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('Only root should have equal record and parent id.')"
+        }
+      ],
+      "rejected_index": 0,
+      "match_count": 2,
+      "reason": "match-count",
+      "focus_lines": [
+        29,
+        34
+      ],
+      "alternatives": [
+        {
+          "range": {
+            "startLine": 29,
+            "endLine": 29
+          },
+          "source_sha256": "fb268234bbac314a6682475b0c96de0a6a7b6c4cac7dfc23a67d0ca0cbe2ebd6",
+          "python_syntax": "invalid",
+          "syntax_error": "unterminated string literal (detected at line 31)",
+          "syntax_error_line": 31
+        },
+        {
+          "range": {
+            "startLine": 34,
+            "endLine": 34
+          },
+          "rejection": "overlap"
+        }
+      ]
+    },
+    {
+      "turn": 18,
+      "path": "tree_building.py",
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "edits": [
+        {
+          "oldText": "raise ValueError('error!')",
+          "newText": "raise ValueError('Only root should have equal record and parent id.')"
+        },
+        {
+          "oldText": "raise ValueError('something went wrong!')",
+          "newText": "raise ValueError('Node parent_id should be smaller than it's record_id.')"
+        },
+        {
+          "oldText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('error!')",
+          "newText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('Only root should have equal record and parent id.')"
+        }
+      ],
+      "rejected_index": 0,
+      "match_count": 2,
+      "reason": "match-count",
+      "focus_lines": [
+        29,
+        34
+      ],
+      "alternatives": [
+        {
+          "range": {
+            "startLine": 29,
+            "endLine": 29
+          },
+          "source_sha256": "fb268234bbac314a6682475b0c96de0a6a7b6c4cac7dfc23a67d0ca0cbe2ebd6",
+          "python_syntax": "invalid",
+          "syntax_error": "unterminated string literal (detected at line 31)",
+          "syntax_error_line": 31
+        },
+        {
+          "range": {
+            "startLine": 34,
+            "endLine": 34
+          },
+          "rejection": "overlap"
+        }
+      ]
+    },
+    {
+      "turn": 19,
+      "path": "tree_building.py",
+      "revision": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+      "edits": [
+        {
+          "oldText": "raise ValueError('error!')",
+          "newText": "raise ValueError('Only root should have equal record and parent id.')"
+        },
+        {
+          "oldText": "raise ValueError('something went wrong!')",
+          "newText": "raise ValueError('Node parent_id should be smaller than it's record_id.')"
+        },
+        {
+          "oldText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('error!')",
+          "newText": "if j.record_id == j.parent_id:\n                    if j.record_id != 0:\n                        raise ValueError('Only root should have equal record and parent id.')"
+        }
+      ],
+      "rejected_index": 0,
+      "match_count": 2,
+      "reason": "match-count",
+      "focus_lines": [
+        29,
+        34
+      ],
+      "alternatives": [
+        {
+          "range": {
+            "startLine": 29,
+            "endLine": 29
+          },
+          "source_sha256": "fb268234bbac314a6682475b0c96de0a6a7b6c4cac7dfc23a67d0ca0cbe2ebd6",
+          "python_syntax": "invalid",
+          "syntax_error": "unterminated string literal (detected at line 31)",
+          "syntax_error_line": 31
+        },
+        {
+          "range": {
+            "startLine": 34,
+            "endLine": 34
+          },
+          "rejection": "overlap"
+        }
+      ]
+    }
+  ]
+}

@@ -178,6 +178,8 @@ def setup(agent, project, state, url, options, prompt):
     model = options.model
     if agent in {"harness", "harness-team"}:
         env.update(HARNESS_BASE_URL=url, HARNESS_MODEL=model)
+        if getattr(options, "harness_context_tokens", None):
+            env["HARNESS_CONTEXT_TOKENS"] = str(options.harness_context_tokens)
         delegation = ["--delegate"] if agent == "harness-team" else []
         extra = ["--extended-files"] if getattr(options, "harness_extended_files", False) else []
         public = getattr(options, "public_test_command", None)

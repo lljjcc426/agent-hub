@@ -1,0 +1,8 @@
+{
+  "pallets__flask-5014": "tests/test_blueprints.py",
+  "pytest-dev__pytest-10081": "testing/test_unittest.py",
+  "psf__requests-1921": "test_requests.py::RequestsTestCase::test_basic_building",
+  "psf__requests-2931": "test_requests.py::TestRequests::test_basic_building",
+  "pytest-dev__pytest-6202": "testing/test_terminal.py::test_plugin_nameversion",
+  "pytest-dev__pytest-7571": "testing/logging/test_fixture.py::test_change_level"
+}

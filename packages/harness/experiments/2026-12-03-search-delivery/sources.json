@@ -1,0 +1,53 @@
+{
+  "instances": {
+    "pallets__flask-5014": {
+      "base": "7ee9ceb71e868944a46e1ff00b506772a53a4f1d",
+      "image": "swebench/sweb.eval.x86_64.pallets_1776_flask-5014@sha256:eaf597005c159361cb8ee26018fb3741b320f331065f0c95726d83ccf2f1fba4",
+      "archive_sha256": "b1a4c83b7d12981b81e5f8d2028a73eacfbd153f4e425504c254a6f177b99997"
+    },
+    "pytest-dev__pytest-10081": {
+      "base": "da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea",
+      "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10081@sha256:58951c0d236ade36cd508d48e87819c488ed28c60abda963f8d4df99d89c030c",
+      "archive_sha256": "e65773d2b2377dc6c53a265de1795cb630af778b06121354f0036204add83bb3"
+    },
+    "psf__requests-1921": {
+      "base": "3c88e520da24ae6f736929a750876e7654accc3d",
+      "image": "swebench/sweb.eval.x86_64.psf_1776_requests-1921@sha256:2ee0a4c706f04d2926a1622ec51b53d4ce6010b80d3ee10d414ea2a276c26cc9",
+      "archive_sha256": "0f6375a24b3322b74234f1a6c12d7759c304e9c4c4739ad059d30072deda8269"
+    },
+    "psf__requests-2931": {
+      "base": "5f7a3a74aab1625c2bb65f643197ee885e3da576",
+      "image": "swebench/sweb.eval.x86_64.psf_1776_requests-2931@sha256:705258c23c73d25bc78ed6fa4b14836078d848a64ab9c3ea3032d1d523d7cca4",
+      "archive_sha256": "801f72f33e9b0440145cb838ab4454f6d5f3e75621a89cc41357dfe829ebb323"
+    },
+    "pytest-dev__pytest-6202": {
+      "base": "3a668ea6ff24b0c8f00498c3144c63bac561d925",
+      "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-6202@sha256:d2d9f0bf1ed8a5f50799291be86144768c3f7ad9400482d6dab7f05830f3e226",
+      "archive_sha256": "c87a2e0dc87de9e41fda81f06bb63995f8706b88e10475005f279a03b027db4b"
+    },
+    "pytest-dev__pytest-7571": {
+      "base": "422685d0bdc110547535036c1ff398b5e1c44145",
+      "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-7571@sha256:0a1f84cd32e2c8332f90bfad6f3fd16304f25c01384adb4ffd4f7250316bd60a",
+      "archive_sha256": "9e8414ab765c61eebb12adc5d66c82698ba07b1cb5418d64ba0d9cdd62e0ab44"
+    }
+  },
+  "aider_commit": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+  "swebench_version": "3.0.10",
+  "node": "24.15.0",
+  "weights_sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "llama_server_sha256": "4cb97b60a12a14310035bc2f5066347b9f059872346ecc1145003f19492762e5",
+  "revisions": {
+    "baseline": {
+      "commit": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+      "dist_sha256": "1f1b940c8cf665b92e5f247688b8211e495eb1829512c13b785fff1a81db3720"
+    },
+    "empty-search": {
+      "commit": "f7fb31e3bcee08eea9446831dcee52e0fc6d692f",
+      "dist_sha256": "19eee1212aefc82a4c178161d1b3bdff7ae2811be46c73b5af74ba27a5ef4995"
+    },
+    "edit-delivery": {
+      "commit": "11b35f61e4dd1a0aa8f293cf23cdf199c0c20ec5",
+      "dist_sha256": "d8b3821536bc986ed077151253952f7bec99d89d9843fff4e6f0eca4d36cf12a"
+    }
+  }
+}

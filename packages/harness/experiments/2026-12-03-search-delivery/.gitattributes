@@ -1,0 +1,2 @@
+# Preserve the exact submission bytes, including whitespace in the upstream source context.
+patches/**/*.patch -text whitespace=-blank-at-eol,-blank-at-eof

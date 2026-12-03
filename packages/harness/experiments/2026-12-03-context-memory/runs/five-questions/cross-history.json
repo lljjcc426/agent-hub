@@ -1,0 +1,243 @@
+[
+  {
+    "case": "history-roppo-final-0",
+    "coverage": {
+      "direct_evidence": {
+        "D2:8": [
+          "full-message"
+        ],
+        "D1:3": [
+          "full-message"
+        ],
+        "D1:9": [
+          "full-message"
+        ],
+        "D1:11": [
+          "full-message"
+        ],
+        "D2:2": [
+          "full-message"
+        ],
+        "D2:3": [
+          "full-message"
+        ]
+      },
+      "related_evidence": {
+        "D2:1": [
+          "full-message"
+        ],
+        "D2:10": [
+          "full-message"
+        ],
+        "D2:12": [
+          "full-message"
+        ],
+        "D4:11": [
+          "full-message"
+        ]
+      },
+      "session_dates": {
+        "1": [
+          "full-message"
+        ],
+        "2": [
+          "full-message"
+        ],
+        "3": [
+          "full-message"
+        ],
+        "4": [
+          "full-message"
+        ]
+      },
+      "visible_passages": 4,
+      "tools": [
+        "file_list",
+        "file_read"
+      ]
+    },
+    "wire_bytes": 18121,
+    "request_sha256": "3a87e8ce0575722ba319b5bb3a09ba376a4ae2db4b3a3422e3511cd2cd0e1530",
+    "model": "qwen3-8b",
+    "latency_s": 7.538,
+    "usage": {
+      "completion_tokens": 100,
+      "prompt_tokens": 4143,
+      "total_tokens": 4243,
+      "prompt_tokens_details": {
+        "cached_tokens": 4142
+      }
+    },
+    "message": {
+      "role": "assistant",
+      "content": "{\n  \"Q1\": \"Caroline researched counseling and mental health as a career.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group on 8 May, 2023.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health, specifically working with transgender individuals.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    "finish_reason": "stop",
+    "answers": {
+      "Q1": "Caroline researched counseling and mental health as a career.",
+      "Q2": "Caroline went to the LGBTQ support group on 8 May, 2023.",
+      "Q3": "Caroline would likely pursue fields in counseling and mental health, specifically working with transgender individuals.",
+      "Q4": "The charity race raised awareness for mental health.",
+      "Q5": "Caroline realized that self-care is really important."
+    },
+    "scores": [
+      0.0,
+      0.30769230769230765,
+      0.11764705882352941,
+      0.4444444444444445,
+      0.0
+    ]
+  },
+  {
+    "case": "history-roppo-final-10000",
+    "coverage": {
+      "direct_evidence": {
+        "D2:8": [],
+        "D1:3": [
+          "r1.0.4"
+        ],
+        "D1:9": [],
+        "D1:11": [],
+        "D2:2": [
+          "m1.3"
+        ],
+        "D2:3": [
+          "m1.4"
+        ]
+      },
+      "related_evidence": {
+        "D2:1": [
+          "m1.2"
+        ],
+        "D2:10": [
+          "m1.11"
+        ],
+        "D2:12": [
+          "m1.13"
+        ],
+        "D4:11": [
+          "m13.12"
+        ]
+      },
+      "session_dates": {
+        "1": [],
+        "2": [],
+        "3": [],
+        "4": []
+      },
+      "visible_passages": 24,
+      "tools": [
+        "file_list",
+        "file_read",
+        "context_recall"
+      ]
+    },
+    "wire_bytes": 7921,
+    "request_sha256": "d0f613d9f6802f8adf091c6ecbbdb2d6a69b7f05c5729536fe3a7b28be192360",
+    "model": "qwen3-8b",
+    "latency_s": 7.904,
+    "usage": {
+      "completion_tokens": 85,
+      "prompt_tokens": 1991,
+      "total_tokens": 2076,
+      "prompt_tokens_details": {
+        "cached_tokens": 639
+      }
+    },
+    "message": {
+      "role": "assistant",
+      "content": "{\n  \"Q1\": \"Caroline researched adoption agencies that support LGBTQ+ individuals.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group yesterday.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    "finish_reason": "stop",
+    "answers": {
+      "Q1": "Caroline researched adoption agencies that support LGBTQ+ individuals.",
+      "Q2": "Caroline went to the LGBTQ support group yesterday.",
+      "Q3": "Caroline would likely pursue fields in counseling and mental health.",
+      "Q4": "The charity race raised awareness for mental health.",
+      "Q5": "Caroline realized that self-care is really important."
+    },
+    "scores": [
+      0.4,
+      0.0,
+      0.16666666666666666,
+      0.4444444444444445,
+      0.0
+    ]
+  },
+  {
+    "case": "history-roppo-full-final-8500",
+    "coverage": {
+      "direct_evidence": {
+        "D2:8": [],
+        "D1:3": [
+          "r1.0.4"
+        ],
+        "D1:9": [],
+        "D1:11": [],
+        "D2:2": [
+          "m1.3"
+        ],
+        "D2:3": [
+          "m1.4"
+        ]
+      },
+      "related_evidence": {
+        "D2:1": [
+          "m1.2"
+        ],
+        "D2:10": [
+          "m1.11"
+        ],
+        "D2:12": [
+          "m1.13"
+        ],
+        "D4:11": [
+          "m5.12"
+        ]
+      },
+      "session_dates": {
+        "1": [],
+        "2": [],
+        "3": [],
+        "4": []
+      },
+      "visible_passages": 24,
+      "tools": [
+        "file_list",
+        "file_read",
+        "context_recall"
+      ]
+    },
+    "wire_bytes": 7924,
+    "request_sha256": "354c8b81098b267eed46f220dda87b419aabebcf68050e59fe90daff45c62294",
+    "model": "qwen3-8b",
+    "latency_s": 8.237,
+    "usage": {
+      "completion_tokens": 85,
+      "prompt_tokens": 1995,
+      "total_tokens": 2080,
+      "prompt_tokens_details": {
+        "cached_tokens": 744
+      }
+    },
+    "message": {
+      "role": "assistant",
+      "content": "{\n  \"Q1\": \"Caroline researched adoption agencies that support LGBTQ+ individuals.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group yesterday.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    "finish_reason": "stop",
+    "answers": {
+      "Q1": "Caroline researched adoption agencies that support LGBTQ+ individuals.",
+      "Q2": "Caroline went to the LGBTQ support group yesterday.",
+      "Q3": "Caroline would likely pursue fields in counseling and mental health.",
+      "Q4": "The charity race raised awareness for mental health.",
+      "Q5": "Caroline realized that self-care is really important."
+    },
+    "scores": [
+      0.4,
+      0.0,
+      0.16666666666666666,
+      0.4444444444444445,
+      0.0
+    ]
+  }
+]

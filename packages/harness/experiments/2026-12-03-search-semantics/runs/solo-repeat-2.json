@@ -1,0 +1,121 @@
+{
+  "calls": [
+    {
+      "seq": 1,
+      "role": "parent",
+      "http": 200,
+      "input": 853,
+      "output": 188,
+      "cachedInput": 0,
+      "ms": 4878,
+      "sources": [
+        "dfa9c93b95d3a67f9f807fdca681b40b4ca4e74933a7427060a20000e2ea0d5f",
+        "78cec1fc44fa5cabf2725834248923fd552c3148f7f59c6a0a311657ad8f6560"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "argparsing.py",
+          "directory": "src/_pytest/config/",
+          "paths": [
+            "src/_pytest/config/argparsing.py"
+          ]
+        },
+        {
+          "name": "file_search",
+          "query": "pytestdebug.log",
+          "directory": "src/_pytest/helpconfig/",
+          "paths": [
+            "src/_pytest/helpconfig.py"
+          ]
+        },
+        {
+          "name": "file_search",
+          "query": "terminalwriter.py",
+          "directory": "src/_pytest/_io/",
+          "paths": [
+            "src/_pytest/_io/terminalwriter.py"
+          ]
+        },
+        {
+          "name": "file_search",
+          "query": "test_repro_skip_class.py",
+          "directory": "src/_pytest/_io/",
+          "paths": [
+            "src/_pytest/_io/__init__.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "role": "parent",
+      "http": 200,
+      "input": 1105,
+      "output": 30,
+      "cachedInput": 849,
+      "ms": 872,
+      "sources": [
+        "dfa9c93b95d3a67f9f807fdca681b40b4ca4e74933a7427060a20000e2ea0d5f",
+        "78cec1fc44fa5cabf2725834248923fd552c3148f7f59c6a0a311657ad8f6560",
+        "8618acc54371f0f37234f354bf2de263b6dc1aca93a7e7edb5cd1ce42dbd6b78",
+        "89af9e83f659e5ceb32caee06b7f11cff98cdc967d63d52c653eebf981103f6b",
+        "eadf636df3604ac8c66ae813e25574dd991e36e39323ef7c2e978843c253b1eb",
+        "653771fa692e85be27f62905412c289c4fcc70051b1eee988b33999057c6832f",
+        "20bb7f00328ccca7badedc0f4fdb26e2adb68dc50605cdf7530c5003243283db"
+      ],
+      "actions": []
+    }
+  ],
+  "sourceCatalog": {
+    "dfa9c93b95d3a67f9f807fdca681b40b4ca4e74933a7427060a20000e2ea0d5f": {
+      "role": "parent",
+      "source": "schemas",
+      "payloadSha256": "606c46be0527859abe010527aca0d0af887992bd606dd39454ca4b6de09a0ed6",
+      "tokens": 467,
+      "exposures": 2
+    },
+    "78cec1fc44fa5cabf2725834248923fd552c3148f7f59c6a0a311657ad8f6560": {
+      "role": "parent",
+      "source": "user",
+      "payloadSha256": "f18018d9fd047dcd2b3c734b9e0944c208cb91965557f3cec08d34fe143279bc",
+      "tokens": 152,
+      "exposures": 2
+    },
+    "8618acc54371f0f37234f354bf2de263b6dc1aca93a7e7edb5cd1ce42dbd6b78": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "0145a0a9128b8c758e4cb1b5907ebf3b336fcea4dd9a177b2d23827660056999",
+      "tokens": 310,
+      "exposures": 1
+    },
+    "89af9e83f659e5ceb32caee06b7f11cff98cdc967d63d52c653eebf981103f6b": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "e5dba1162cafec7d2f0cd6fed27663d0e8fd25ec2663a8dba6ed17c6f2eb5c15",
+      "tokens": 10,
+      "exposures": 1
+    },
+    "eadf636df3604ac8c66ae813e25574dd991e36e39323ef7c2e978843c253b1eb": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "e5dba1162cafec7d2f0cd6fed27663d0e8fd25ec2663a8dba6ed17c6f2eb5c15",
+      "tokens": 10,
+      "exposures": 1
+    },
+    "653771fa692e85be27f62905412c289c4fcc70051b1eee988b33999057c6832f": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "e5dba1162cafec7d2f0cd6fed27663d0e8fd25ec2663a8dba6ed17c6f2eb5c15",
+      "tokens": 10,
+      "exposures": 1
+    },
+    "20bb7f00328ccca7badedc0f4fdb26e2adb68dc50605cdf7530c5003243283db": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "e5dba1162cafec7d2f0cd6fed27663d0e8fd25ec2663a8dba6ed17c6f2eb5c15",
+      "tokens": 10,
+      "exposures": 1
+    }
+  }
+}

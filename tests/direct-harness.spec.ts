@@ -16,13 +16,15 @@ import { Store } from '../src/store.ts'
 import { backupState, restoreState } from '../src/backup.ts'
 import { webhookProtocol } from '../src/webhook-schema.ts'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
 import { planChatHistory } from '../src/history-cleanup.ts'
-import { fileDigest, searchFiles, searchInput } from '../src/direct-files.ts'
+import { fileDigest, listPage, listInput, searchFiles, searchInput } from '../src/direct-files.ts'
 import { parseArgs } from '../src/terminal/main.ts'
+import { AssistantPatches } from '../src/direct-proposals.ts'
+import { assistantReport, needsParent } from '../src/direct-coordination.ts'
 
 const cleanup: (() => void | Promise<void>)[] = []
 afterEach(async () => {
@@ -95,15 +97,177 @@ async function use(r: ModelRequest, name: string, args: unknown) {
   if (!result.success) throw Error(result.contentItems[0]?.text)
   return JSON.parse(result.contentItems[0]!.text!)
 }
+const adaptive = { execution: { direct: { assistantScheduling: 'adaptive' }, workers: [] } }
+function gateForSibling() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+it('keeps the user in control of assistant access and permits a single answer on adaptive turns', async () => {
+  const f = fixture(async request => {
+    const {allowSubagents} = JSON.parse(request.input)
+    expect(request.tools?.some(tool => tool.name === 'direct_delegate')).toBe(allowSubagents)
+    expect(request.instructions.includes('independently verifiable')).toBe(allowSubagents)
+    return 'LB-417'
+  }, adaptive)
+  for (const allow of [undefined, true] as const) {
+    const run = f.send('Locker LB-417 was assigned. Which locker?', allow)
+    await f.settle(run)
+    expect(f.h.work.list('direct:'+run)).toHaveLength(0)
+  }
+  expect(f.calls).toHaveLength(2)
+})
+
+it('delivers ordinary siblings once, and certifies exact quotes against their granted original snapshots', async () => {
+  const gate = gateForSibling()
+  const contents = 'Signed: Inez approved 12 percent.'
+  let delivered = false
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const input = JSON.parse(r.input)
+      if (input.task === 'second') { await gate.promise; return 'second normal result' }
+      expect(input.files).toEqual([{path:'signed.txt',revision:fileDigest(contents),text:contents}])
+      return JSON.stringify({report:'12 percent',evidence:[
+        {path:'signed.txt',quote:'Inez approved 12 percent.'}, {path:'signed.txt',quote:'45 percent'},
+        {path:'different.txt',quote:'Inez approved 12 percent.'}]})
+    }
+    const [first, second] = await use(r,'direct_delegate',{tasks:[{task:'first',files:['signed.txt']},{task:'second',files:[]}]})
+    delivered = true
+    expect(first.result.evidence).toEqual([{path:'signed.txt',revision:fileDigest(contents),quote:'Inez approved 12 percent.'}])
+    expect(second.result.report).toBe('second normal result')
+    return 'final'
+  }, adaptive)
+  writeFileSync(join(f.cwd,'signed.txt'),contents)
+  const run = f.send('Check the sources', true)
+  try {
+    await f.wait(() => f.h.work.list('direct:'+run).some(j => j.state === 'completed'))
+    expect(delivered).toBe(false)
+    writeFileSync(join(f.cwd,'signed.txt'),'Changed after capture')
+  } finally { gate.resolve() }
+  await f.settle(run)
+  expect(f.calls.filter(r => r.role !== 'subagent')).toHaveLength(1)
+})
+
+it.each(['conflict','blocked','dependency','failure'])('returns %s before a slow sibling and publishes only the final answer', async reason => {
+  const gate = gateForSibling()
+  let firstDelivery = false, slowId = ''
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (r.role === 'subagent') {
+      if (input.task === 'slow') { await gate.promise; return 'late evidence' }
+      if (reason === 'failure') throw Error('source offline')
+      return JSON.stringify({report:'parent action needed',attention:reason})
+    }
+    if (!input.completed) {
+      const [fast,slow] = await use(r,'direct_delegate',{tasks:[{task:'fast',files:[]},{task:'slow',files:[]}]})
+      if (reason === 'failure') expect(fast).toMatchObject({state:'failed',error:expect.stringContaining('source offline')})
+      else expect(fast.result.attention).toBe(reason)
+      expect(slow).toMatchObject({pending:true,state:'running'})
+      slowId = slow.id
+      firstDelivery = true
+      return 'interim only'
+    }
+    expect(input.completed).toHaveLength(1)
+    expect(input.completed[0]).toMatchObject({id:slowId,result:{report:'late evidence'}})
+    return 'final with late evidence'
+  }, adaptive)
+  const run = f.send('Check both assignments', true)
+  try {
+    await f.wait(() => firstDelivery)
+    expect(f.h.chat.view(f.c.id,'owner').messages.filter(m => m.role === 'assistant')).toHaveLength(0)
+    expect(f.h.store.get<any>('chat-run',run).directCheckpoint.effect).toBe('direct_delegate')
+  } finally { gate.resolve() }
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id,'owner').messages.filter(m => m.role === 'assistant').map(m => m.text)).toEqual(['final with late evidence'])
+  expect(f.calls.filter(r => r.role !== 'subagent')).toHaveLength(2)
+})
+
+it('delivers a complete background group while an unrelated group is pending', async () => {
+  const gate = gateForSibling()
+  let notified = false, slowId = ''
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (r.role === 'subagent') {
+      if (input.task === 'slow') await gate.promise
+      return input.task
+    }
+    if (!input.completed) {
+      const [slow] = await use(r,'direct_delegate',{tasks:[{task:'slow',files:[]}],background:true})
+      slowId = slow.id
+      await use(r,'direct_delegate',{tasks:[{task:'A',files:[]},{task:'B',files:[]}],background:true})
+      return 'waiting'
+    }
+    if (input.pendingAssistants) {
+      expect(input.pendingAssistants).toEqual([slowId])
+      expect(input.completed.map((j: {result:{report:string}}) => j.result.report)).toEqual(['A','B'])
+      notified = true
+      return 'interim'
+    }
+    expect(input.completed.map((j: {id:string}) => j.id)).toEqual([slowId])
+    return 'done'
+  }, adaptive)
+  const run = f.send('Independent batches', true)
+  try { await f.wait(() => notified) } finally { gate.resolve() }
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('done')
+})
+
+it('preserves unstructured reports and rejects quotes from proposed or unassigned versions', () => {
+  const files = [{path:'draft',revision:'new',text:'hello'}]
+  expect(assistantReport('normal report',files)).toEqual({report:'normal report'})
+  expect(assistantReport('{"unexpected":1}',files)).toEqual({report:'{"unexpected":1}'})
+  expect(assistantReport('{"report":"one","evidence":[{"path":"draft","quote":"hello"}]}',files)).toEqual({report:'one'})
+  expect(needsParent({state:'completed',result:{report:'contains the word conflict'}})).toBe(false)
+})
+
+it('forwards an older background conflict while the parent is waiting on a different batch', async () => {
+  const startConflict = gateForSibling(), finishSlow = gateForSibling()
+  let parentSawConflict = false, conflictId = '', slowId = ''
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (r.role === 'subagent') {
+      if (input.task === 'earlier') {
+        await startConflict.promise
+        return JSON.stringify({report:'source has conflicting versions',attention:'conflict'})
+      }
+      startConflict.resolve()
+      await finishSlow.promise
+      return 'later job completed'
+    }
+    if (input.completed) {
+      expect(input.completed.map((j: {id:string}) => j.id)).toEqual([slowId])
+      return 'final'
+    }
+    const [earlier] = await use(r,'direct_delegate',{background:true,tasks:[{task:'earlier',files:[]}]})
+    conflictId = earlier.id
+    const [slow, conflict] = await use(r,'direct_delegate',{tasks:[{task:'later',files:[]}]})
+    expect(slow.pending).toBe(true)
+    slowId = slow.id
+    expect(conflict).toMatchObject({id:conflictId,fromBackground:true,result:{attention:'conflict'}})
+    parentSawConflict = true
+    return 'await remaining work'
+  }, adaptive)
+  const run=f.send('Two overlapping batches',true)
+  try {
+    await f.wait(() => f.h.work.list('direct:'+run).some(j => j.id===conflictId && j.state==='completed'))
+    await new Promise(resolve => setImmediate(resolve))
+    expect(parentSawConflict).toBe(true)
+  } finally { startConflict.resolve(); finishSlow.resolve() }
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('final')
+})
 it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
   const f = fixture(async (r) => {
     expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(false)
+    expect(JSON.stringify(r.tools?.find(t => t.name === 'superagent_job')?.inputSchema)).not.toContain('"report"')
     const denied = await r.onTool!(
       'direct_delegate',
       { tasks: [{ task: 'secret', files: [] }] },
       randomUUID()
     )
     expect(denied.success).toBe(false)
+    expect((await r.onTool!('superagent_job', { action: 'report', id: 'foreign' }, randomUUID())).success).toBe(false)
     return 'Answer ' + JSON.parse(r.input).message
   })
   expect(f.h.chat.readiness().ready).toBe(false)
@@ -123,6 +287,7 @@ it('runs independent of the Router and Worker pool, preserves its model session,
   ])
   expect(view.run?.state).toBe('completed')
   expect(view.workers).toHaveLength(0)
+  expect(f.h.store.tickets.list()).toHaveLength(0)
   f.h.chat.react(f.c.id, 'owner', { messageId: view.messages.at(-1)!.id, emoji: '👍', active: true })
   expect(f.h.store.list('chat-pending-reactions')).toHaveLength(0)
   expect(f.h.store.list('worker-assignment')).toHaveLength(0)
@@ -156,6 +321,7 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
     const jobs = await use(r, 'direct_delegate', input)
     expect(jobs.every((j: { state: string }) => j.state === 'completed')).toBe(true)
     expect(jobs[0].result.proposedEdits[0].revision).toBe(fileDigest('uncommitted'))
+    expect(jobs[1].result).toEqual({ report: 'reviewed ' + fileDigest('uncommitted'), proposedEdits: [] })
     expect((await use(r, 'direct_delegate', input)).map((j: { id: string }) => j.id)).toEqual(
       jobs.map((j: { id: string }) => j.id)
     )
@@ -171,6 +337,71 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
   expect(f.calls.filter((r) => r.role === 'subagent')).toHaveLength(2)
   expect(f.h.work.list()).toHaveLength(2)
   expect(readFileSync(join(f.cwd, 'dirty.txt'), 'utf8')).toBe('newer version')
+})
+it('searches only the assigned snapshot and pages a long assistant report through its original job', async () => {
+  const report = 'Finding: timeout is configured here. ' + '观察🍊'.repeat(800) + ' END'
+  let originalId: string
+  const f = fixture(async (r) => {
+    if (r.role === 'subagent') {
+      const hit = await use(r, 'direct_search', { path: 'config', query: 'timeout', limit: 1 })
+      expect(hit.matches).toEqual([{ line: 2, text: 'timeout = 2' }])
+      expect(hit.revision).toBe(fileDigest('first\ntimeout = 2\ntimeout = 3'))
+      const tail = await use(r, 'direct_search', { path: 'config', query: 'timeout', lineOffset: hit.nextLineOffset })
+      expect(tail.matches).toEqual([{ line: 3, text: 'timeout = 3' }])
+      const refused = await r.onTool!('direct_search', { path: 'secret', query: 'owner' }, randomUUID())
+      expect(refused.success).toBe(false)
+      return report
+    }
+    if (JSON.parse(r.input).message === 'another turn') {
+      await expect(use(r, 'superagent_job', { action: 'report', id: originalId, offset: -7 })).rejects.toThrow('outside')
+      return 'verified ownership'
+    }
+    const [job] = await use(r, 'direct_delegate', { tasks: [{ task: 'review', files: ['config'] }] })
+    originalId = job.id
+    expect(job.result.partial).toBe(true)
+    expect(job.result.report).toMatch(/^Finding:/)
+    expect(JSON.stringify(job)).not.toContain(' END')
+    const chars = Array.from(report)
+    expect(job.result.reportCharacters).toBe(chars.length)
+    expect(job.result.nextReportOffset).toBe(Array.from(job.result.report).length)
+    const page = (offset: number, limit: number) =>
+      use(r, 'superagent_job', { action: 'report', id: job.id, offset, limit }).then(receipt => receipt.result)
+    const cursor = job.result.nextReportOffset
+    expect((await page(cursor, 5)).text).toBe(chars.slice(cursor, cursor + 5).join(''))
+    expect(await page(-7, 7)).toEqual({ text: '观察🍊 END', characters: chars.length, offset: chars.length - 7, nextOffset: null })
+    expect((await page(-chars.length - 1, 10_000)).nextOffset).toBe(2048)
+    expect((await page(chars.length, 1)).text).toBe('')
+    await expect(page(chars.length + 1, 1)).rejects.toThrow('beyond the end')
+    let json = '', offset = 0
+    for (;;) {
+      const next = await use(r, job.result.readResult.tool, { ...job.result.readResult.arguments, offset, limit: 377 })
+      expect(next.result.format).toBe('json')
+      json += next.result.text
+      if (next.result.nextOffset === null) break
+      expect(next.result.nextOffset).toBeGreaterThan(offset)
+      offset = next.result.nextOffset
+    }
+    expect(JSON.parse(json)).toEqual({ report, proposedEdits: [] })
+    return 'review complete'
+  })
+  writeFileSync(join(f.cwd, 'config'), 'first\ntimeout = 2\ntimeout = 3')
+  writeFileSync(join(f.cwd, 'secret'), 'owner')
+  await f.settle(f.send('review the timeout', true))
+  expect(f.calls.filter(request => request.role === 'subagent')).toHaveLength(1)
+  expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('review complete')
+  await f.settle(f.send('another turn', true))
+})
+it('consumes a completed background report without an extra parent turn', async () => {
+  const f = fixture(async r => {
+    if (r.role === 'subagent') return 'BG-OK'
+    const [job] = await use(r, 'direct_delegate', { background: true, tasks: [{ task: 'check', files: [] }] })
+    await f.wait(() => f.h.work.list().some(item => item.id === job.id && item.state === 'completed'))
+    const read = await use(r, 'superagent_job', { action: 'report', id: job.id, offset: -2 })
+    return read.result.text
+  })
+  await f.settle(f.send('check in background', true))
+  expect(f.calls).toHaveLength(2)
+  expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('OK')
 })
 it.runIf(process.platform === 'darwin')(
   'holds a real sandbox mutation for approval, delivers immutable bytes and cancels a pending approval',
@@ -225,33 +456,35 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
       const body = JSON.parse(raw)
       bodies.push(body)
       const first = bodies.length === 1,
-        id = 'call-read',
-        name = 'direct_read',
-        input = { path: 'sample.txt' },
+        calling = bodies.length <= 3,
+        id = first ? 'call-read' : 'call-artifact-' + bodies.length,
+        name = first ? 'direct_read' : 'read_artifact',
+        input = first ? { path: 'sample.txt' } : bodies.length === 2
+          ? { id: '00000000-0000-4000-8000-000000000000.1' } : { ids: [42] },
         text = 'Observed sample'
       let reply
       if (kind === 'openai-chat') {
-        const message = first
+        const message = calling
           ? {
               role: 'assistant',
               content: null,
               tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(input) } }]
             }
           : { role: 'assistant', content: text }
-        reply = { choices: [{ finish_reason: first ? 'tool_calls' : 'stop', message }] }
+        reply = { choices: [{ finish_reason: calling ? 'tool_calls' : 'stop', message }] }
       } else if (kind === 'openai-responses') {
         reply = {
           status: 'completed',
           output: [
-            first
+            calling
               ? { type: 'function_call', call_id: id, name, arguments: JSON.stringify(input) }
               : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }
           ]
         }
       } else {
         reply = {
-          stop_reason: first ? 'tool_use' : 'end_turn',
-          content: [first ? { type: 'tool_use', id, name, input } : { type: 'text', text }]
+          stop_reason: calling ? 'tool_use' : 'end_turn',
+          content: [calling ? { type: 'tool_use', id, name, input } : { type: 'text', text }]
         }
       }
       res.setHeader('content-type', 'application/json')
@@ -271,8 +504,11 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
       execution: { backend: 'localapi', router: { mode: 'client' }, workers: [] }
     })
     writeFileSync(join(f.cwd, 'sample.txt'), 'actual file body')
-    await f.settle(f.send('inspect sample'))
-    expect(bodies).toHaveLength(2)
+    await f.settle(f.send('inspect sample', true))
+    expect(bodies).toHaveLength(4)
+    expect(JSON.stringify(bodies[3].messages ?? bodies[3].input)).toContain('invalid_arguments: /ids/0 must be string')
+    expect(JSON.stringify(bodies[0].tools)).toContain('read_artifact')
+    expect(JSON.stringify(bodies[2].messages ?? bodies[2].input)).toContain('Use a proposal ID returned in this run')
     expect(bodies[0].response_format).toBeUndefined()
     expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
     expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('Observed sample')
@@ -825,3 +1061,217 @@ it.each(['Codex final', 'commentary only', 'other turn', 'other thread', 'later 
     } finally { await next.close() }
   }
 )
+
+it.runIf(process.platform === 'darwin')('reviews private patches by ID, applies them once and fences later turns', async () => {
+  let artifact = ''
+  const path = 'levels.txt'
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const { revision } = await use(r, 'direct_read', { path })
+      const patch = (file: string, at: string, from: string, to: string) =>
+        ({ path: file, revision: at, edits: [{ oldText: from, newText: to }] })
+      expect((await r.onTool!('file_patch', patch('other.txt', revision, 'one', 'bad'), randomUUID())).success).toBe(false)
+      const staged = await use(r, 'file_patch', patch(path, revision, 'one', 'two'))
+      expect((await r.onTool!('file_patch', patch(path, revision, 'two', 'three'), randomUUID())).success).toBe(false)
+      expect((await use(r, 'direct_read', { path })).text).toBe('level=two\n')
+      await use(r, 'file_patch', patch(path, staged.revision, 'two', 'three'))
+      expect(r.tools!.map(t => t.name)).not.toContain('apply_artifact')
+      return 'reviewable '.repeat(180)
+    }
+    const message = JSON.parse(r.input).message
+    if (message === 'later') {
+      for (const tool of ['read_artifact', 'apply_artifact'])
+        expect((await r.onTool!(tool, {id: artifact}, randomUUID())).success).toBe(false)
+      return 'scoped'
+    }
+    if (message === 'solo') {
+      expect(r.tools!.map(t => t.name)).not.toContain('apply_artifact')
+      await use(r, 'file_patch', { path, revision: fileDigest('level=three\n'), edits: [{oldText:'three', newText:'four'}] })
+      return 'solo edit'
+    }
+    const [job] = await use(r, 'direct_delegate', {
+      tasks: [{ task: 'increase level', files: [path], proposeEdits: true }], background: true
+    })
+    let receipt
+    do { receipt = await use(r, 'superagent_job', {action:'wait', id: job.id, yieldMs:1000}) }
+    while (['running','starting'].includes(receipt.state))
+    expect(receipt.result.partial).toBe(true)
+    expect(receipt.result.artifacts).toHaveLength(1)
+    artifact = receipt.result.artifacts[0].id
+    expect(receipt.result.artifacts[0]).toEqual({id:artifact, path})
+    expect(readFileSync(join(f.cwd, path), 'utf8')).toBe('level=one\n')
+    expect((await use(r, 'read_artifact', {id:artifact})).change).toMatchObject({before:'on', after:'thre'})
+    expect(await use(r, 'read_artifact', {id:artifact, view:'file', offset:6, limit:5})).toMatchObject({text:'three', nextOffset:11})
+    for (let i = 0; i < 2; i++) expect(await use(r, 'apply_artifact', {id:artifact})).toEqual({id:artifact,path,applied:true})
+    return 'applied'
+  })
+  writeFileSync(join(f.cwd, path), 'level=one\n')
+  const run = f.send('stage', true)
+  const pending = () => f.h.permissions.forChat(f.c.id).find(a => a.phase === 'pending')
+  await f.wait(() => !!pending())
+  expect(pending()!.tool).toBe('apply_artifact')
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('level=one\n')
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  expect(f.h.work.list().filter(job => job.kind === 'shell')).toHaveLength(1)
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('level=three\n')
+  await f.settle(f.send('later',true))
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('solo'))
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('level=four\n')
+})
+
+it.runIf(process.platform === 'darwin')('rechecks a proposal base in the sandbox after approval', async () => {
+  const path='target.txt'
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      await use(r, 'file_patch', {path, revision:fileDigest('old'), edits:[{oldText:'old',newText:'new'}]})
+      return 'staged'
+    }
+    const [job] = await use(r,'direct_delegate',{tasks:[{task:'stage',files:[path],proposeEdits:true}]})
+    const {id}=job.result.artifacts[0]
+    await use(r,'read_artifact',{id})
+    const result=await r.onTool!('apply_artifact',{id},randomUUID())
+    expect(result.success).toBe(false)
+    expect(result.contentItems[0]?.text).toContain('Revision conflict')
+    return 'conflict'
+  })
+  writeFileSync(join(f.cwd,path),'old')
+  const run=f.send('propose',true)
+  const pending=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
+  await f.wait(()=>!!pending())
+  writeFileSync(join(f.cwd,path),'concurrent')
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  expect(readFileSync(join(f.cwd,path),'utf8')).toBe('concurrent')
+})
+
+it('lists and searches paths from the advertised workspace root and rejects external directories', async () => {
+  const f = fixture()
+  mkdirSync(join(f.cwd, 'src'))
+  writeFileSync(join(f.cwd, 'src', 'alpha.conf'), 'workers=2')
+  for (const directory of [f.cwd, '.', join(f.cwd, 'src')]) {
+    const page = await listPage(f.cwd, listInput.parse({directory, glob:'alpha.conf'}))
+    expect(page.files).toEqual(['src/alpha.conf'])
+  }
+  const hits = await searchFiles(f.cwd, searchInput.parse({directory:join(f.cwd,'src'), query:'workers'}))
+  expect(hits.matches).toHaveLength(1)
+  await expect(listPage(f.cwd, listInput.parse({directory:tmpdir()}))).rejects.toThrow('inside this workspace')
+})
+
+it('keeps proposal bytes valid and withdraws a patch reverted to its original text', () => {
+  const path = 'emoji.txt', text = 'a🙂', base = fileDigest(text)
+  const patches = new AssistantPatches(() => ({path, text, revision:base}))
+  const patch = (revision: string, oldText: string, newText: string) =>
+    patches.patch({path, revision, edits:[{oldText,newText}]})
+  expect(() => patch(base,'a','\u0000')).toThrow('UTF-8')
+  expect(() => patch(base,'\uD83D','a')).toThrow('UTF-8')
+  const changed = patch(base,'🙂','😀')
+  expect(changed.staged).toBe(true)
+  expect(patch(changed.revision,'😀','🙂')).toEqual({path,revision:base,staged:false})
+  expect(patches.finish(randomUUID())).toEqual({proposals:[],artifacts:[]})
+})
+
+it('reviews Direct proposal batches in order, isolates invalid IDs and reads each work item once', async () => {
+  const paths = ['alpha.conf', 'beta.conf']
+  let previous = ''
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      for (const path of paths)
+        await use(r, 'file_patch', { path, revision:fileDigest(path === paths[0] ? 'v=0' : 'value=0'), edits:[{oldText:'0',newText:'1'}] })
+      return 'ready'
+    }
+    const [job] = await use(r, 'direct_delegate', {tasks:[{task:'stage two files',files:paths,proposeEdits:true}]})
+    const [a, b] = job.result.artifacts.map((ref: {id:string}) => ref.id) as [string, string]
+    const unknown = previous || randomUUID() + '.1'
+    const load = vi.spyOn(f.h.work, 'directProposalJob')
+    try {
+      const batch = await use(r, 'read_artifact', {ids:[b, 'typo', a, b, unknown, job.id + '.9']})
+      expect(load).toHaveBeenCalledTimes(2)
+      expect(batch.items).toEqual([
+        expect.objectContaining({id:b,path:paths[1],change:expect.objectContaining({before:'0',after:'1'})}),
+        {index:1,error:'invalid_id'},
+        expect.objectContaining({id:a,path:paths[0],change:expect.objectContaining({before:'0',after:'1'})}),
+        {id:unknown,error:'unavailable'}, {id:job.id + '.9',error:'unavailable'}
+      ])
+      expect(Object.keys(batch.hints).sort()).toEqual(['invalid_id','unavailable'])
+      expect(await use(r,'read_artifact',{id:b})).toEqual(batch.items[0])
+      expect(await use(r,'read_artifact',{ids:[b],view:'change'})).toEqual({items:[batch.items[0]]})
+      expect((await use(r,'read_artifact',{id:a,view:'file',offset:2,limit:1})).text).toBe('1')
+      expect(await use(r,'read_artifact',{ids:[a,b],view:'file',offset:0,limit:2048})).toEqual({items:[
+        {id:a,path:paths[0],text:'v=1',offset:0,nextOffset:null},
+        {id:b,path:paths[1],text:'value=1',offset:0,nextOffset:null},
+      ]})
+      const mixedPage = await use(r,'read_artifact',{ids:[a,b],offset:4,limit:1})
+      expect(mixedPage.items).toEqual([{id:a,error:'invalid_offset',maxOffset:3},
+        {id:b,path:paths[1],text:'e',offset:4,nextOffset:5}])
+      expect(mixedPage.hints.invalid_offset).toContain('maxOffset')
+      for (const [input, reason] of [
+        [{}, 'exactly one'], [{id:a,ids:[a]}, 'exactly one'], [{ids:[]}, '1 item'],
+        [{ids:Array(9).fill(a)}, '8 item'], [{ids:[a],view:'change',limit:2}, 'Omit offset'],
+        [{ids:[42]}, '/ids/0'], [{id:a,view:'file',offset:4}, '0 to 3'], [{id:a,view:'diff'}, 'change, file'],
+      ] as const) {
+        const result = await r.onTool!('read_artifact',input,randomUUID())
+        expect(result.success).toBe(false)
+        expect(result.contentItems[0]?.text).toContain(reason)
+        expect(result.contentItems[0]!.text!.length).toBeLessThan(180)
+      }
+      if (r.tools?.some(tool => tool.name === 'apply_artifact')) {
+        const invalid = await r.onTool!('apply_artifact',{ids:[a,b]},randomUUID())
+        expect(invalid.success).toBe(false)
+        expect(invalid.contentItems[0]?.text).toContain('one proposal id')
+      }
+      previous = a
+    } finally { load.mockRestore() }
+    return 'reviewed'
+  })
+  for (const path of paths) writeFileSync(join(f.cwd,path),path === paths[0] ? 'v=0' : 'value=0')
+  await f.settle(f.send('review',true))
+  await f.settle(f.send('review again',true))
+  expect(f.h.permissions.forChat(f.c.id)).toHaveLength(0)
+  for (const path of paths) expect(readFileSync(join(f.cwd,path),'utf8')).toBe(path === paths[0] ? 'v=0' : 'value=0')
+})
+
+it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by ID and version-checks move and delete through Direct', async () => {
+  const source = 'unique\nsame\nend\nsame\n'
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const manifest = JSON.parse(r.input).files
+      expect(manifest.find((f: {path:string}) => f.path === 'source')).toMatchObject({text:source,revision:fileDigest(source)})
+      expect(manifest.find((f: {path:string}) => f.path === 'large')).not.toHaveProperty('text')
+      expect(manifest.find((f: {path:string}) => f.path === 'added')).toEqual({path:'added',revision:'new'})
+      const search = await use(r, 'direct_search', {query:'^same$',regex:true,contextLines:1})
+      expect(search.groups.map((g: {path:string}) => g.path)).toEqual(['source'])
+      expect(search.groups[0].matches.map((h: {line:number}) => h.line)).toEqual([2,4])
+      expect((await r.onTool!('direct_search',{paths:['outside'],query:'x'},randomUUID())).success).toBe(false)
+      expect((await r.onTool!('file_patch',{path:'outside', revision:'new', edits:[{oldText:'',newText:'bad'}]},randomUUID())).success).toBe(false)
+      const conflict = await r.onTool!('file_patch',{path:'source',revision:fileDigest(source),edits:[{oldText:'same',newText:'new'}]},randomUUID())
+      expect(JSON.parse(conflict.contentItems[0]!.text!)).toMatchObject({matchCount:2,excerpts:[{focusLine:2},{focusLine:4}]})
+      const draft = await use(r,'file_patch',{path:'added',revision:'new',edits:[{oldText:'',newText:'version one'}]})
+      await use(r,'file_patch',{path:'added',revision:draft.revision,edits:[{oldText:'one',newText:'two'}]})
+      return 'created'
+    }
+    const delegateSchema = r.tools!.find(tool => tool.name === 'direct_delegate')!.inputSchema as any
+    expect(delegateSchema.properties.tasks.items.properties.template).toBeUndefined()
+    const invalidTemplate = await r.onTool!('direct_delegate',{tasks:[{task:'try',files:[],template:'file_patch'}]},randomUUID())
+    expect(invalidTemplate.contentItems[0]?.text).toContain('Omit template')
+    const [child] = await use(r,'direct_delegate',{tasks:[{task:'Create added',files:['source','large'],createFiles:['added'],proposeEdits:true}]})
+    const {id} = child.result.artifacts[0]
+    expect(existsSync(join(f.cwd,'added'))).toBe(false)
+    expect((await use(r,'read_artifact',{ids:[id],view:'hunks'})).items[0].hunks[0].lines).toContain('+version two')
+    await use(r,'apply_artifact',{id})
+    const revision = fileDigest('version two')
+    const stale = await r.onTool!('file_change',{action:'delete',path:'added',revision:fileDigest('other')},randomUUID())
+    expect(stale.success).toBe(false)
+    await use(r,'file_change',{action:'move',path:'added',revision,to:'renamed'})
+    expect(readFileSync(join(f.cwd,'renamed'),'utf8')).toBe('version two')
+    await use(r,'file_change',{action:'delete',path:'renamed',revision})
+    return 'verified'
+  })
+  writeFileSync(join(f.cwd,'source'),source)
+  writeFileSync(join(f.cwd,'large'),'x'.repeat(1000))
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('build',true))
+  expect(existsSync(join(f.cwd,'renamed'))).toBe(false)
+  expect(readFileSync(join(f.cwd,'source'),'utf8')).toBe(source)
+})

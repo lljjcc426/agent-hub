@@ -1,0 +1,10 @@
+diff --git a/quotas.ini b/quotas.ini
+index cdf71ce..ae9952c 100644
+--- a/quotas.ini
++++ b/quotas.ini
+@@ -1,4 +1,4 @@
+ [archive]
+ limit=8
+ [active]
+-limit=8
++limit=12

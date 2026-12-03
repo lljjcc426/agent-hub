@@ -1,0 +1,1457 @@
+{
+  "dateUTC": "2026-12-02T17:17:53.512Z",
+  "cpu": "Apple M5 Pro",
+  "platform": "darwin-arm64",
+  "node": "v24.15.0",
+  "pkg": "@earendil-works/pi-coding-agent",
+  "version": "1.7.0",
+  "grepSha256": "99187a58f9aeae86c70889f7beeb0e8a516d831c87fe7068def84dc068ead922",
+  "managerSha256": "82530942dd291633d3c1afe0f09c2deff746582c8e2d665a75c6e11dd4e70eaf",
+  "rgResolvesFrom": "PATH",
+  "rgVersion": "ripgrep 15.2.0 (rev e89fff89ac)",
+  "method": "Warm local page cache. Waves of already available, authorized, case-sensitive literal queries against a fixed fixture. Includes Pi invocation, result parsing and routing. Single agent passes through. Timings exclude verification. No model or scheduler. Both arms use official Pi grep. Paired balanced AB/BA within each size, sample order shuffled across sizes.",
+  "seed": 1251793,
+  "pairCount": 32,
+  "fixtureBytes": 1168303,
+  "fileCount": 96,
+  "linesPerFile": 128,
+  "terms": [
+    "cfg.key",
+    "[batch]",
+    "ok+yes",
+    "env|mode",
+    "space here",
+    "(child)",
+    "路径*",
+    "empty?needle"
+  ],
+  "oracle": "Exact sorted filename, line and text per child from fixture annotations. Includes multiple terms on one line, filename-only false positive, Unicode, regex special chars and one no-match query. All official output limits checked.",
+  "results": [
+    {
+      "n": 1,
+      "parallel": {
+        "callsEach": 1,
+        "medianMs": 40.97743749999972,
+        "p95Ms": 84.83275189999894
+      },
+      "batch": {
+        "callsEach": 1,
+        "medianMs": 40.59179149999909,
+        "p95Ms": 78.5448498500008
+      },
+      "medianPairedSpeedup": 1.0025118714264383,
+      "bootstrap95": [
+        0.9538043786681571,
+        1.1976487779641989
+      ],
+      "uniqueMatchRows": 5,
+      "matchingRowsPerChild": [
+        5
+      ],
+      "samples": [
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 37.4250420000003,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 29.722999999999956,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 46.70008400000006,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 49.766333999999915,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 36.489708000000064,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 36.849207999999635,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 38.35120900000038,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 37.04833400000007,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 45.148457999999664,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 45.476542000000336,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 34.807958999999755,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 59.93579100000079,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 29.526041000000077,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 20.5438750000003,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 30.5532919999996,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 25.103041999999732,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 16.68345799999952,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 15.373333000000457,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 17.111915999999837,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 17.36895900000036,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 99.14350000000013,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 63.03770799999984,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 29.061666999999943,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 29.12699999999859,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 71.6899169999997,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 46.82112500000039,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 31.137167000000773,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 25.52191700000003,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 21.209541000000172,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 19.822249999999258,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 18.45049999999901,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 15.445083000000523,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 39.7549999999992,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 42.22154199999932,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 43.61579100000017,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 43.91729200000009,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 35.1806660000002,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 48.74066599999969,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 45.23599999999897,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 28.59808399999929,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 38.96204099999886,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 45.26100000000042,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 48.53579200000058,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 53.40062500000022,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 64.816499999999,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 43.12233300000116,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 75.49099999999999,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 42.19987500000025,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 47.98579199999949,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 28.092000000000553,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 71.17866700000013,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 42.51862500000061,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 90.6818749999984,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 33.656082999998034,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 53.78037499999846,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 69.14441699999952,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 90.21012499999779,
+            "calls": 1
+          },
+          "batch": {
+            "wallMs": 66.57554100000198,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 82.27733300000182,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 32.21779199999946,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 68.43733399999837,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 80.4330829999999,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 25.642665999999736,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 27.58258399999977,
+            "calls": 1
+          }
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "parallel": {
+        "callsEach": 4,
+        "medianMs": 116.74304149999989,
+        "p95Ms": 236.58187935000143
+      },
+      "batch": {
+        "callsEach": 1,
+        "medianMs": 40.25922900000023,
+        "p95Ms": 100.073404500001
+      },
+      "medianPairedSpeedup": 2.5330743153367647,
+      "bootstrap95": [
+        2.27074565552143,
+        3.379668684364271
+      ],
+      "uniqueMatchRows": 18,
+      "matchingRowsPerChild": [
+        5,
+        5,
+        5,
+        6
+      ],
+      "samples": [
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 238.90374999999995,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 131.92116600000008,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 133.1072079999999,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 35.89866700000039,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 101.36691700000029,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 45.65808300000026,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 28.740915999999743,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 97.57983400000012,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 93.35800000000017,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 199.530084,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 160.79633299999932,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 58.00445899999977,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 25.61479099999997,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 61.85412499999984,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 65.94270899999992,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 30.268541999999798,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 65.03833299999951,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 16.660875000000487,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 52.9961659999999,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 21.648667000000387,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 18.048791999999594,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 370.4449999999997,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 44.06129099999998,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 224.7670420000013,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 66.58845900000051,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 30.619125000001077,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 22.54241700000057,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 58.079250000000684,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 54.99370799999997,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 23.690291999999317,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 19.252040999999736,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 47.931916999999885,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 128.42999999999847,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 47.58337500000016,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 62.578333000001294,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 108.37620799999968,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 113.21487499999967,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 28.930292000000918,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 41.10437499999898,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 137.6202919999996,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 120.27120800000012,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 39.41408300000148,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 82.6810000000005,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 42.38574999999946,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 146.87262499999997,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 106.35866700000042,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 58.923500000000786,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 122.44166700000096,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 31.188333000000057,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 106.54800000000068,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 100.89329100000032,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 41.38733400000092,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 61.40649999999914,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 108.41504200000054,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 32.55054100000052,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 146.2475830000003,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 47.286582999997336,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 230.21029199999975,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 234.68216700000266,
+            "calls": 4
+          },
+          "batch": {
+            "wallMs": 51.46220799999719,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 94.9309170000015,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 212.90854200000103,
+            "calls": 4
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 30.07445899999948,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 209.00075000000288,
+            "calls": 4
+          }
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "parallel": {
+        "callsEach": 8,
+        "medianMs": 248.96993699999894,
+        "p95Ms": 361.9611837
+      },
+      "batch": {
+        "callsEach": 1,
+        "medianMs": 38.689729499999885,
+        "p95Ms": 88.32210654999989
+      },
+      "medianPairedSpeedup": 5.464071476453756,
+      "bootstrap95": [
+        5.233528694988996,
+        6.010530922096431
+      ],
+      "uniqueMatchRows": 30,
+      "matchingRowsPerChild": [
+        5,
+        5,
+        5,
+        6,
+        5,
+        5,
+        6,
+        0
+      ],
+      "samples": [
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 39.69737500000019,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 274.8967910000001,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 177.87237499999992,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 33.020292000000154,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 171.41583400000036,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 28.519250000000284,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 177.89233400000012,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 30.334459000000606,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 339.48204200000055,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 62.55670800000007,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 63.91833300000053,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 261.46087499999976,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 58.73225000000002,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 175.9956660000007,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 26.8851250000007,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 145.89295799999945,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 89.15129199999956,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 21.723791999999776,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 18.919042000000445,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 103.547458,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 36.18366699999933,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 243.79783299999963,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 26.939292000000933,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 288.5075420000012,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 99.53720799999974,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 343.333584,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 21.593916000001627,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 113.41904100000102,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 24.26037499999984,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 91.66808300000048,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 101.48470799999996,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 93.07683399999951,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 286.4439999999995,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 36.25370800000019,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 39.16299999999865,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 218.71191700000054,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 184.16912500000035,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 38.21645900000112,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 280.36908399999993,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 30.706083999999464,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 308.38104100000055,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 43.209375000000364,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 234.8663749999996,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 41.834915999999794,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 324.41320799999994,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 84.43187500000022,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 250.0100829999992,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 42.68804199999977,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 237.8779169999998,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 29.78862499999923,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 28.797875000000204,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 247.92979099999866,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 34.67591700000048,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 329.81866699999955,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 288.1037499999984,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 71.01875000000291,
+            "calls": 1
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 57.780375000002095,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 421.3444579999996,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 73.5122080000001,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 384.7282500000001,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "batch",
+            "parallel"
+          ],
+          "batch": {
+            "wallMs": 57.61237500000061,
+            "calls": 1
+          },
+          "parallel": {
+            "wallMs": 314.27295799999774,
+            "calls": 8
+          }
+        },
+        {
+          "order": [
+            "parallel",
+            "batch"
+          ],
+          "parallel": {
+            "wallMs": 301.6556669999991,
+            "calls": 8
+          },
+          "batch": {
+            "wallMs": 60.252542000001995,
+            "calls": 1
+          }
+        }
+      ]
+    }
+  ]
+}

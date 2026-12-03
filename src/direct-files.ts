@@ -1,5 +1,7 @@
+import { applyTextReplacements, planTextReplacements, patchMismatch, searchMatcher } from '#roppo-harness'
+import { lstat, realpath } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { posix, join } from 'node:path'
+import { isAbsolute, join, posix, relative, sep } from 'node:path'
 import { linePage, searchText } from './workspace-text.ts'
 import { z } from 'zod'
 import { openWorkbenchFile, visibleWorkbenchPath, workbenchDirectory } from './chat-workbench-files.ts'
@@ -7,11 +9,12 @@ import { validRetainedPath } from './chat-file-handoff.ts'
 import { isHostPrivateFile } from './private-files.ts'
 
 const pathSchema = z.string().refine(validRetainedPath, 'Choose a relative workspace file')
+const directoryInput = z.string().default('').describe('Workspace directory. Omit for the root. Prefer workspace-relative paths.')
 const pageOffset = z.number().int().nonnegative().default(0)
 const limit = z.number().int().min(1).max(200).default(60)
 export const listInput = z
   .object({
-    directory: z.string().default(''),
+    directory: directoryInput,
     pattern: z.string().max(200).optional(),
     glob: z.string().min(1).max(200).optional(),
     offset: pageOffset,
@@ -20,8 +23,9 @@ export const listInput = z
   .strict()
 export const searchInput = z
   .object({
-    directory: z.string().default(''),
+    directory: directoryInput,
     query: z.string().min(1).max(200),
+    regex: z.boolean().optional(), contextLines: z.number().int().min(0).max(3).optional(),
     pattern: z.string().max(200).optional(),
     glob: z.string().min(1).max(200).optional(),
     offset: pageOffset,
@@ -33,11 +37,24 @@ export const readInput = z
     path: pathSchema,
     offset: pageOffset,
     limit: z.number().int().min(4).max(20000).default(10000),
+    revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     startLine: z.number().int().positive().optional(),
     lineCount: z.number().int().min(1).max(1000).optional()
   })
   .strict()
-const editBlock = z.object({ oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
+const lineBounds = { startLine: z.number().int().positive().optional(), endLine: z.number().int().positive().optional() }
+const editBlock = z.object({ ...lineBounds, oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
+const validPatchText = (text: string) => !/[\u0000\uD800-\uDFFF]/u.test(text)
+const patchBlock = z.object({
+  ...lineBounds,
+  oldText: editBlock.shape.oldText.refine(validPatchText, 'Expected UTF-8 text without NUL'),
+  newText: editBlock.shape.newText.refine(validPatchText, 'Expected UTF-8 text without NUL')
+}).strict()
+export const patchInput = z.object({
+  path: pathSchema,
+  revision: z.string().regex(/^(new|[a-f0-9]{64})$/),
+  edits: z.array(patchBlock).min(1).max(32)
+}).strict()
 export const editInput = z
   .object({
     path: pathSchema,
@@ -77,7 +94,7 @@ export const workspaceFileDefinitions = {
   ),
   search: fileDefinition(
     'direct_search',
-    'Find literal text in visible UTF-8 files, optionally restricted by directory and glob. Results include line numbers. Continue with nextOffset and nextLineOffset.',
+    'Search visible UTF-8 files. revisions maps matched editable paths to versions. Set regex for RE2 or contextLines for nearby lines. Restrict by directory and glob. Results include line numbers. Continue with nextOffset and nextLineOffset.',
     searchInput
   ),
   edit: fileDefinition(
@@ -100,6 +117,12 @@ async function* pathsIn(
   glob?: string,
   signal?: AbortSignal
 ) {
+  if (isAbsolute(directory)) {
+    directory = relative(root, directory).split(sep).join('/')
+    if (directory === '..' || directory.startsWith('../') || isAbsolute(directory))
+      throw Error('Choose a directory inside this workspace. Omit directory to use its root.')
+  }
+  if (directory === '.') directory = ''
   const patternGlob = pattern && /[*?{}\[\]]/.test(pattern) ? pattern : undefined
   async function* visit(dir: string): AsyncGenerator<string> {
     signal?.throwIfAborted()
@@ -163,6 +186,18 @@ export async function sourceText(root: string, path: string) {
   }
 }
 
+export async function newFileSnapshot(root: string, path: string) {
+  if (!visibleWorkbenchPath(path) || isHostPrivateFile(join(root, path))) throw Error('File is unavailable')
+  const parent = join(root, ...path.split('/').slice(0, -1))
+  if (await realpath(parent) !== parent || !(await lstat(parent)).isDirectory()) throw Error('Choose an existing workspace directory')
+  try { await lstat(join(root, path)) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { path, revision: 'new', text: '' }
+    throw error
+  }
+  throw Error('destination_exists: Select a new path or grant the existing file.')
+}
+
 type OpenFile = Awaited<ReturnType<typeof openWorkbenchFile>>
 async function readBytes(file: OpenFile, start: number, length: number) {
   const bytes = Buffer.alloc(length)
@@ -210,6 +245,7 @@ function bytePage(bytes: Buffer, input: ReadInput, size: number) {
   return { text, nextOffset: next < size ? next : null }
 }
 export async function readSnapshot(file: { path: string; revision: string; text: string }, input: ReadInput) {
+  if (input.revision && input.revision !== file.revision) throw Error('revision_conflict: Read the current version.')
   const bytes = Buffer.from(file.text)
   if (input.offset > bytes.length) throw Error('Offset is beyond the end of the file')
   const page = byLine(input)
@@ -225,18 +261,21 @@ export async function readPage(root: string, input: ReadInput, signal?: AbortSig
     if (file.size <= editableBytes) {
       const bytes = await readBytes(file, 0, file.size)
       await file.verify()
+      const revision = fileDigest(bytes)
+      if (input.revision && input.revision !== revision) throw Error('revision_conflict: Read the current version.')
       if (byLine(input)) {
         if (bytes.includes(0)) throw Error('Binary file; choose a text file')
         const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-        return readSnapshot({ path: input.path, revision: fileDigest(bytes), text }, input)
+        return readSnapshot({ path: input.path, revision, text }, input)
       }
       return {
         path: input.path,
-        revision: fileDigest(bytes),
+        revision,
         size: file.size,
         ...bytePage(bytes.subarray(input.offset, input.offset + input.limit), input, file.size)
       }
     }
+    if (input.revision) throw Error('This large file has no editable revision.')
     if (byLine(input)) {
       const page = await linePage(
         decodeFile(file, signal),
@@ -257,29 +296,40 @@ export async function readPage(root: string, input: ReadInput, signal?: AbortSig
 }
 
 export async function searchFiles(root: string, input: z.infer<typeof searchInput>, signal?: AbortSignal) {
+  const match = searchMatcher(input.query, input.regex)
   const matches: { path: string; line: number; text: string }[] = []
+  const revisions: Record<string, string> = Object.create(null)
+  const pageLimit = input.contextLines ? 8 : 60
   let scanned = 0,
     unreadable = 0,
     offset = 0
   for await (const path of pathsIn(root, input.directory, input.pattern, input.glob, signal)) {
     if (offset++ < input.offset) continue
-    if (scanned === 64 || matches.length === 60)
-      return { matches, scanned, unreadable, truncated: false, nextOffset: offset - 1, nextLineOffset: 0 }
+    if (scanned === 64 || matches.length === pageLimit)
+      return { matches, revisions, scanned, unreadable, truncated: false, nextOffset: offset - 1, nextLineOffset: 0 }
     scanned++
     try {
       const file = await openWorkbenchFile(root, path)
       try {
+        // Editable results can be read or patched at exactly the returned revision.
+        const hash = file.size <= editableBytes ? createHash('sha256') : undefined
+        async function* chunks() {
+          for await (const chunk of decodeFile(file, signal)) { hash?.update(chunk); yield chunk }
+        }
         const result = await searchText(
-          decodeFile(file, signal),
+          chunks(),
           input.query,
           scanned === 1 ? input.lineOffset : 0,
-          60 - matches.length
+          pageLimit - matches.length,
+          input.regex || input.contextLines ? { match, radius: input.contextLines ?? 0 } : undefined
         )
         await file.verify()
-        matches.push(...result.matches.map((match) => ({ path, ...match })))
+        const revision = hash?.digest('hex')
+        if (revision && result.matches.length) revisions[path] = revision
+        matches.push(...result.matches.map(match => ({ path, ...match })))
         if (result.nextLine)
           return {
-            matches,
+            matches, revisions,
             scanned,
             unreadable,
             truncated: false,
@@ -294,7 +344,7 @@ export async function searchFiles(root: string, input: z.infer<typeof searchInpu
       unreadable++
     }
   }
-  return { matches, scanned, unreadable, truncated: false, nextOffset: null, nextLineOffset: 0 }
+  return { matches, revisions, scanned, unreadable, truncated: false, nextOffset: null, nextLineOffset: 0 }
 }
 
 function editBlocks(input: EditInput) {
@@ -303,28 +353,16 @@ function editBlocks(input: EditInput) {
 function editPlan(input: EditInput, current?: { revision: string; text: string }) {
   const blocks = editBlocks(input)
   if (!current) {
-    if (input.revision !== 'new' || blocks.length !== 1 || blocks[0]!.oldText !== '')
+    if (input.revision !== 'new' || blocks.length !== 1 || blocks[0]!.oldText !== '' || blocks[0]!.startLine !== undefined || blocks[0]!.endLine !== undefined)
       throw Error('Creating a file requires revision new and one empty oldText')
     return [{ at: 0, end: 0, text: blocks[0]!.newText }]
   }
   if (input.revision !== current.revision)
-    throw Error('File changed. Read its current revision before editing')
-  const operations = blocks
-    .map(({ oldText, newText }) => {
-      const at = current.text.indexOf(oldText)
-      if (!oldText || at < 0 || current.text.indexOf(oldText, at + 1) !== -1)
-        throw Error('Each oldText must match exactly once')
-      return { at, end: at + oldText.length, text: newText }
-    })
-    .sort((a, b) => b.at - a.at)
-  for (let i = 1; i < operations.length; i++)
-    if (operations[i]!.end > operations[i - 1]!.at) throw Error('Edit blocks overlap in the original file')
-  return operations
+    throw patchMismatch(current.text, blocks[0]!.oldText, 0, current.revision, 'revision-conflict')
+  return planTextReplacements(current.text, blocks, current.revision)
 }
 export function validateEdit(input: EditInput, current?: { revision: string; text: string }) {
-  let text = current?.text ?? ''
-  for (const op of editPlan(input, current)) text = text.slice(0, op.at) + op.text + text.slice(op.end)
-  return text
+  return applyTextReplacements(current?.text ?? '', editPlan(input, current))
 }
 export function editFacts(input: EditInput) {
   return {
@@ -336,18 +374,23 @@ export function editFacts(input: EditInput) {
 // The mutation runs in the same OS sandbox as a project command. Check the revision
 // again inside the sandbox, including after a human has spent time reviewing the edit.
 export async function editCommand(root: string, input: EditInput) {
-  if (!visibleWorkbenchPath(input.path) || isHostPrivateFile(join(root, input.path)))
-    throw Error('File is unavailable')
   if (input.revision === 'new') await workbenchDirectory(root, input.path.split('/').slice(0, -1).join('/'))
   const operations = editPlan(
     input,
     input.revision === 'new' ? undefined : await sourceText(root, input.path)
   )
+  return versionedEditCommand(root, input.path, input.revision, operations)
+}
+export function versionedEditCommand(root: string, path: string, revision: string, operations: ReturnType<typeof planTextReplacements>) {
+  if (!visibleWorkbenchPath(path) || isHostPrivateFile(join(root, path))) throw Error('File is unavailable')
   const program = `
     const fs=require('node:fs'),crypto=require('node:crypto'),p=require('node:path')
     const {expectedRoot,path,revision,operations}=JSON.parse(Buffer.from(process.argv[1],'base64'))
     const parent=p.dirname(path),file=p.resolve(path),root=fs.realpathSync('.')
     if(root!==expectedRoot||!file.startsWith(root+p.sep)||fs.realpathSync(parent)!==p.dirname(file))throw Error('Parent directory changed')
+    const lock=p.join(p.dirname(file),'.roppo-lock-'+crypto.createHash('sha256').update(p.basename(file).normalize('NFC').toLowerCase()).digest('hex'))
+    const lockFd=fs.openSync(lock,'wx',0o600)
+    try{
     if(revision==='new'){
       const newText=operations[0].text
       const temp=p.join(p.dirname(file),'.roppo-edit-'+crypto.randomUUID())
@@ -375,10 +418,11 @@ export async function editCommand(root: string, input: EditInput) {
       }finally{fs.closeSync(fd)}
     }
     console.log(JSON.stringify({path,revision:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}))
+    }finally{fs.closeSync(lockFd);fs.unlinkSync(lock)}
   `
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
   const encoded = Buffer.from(
-    JSON.stringify({ expectedRoot: root, path: input.path, revision: input.revision, operations })
+    JSON.stringify({ expectedRoot: root, path, revision, operations })
   ).toString('base64')
   // WorkManager uses /bin/sh -c, whose single argument must fit in the host's exec limit.
   if (encoded.length + program.length > (process.platform === 'linux' ? 120_000 : 240_000))

@@ -1,0 +1,276 @@
+{
+  "case": "inline",
+  "group": "simple",
+  "arm": "single",
+  "repetition": 1,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 27888,
+  "state": "done",
+  "error": null,
+  "answer": "The file \"signed_desk_entry.txt\" could not be found in the specified workspace directory. Please verify the file name and path, or ensure the file is included in the workspace.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/signed_desk_entry.txt"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "project/signed_desk_entry.txt"
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "project",
+            "pattern": "signed_desk_entry.txt"
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "project",
+            "glob": "**/*.txt"
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "text": "The file \"signed_desk_entry.txt\" could not be found in the specified workspace directory. Please verify the file name and path, or ensure the file is included in the workspace.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "05465745-3477-4e1c-986f-188d0a332222:0",
+          "inputTokens": 2486,
+          "cachedInputTokens": 0,
+          "outputTokens": 67,
+          "totalTokens": 2553
+        },
+        {
+          "id": "05465745-3477-4e1c-986f-188d0a332222:1",
+          "inputTokens": 2603,
+          "cachedInputTokens": 2482,
+          "outputTokens": 26,
+          "totalTokens": 2629
+        },
+        {
+          "id": "05465745-3477-4e1c-986f-188d0a332222:2",
+          "inputTokens": 2650,
+          "cachedInputTokens": 2599,
+          "outputTokens": 30,
+          "totalTokens": 2680
+        },
+        {
+          "id": "05465745-3477-4e1c-986f-188d0a332222:3",
+          "inputTokens": 2701,
+          "cachedInputTokens": 2646,
+          "outputTokens": 27,
+          "totalTokens": 2728
+        },
+        {
+          "id": "05465745-3477-4e1c-986f-188d0a332222:4",
+          "inputTokens": 2749,
+          "cachedInputTokens": 2697,
+          "outputTokens": 38,
+          "totalTokens": 2787
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 67,
+        "prompt_tokens": 2486,
+        "total_tokens": 2553,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2486,
+        "prompt_ms": 7239.672,
+        "prompt_per_token_ms": 2.9121769911504423,
+        "prompt_per_second": 343.3857224470943,
+        "predicted_n": 67,
+        "predicted_ms": 7189.1,
+        "predicted_per_token_ms": 108.92575757575759,
+        "predicted_per_second": 9.180565022047265
+      },
+      "elapsedMs": 14584
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 26,
+        "prompt_tokens": 2603,
+        "total_tokens": 2629,
+        "prompt_tokens_details": {
+          "cached_tokens": 2482
+        }
+      },
+      "timings": {
+        "cache_n": 2482,
+        "prompt_n": 121,
+        "prompt_ms": 413.251,
+        "prompt_per_token_ms": 3.4152975206611567,
+        "prompt_per_second": 292.8002594065108,
+        "predicted_n": 26,
+        "predicted_ms": 2660.587,
+        "predicted_per_token_ms": 106.42348,
+        "predicted_per_second": 9.39642266913279
+      },
+      "elapsedMs": 3140
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 30,
+        "prompt_tokens": 2650,
+        "total_tokens": 2680,
+        "prompt_tokens_details": {
+          "cached_tokens": 2599
+        }
+      },
+      "timings": {
+        "cache_n": 2599,
+        "prompt_n": 51,
+        "prompt_ms": 269.353,
+        "prompt_per_token_ms": 5.28143137254902,
+        "prompt_per_second": 189.34260988368422,
+        "predicted_n": 30,
+        "predicted_ms": 1662.489,
+        "predicted_per_token_ms": 57.32720689655172,
+        "predicted_per_second": 17.4437244396805
+      },
+      "elapsedMs": 1996
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 27,
+        "prompt_tokens": 2701,
+        "total_tokens": 2728,
+        "prompt_tokens_details": {
+          "cached_tokens": 2646
+        }
+      },
+      "timings": {
+        "cache_n": 2646,
+        "prompt_n": 55,
+        "prompt_ms": 229.042,
+        "prompt_per_token_ms": 4.1644,
+        "prompt_per_second": 240.1306310632984,
+        "predicted_n": 27,
+        "predicted_ms": 1445.925,
+        "predicted_per_token_ms": 55.6125,
+        "predicted_per_second": 17.981568891885818
+      },
+      "elapsedMs": 1726
+    },
+    {
+      "number": 5,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 38,
+        "prompt_tokens": 2749,
+        "total_tokens": 2787,
+        "prompt_tokens_details": {
+          "cached_tokens": 2697
+        }
+      },
+      "timings": {
+        "cache_n": 2697,
+        "prompt_n": 52,
+        "prompt_ms": 209.786,
+        "prompt_per_token_ms": 4.034346153846154,
+        "prompt_per_second": 247.8716406242552,
+        "predicted_n": 38,
+        "predicted_ms": 5059.934,
+        "predicted_per_token_ms": 136.75497297297298,
+        "predicted_per_second": 7.312348342883523
+      },
+      "elapsedMs": 5344
+    }
+  ]
+}

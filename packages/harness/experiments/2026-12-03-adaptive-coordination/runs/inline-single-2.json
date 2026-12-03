@@ -1,0 +1,152 @@
+{
+  "case": "inline",
+  "group": "simple",
+  "arm": "single",
+  "repetition": 2,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 667311,
+  "error": "Timed out awaiting Direct job",
+  "answer": "",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/signed_desk_entry.txt"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "project/signed_desk_entry.txt"
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "running"
+      },
+      "state": "running",
+      "steps": [
+        {
+          "id": "82e6c91b-395e-4725-b03a-aea56d45f3aa:0",
+          "inputTokens": 2486,
+          "cachedInputTokens": 0,
+          "outputTokens": 67,
+          "totalTokens": 2553
+        },
+        {
+          "id": "82e6c91b-395e-4725-b03a-aea56d45f3aa:1",
+          "inputTokens": 2603,
+          "cachedInputTokens": 2482,
+          "outputTokens": 26,
+          "totalTokens": 2629
+        },
+        {
+          "id": "82e6c91b-395e-4725-b03a-aea56d45f3aa:2"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 67,
+        "prompt_tokens": 2486,
+        "total_tokens": 2553,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2486,
+        "prompt_ms": 9325.988,
+        "prompt_per_token_ms": 3.751403057119871,
+        "prompt_per_second": 266.56693103186495,
+        "predicted_n": 67,
+        "predicted_ms": 3321.546,
+        "predicted_per_token_ms": 50.326454545454546,
+        "predicted_per_second": 19.870265231913095
+      },
+      "elapsedMs": 12661
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 26,
+        "prompt_tokens": 2603,
+        "total_tokens": 2629,
+        "prompt_tokens_details": {
+          "cached_tokens": 2482
+        }
+      },
+      "timings": {
+        "cache_n": 2482,
+        "prompt_n": 121,
+        "prompt_ms": 157.832,
+        "prompt_per_token_ms": 1.304396694214876,
+        "prompt_per_second": 766.6379441431395,
+        "predicted_n": 26,
+        "predicted_ms": 947.848,
+        "predicted_per_token_ms": 37.91392,
+        "predicted_per_second": 26.37553700593344
+      },
+      "elapsedMs": 1118
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200
+    }
+  ]
+}

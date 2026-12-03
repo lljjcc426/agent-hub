@@ -1,9 +1,12 @@
+import {hasSystemTerminal,type InputMode} from '#roppo-harness/terminal'
+import type { DirectFileProposal } from './direct-proposals.ts'
 import {StringDecoder} from 'node:string_decoder'
+import {EventEmitter} from 'node:events'
 import {z} from 'zod'
 import {textPage} from './context-budget.ts'
 import {resourcePage,maxJobWaitMs} from './execution-limits.ts'
 import {execFileSync, type ChildProcess} from 'node:child_process'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,createHash} from 'node:crypto'
 import {openSync,readSync,closeSync,fstatSync,mkdirSync,readFileSync,writeFileSync,existsSync,lstatSync,realpathSync,rmSync} from 'node:fs'
 import {dirname,join,resolve,sep} from 'node:path'
 import {startSandboxRunner} from './sandbox.ts'
@@ -23,7 +26,7 @@ export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandb
 type ShellTool = 'superagent_shell' | 'direct_edit'
 export interface WorkItem extends WorkOwner {
  id:string;kind:'shell'|'agent';state:'starting'|'running'|'completed'|'failed'|'cancelled'|'interrupted';
- shellTool?:ShellTool;modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
+ fileProposals?:DirectFileProposal[];shellTool?:ShellTool;inputMode?:InputMode;modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
  createdAt:number;endedAt?:number;pid?:number;command?:string;prompt?:string;threadId?:string;
  notify:'auto'|'held'|'sent'|'collected'|'dropped';deadline?:number;result?:unknown;exitCode?:number|null;error?:string
 }
@@ -35,7 +38,7 @@ export interface WorkHooks {
  recordPatch?(item:WorkItem,root:string,raw:string):void
  wake(item:WorkItem):void
  expired?(owner:WorkOwner,killed:string[],remaining:string[]):void
- agent(item:WorkItem,signal:AbortSignal):Promise<{threadId:string;result:unknown}>
+ agent(item:WorkItem,signal:AbortSignal):Promise<{threadId:string;result:unknown;fileProposals?:DirectFileProposal[]}>
 }
 /** A linked checkout is registered by both the worktree and the common repo. A gitfile alone grants nothing. */
 function linkedGitDirectory(cwd:string){
@@ -58,6 +61,7 @@ const workAssignment="json_extract(body,'$.assignmentId')"
 /** Work survives a model turn. A process restart interrupts work rather than silently replaying it. */
 export class WorkManager {
  private agents=new Map<string,{controller:AbortController;promise:Promise<void>}>()
+ private readonly agentCompletions = new EventEmitter()
  private waits=new Map<string,number>()
  private runners=new Map<string,ChildProcess>()
  private stopping=false
@@ -130,7 +134,11 @@ export class WorkManager {
   if(item.state==='completed'||item.state==='failed'||!item.pid)return false
   return this.previousRunnerMayBeAlive(item)
  }
- private put(item:WorkItem){this.store.put('work',item.id,item);return item}
+ private put(item:WorkItem){
+  this.store.put('work',item.id,item)
+  if(item.kind==='agent' && terminal(item))this.agentCompletions.emit(item.id)
+  return item
+ }
  private assert(owner:WorkOwner){if(this.stopping||!this.hooks.valid(owner))throw Error('This assignment no longer owns work tools')}
  private matching(owner:WorkOwner,item:WorkItem){return item.ticketId===owner.ticketId&&item.assignmentId===owner.assignmentId&&item.agentId===owner.agentId}
  private own(owner:WorkOwner,id:string){this.assert(owner);const item=this.store.get<WorkItem>('work',id);if(!item||!this.matching(owner,item))throw new WorkItemUnavailable();return item}
@@ -159,12 +167,12 @@ export class WorkManager {
   }
   return jobs.filter(job=>job.shellTool==='superagent_shell'||commands.has(job.id))
  }
- private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;shellTool?:ShellTool}){
+ private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;shellTool?:ShellTool;inputMode?:InputMode}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
   if(previous){
    const item=this.own(owner,previous)
-   if(item.kind!==kind||item.command!==body.command||item.prompt!==body.prompt||(item.shellTool&&item.shellTool!==body.shellTool))
+   if(item.kind!==kind||item.inputMode!==body.inputMode||item.command!==body.command||item.prompt!==body.prompt||(item.shellTool&&item.shellTool!==body.shellTool))
     throw Error('Work request id reused with different content')
    return {item,fresh:false}
   }
@@ -173,11 +181,12 @@ export class WorkManager {
    this.put(item);this.store.put('work-request',key,item.id);return {item,fresh:true}
   })
  }
- async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='superagent_shell'){
+ async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='superagent_shell',inputMode?:InputMode){
+  if(inputMode==='terminal'&&!hasSystemTerminal())throw Error('terminal_unavailable: Use inputMode=pipe on this host.')
   if(this.config.work.sandboxDriver==='disabled')throw Error('Managed shell is disabled; configure a sandbox driver before requesting commands')
   if(this.config.work.sandboxDriver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
   if(this.config.work.sandboxDriver==='bubblewrap'&&process.platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
-  const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool})
+  const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool,inputMode})
   if(fresh){
    const allRoots=[...new Set([...(owner.sandbox==='workspace-write'?[owner.cwd]:[]),...(writablePaths??[])].map(p=>resolve(p)))]
    const roots=allRoots.filter(p=>!allRoots.some(parent=>parent!==p&&p.startsWith(parent+sep)))
@@ -201,9 +210,9 @@ export class WorkManager {
    const spec=join(this.directory,item.id+'.spec.json')
    const gitDirectory=owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
    const attachments=this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
-   writeFileSync(spec,JSON.stringify({id:item.id,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
+   writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{
-    const child=startSandboxRunner(spec)
+    const child=startSandboxRunner(spec,!!inputMode)
     this.runners.set(item.id,child)
     child.once('error',()=>{this.put({...this.store.get<WorkItem>('work',item.id)!,state:'failed',endedAt:Date.now(),error:'Unable to start managed command'})})
     child.once('exit',()=>{this.runners.delete(item.id);const current=this.store.get<WorkItem>('work',item.id);if(current&&['starting','running'].includes(current.state)&&!existsSync(join(this.directory,item.id+'.result.json')))this.put({...current,state:'interrupted',endedAt:Date.now(),error:'Managed runner exited without a durable receipt; inspect retained output before retrying'})})
@@ -226,7 +235,7 @@ export class WorkManager {
    const promise=this.hooks.agent(current,controller.signal).then(result=>{
     const latest=this.store.get<WorkItem>('work',item.id)!
     if(terminal(latest)||this.stopping)return
-    this.put({...latest,state:'completed',endedAt:Date.now(),threadId:result.threadId,result:result.result})
+    this.put({...latest,state:'completed',endedAt:Date.now(),threadId:result.threadId,result:result.result,...(result.fileProposals?.length?{fileProposals:result.fileProposals}:{})})
    }).catch(error=>{
     const latest=this.store.get<WorkItem>('work',item.id)!
     if(!terminal(latest))this.put({...latest,state:controller.signal.aborted?'cancelled':'failed',endedAt:Date.now(),error:String(error).slice(0,1000)})
@@ -237,6 +246,42 @@ export class WorkManager {
    this.agents.set(item.id,{controller,promise})
   }
   return this.view(this.store.get<WorkItem>('work',item.id)!)
+ }
+ /** Wait on actual agent transitions. Ordinary successes are delivered together. */
+ async waitAgents(owner: WorkOwner, groups: readonly (readonly string[])[], signal: AbortSignal, urgent: (item: WorkItem) => boolean, watchUrgent: Iterable<string> = []) {
+  const keys = [...new Set([...groups.flat(), ...watchUrgent])]
+  if (!keys.length) return []
+  let changed: (() => void) | undefined
+  const notify = () => changed?.()
+  for (const id of keys) {
+   this.waits.set(id, (this.waits.get(id) ?? 0) + 1)
+   this.agentCompletions.on(id, notify)
+  }
+  signal.addEventListener('abort', notify, { once: true })
+  try {
+   for (;;) {
+    signal.throwIfAborted()
+    const current = keys.map(id => this.own(owner, id))
+    if (current.some(item => item.kind !== 'agent')) throw new WorkItemUnavailable()
+    const done = current.filter(terminal)
+    const finished = new Set(done.map(item => item.id))
+    const ready = new Set(groups.filter(group => group.length && group.every(id => finished.has(id))).flat())
+    const deliver = done.some(urgent) ? done : done.filter(item => ready.has(item.id))
+    if (deliver.length) {
+     return deliver.map(item => this.view(item.notify === 'auto' ? this.put({...item, notify:'collected'}) : item))
+    }
+    // The snapshot and registration of this resolver complete in one JS turn.
+    await new Promise<void>(resolve => { changed = resolve })
+   }
+  } finally {
+   signal.removeEventListener('abort', notify)
+   for (const id of keys) {
+    this.agentCompletions.off(id, notify)
+    const count = this.waits.get(id)! - 1
+    if (count) this.waits.set(id,count)
+    else this.waits.delete(id)
+   }
+  }
  }
  async wait(owner:WorkOwner,id:string,yieldMs=0){
   this.own(owner,id)
@@ -269,10 +314,49 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
+ directProposalJob(owner:WorkOwner,id:string){
+  try {
+   const job=this.own(owner,id)
+   if(job.kind==='agent'&&job.state==='completed'&&job.fileProposals?.length)
+    return {prompt:job.prompt!,proposals:job.fileProposals}
+  } catch(error) { if(!(error instanceof WorkItemUnavailable))throw error }
+  return undefined
+ }
+ async sendInput(owner:WorkOwner,id:string,text:string,eof:boolean,request:string){
+  this.assert(owner)
+  const item=this.own(owner,id)
+  if(item.kind!=='shell'||!item.inputMode)throw Error('stdin_closed: Start an interactive command first.')
+  if(typeof text!=='string'||text.length>8192||(!text&&!eof))throw Error('Supply text or eof=true.')
+  const key=JSON.stringify([id,request]),digest=createHash('sha256').update(JSON.stringify([text,eof])).digest('hex')
+  const saved=this.store.get<{digest:string;accepted:boolean}>('work-input',key)
+  if(saved){
+   if(saved.digest===digest&&saved.accepted)return {id,accepted:true}
+   throw Error('Input outcome unknown or ID reused. Inspect the job before sending more.')
+  }
+  const runner=this.runners.get(id)
+  if(terminal(item)||!runner?.connected)throw Error('stdin_closed: The command has ended.')
+  this.store.put('work-input',key,{digest,accepted:false})
+  await new Promise<void>((resolve,reject)=>{
+   const finish=(error?:Error)=>{
+    clearTimeout(timer);runner.off('message',reply);runner.off('exit',lost)
+    if(error)reject(error);else resolve()
+   }
+   const lost=()=>finish(Error('Input acknowledgment lost. Inspect the job before sending more.'))
+   const reply=(raw:unknown)=>{
+    const message=raw as {request?:string;accepted?:boolean;error?:string}
+    if(message?.request===request)finish(message.accepted?undefined:Error(message.error??'Input was rejected'))
+   }
+   const timer=setTimeout(lost,5000)
+   runner.on('message',reply);runner.once('exit',lost)
+   runner.send({request,text,eof},error=>{if(error)finish(error)})
+  })
+  this.store.put('work-input',key,{digest,accepted:true})
+  return {id,accepted:true}
+ }
  async inspectJob(owner:WorkOwner,input:z.infer<typeof jobInput>){
   if(input.action==='read')return this.read(owner,input.id,input.offset,input.limit)
   const view=input.action==='wait'?await this.wait(owner,input.id,input.yieldMs):await this.stop(owner,input.id)

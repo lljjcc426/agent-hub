@@ -137,6 +137,8 @@ Roppo **面向个人使用，仍在持续开发**，每个部署支持一个本�
 | [浏览器](docs/BROWSER.en.md) · [插件](docs/PLUGINS.md) | [插件开发](docs/EXECUTION_PLUGINS.md) · [Webhooks](docs/WEBHOOKS.md) |
 | [Docker](docs/DOCKER.md) · [运行维护](docs/OPERATIONS.md) | [架构与核心来源](docs/PARITY.md) · [路线图](docs/ROADMAP.md) |
 
+独立 TypeScript 运行时支持从命令行执行单 Agent 任务和多助手协作。[Harness SDK 与 CLI](packages/harness/README.md)
+
 ## 一起改进 Roppo
 
 带来一个真实工作场景、报告问题，或者提交改进。欢迎使用中文或英文交流。

@@ -1,0 +1,142 @@
+{
+  "moduleSha256": "c7deecb3db2c3d86c97db1cb47665bb2e7020ff94b912870a19b7caadce36166",
+  "model": "qwen3-8b",
+  "measure": "Tool response payloads under Qwen tokenizer, no model inference; identical expanded matches and cursors; excludes assistant request arguments and all other messages.",
+  "scenarios": [
+    {
+      "agents": 4,
+      "fileCount": 1,
+      "hitsPerFilePerChild": 1,
+      "usage": [
+        {
+          "taskId": "route",
+          "matches": 1,
+          "flatBytes": 173,
+          "groupedBytes": 184,
+          "flatTokens": 92,
+          "groupedTokens": 95
+        },
+        {
+          "taskId": "validate",
+          "matches": 1,
+          "flatBytes": 176,
+          "groupedBytes": 187,
+          "flatTokens": 92,
+          "groupedTokens": 95
+        },
+        {
+          "taskId": "test",
+          "matches": 1,
+          "flatBytes": 172,
+          "groupedBytes": 183,
+          "flatTokens": 92,
+          "groupedTokens": 95
+        },
+        {
+          "taskId": "entry",
+          "matches": 1,
+          "flatBytes": 173,
+          "groupedBytes": 184,
+          "flatTokens": 92,
+          "groupedTokens": 95
+        }
+      ],
+      "totals": {
+        "flatBytes": 694,
+        "groupedBytes": 738,
+        "flatTokens": 368,
+        "groupedTokens": 380
+      }
+    },
+    {
+      "agents": 4,
+      "fileCount": 4,
+      "hitsPerFilePerChild": 1,
+      "usage": [
+        {
+          "taskId": "route",
+          "matches": 4,
+          "flatBytes": 596,
+          "groupedBytes": 640,
+          "flatTokens": 339,
+          "groupedTokens": 354
+        },
+        {
+          "taskId": "validate",
+          "matches": 4,
+          "flatBytes": 608,
+          "groupedBytes": 652,
+          "flatTokens": 339,
+          "groupedTokens": 354
+        },
+        {
+          "taskId": "test",
+          "matches": 4,
+          "flatBytes": 592,
+          "groupedBytes": 636,
+          "flatTokens": 339,
+          "groupedTokens": 354
+        },
+        {
+          "taskId": "entry",
+          "matches": 4,
+          "flatBytes": 596,
+          "groupedBytes": 640,
+          "flatTokens": 339,
+          "groupedTokens": 354
+        }
+      ],
+      "totals": {
+        "flatBytes": 2392,
+        "groupedBytes": 2568,
+        "flatTokens": 1356,
+        "groupedTokens": 1416
+      }
+    },
+    {
+      "agents": 4,
+      "fileCount": 4,
+      "hitsPerFilePerChild": 8,
+      "usage": [
+        {
+          "taskId": "route",
+          "matches": 32,
+          "flatBytes": 4571,
+          "groupedBytes": 1612,
+          "flatTokens": 2605,
+          "groupedTokens": 702
+        },
+        {
+          "taskId": "validate",
+          "matches": 32,
+          "flatBytes": 4671,
+          "groupedBytes": 1712,
+          "flatTokens": 2609,
+          "groupedTokens": 706
+        },
+        {
+          "taskId": "test",
+          "matches": 32,
+          "flatBytes": 4543,
+          "groupedBytes": 1584,
+          "flatTokens": 2609,
+          "groupedTokens": 706
+        },
+        {
+          "taskId": "entry",
+          "matches": 32,
+          "flatBytes": 4575,
+          "groupedBytes": 1616,
+          "flatTokens": 2609,
+          "groupedTokens": 706
+        }
+      ],
+      "totals": {
+        "flatBytes": 18360,
+        "groupedBytes": 6524,
+        "flatTokens": 10432,
+        "groupedTokens": 2820
+      }
+    }
+  ]
+}

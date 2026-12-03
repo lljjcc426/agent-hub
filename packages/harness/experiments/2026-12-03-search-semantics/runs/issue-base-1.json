@@ -1,0 +1,780 @@
+{
+  "calls": [
+    {
+      "seq": 1,
+      "role": "parent",
+      "http": 200,
+      "input": 2147,
+      "output": 43,
+      "cachedInput": 0,
+      "ms": 4363,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "unittest.TestCase",
+          "directory": "test_repro_skip_class.py",
+          "paths": [
+            "test_repro_skip_class.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "role": "parent",
+      "http": 200,
+      "input": 2261,
+      "output": 25,
+      "cachedInput": 2143,
+      "ms": 1194,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4"
+      ],
+      "actions": [
+        {
+          "name": "file_list"
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "role": "parent",
+      "http": 200,
+      "input": 2610,
+      "output": 45,
+      "cachedInput": 2257,
+      "ms": 4052,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "unittest.TestCase",
+          "directory": "bench/skip.py",
+          "paths": [
+            "bench/skip.py",
+            "testing/test_skip.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 4,
+      "role": "parent",
+      "http": 200,
+      "input": 2676,
+      "output": 45,
+      "cachedInput": 2606,
+      "ms": 2362,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "unittest.TestCase",
+          "directory": "testing/test_skip.py",
+          "paths": [
+            "bench/skip.py",
+            "testing/test_skip.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 5,
+      "role": "parent",
+      "http": 200,
+      "input": 2790,
+      "output": 25,
+      "cachedInput": 2672,
+      "ms": 1262,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e"
+      ],
+      "actions": [
+        {
+          "name": "file_list"
+        }
+      ]
+    },
+    {
+      "seq": 6,
+      "role": "parent",
+      "http": 200,
+      "input": 3139,
+      "output": 39,
+      "cachedInput": 2786,
+      "ms": 4216,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "unittest.TestCase",
+          "directory": "bench/skip.py",
+          "paths": [
+            "bench/skip.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 7,
+      "role": "parent",
+      "http": 200,
+      "input": 3199,
+      "output": 39,
+      "cachedInput": 3135,
+      "ms": 2167,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4"
+      ],
+      "actions": [
+        {
+          "name": "file_read"
+        }
+      ]
+    },
+    {
+      "seq": 8,
+      "role": "parent",
+      "http": 200,
+      "input": 3383,
+      "output": 38,
+      "cachedInput": 3195,
+      "ms": 2003,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "tearDown",
+          "directory": "bench/skip.py",
+          "paths": [
+            "bench/skip.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 9,
+      "role": "parent",
+      "http": 200,
+      "input": 3442,
+      "output": 45,
+      "cachedInput": 3379,
+      "ms": 4239,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6",
+        "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000",
+        "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "tearDown",
+          "directory": "testing/test_skip.py",
+          "paths": [
+            "testing/test_recwarn.py",
+            "testing/test_skip.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 10,
+      "role": "parent",
+      "http": 200,
+      "input": 3556,
+      "output": 25,
+      "cachedInput": 3438,
+      "ms": 1330,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6",
+        "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000",
+        "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0",
+        "85f3acede80c5d105c250eedffae00d776075c718f6b01463cd03950e687a8c7",
+        "8997111804a4d6a0343831931d5c02dad53c0bb846249e7e4a32fc03808c6810"
+      ],
+      "actions": [
+        {
+          "name": "file_list"
+        }
+      ]
+    },
+    {
+      "seq": 11,
+      "role": "parent",
+      "http": 200,
+      "input": 3905,
+      "output": 40,
+      "cachedInput": 3552,
+      "ms": 4462,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6",
+        "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000",
+        "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0",
+        "85f3acede80c5d105c250eedffae00d776075c718f6b01463cd03950e687a8c7",
+        "8997111804a4d6a0343831931d5c02dad53c0bb846249e7e4a32fc03808c6810",
+        "7fdef3d1483fbadb383c349094776cfe1b5ba09adc21484ad8ea6961fc847c43",
+        "e2661f7dd9730c8854818d475c65b869bf3fa717b5384e99a33d5b217bbe66c9"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "tearDown",
+          "directory": "testing/test_recwarn.py",
+          "paths": [
+            "testing/test_recwarn.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 12,
+      "role": "parent",
+      "http": 200,
+      "input": 3966,
+      "output": 45,
+      "cachedInput": 3901,
+      "ms": 3574,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6",
+        "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000",
+        "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0",
+        "85f3acede80c5d105c250eedffae00d776075c718f6b01463cd03950e687a8c7",
+        "8997111804a4d6a0343831931d5c02dad53c0bb846249e7e4a32fc03808c6810",
+        "7fdef3d1483fbadb383c349094776cfe1b5ba09adc21484ad8ea6961fc847c43",
+        "e2661f7dd9730c8854818d475c65b869bf3fa717b5384e99a33d5b217bbe66c9",
+        "caa1e247f620c5ccfb1a7a4a0571d058a40636cc010dc52cee32fe36e70b16ba",
+        "182a7f3036af32b2d9e76e37ea57ceac08f08a25c94a2302f9e2d8fba0a5fe05"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "tearDown",
+          "directory": "testing/test_main.py",
+          "paths": [
+            "testing/test_main.py",
+            "testing/test_recwarn.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 13,
+      "role": "parent",
+      "http": 200,
+      "input": 4032,
+      "output": 45,
+      "cachedInput": 3962,
+      "ms": 3237,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6",
+        "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000",
+        "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0",
+        "85f3acede80c5d105c250eedffae00d776075c718f6b01463cd03950e687a8c7",
+        "8997111804a4d6a0343831931d5c02dad53c0bb846249e7e4a32fc03808c6810",
+        "7fdef3d1483fbadb383c349094776cfe1b5ba09adc21484ad8ea6961fc847c43",
+        "e2661f7dd9730c8854818d475c65b869bf3fa717b5384e99a33d5b217bbe66c9",
+        "caa1e247f620c5ccfb1a7a4a0571d058a40636cc010dc52cee32fe36e70b16ba",
+        "182a7f3036af32b2d9e76e37ea57ceac08f08a25c94a2302f9e2d8fba0a5fe05",
+        "14f91d358d78faa35173645449de085e6bbd8ffc9f6e1a67ec3b0c31800f4164",
+        "0b81717238776f27adb69433f45f7226ee3c8c42426cb0aa2c15f84ada0d079b"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "tearDown",
+          "directory": "testing/test_main.py",
+          "paths": [
+            "testing/test_main.py",
+            "testing/test_recwarn.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 14,
+      "role": "parent",
+      "http": 200,
+      "input": 4098,
+      "output": 46,
+      "cachedInput": 4028,
+      "ms": 1528,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6",
+        "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000",
+        "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0",
+        "85f3acede80c5d105c250eedffae00d776075c718f6b01463cd03950e687a8c7",
+        "8997111804a4d6a0343831931d5c02dad53c0bb846249e7e4a32fc03808c6810",
+        "7fdef3d1483fbadb383c349094776cfe1b5ba09adc21484ad8ea6961fc847c43",
+        "e2661f7dd9730c8854818d475c65b869bf3fa717b5384e99a33d5b217bbe66c9",
+        "caa1e247f620c5ccfb1a7a4a0571d058a40636cc010dc52cee32fe36e70b16ba",
+        "182a7f3036af32b2d9e76e37ea57ceac08f08a25c94a2302f9e2d8fba0a5fe05",
+        "14f91d358d78faa35173645449de085e6bbd8ffc9f6e1a67ec3b0c31800f4164",
+        "0b81717238776f27adb69433f45f7226ee3c8c42426cb0aa2c15f84ada0d079b",
+        "7a3b971b52080a1c9463e28bf6fe3d8b2a3cf8f782a5597fff6f94bd2b525b12",
+        "c7816414a36c3cc3edfba946ee85424da3b961f9456362aead580feb11e12319"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "tearDown",
+          "directory": "testing/test_recwarn.py",
+          "paths": [
+            "testing/test_main.py",
+            "testing/test_recwarn.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 15,
+      "role": "parent",
+      "http": 200,
+      "input": 4165,
+      "output": 45,
+      "cachedInput": 4094,
+      "ms": 3137,
+      "sources": [
+        "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd",
+        "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3",
+        "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f",
+        "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004",
+        "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4",
+        "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620",
+        "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966",
+        "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796",
+        "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a",
+        "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7",
+        "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e",
+        "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c",
+        "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a",
+        "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70",
+        "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4",
+        "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a",
+        "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6",
+        "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000",
+        "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0",
+        "85f3acede80c5d105c250eedffae00d776075c718f6b01463cd03950e687a8c7",
+        "8997111804a4d6a0343831931d5c02dad53c0bb846249e7e4a32fc03808c6810",
+        "7fdef3d1483fbadb383c349094776cfe1b5ba09adc21484ad8ea6961fc847c43",
+        "e2661f7dd9730c8854818d475c65b869bf3fa717b5384e99a33d5b217bbe66c9",
+        "caa1e247f620c5ccfb1a7a4a0571d058a40636cc010dc52cee32fe36e70b16ba",
+        "182a7f3036af32b2d9e76e37ea57ceac08f08a25c94a2302f9e2d8fba0a5fe05",
+        "14f91d358d78faa35173645449de085e6bbd8ffc9f6e1a67ec3b0c31800f4164",
+        "0b81717238776f27adb69433f45f7226ee3c8c42426cb0aa2c15f84ada0d079b",
+        "7a3b971b52080a1c9463e28bf6fe3d8b2a3cf8f782a5597fff6f94bd2b525b12",
+        "c7816414a36c3cc3edfba946ee85424da3b961f9456362aead580feb11e12319",
+        "eafa4a3452fd67a138dbcf5799b61ed08e2fd0b969ebd662d607731f09fe8341",
+        "9c55f57d03dc0d6ad18a10fea6f5e87c4dbc3385fcbe9b107abc08aeadcf8b13"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "tearDown",
+          "directory": "testing/test_main.py",
+          "paths": [
+            "testing/test_main.py",
+            "testing/test_recwarn.py"
+          ]
+        }
+      ]
+    }
+  ],
+  "sourceCatalog": {
+    "a5a992de2ae220b7ecb2de78480bc5c66e740c1079898a1c3b2df1bbdf3825cd": {
+      "role": "parent",
+      "source": "schemas",
+      "payloadSha256": "c04cc94050fe3a6704b64f4c6609904904fe6f9bbb3ff14023aec91e14b10f92",
+      "tokens": 883,
+      "exposures": 15
+    },
+    "c3bdb25c942eb6c86f82c15252c24f7f8418aa16ed605530121c90bc3866b6e3": {
+      "role": "parent",
+      "source": "system",
+      "payloadSha256": "e1d97fc1d7070ddceb58070077b95cbc0c1a3f9e4f5abd725f6b28c76604e69a",
+      "tokens": 146,
+      "exposures": 15
+    },
+    "0ed0f5f050e0038a3e066b975e46984772952b0c29f22cbf5c2f88cfcb41249f": {
+      "role": "parent",
+      "source": "user",
+      "payloadSha256": "5d556c6c4f38e9e001ff4e9e2d7fbb69b8247ad2ebf9ff82d771e38dcee80b37",
+      "tokens": 754,
+      "exposures": 15
+    },
+    "c49bc9a5c74cba95a7db3c519e5543da1c9700cb5c2b307f6d62f9e9cf6a8004": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "ae33c0ca070c2165da24c0153a1f1275d9afecc19061d4e0be572571abffb4f0",
+      "tokens": 74,
+      "exposures": 14
+    },
+    "b8a7538d53e7f76321ef1e473713af39e38e88a581d69613750fdbc3600101f4": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "454c5ea64443fe4908d5cfed7f833acf04a95f929fa866c956c92659b9713fe8",
+      "tokens": 59,
+      "exposures": 14
+    },
+    "354c57e4f56bdb6303cdff24251c0666e5206f9fe2314033a326711377f5d620": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "8a1c7b539eb4795424530affd2eb680c8d30c923a892148b51fe7fb532623461",
+      "tokens": 58,
+      "exposures": 13
+    },
+    "a7db0b6a3062bcfaff1d1960ba839924a002e06d5894c306d4546defe4295966": {
+      "role": "parent",
+      "source": "tool/file_list",
+      "payloadSha256": "273b5997a01fe4b2b12b2960043c1b7be50c404713b92cf2af559df111e6d754",
+      "tokens": 312,
+      "exposures": 13
+    },
+    "714e4c2c344692e1649ec56fca57c3953f4cca73b0dbe1307021296638c46796": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "52d4b2ff9cc461d9075a723b80f54eaba318362e9b040c5fc3b715a778212546",
+      "tokens": 76,
+      "exposures": 12
+    },
+    "a99ca2c04c49b80085eb8fb9a918b714cc14bff9abee48d1a9c4f2f77f88b04a": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 12
+    },
+    "bb44f121ad78399fc3026f56f93a34d8d88db795c2413ab7cf7fcb4a74f787b7": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "a06d5307e2b910fc210fafe16873804ab922f8577081abcdbdae7ebbe5294424",
+      "tokens": 80,
+      "exposures": 11
+    },
+    "05100ae8546af5675888f4cff2a39b16e11310b6104f72644dd01674411ce65e": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "b3d884bf17ecf1f10ad640ce1a86caa43d3ab9069766776a514a886f65881855",
+      "tokens": 57,
+      "exposures": 11
+    },
+    "302a0f42840d0e9cd588d6bd39bcce41e07ee47a54f3b2619903e37ff1f5dd7c": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "009ac4dfa6851c352f6db957b4d1a77b67e95ae2cf50fbfbc96e2593635b6759",
+      "tokens": 59,
+      "exposures": 10
+    },
+    "494b629ada959b13e68c6315ea1970b98e1c67c0c13f7732d276d413eae3fd1a": {
+      "role": "parent",
+      "source": "tool/file_list",
+      "payloadSha256": "273b5997a01fe4b2b12b2960043c1b7be50c404713b92cf2af559df111e6d754",
+      "tokens": 312,
+      "exposures": 10
+    },
+    "8e65360b6f00a42c0556dcb44388c9ca3c9ab1780e9512d68420499be7dccf70": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "b178d92f9712afcddf7354731db7ebab30716bb33fe7752f41cfe5669b916144",
+      "tokens": 69,
+      "exposures": 9
+    },
+    "6aea500a8b8bf29cba5732da59369d212e2afb55397ff02ffa901555ad5ac6c4": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 9
+    },
+    "b21d08392cb0ec04a9d045d4d7e8e3e7f31fa2b90fe33d8ca5dd1a6b9ebc3f1a": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "9227b8293243d76dc13dd538d4b9e6ff1607f65cf680a7394b8ec59f654c4df1",
+      "tokens": 68,
+      "exposures": 8
+    },
+    "c088487eaec6c41e93213c5e2f3b27041126b37f9ae7b8404497bfa0f1607bf6": {
+      "role": "parent",
+      "source": "tool/file_read",
+      "payloadSha256": "c7592b08fb617e191cae3855881689c89212fcd6b302b1c2f3e0427bcdb1cc14",
+      "tokens": 133,
+      "exposures": 8
+    },
+    "581d3da71c3434c2ce297269fbc733b2082aeafab9d26de487c9d1b600161000": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "c3a7214f22f3e1ad9bacf897e308d1c3fe2060fcadb2b1a852f7b09abf3a5ccb",
+      "tokens": 67,
+      "exposures": 7
+    },
+    "af4ca6924b40da97de13f042e23475e5887770af974d45c3889067d0b90486b0": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 7
+    },
+    "85f3acede80c5d105c250eedffae00d776075c718f6b01463cd03950e687a8c7": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "912ccec0d1b282886fcede09fc70e10551cac7c4e3cdc778fd4b2673d14e0b96",
+      "tokens": 75,
+      "exposures": 6
+    },
+    "8997111804a4d6a0343831931d5c02dad53c0bb846249e7e4a32fc03808c6810": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "b3d884bf17ecf1f10ad640ce1a86caa43d3ab9069766776a514a886f65881855",
+      "tokens": 57,
+      "exposures": 6
+    },
+    "7fdef3d1483fbadb383c349094776cfe1b5ba09adc21484ad8ea6961fc847c43": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "997f7821c773a3ddc47da5d03577caf9e819d2af11ff57785e6f9e6867907ac4",
+      "tokens": 59,
+      "exposures": 5
+    },
+    "e2661f7dd9730c8854818d475c65b869bf3fa717b5384e99a33d5b217bbe66c9": {
+      "role": "parent",
+      "source": "tool/file_list",
+      "payloadSha256": "273b5997a01fe4b2b12b2960043c1b7be50c404713b92cf2af559df111e6d754",
+      "tokens": 312,
+      "exposures": 5
+    },
+    "caa1e247f620c5ccfb1a7a4a0571d058a40636cc010dc52cee32fe36e70b16ba": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "b3c3123e79a1dc311225a8cd15af3fe5723c2a4960e239986c0f7a668583bbb7",
+      "tokens": 72,
+      "exposures": 4
+    },
+    "182a7f3036af32b2d9e76e37ea57ceac08f08a25c94a2302f9e2d8fba0a5fe05": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 4
+    },
+    "14f91d358d78faa35173645449de085e6bbd8ffc9f6e1a67ec3b0c31800f4164": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "562a6d66549743dfcb66d3be5a9230ef7ed13336503035ca3f715ec2e8fe26d0",
+      "tokens": 77,
+      "exposures": 3
+    },
+    "0b81717238776f27adb69433f45f7226ee3c8c42426cb0aa2c15f84ada0d079b": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 3
+    },
+    "7a3b971b52080a1c9463e28bf6fe3d8b2a3cf8f782a5597fff6f94bd2b525b12": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "4afa59ba9b1f032dcdd81367f727ed28ef61d20efda82421fe3f60ee29e2108d",
+      "tokens": 78,
+      "exposures": 2
+    },
+    "c7816414a36c3cc3edfba946ee85424da3b961f9456362aead580feb11e12319": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 2
+    },
+    "eafa4a3452fd67a138dbcf5799b61ed08e2fd0b969ebd662d607731f09fe8341": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "110180a812645fe00234b7c9f591bfdc818520a0d93bd7ed26daced6bc453c2a",
+      "tokens": 78,
+      "exposures": 1
+    },
+    "9c55f57d03dc0d6ad18a10fea6f5e87c4dbc3385fcbe9b107abc08aeadcf8b13": {
+      "role": "parent",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 1
+    }
+  }
+}

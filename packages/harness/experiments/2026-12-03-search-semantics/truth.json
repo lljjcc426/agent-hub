@@ -1,0 +1,58 @@
+{
+  "pytest": {
+    "argparsing.py": {
+      "names": [
+        "src/_pytest/config/argparsing.py"
+      ],
+      "refs": []
+    },
+    "pytestdebug.log": {
+      "names": [],
+      "refs": [
+        "src/_pytest/helpconfig.py:83",
+        "src/_pytest/helpconfig.py:88"
+      ]
+    },
+    "terminalwriter.py": {
+      "names": [
+        "src/_pytest/_io/terminalwriter.py"
+      ],
+      "refs": [
+        "src/_pytest/_io/terminalwriter.py:13"
+      ]
+    },
+    "test_repro_skip_class.py": {
+      "names": [],
+      "refs": []
+    }
+  },
+  "flask": {
+    "signals.py": {
+      "names": [
+        "src/flask/signals.py"
+      ],
+      "refs": []
+    },
+    "flask.log": {
+      "names": [],
+      "refs": [
+        "src/flask/logging.py:21",
+        "src/flask/logging.py:45",
+        "src/flask/logging.py:64"
+      ]
+    },
+    "__init__.py": {
+      "names": [
+        "src/flask/__init__.py"
+      ],
+      "refs": [
+        "src/flask/cli.py:202",
+        "src/flask/cli.py:207"
+      ]
+    },
+    "routes.py": {
+      "names": [],
+      "refs": []
+    }
+  }
+}

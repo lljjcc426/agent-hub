@@ -1,0 +1,186 @@
+{
+  "case": "inline",
+  "group": "simple",
+  "arm": "adaptive",
+  "repetition": 2,
+  "revision": "205850f8669662acb6bfc61396b307a24eebb235",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 28091,
+  "state": "done",
+  "error": null,
+  "answer": "The file \"signed_desk_entry.txt\" could not be found in the workspace. Please check the file name and path, or ensure that the file is included in the workspace.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/signed_desk_entry.txt",
+            "startLine": 1,
+            "lineCount": 1
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "project/signed_desk_entry.txt",
+            "startLine": 1,
+            "lineCount": 1
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "text": "The file \"signed_desk_entry.txt\" could not be found in the workspace. Please check the file name and path, or ensure that the file is included in the workspace.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "33c26f6e-ef0f-42f3-ac9e-3388ffdc227c:0",
+          "inputTokens": 3108,
+          "cachedInputTokens": 0,
+          "outputTokens": 81,
+          "totalTokens": 3189
+        },
+        {
+          "id": "33c26f6e-ef0f-42f3-ac9e-3388ffdc227c:1",
+          "inputTokens": 3239,
+          "cachedInputTokens": 3104,
+          "outputTokens": 40,
+          "totalTokens": 3279
+        },
+        {
+          "id": "33c26f6e-ef0f-42f3-ac9e-3388ffdc227c:2",
+          "inputTokens": 3300,
+          "cachedInputTokens": 3235,
+          "outputTokens": 37,
+          "totalTokens": 3337
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 81,
+        "prompt_tokens": 3108,
+        "total_tokens": 3189,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3108,
+        "prompt_ms": 10715.083,
+        "prompt_per_token_ms": 3.447581402831403,
+        "prompt_per_second": 290.0584157864199,
+        "predicted_n": 81,
+        "predicted_ms": 8399.445,
+        "predicted_per_token_ms": 104.9930625,
+        "predicted_per_second": 9.52443881708851
+      },
+      "elapsedMs": 19141
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 40,
+        "prompt_tokens": 3239,
+        "total_tokens": 3279,
+        "prompt_tokens_details": {
+          "cached_tokens": 3104
+        }
+      },
+      "timings": {
+        "cache_n": 3104,
+        "prompt_n": 135,
+        "prompt_ms": 640.981,
+        "prompt_per_token_ms": 4.748007407407408,
+        "prompt_per_second": 210.61466720542418,
+        "predicted_n": 40,
+        "predicted_ms": 4634.492,
+        "predicted_per_token_ms": 118.8331282051282,
+        "predicted_per_second": 8.415161791195237
+      },
+      "elapsedMs": 5305
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 37,
+        "prompt_tokens": 3300,
+        "total_tokens": 3337,
+        "prompt_tokens_details": {
+          "cached_tokens": 3235
+        }
+      },
+      "timings": {
+        "cache_n": 3235,
+        "prompt_n": 65,
+        "prompt_ms": 411.67,
+        "prompt_per_token_ms": 6.333384615384616,
+        "prompt_per_second": 157.89345835256395,
+        "predicted_n": 37,
+        "predicted_ms": 2967.423,
+        "predicted_per_token_ms": 82.42841666666666,
+        "predicted_per_second": 12.131738548902533
+      },
+      "elapsedMs": 3404
+    }
+  ]
+}

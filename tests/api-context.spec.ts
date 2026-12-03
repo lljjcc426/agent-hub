@@ -47,3 +47,13 @@ it('recalls and searches messages steered into an archived turn without includin
  expect(text).toContain('KEEP THE ORIGINAL');expect(text).not.toContain('unrelated next')
  expect(recall(history,{query:'KEEP THE ORIGINAL'}).contentItems[0]!.text).toContain('old')
 })
+
+it('returns matching original utterances inside the managed API wire budget and skips structured host packets',()=>{
+ const turns=[{id:'signed',wireStart:0,input:'Cedar approval pager PX-417.'},{id:'packet',wireStart:1,input:JSON.stringify({memory:{private:'Cedar META-183'}})},{id:'q',wireStart:2,input:'Which Cedar approval pager?'}]
+ const history={turns,messages:[{role:'user',content:'archive '.repeat(800)},{role:'user',content:'other '.repeat(800)},{role:'user',content:turns[2]!.input}],effects:{}}
+ const view=contextProjection(history,1800,turns[2]!.input)
+ expect(JSON.stringify(view.messages)).toContain('PX-417')
+ expect(JSON.stringify(view.messages)).not.toContain('META-183')
+ expect(Buffer.byteLength(JSON.stringify(view.messages))).toBeLessThanOrEqual(1800)
+ expect(view.messages.at(-1)).toEqual(history.messages[2])
+})

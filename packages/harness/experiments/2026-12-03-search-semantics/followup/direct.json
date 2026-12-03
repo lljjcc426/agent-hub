@@ -1,0 +1,36 @@
+{
+  "answer": {
+    "signals.py": {
+      "names": [
+        "src/flask/signals.py"
+      ],
+      "refs": []
+    },
+    "flask.log": {
+      "names": [],
+      "refs": [
+        "src/flask/logging.py:21",
+        "src/flask/logging.py:45",
+        "src/flask/logging.py:64"
+      ]
+    },
+    "__init__.py": {
+      "names": [
+        "src/flask/__init__.py"
+      ],
+      "refs": [
+        "src/flask/cli.py:202",
+        "src/flask/cli.py:207"
+      ]
+    },
+    "routes.py": {
+      "names": [],
+      "refs": []
+    }
+  },
+  "snapshotReads": 1,
+  "nativeSearches": 4,
+  "modelRequests": 0,
+  "totalModelTokens": 0,
+  "elapsedMs": 8.07
+}

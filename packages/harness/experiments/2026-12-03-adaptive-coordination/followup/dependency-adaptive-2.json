@@ -1,0 +1,239 @@
+{
+  "case": "dependency",
+  "group": "dependent",
+  "arm": "adaptive",
+  "repetition": 2,
+  "revision": "fcc0139a77ed15c033ea81fa9a9c576d52e6c001",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 19284,
+  "state": "done",
+  "error": null,
+  "answer": "It seems there is an issue accessing the file `dispatch.txt` in the specified workspace. Please ensure that the file exists and is accessible within the provided workspace directory. If the file is not found, you may need to check the path or the workspace configuration. Let me know how you'd like to proceed.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "dispatch.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "dispatch.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/dispatch.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "project/dispatch.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "text": "It seems there is an issue accessing the file `dispatch.txt` in the specified workspace. Please ensure that the file exists and is accessible within the provided workspace directory. If the file is not found, you may need to check the path or the workspace configuration. Let me know how you'd like to proceed.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "75130f99-0720-478d-8d3f-f4ed8678f31f:0",
+          "inputTokens": 3116,
+          "cachedInputTokens": 0,
+          "outputTokens": 68,
+          "totalTokens": 3184
+        },
+        {
+          "id": "75130f99-0720-478d-8d3f-f4ed8678f31f:1",
+          "inputTokens": 3212,
+          "cachedInputTokens": 3112,
+          "outputTokens": 81,
+          "totalTokens": 3293
+        },
+        {
+          "id": "75130f99-0720-478d-8d3f-f4ed8678f31f:2",
+          "inputTokens": 3343,
+          "cachedInputTokens": 3208,
+          "outputTokens": 40,
+          "totalTokens": 3383
+        },
+        {
+          "id": "75130f99-0720-478d-8d3f-f4ed8678f31f:3",
+          "inputTokens": 3404,
+          "cachedInputTokens": 3339,
+          "outputTokens": 63,
+          "totalTokens": 3467
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 68,
+        "prompt_tokens": 3116,
+        "total_tokens": 3184,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3116,
+        "prompt_ms": 3612.734,
+        "prompt_per_token_ms": 1.1594139922978177,
+        "prompt_per_second": 862.5046848176479,
+        "predicted_n": 68,
+        "predicted_ms": 4151.26,
+        "predicted_per_token_ms": 61.959104477611945,
+        "predicted_per_second": 16.139678073645108
+      },
+      "elapsedMs": 7771
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 81,
+        "prompt_tokens": 3212,
+        "total_tokens": 3293,
+        "prompt_tokens_details": {
+          "cached_tokens": 3112
+        }
+      },
+      "timings": {
+        "cache_n": 3112,
+        "prompt_n": 100,
+        "prompt_ms": 156.278,
+        "prompt_per_token_ms": 1.5627799999999998,
+        "prompt_per_second": 639.8853325484073,
+        "predicted_n": 81,
+        "predicted_ms": 4246.291,
+        "predicted_per_token_ms": 53.0786375,
+        "predicted_per_second": 18.83997116542413
+      },
+      "elapsedMs": 4411
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 40,
+        "prompt_tokens": 3343,
+        "total_tokens": 3383,
+        "prompt_tokens_details": {
+          "cached_tokens": 3208
+        }
+      },
+      "timings": {
+        "cache_n": 3208,
+        "prompt_n": 135,
+        "prompt_ms": 270.645,
+        "prompt_per_token_ms": 2.0047777777777775,
+        "prompt_per_second": 498.80840215041843,
+        "predicted_n": 40,
+        "predicted_ms": 1611.311,
+        "predicted_per_token_ms": 41.315666666666665,
+        "predicted_per_second": 24.203893599683738
+      },
+      "elapsedMs": 1891
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 63,
+        "prompt_tokens": 3404,
+        "total_tokens": 3467,
+        "prompt_tokens_details": {
+          "cached_tokens": 3339
+        }
+      },
+      "timings": {
+        "cache_n": 3339,
+        "prompt_n": 65,
+        "prompt_ms": 146.954,
+        "prompt_per_token_ms": 2.260830769230769,
+        "prompt_per_second": 442.3152823332471,
+        "predicted_n": 63,
+        "predicted_ms": 4954.995,
+        "predicted_per_token_ms": 79.91927419354839,
+        "predicted_per_second": 12.512626147957768
+      },
+      "elapsedMs": 5112
+    }
+  ]
+}

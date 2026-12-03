@@ -1,0 +1,57 @@
+{
+  "agent": "harness",
+  "exitcode": 0,
+  "timeout": false,
+  "wall_s": 4.316,
+  "model_requests": 2,
+  "usage_coverage": 2,
+  "cleared_slots": 2,
+  "reported_tokens": [
+    2551,
+    147
+  ],
+  "requests": [
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 3584, "temperature": null, "http_status": 200, "elapsed_s": 3.021, "tokens": [1087, 105], "cached_input_tokens": 0, "llama_timings": {"prompt_n": 1087, "prompt_ms": 907.672, "predicted_n": 105, "predicted_ms": 2110.133, "cache_n": 0}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 4976, "temperature": null, "http_status": 200, "elapsed_s": 1.149, "tokens": [1464, 42], "cached_input_tokens": 1083, "llama_timings": {"prompt_n": 381, "prompt_ms": 316.369, "predicted_n": 42, "predicted_ms": 828.789, "cache_n": 1083}}
+  ],
+  "case": "forward-pages",
+  "stage": "2b",
+  "arm": "before",
+  "commit": "d411d84dedc8d4cd41568d3be62f9b853004695b",
+  "status": "completed",
+  "changed": false,
+  "artifact_grade": true,
+  "prompt_sha256": "d38c74ba1ddf17abf76af487d1ebd46fa8d976b8a239c61af8ac222298482883",
+  "children": {
+    "created": 0,
+    "withInference": 0,
+    "completed": 0
+  },
+  "tools": {
+    "file_read/completed": 3
+  },
+  "errors": [],
+  "progress": [],
+  "public": [],
+  "repository": [],
+  "final_excerpt": "The bird codes at the start of each page are:\n\n1. CROW-2407\n2. KIWI-3402\n3. DOVE-9208",
+  "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "inference_events": [
+    {"sequence": 3, "role": "root", "task_id": "47f52535-2d5b-4384-a00f-68bd478ba6e0", "kind": "model.started", "step": 1, "usage": null, "duration_ms": null},
+    {"sequence": 4, "role": "root", "task_id": "47f52535-2d5b-4384-a00f-68bd478ba6e0", "kind": "model.completed", "step": 1, "usage": {"inputTokens": 1087, "outputTokens": 105, "cachedInputTokens": 0, "totalTokens": 1192}, "duration_ms": 3030},
+    {"sequence": 11, "role": "root", "task_id": "47f52535-2d5b-4384-a00f-68bd478ba6e0", "kind": "model.started", "step": 2, "usage": null, "duration_ms": null},
+    {"sequence": 12, "role": "root", "task_id": "47f52535-2d5b-4384-a00f-68bd478ba6e0", "kind": "model.completed", "step": 2, "usage": {"inputTokens": 1464, "outputTokens": 42, "cachedInputTokens": 1083, "totalTokens": 1506}, "duration_ms": 1152}
+  ],
+  "initial_artifact_grade": true,
+  "read_markers_in_call_order": [
+    [
+      "CROW-2407"
+    ],
+    [
+      "KIWI-3402"
+    ],
+    [
+      "DOVE-9208"
+    ]
+  ]
+}

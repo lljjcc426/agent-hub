@@ -15,7 +15,7 @@ const inlineTools=new Set(['chat_opening','router_read','superagent_read'])
 // even when the current provider also receives their full definitions.
 const workerInlineTools=new Set(['superagent_shell','superagent_status'])
 const deferredInput={type:'object',properties:{},additionalProperties:true}
-const instructions='\nUse the current inline tool definitions directly. For tools with only a summary, call tool_describe (roppo_tool_describe in OpenCode) when you need their full parameters or instructions. Reuse definitions already read in this activation.'
+const instructions='\nUse the current inline tool definitions directly. For tools with only a summary, call tool_describe when you need their full parameters or instructions. Reuse definitions already read in this activation.'
 
 function summary(description:string){
  const sentence=description.trim().split(/(?<=[.!?])\s+/u,1)[0]??''

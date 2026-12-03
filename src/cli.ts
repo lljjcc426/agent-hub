@@ -50,7 +50,7 @@ async function main() {
   }
   else if(command==='backends'){
     if(args[0]!=='list')throw Error('Use backends list [config.json]')
-    if(!args[1]){console.log(JSON.stringify({supported:['codex','plugin','openai-responses','openai-chat','anthropic']}));return}
+    if(!args[1]){console.log(JSON.stringify({supported:['codex','plugin','openai-responses','openai-chat','anthropic','gemini']}));return}
     const config=loadConfig(args[1]),registry=new BackendRegistry(config,{get:()=>undefined,put:()=>{}})
     console.log(JSON.stringify({roles:config.execution,backends:registry.configured(),sandboxDriver:config.work.sandboxDriver},null,2));return
   }

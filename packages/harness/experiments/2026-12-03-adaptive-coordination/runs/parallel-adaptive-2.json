@@ -1,0 +1,112 @@
+{
+  "case": "parallel",
+  "group": "independent",
+  "arm": "adaptive",
+  "repetition": 2,
+  "revision": "205850f8669662acb6bfc61396b307a24eebb235",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 16525,
+  "error": "database or disk is full",
+  "answer": "",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "north.txt",
+            "glob": "north.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": null,
+          "receipt": null
+        },
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "south.txt",
+            "glob": "south.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "south.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "failed"
+      },
+      "state": "failed",
+      "steps": [
+        {
+          "id": "d722a5b1-9563-4d27-92f3-abbb7b89741b:0",
+          "inputTokens": 3123,
+          "cachedInputTokens": 0,
+          "outputTokens": 176,
+          "totalTokens": 3299
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 176,
+        "prompt_tokens": 3123,
+        "total_tokens": 3299,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3123,
+        "prompt_ms": 3383.108,
+        "prompt_per_token_ms": 1.0832878642331092,
+        "prompt_per_second": 923.1156676050542,
+        "predicted_n": 176,
+        "predicted_ms": 7222.512,
+        "predicted_per_token_ms": 41.27149714285714,
+        "predicted_per_second": 24.22979705675809
+      },
+      "elapsedMs": 10613
+    }
+  ]
+}

@@ -2,16 +2,17 @@
 
 AgentHub 的客户端入口、任务来源和执行后端独立。MCP 客户端调用操作员工具；执行后端承担路由、主代理和子代理的模型推理。接入 Cursor、Codex 桌面或 Claude 客户端，并不会自动取得其订阅对应的 API 凭据。
 
-0.6.0 提供四种执行后端：
+内置执行后端支持以下连接。
 
 | kind | HTTP 路径 / 接入方式 | 会话保存 | 原生桌面接管 |
 |---|---|---|---|
 | `openai-responses` | `POST <baseUrl>/responses` | 宿主保存 input、output、reasoning 和工具回执，`store=false` | 无 |
 | `openai-chat` | `POST <baseUrl>/chat/completions` | 宿主保存 messages、reasoning_content 和工具回执 | 无 |
 | `anthropic` | `POST <baseUrl>/messages` | 宿主保存 content、tool_use/tool_result 和推理块 | 无 |
+| `gemini` | `POST <baseUrl>/models/<model>:generateContent`，流式为 `streamGenerateContent` | 宿主保存 messages、签名工具调用及回执 | 无 |
 | `codex` | 本机 Codex App Server | 原生 Codex thread | 有 |
 
-三个 API 后端直接发 HTTP，不调用 Codex CLI。内置 Chat 请求增量回复时，宿主设置 `stream: true` 并解析对应协议的 SSE。普通 API 端点返回完整 JSON 时，Chat 会在请求完成后一次显示回复。
+API 连接通过独立 TypeScript Harness 管理回合，由配置的模型端点执行推理。仓库开发环境加载 SDK 的 TypeScript 入口。容器构建运行 `npm run build:harness`，生产进程通过 Node 的 `roppo-production` 条件加载编译后的 SDK。内置 Chat 请求增量回复时，宿主设置 `stream: true` 并解析对应协议的 SSE。普通 API 端点返回完整 JSON 时，Chat 会在请求完成后一次显示回复。
 
 没有自动压缩上下文、后端自动切换或跨供应商迁移。兼容服务必须实际支持所选协议、模型工具调用和所选输出格式。具体能力取决于所选模型与端点。[验收范围](BACKEND_ACCEPTANCE.md) 单独记录。
 
@@ -37,13 +38,14 @@ AgentHub 的客户端入口、任务来源和执行后端独立。MCP 客户端�
   "backends": {
     "responses": {"kind": "openai-responses", "baseUrl": "https://api.openai.com/v1", "model": "YOUR_OPENAI_MODEL", "apiKeyEnv": "OPENAI_API_KEY"},
     "chat": {"kind": "openai-chat", "baseUrl": "https://api.openai.com/v1", "model": "YOUR_CHAT_MODEL", "apiKeyEnv": "OPENAI_API_KEY"},
+    "gemini": {"kind": "gemini", "baseUrl": "https://generativelanguage.googleapis.com/v1beta", "model": "YOUR_GEMINI_MODEL", "apiKeyEnv": "GEMINI_API_KEY"},
     "anthropic": {"kind": "anthropic", "baseUrl": "https://api.anthropic.com/v1", "model": "YOUR_ANTHROPIC_MODEL", "apiKeyEnv": "ANTHROPIC_API_KEY"}
   },
   "work": {"sandboxDriver": "disabled"}
 }
 ```
 
-这个片段应合并到包含 `sources` 的完整模板。按角色分配会把该角色所需的提示词和任务数据发送给相应服务；只有需要时才选择不同供应商。也可以定义多个同协议后端，使用不同地址、模型或凭据变量。HTTPS 可指向兼容服务；仅回环地址允许 HTTP。认证使用 OpenAI Bearer 或 Anthropic `x-api-key`，不跟随重定向。
+这个片段应合并到包含 `sources` 的完整模板。按角色分配会把该角色所需的提示词和任务数据发送给相应服务；只有需要时才选择不同供应商。也可以定义多个同协议后端，使用不同地址、模型或凭据变量。HTTPS 可指向兼容服务；仅回环地址允许 HTTP。认证使用 OpenAI Bearer、Anthropic `x-api-key` 或 Gemini `x-goog-api-key`，不跟随重定向。
 
 `codex` 是兼容旧配置的隐式默认后端，该 ID 不能重定义为 API 协议。纯 API 实例应显式选择 API 后端，并把命令沙箱改为独立驱动或 disabled；仅改 `execution` 而保留默认 Codex 命令沙箱，执行 shell 时仍需要 Codex。需要时可显式定义 `{"kind":"codex","command":"/absolute/path/to/codex"}`。
 
@@ -78,7 +80,6 @@ AgentHub 的客户端入口、任务来源和执行后端独立。MCP 客户端�
 - `outputFormat` 默认 `prompt`：提示模型输出 JSON，并用本地 schema 校验；失败最多修正两次。`json-schema` 额外启用供应商结构化输出；`json-object` 启用 OpenAI JSON 模式。Anthropic 的 `json-object` 与 prompt 模式相同，使用本地校验。模板的 json-schema 要求所选模型支持该功能，否则改用 prompt。
 - `images` 默认 false。启用前确认模型支持图片。图片保持协议要求的工具结果顺序；未启用时不向模型发送图片字节。纯文本工具仍可使用。
 - `maxSteps` 和 `maxToolCalls` 分别限制每轮模型请求和工具调用次数，`maxContextBytes` 限制单次传输大小。每次 HTTP 请求受后端的 `requestTimeoutMs` 限制，整个 turn 受 `turnTimeoutMs` 限制。超限时保留历史和模型绑定。
-- 启用自动恢复的私聊托管目标使用内置 OpenCode 执行时，若单轮时限将到、近期有实际工具进展且回执齐全，宿主会在下一次请求模型前交接。旧会话停止后，调度器再次核对原任务、权限、执行记录和剩余轮数，再由同一执行者接续。后台命令有可核验的宿主进程时可按原作业 ID 接管。缺少回执、存在未确认操作或预算已耗尽时保留阻塞状态。
 
 `models` 资源同时列出后端和角色分配。API 返回 `configuredOnly=true`；它是配置清单，不是远端模型发现或凭据验证。setup 只检查环境变量存在和本地依赖，也会明确返回 `remoteVerified=false`。
 
@@ -132,3 +133,7 @@ node --import tsx examples/backend-smoke.ts examples/config.backends.json anthro
 脚本会产生实际 API 费用。它使用独立合成文件和数据库，不启动配置中的外部来源；要求真实路由、文件工具、结果发送及第二轮同会话接续全部成功才通过。报告保留在 `.local/provider-smoke-*`，失败时保留状态供核查。
 
 协议实现依据：[OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling)、[OpenAI Chat API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)、[Anthropic tool calls](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)、[Anthropic structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)。兼容服务可参考 [DeepSeek tool calls](https://api-docs.deepseek.com/guides/tool_calls/) 和 [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility)，本机未安装 Ollama，未进行其模型实测。
+
+托管 API 的 Direct、Router 与 Worker 通过独立 TypeScript Harness 执行。宿主按当前角色和任务授权暴露工具。会话历史的每个模型回合包含 `harnessAudit.runId`、状态、连续事件序号、工具调用标识与模型耗时。在 Worker 的 `ticket/<id>/transcript` 中选择具体 `message/<index>` 即可阅读。用户消息、模型答案与工具正文仅保留在宿主原有历史中，删除会话时一并移除该审计记录。
+
+宿主重启后按原有会话和已确认的工具回执接续，先前未终结回合的审计状态保留最后观察值，`interruptedAt` 标记宿主发现中断的时间，接续回合生成新的运行 ID。独立 SDK 的持久化 RunStore 支持在原运行 ID 上恢复检查点，详见 [Harness SDK](../packages/harness/README.md)。

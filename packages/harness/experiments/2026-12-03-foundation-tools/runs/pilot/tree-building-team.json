@@ -1,0 +1,409 @@
+{
+  "case": "tree-building-team",
+  "revision": "911690b008a8173404e7c19529cc90cdc4d2dfca",
+  "arm": "pilot",
+  "model": "qwen3-8b",
+  "prompt_sha256": "1b22f7f78766c6e73cc3760352d9779f01171f8fa350b1e14f45dd84a4b3fc24",
+  "cleared_slots": 2,
+  "exitcode": 1,
+  "timeout": false,
+  "seconds": 39.407,
+  "changed": false,
+  "submission_sha256": "ee9128807b278a39a851ee4df53479dec6d5da7dbb066a86fac810c8f28ba285",
+  "submission_bytes": 1597,
+  "verdict": {
+    "passed": false,
+    "log": "judge exit 1: ----------------------------\nTraceback (most recent call last):\n  File \"tree_building_test.py\", line 138, in test_non_continuous\nAssertionError: 'broken tree' != 'Record id is invalid or out of order.'\n- broken tree\n+ Record id is invalid or out of order.\n\n\n======================================================================\nFAIL: test_root_node_has_parent (tree_building_test.TreeBuildingTest.test_root_node_has_parent)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"tree_building_test.py\", line 114, in test_root_node_has_parent\nAssertionError: 'error!' != \"Node parent_id should be smaller than it's record_id.\"\n- error!\n+ Node parent_id should be smaller than it's record_id.\n\n\n----------------------------------------------------------------------\nRan 13 tests in 0.000s\n\nFAILED (failures=6)\nTraceback (most recent call last):\n  File \"<string>\", line 4, in <module>\n  File \"<submission>\", line 9, in <module>\nAssertionError\n"
+  },
+  "usage": {
+    "requests": 18,
+    "coverage": 18,
+    "known_input": 47011,
+    "known_output": 1692,
+    "known_cached_input": 36361,
+    "known_total": 48703,
+    "known_uncached_total": 12342,
+    "total": 48703,
+    "uncached_total": 12342
+  },
+  "roles": {
+    "parent": {
+      "requests": 12,
+      "coverage": 12,
+      "known_input": 39277,
+      "known_output": 757,
+      "known_cached_input": 32501,
+      "failure": []
+    },
+    "assistant-1": {
+      "requests": 3,
+      "coverage": 3,
+      "known_input": 3261,
+      "known_output": 580,
+      "known_cached_input": 1648,
+      "failure": []
+    },
+    "assistant-2": {
+      "requests": 3,
+      "coverage": 3,
+      "known_input": 4473,
+      "known_output": 355,
+      "known_cached_input": 2212,
+      "failure": []
+    }
+  },
+  "requests": [
+    {
+      "request_bytes": 6323,
+      "http_status": 200,
+      "elapsed_s": 3.081,
+      "tokens": [
+        1904,
+        81
+      ],
+      "cached_input_tokens": 0
+    },
+    {
+      "request_bytes": 1744,
+      "http_status": 200,
+      "elapsed_s": 1.831,
+      "tokens": [
+        594,
+        40
+      ],
+      "cached_input_tokens": 0
+    },
+    {
+      "request_bytes": 1770,
+      "http_status": 200,
+      "elapsed_s": 2.366,
+      "tokens": [
+        599,
+        46
+      ],
+      "cached_input_tokens": 6
+    },
+    {
+      "request_bytes": 3734,
+      "http_status": 200,
+      "elapsed_s": 2.083,
+      "tokens": [
+        1062,
+        38
+      ],
+      "cached_input_tokens": 590
+    },
+    {
+      "request_bytes": 5932,
+      "http_status": 200,
+      "elapsed_s": 2.218,
+      "tokens": [
+        1615,
+        39
+      ],
+      "cached_input_tokens": 595
+    },
+    {
+      "request_bytes": 5932,
+      "http_status": 200,
+      "elapsed_s": 12.654,
+      "tokens": [
+        1605,
+        502
+      ],
+      "cached_input_tokens": 1058
+    },
+    {
+      "request_bytes": 8460,
+      "http_status": 200,
+      "elapsed_s": 7.307,
+      "tokens": [
+        2259,
+        270
+      ],
+      "cached_input_tokens": 1611
+    },
+    {
+      "request_bytes": 8484,
+      "http_status": 200,
+      "elapsed_s": 2.695,
+      "tokens": [
+        2511,
+        36
+      ],
+      "cached_input_tokens": 6
+    },
+    {
+      "request_bytes": 8856,
+      "http_status": 200,
+      "elapsed_s": 0.815,
+      "tokens": [
+        2568,
+        36
+      ],
+      "cached_input_tokens": 2507
+    },
+    {
+      "request_bytes": 9228,
+      "http_status": 200,
+      "elapsed_s": 0.84,
+      "tokens": [
+        2625,
+        36
+      ],
+      "cached_input_tokens": 2564
+    },
+    {
+      "request_bytes": 9600,
+      "http_status": 200,
+      "elapsed_s": 2.388,
+      "tokens": [
+        2682,
+        107
+      ],
+      "cached_input_tokens": 2621
+    },
+    {
+      "request_bytes": 10287,
+      "http_status": 200,
+      "elapsed_s": 2.45,
+      "tokens": [
+        2810,
+        104
+      ],
+      "cached_input_tokens": 2678
+    },
+    {
+      "request_bytes": 10972,
+      "http_status": 200,
+      "elapsed_s": 1.542,
+      "tokens": [
+        2935,
+        65
+      ],
+      "cached_input_tokens": 2806
+    },
+    {
+      "request_bytes": 11467,
+      "http_status": 200,
+      "elapsed_s": 0.457,
+      "tokens": [
+        3039,
+        17
+      ],
+      "cached_input_tokens": 2931
+    },
+    {
+      "request_bytes": 15665,
+      "http_status": 200,
+      "elapsed_s": 3.712,
+      "tokens": [
+        3860,
+        135
+      ],
+      "cached_input_tokens": 3035
+    },
+    {
+      "request_bytes": 20389,
+      "http_status": 200,
+      "elapsed_s": 1.652,
+      "tokens": [
+        4724,
+        36
+      ],
+      "cached_input_tokens": 3856
+    },
+    {
+      "request_bytes": 20758,
+      "http_status": 200,
+      "elapsed_s": 0.898,
+      "tokens": [
+        4781,
+        36
+      ],
+      "cached_input_tokens": 4720
+    },
+    {
+      "request_bytes": 21127,
+      "http_status": 200,
+      "elapsed_s": 1.616,
+      "tokens": [
+        4838,
+        68
+      ],
+      "cached_input_tokens": 4777
+    }
+  ],
+  "tool_calls": [
+    {
+      "role": "assistant-1",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "tree",
+        "paths": [
+          "tree_building.py"
+        ],
+        "regex": false,
+        "contextLines": 2
+      },
+      "output_sha256": "d8647d991a318b6e666aef73d37f4f97b165435575aefdfd48edf33406a2b550",
+      "hit_count": 7
+    },
+    {
+      "role": "assistant-2",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test",
+        "paths": [
+          "INSTRUCTIONS.md",
+          "tree_building_test.py"
+        ],
+        "regex": false,
+        "contextLines": 2
+      },
+      "output_sha256": "f22475b96a84c331ae68c62ad9a81fcce35793f60be3915b2eccbb746e29fa91",
+      "hit_count": 16
+    },
+    {
+      "role": "assistant-1",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "tree_building.py",
+        "startLine": 1,
+        "lineCount": 100
+      },
+      "output_sha256": "1172eaf533b7fa85c49c25444330b7291d10a778d8524aa5e39bbfe2c4b1f0fe"
+    },
+    {
+      "role": "assistant-2",
+      "name": "file_read",
+      "outcome": "tool.completed",
+      "arguments": {
+        "path": "INSTRUCTIONS.md",
+        "startLine": 1,
+        "lineCount": 1000
+      },
+      "output_sha256": "4ca79cc9f5ce94af71bb67240488ebafc4f91930350c389d13dfaa84b508ca10"
+    },
+    {
+      "role": "parent",
+      "name": "delegate",
+      "outcome": "tool.completed",
+      "arguments": {
+        "roles": [
+          null,
+          null
+        ]
+      },
+      "output_sha256": "98ab6f0ba355acd9e8abf47dd8e40454987c89feff68c93cc598e8a6c11d00ec"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "class Record",
+        "paths": [
+          "tree_building.py"
+        ],
+        "directory": "project_root"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "class Record",
+        "paths": [
+          "tree_building.py"
+        ],
+        "directory": "project_root"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "class Record",
+        "paths": [
+          "tree_building.py"
+        ],
+        "directory": "project_root"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Record",
+        "paths": [
+          "tree_building.py"
+        ],
+        "directory": "project_root"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Record",
+        "paths": [
+          "tree_building.py"
+        ],
+        "directory": "project_root"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "run_public_tests",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "70e57f6f314475a7961db24cfd3d7cee562017d19ad66fe72213d26eab612ef6"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "BuildTree",
+        "paths": [
+          "tree_building.py"
+        ],
+        "directory": "project_root"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "BuildTree",
+        "paths": [
+          "tree_building.py"
+        ],
+        "directory": "project_root"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    }
+  ]
+}

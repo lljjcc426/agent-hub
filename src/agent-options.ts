@@ -50,7 +50,8 @@ export function reasoningOverride(kind:string,parameters:Record<string,unknown>|
 }
 export function apiOptions(d:ApiDefinition,o:AgentOptions):ApiDefinition{
  const parameters=mergeParameters(d.parameters,o.parameters)
- if(o.effort!==undefined){
+ if(d.kind==='gemini'&&o.effort!=null)throw Error('Set Gemini thinkingConfig in provider parameters to configure model-specific reasoning')
+ if(o.effort!==undefined&&d.kind!=='gemini'){
   const raw=providerEffort(d.kind,parameters)
   if(o.effort!==null&&raw!==undefined&&raw!==o.effort)throw Error('Conflicting reasoning effort in form and provider parameters')
   writeProviderEffort(d.kind,parameters,o.effort)

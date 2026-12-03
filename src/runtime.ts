@@ -99,7 +99,7 @@ import {RouterScopes,scopeCommandSchema,type ScopeContext} from './router-scope.
 import {RouterMemory,memoryToolSpecs,type ContextManifest} from './router-memory.ts'
 import {AgentMemory} from './agent-memory.ts'
 import type {EmbedMemory} from './memory-vectors.ts'
-import {fitResourcePage,protocolBytes,receiptReference,scopeBudget,ContextBudgetExceeded} from './context-budget.ts'
+import {fitResourcePage,protocolBytes,scopeBudget,ContextBudgetExceeded} from './context-budget.ts'
 import {workingInputBudget,projectWorkingInput} from './working-context.ts'
 import {providerContextOverflow} from './backends/api-errors.ts'
 import {executionEvidenceNotice} from './execution-output.ts'
@@ -650,7 +650,7 @@ export class Runtime {
       let delivered!:()=>void
       const opening=new Promise<void>(resolve=>{delivered=resolve})
       return run({...request,requiresChatOpening:true,tools:[chatOpeningTool,...request.tools??[]],
-        instructions:request.instructions+'\nFor tasks using tools, begin with chat_opening (roppo_chat_opening in OpenCode) and a brief, specific sentence in the user language. The opening is a notification and returns no task data. Include it as the first item in the SAME response as the first work tools; do not send an opening-only response when work can start. Answer direct questions without tools.',
+        instructions:request.instructions+'\nFor tasks using tools, begin with chat_opening and a brief, specific sentence in the user language. The opening is a notification and returns no task data. Include it as the first item in the SAME response as the first work tools; do not send an opening-only response when work can start. Answer direct questions without tools.',
         chatOpeningReady:async()=>{
           if(!this.chat.opening(triggerId))await Promise.race([opening,delay(1000,undefined,{signal:request.signal,ref:false})])
           return !!this.chat.opening(triggerId)
@@ -730,17 +730,12 @@ export class Runtime {
     if(onActive)request.onActive=control=>onActive({...control,...(control.refresh?{refresh:(instructions:string)=>control.refresh!(appendAgentPrompt(instructions,options.prompt,options.persona))}:{})})
     request=this.delegation.restrict(request)
     if(request.tools?.some(tool=>tool.name===chatStatusTool.name))request={...request,instructions:request.instructions+'\nDuring substantial work, use superagent_status to keep the Chat status concise and current in the user language. Update only when the work stage changes. Lifecycle states are managed by the host.'}
-    let usingOpenCode=false
+    let hasNativeTooling=false
     if(request.onTool && request.contextBudget){
       const invoke=request.onTool,scopeLimit=request.contextBudget.toolReserveBytes
       request={...request,onTool:async(name,args,id)=>{
         const result=await invoke(name,args,id)
-        // OpenCode can truncate a result before the larger host context budget is reached.
-        const nativeRouter=usingOpenCode&&role==='router'
-        const byteLimit=nativeRouter?Math.min(scopeLimit,32*1024):scopeLimit
-        if(['router_read','superagent_read','orchestrator_eval_read','orchestrator_followup_read'].includes(name))return fitResourcePage(result,byteLimit)
-        if(nativeRouter&&request.retainToolResult&&result.contentItems.every(item=>item.type==='inputText')&&protocolBytes(result)>byteLimit)
-          return receiptReference(result,await request.retainToolResult(id,result),'router_read')
+        if(['router_read','superagent_read','orchestrator_eval_read','orchestrator_followup_read'].includes(name))return fitResourcePage(result,scopeLimit)
         return result
       }}
     }
@@ -754,24 +749,13 @@ export class Runtime {
       const onNativeToolBatch=request.onNativeToolBatch
       request.onNativeToolBatch=batch=>{this.activity.webBatch(context,activity,batch);onNativeToolBatch?.(batch)}
     }
-    if(this.model instanceof BackendRegistry){
-      const progress=request.onProgress
-      request.onProgress=event=>{
-        const match=/^opencode\/(completed|failed)\/([a-z_]+)$/.exec(event)
-        if(usingOpenCode&&match){
-          const call=this.activity.begin('tool','opencode/'+match[2],context,activity)
-          this.activity.finish(call,match[1]==='completed'?'completed':'failed')
-        }
-        progress?.(event)
-      }
-    }
     this.usage.begin(activity,request.directTurn&&role!=='subagent'?'direct':role,budgetTriggerId?{...context,budgetTriggerId}:context)
     const originalBudget=request.onBudget
     const receiptAssignment=context.ticketId?this.store.get<Run>('run',context.ticketId)?.assignmentId:undefined
     const chatTools=new Map<string,{name:string;saved:boolean}>()
     request.retainToolResult=(callId,result)=>{
       const id=activity+':'+callId,call=chatTools.get(callId)
-      // OpenCode and Code Mode can return a reference to the full result already saved within this call.
+      // Code Mode can return a reference to the full result already saved within this call.
       if(call?.saved)return id
       this.store.put('model-tool-receipt',id,{id,activity,...context,scopeId,assignmentId:receiptAssignment,
         contextId:manifest?.id,at:Date.now(),...(call?{tool:call.name}:{}),result})
@@ -872,7 +856,7 @@ export class Runtime {
           model:threadId?undefined:request.model??(role==='router'&&!request.useConnectionDefault?this.config.execution.router?.model??this.config.models.router:undefined),
           threadId,
           onConfiguration:value=>{
-            usingOpenCode=value.sent.harness==='opencode'||Array.isArray(value.sent.nativeTools)
+            hasNativeTooling=Array.isArray(value.sent.nativeTools)
             contextWindows[attempt]=configuredContextWindow(value.sent,backend)
             this.store.put('agent-configuration',activity,{...value,contextWindows,revision:configurationRevision,role,workerId:context.workerId,at:Date.now()})
             onConfiguration?.(value)
@@ -904,9 +888,9 @@ export class Runtime {
         const typed=backendFailure(error)
         if(typed?.code==='context_budget_exceeded'||providerContextOverflow(error)){
           const phase=error instanceof ContextBudgetExceeded?error.receipt.phase:undefined
-          const firstNativeRequest=usingOpenCode&&(phase==='before-native-request'&&nativeRequests===0||phase==='harness-provider'&&nativeRequests===1)
+          const firstNativeRequest=hasNativeTooling&&phase==='before-native-request'&&nativeRequests===0
           const beforeEffects=!turnId||typed?.diagnostic?.effectFree||phase==='cli-input'||firstNativeRequest||
-            usingOpenCode&&role==='router'&&request.coordinationTurn||threadId?.startsWith('api:')
+            hasNativeTooling&&role==='router'&&request.coordinationTurn||threadId?.startsWith('api:')
           if(!rebuilt&&!invokedEffect&&beforeEffects&&!request.signal?.aborted&&(routerRebuild||workerReader)){
             if(manifest)this.memory.validate(manifest)
             const compactBytes=Math.max(512,Math.min(4096,inputBudget??4096))

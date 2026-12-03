@@ -5,6 +5,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json vitest.config.ts start.sh ./
 COPY src ./src
+COPY packages/harness ./packages/harness
+COPY bin/roppo.mjs ./bin/roppo.mjs
 COPY web ./web
 COPY tests ./tests
 COPY plugins ./plugins

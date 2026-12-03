@@ -1,0 +1,245 @@
+{
+  "case": "inline",
+  "group": "simple",
+  "arm": "adaptive",
+  "repetition": 1,
+  "revision": "205850f8669662acb6bfc61396b307a24eebb235",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 39709,
+  "state": "done",
+  "error": null,
+  "answer": "The query seems to be pointing to a specific locker assignment, but the search results did not find any relevant files or information. It's possible that the data is not available in the current workspace or the search parameters need to be adjusted. Please provide more details or check the workspace for any additional files that might contain the locker assignment information.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_search",
+          "args": {
+            "query": "locker LB-417",
+            "directory": "<fixture>/project",
+            "glob": "*.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "matches": [],
+            "revisions": {},
+            "scanned": 0,
+            "unreadable": 0,
+            "truncated": false,
+            "nextOffset": null,
+            "nextLineOffset": 0
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "locker"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_search",
+          "args": {
+            "query": "Mira",
+            "directory": "<fixture>/project",
+            "glob": "*.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "matches": [],
+            "revisions": {},
+            "scanned": 0,
+            "unreadable": 0,
+            "truncated": false,
+            "nextOffset": null,
+            "nextLineOffset": 0
+          }
+        }
+      ]
+    },
+    {
+      "text": "The query seems to be pointing to a specific locker assignment, but the search results did not find any relevant files or information. It's possible that the data is not available in the current workspace or the search parameters need to be adjusted. Please provide more details or check the workspace for any additional files that might contain the locker assignment information.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "5d87c844-ae4c-4c78-a62e-2aad920de1e7:0",
+          "inputTokens": 3108,
+          "cachedInputTokens": 0,
+          "outputTokens": 78,
+          "totalTokens": 3186
+        },
+        {
+          "id": "5d87c844-ae4c-4c78-a62e-2aad920de1e7:1",
+          "inputTokens": 3233,
+          "cachedInputTokens": 3104,
+          "outputTokens": 67,
+          "totalTokens": 3300
+        },
+        {
+          "id": "5d87c844-ae4c-4c78-a62e-2aad920de1e7:2",
+          "inputTokens": 3326,
+          "cachedInputTokens": 3229,
+          "outputTokens": 74,
+          "totalTokens": 3400
+        },
+        {
+          "id": "5d87c844-ae4c-4c78-a62e-2aad920de1e7:3",
+          "inputTokens": 3447,
+          "cachedInputTokens": 3322,
+          "outputTokens": 68,
+          "totalTokens": 3515
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 78,
+        "prompt_tokens": 3108,
+        "total_tokens": 3186,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3108,
+        "prompt_ms": 9026.042,
+        "prompt_per_token_ms": 2.9041319176319176,
+        "prompt_per_second": 344.336975165859,
+        "predicted_n": 78,
+        "predicted_ms": 7125.642,
+        "predicted_per_token_ms": 92.54080519480519,
+        "predicted_per_second": 10.806043862433729
+      },
+      "elapsedMs": 16197
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 67,
+        "prompt_tokens": 3233,
+        "total_tokens": 3300,
+        "prompt_tokens_details": {
+          "cached_tokens": 3104
+        }
+      },
+      "timings": {
+        "cache_n": 3104,
+        "prompt_n": 129,
+        "prompt_ms": 744.94,
+        "prompt_per_token_ms": 5.774728682170543,
+        "prompt_per_second": 173.16830885708916,
+        "predicted_n": 67,
+        "predicted_ms": 6074.466,
+        "predicted_per_token_ms": 92.03736363636364,
+        "predicted_per_second": 10.865152591190732
+      },
+      "elapsedMs": 6891
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 74,
+        "prompt_tokens": 3326,
+        "total_tokens": 3400,
+        "prompt_tokens_details": {
+          "cached_tokens": 3229
+        }
+      },
+      "timings": {
+        "cache_n": 3229,
+        "prompt_n": 97,
+        "prompt_ms": 488.132,
+        "prompt_per_token_ms": 5.032288659793815,
+        "prompt_per_second": 198.71674055378463,
+        "predicted_n": 74,
+        "predicted_ms": 7520.463,
+        "predicted_per_token_ms": 103.0200410958904,
+        "predicted_per_second": 9.706849166068631
+      },
+      "elapsedMs": 8056
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 68,
+        "prompt_tokens": 3447,
+        "total_tokens": 3515,
+        "prompt_tokens_details": {
+          "cached_tokens": 3322
+        }
+      },
+      "timings": {
+        "cache_n": 3322,
+        "prompt_n": 125,
+        "prompt_ms": 461.857,
+        "prompt_per_token_ms": 3.694856,
+        "prompt_per_second": 270.64654211151935,
+        "predicted_n": 68,
+        "predicted_ms": 6822.226,
+        "predicted_per_token_ms": 101.82426865671641,
+        "predicted_per_second": 9.820841467286483
+      },
+      "elapsedMs": 7323
+    }
+  ]
+}

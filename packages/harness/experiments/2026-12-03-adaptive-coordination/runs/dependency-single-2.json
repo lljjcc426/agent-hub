@@ -1,0 +1,239 @@
+{
+  "case": "dependency",
+  "group": "dependent",
+  "arm": "single",
+  "repetition": 2,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 6693,
+  "state": "done",
+  "error": null,
+  "answer": "{\"ORDER\": \"BL-571\", \"CONTACT\": \"UNKNOWN\"}",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "dispatch.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "path": "dispatch.txt",
+            "revision": "f757eae82c4271f82df9c80e7112a280103efb1a503ee1ede63c6bb5b32e38be",
+            "size": 103,
+            "text": "Signed dispatch note. Use ledger blue.txt for the current order. Amber is only a proposed reassignment.",
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "",
+            "pattern": "blue.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "blue.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "blue.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "path": "blue.txt",
+            "revision": "9d776d4a995c34729a9a42465518e611bf8710d33ce132818b0b24db53a7a620",
+            "size": 81,
+            "text": "Effective order BL-571. The requested escalation contact has never been assigned.",
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": "{\"ORDER\": \"BL-571\", \"CONTACT\": \"UNKNOWN\"}",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "27d80987-31a6-4220-9485-7a92f9a7f4be:0",
+          "inputTokens": 2492,
+          "cachedInputTokens": 0,
+          "outputTokens": 21,
+          "totalTokens": 2513
+        },
+        {
+          "id": "27d80987-31a6-4220-9485-7a92f9a7f4be:1",
+          "inputTokens": 2624,
+          "cachedInputTokens": 2488,
+          "outputTokens": 25,
+          "totalTokens": 2649
+        },
+        {
+          "id": "27d80987-31a6-4220-9485-7a92f9a7f4be:2",
+          "inputTokens": 2677,
+          "cachedInputTokens": 2620,
+          "outputTokens": 21,
+          "totalTokens": 2698
+        },
+        {
+          "id": "27d80987-31a6-4220-9485-7a92f9a7f4be:3",
+          "inputTokens": 2809,
+          "cachedInputTokens": 2673,
+          "outputTokens": 17,
+          "totalTokens": 2826
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 21,
+        "prompt_tokens": 2492,
+        "total_tokens": 2513,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2492,
+        "prompt_ms": 2593.871,
+        "prompt_per_token_ms": 1.0408792134831462,
+        "prompt_per_second": 960.7262658782954,
+        "predicted_n": 21,
+        "predicted_ms": 819.924,
+        "predicted_per_token_ms": 40.9962,
+        "predicted_per_second": 24.392504671164644
+      },
+      "elapsedMs": 3441
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 25,
+        "prompt_tokens": 2624,
+        "total_tokens": 2649,
+        "prompt_tokens_details": {
+          "cached_tokens": 2488
+        }
+      },
+      "timings": {
+        "cache_n": 2488,
+        "prompt_n": 136,
+        "prompt_ms": 250.016,
+        "prompt_per_token_ms": 1.8383529411764705,
+        "prompt_per_second": 543.9651862280814,
+        "predicted_n": 25,
+        "predicted_ms": 918.192,
+        "predicted_per_token_ms": 38.258,
+        "predicted_per_second": 26.138324010664434
+      },
+      "elapsedMs": 1177
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 21,
+        "prompt_tokens": 2677,
+        "total_tokens": 2698,
+        "prompt_tokens_details": {
+          "cached_tokens": 2620
+        }
+      },
+      "timings": {
+        "cache_n": 2620,
+        "prompt_n": 57,
+        "prompt_ms": 133.239,
+        "prompt_per_token_ms": 2.3375263157894737,
+        "prompt_per_second": 427.8026703893004,
+        "predicted_n": 21,
+        "predicted_ms": 766.152,
+        "predicted_per_token_ms": 38.3076,
+        "predicted_per_second": 26.104480573045556
+      },
+      "elapsedMs": 908
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 17,
+        "prompt_tokens": 2809,
+        "total_tokens": 2826,
+        "prompt_tokens_details": {
+          "cached_tokens": 2673
+        }
+      },
+      "timings": {
+        "cache_n": 2673,
+        "prompt_n": 136,
+        "prompt_ms": 253.255,
+        "prompt_per_token_ms": 1.8621691176470587,
+        "prompt_per_second": 537.0081538370417,
+        "predicted_n": 17,
+        "predicted_ms": 808.572,
+        "predicted_per_token_ms": 50.53575,
+        "predicted_per_second": 19.787971881291956
+      },
+      "elapsedMs": 1070
+    }
+  ]
+}

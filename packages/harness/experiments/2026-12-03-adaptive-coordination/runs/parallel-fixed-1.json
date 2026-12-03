@@ -1,0 +1,400 @@
+{
+  "case": "parallel",
+  "group": "independent",
+  "arm": "fixed",
+  "repetition": 1,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 60166,
+  "state": "done",
+  "error": null,
+  "answer": "NORTH_ID | SOUTH_ID\nNT-612 | ST-843",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_delegate",
+          "args": {
+            "tasks": [
+              {
+                "task": "Verify active tickets in north.txt and return the NORTH_ID.",
+                "files": [
+                  "north.txt"
+                ]
+              },
+              {
+                "task": "Verify active tickets in south.txt and return the SOUTH_ID.",
+                "files": [
+                  "south.txt"
+                ]
+              }
+            ]
+          },
+          "ok": true,
+          "receipt": [
+            {
+              "id": "5a7e9c4e-a4e0-4f32-b885-79acc04be3d4",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The file \"north.txt\" contains the following text:\n\n```\nSigned by North operations. Active ticket NT-612. The retired ticket was NT-211.\n```\n\nFrom this, we can determine that the active ticket is **NT-612**. Therefore, the NORTH_ID is **NT-612**.",
+                "proposedEdits": []
+              }
+            },
+            {
+              "id": "5a41fee5-60c9-4fa5-913d-6ab662af0524",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The file \"south.txt\" contains the following text:\n\n```\nSigned by South operations. Active ticket ST-843. The retired ticket was ST-910.\n```\n\nFrom this, we can determine that the active ticket in the south.txt file is **ST-843**. Therefore, the SOUTH_ID is **ST-843**.",
+                "proposedEdits": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "NORTH_ID | SOUTH_ID\nNT-612 | ST-843",
+      "calls": []
+    }
+  ],
+  "assistants": [
+    {
+      "id": "5a7e9c4e-a4e0-4f32-b885-79acc04be3d4",
+      "state": "completed",
+      "files": [
+        "north.txt"
+      ],
+      "result": {
+        "report": "The file \"north.txt\" contains the following text:\n\n```\nSigned by North operations. Active ticket NT-612. The retired ticket was NT-211.\n```\n\nFrom this, we can determine that the active ticket is **NT-612**. Therefore, the NORTH_ID is **NT-612**.",
+        "proposedEdits": []
+      },
+      "steps": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_read",
+              "args": {
+                "path": "north.txt",
+                "revision": "9e3fca5b9db680b73595cf64e39386e2d9a44b502ab5b73c6667f6b396294d0e",
+                "lineCount": 1000
+              },
+              "ok": true,
+              "receipt": {
+                "path": "north.txt",
+                "revision": "9e3fca5b9db680b73595cf64e39386e2d9a44b502ab5b73c6667f6b396294d0e",
+                "size": 80,
+                "text": "Signed by North operations. Active ticket NT-612. The retired ticket was NT-211.",
+                "startLine": 1,
+                "nextLine": null,
+                "nextOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "The file \"north.txt\" contains the following text:\n\n```\nSigned by North operations. Active ticket NT-612. The retired ticket was NT-211.\n```\n\nFrom this, we can determine that the active ticket is **NT-612**. Therefore, the NORTH_ID is **NT-612**.",
+          "calls": []
+        }
+      ]
+    },
+    {
+      "id": "5a41fee5-60c9-4fa5-913d-6ab662af0524",
+      "state": "completed",
+      "files": [
+        "south.txt"
+      ],
+      "result": {
+        "report": "The file \"south.txt\" contains the following text:\n\n```\nSigned by South operations. Active ticket ST-843. The retired ticket was ST-910.\n```\n\nFrom this, we can determine that the active ticket in the south.txt file is **ST-843**. Therefore, the SOUTH_ID is **ST-843**.",
+        "proposedEdits": []
+      },
+      "steps": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_read",
+              "args": {
+                "path": "south.txt",
+                "revision": "8019c04234f4a0774c567a5a668f8eb57345ec664456c1118391812dd912491d",
+                "startLine": 1,
+                "lineCount": 1000
+              },
+              "ok": true,
+              "receipt": {
+                "path": "south.txt",
+                "revision": "8019c04234f4a0774c567a5a668f8eb57345ec664456c1118391812dd912491d",
+                "size": 80,
+                "text": "Signed by South operations. Active ticket ST-843. The retired ticket was ST-910.",
+                "startLine": 1,
+                "nextLine": null,
+                "nextOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "The file \"south.txt\" contains the following text:\n\n```\nSigned by South operations. Active ticket ST-843. The retired ticket was ST-910.\n```\n\nFrom this, we can determine that the active ticket in the south.txt file is **ST-843**. Therefore, the SOUTH_ID is **ST-843**.",
+          "calls": []
+        }
+      ]
+    }
+  ],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "567f8ad7-f824-4fa1-8398-be16b482dafe:0",
+          "inputTokens": 3120,
+          "cachedInputTokens": 0,
+          "outputTokens": 66,
+          "totalTokens": 3186
+        },
+        {
+          "id": "567f8ad7-f824-4fa1-8398-be16b482dafe:1",
+          "inputTokens": 3492,
+          "cachedInputTokens": 5,
+          "outputTokens": 19,
+          "totalTokens": 3511
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "agent": "5a7e9c4e-a4e0-4f32-b885-79acc04be3d4",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "1f75813c-998d-4c09-b031-e9b18ec3d084:0",
+          "inputTokens": 1184,
+          "cachedInputTokens": 5,
+          "outputTokens": 96,
+          "totalTokens": 1280
+        },
+        {
+          "id": "1f75813c-998d-4c09-b031-e9b18ec3d084:1",
+          "inputTokens": 1406,
+          "cachedInputTokens": 1180,
+          "outputTokens": 72,
+          "totalTokens": 1478
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "agent": "5a41fee5-60c9-4fa5-913d-6ab662af0524",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "98222b9e-8689-4082-91bd-228d09dfce86:0",
+          "inputTokens": 1185,
+          "cachedInputTokens": 0,
+          "outputTokens": 104,
+          "totalTokens": 1289
+        },
+        {
+          "id": "98222b9e-8689-4082-91bd-228d09dfce86:1",
+          "inputTokens": 1416,
+          "cachedInputTokens": 1181,
+          "outputTokens": 77,
+          "totalTokens": 1493
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 66,
+        "prompt_tokens": 3120,
+        "total_tokens": 3186,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3120,
+        "prompt_ms": 9148.217,
+        "prompt_per_token_ms": 2.9321208333333337,
+        "prompt_per_second": 341.0500647284602,
+        "predicted_n": 66,
+        "predicted_ms": 6148.191,
+        "predicted_per_token_ms": 94.58755384615384,
+        "predicted_per_second": 10.572215469558444
+      },
+      "elapsedMs": 15373
+    },
+    {
+      "number": 2,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 96,
+        "prompt_tokens": 1184,
+        "total_tokens": 1280,
+        "prompt_tokens_details": {
+          "cached_tokens": 5
+        }
+      },
+      "timings": {
+        "cache_n": 5,
+        "prompt_n": 1179,
+        "prompt_ms": 6176.395,
+        "prompt_per_token_ms": 5.238672603901612,
+        "prompt_per_second": 190.8880503918548,
+        "predicted_n": 96,
+        "predicted_ms": 12758.658,
+        "predicted_per_token_ms": 134.30166315789472,
+        "predicted_per_second": 7.445924171648774
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 19185
+    },
+    {
+      "number": 3,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 104,
+        "prompt_tokens": 1185,
+        "total_tokens": 1289,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1185,
+        "prompt_ms": 5106.015,
+        "prompt_per_token_ms": 4.308873417721519,
+        "prompt_per_second": 232.07922420909455,
+        "predicted_n": 104,
+        "predicted_ms": 14398.527,
+        "predicted_per_token_ms": 139.79152427184465,
+        "predicted_per_second": 7.153509522189319
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 19636
+    },
+    {
+      "number": 4,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 72,
+        "prompt_tokens": 1406,
+        "total_tokens": 1478,
+        "prompt_tokens_details": {
+          "cached_tokens": 1180
+        }
+      },
+      "timings": {
+        "cache_n": 1180,
+        "prompt_n": 226,
+        "prompt_ms": 704.545,
+        "prompt_per_token_ms": 3.1174557522123894,
+        "prompt_per_second": 320.77440049961325,
+        "predicted_n": 72,
+        "predicted_ms": 10242.574,
+        "predicted_per_token_ms": 144.26160563380282,
+        "predicted_per_second": 6.9318513100320285
+      },
+      "finish": "stop",
+      "elapsedMs": 11033
+    },
+    {
+      "number": 5,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 77,
+        "prompt_tokens": 1416,
+        "total_tokens": 1493,
+        "prompt_tokens_details": {
+          "cached_tokens": 1181
+        }
+      },
+      "timings": {
+        "cache_n": 1181,
+        "prompt_n": 235,
+        "prompt_ms": 875.814,
+        "prompt_per_token_ms": 3.726868085106383,
+        "prompt_per_second": 268.32181262231484,
+        "predicted_n": 77,
+        "predicted_ms": 9921.073,
+        "predicted_per_token_ms": 130.5404342105263,
+        "predicted_per_second": 7.660461726266907
+      },
+      "finish": "stop",
+      "elapsedMs": 11463
+    },
+    {
+      "number": 6,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 19,
+        "prompt_tokens": 3492,
+        "total_tokens": 3511,
+        "prompt_tokens_details": {
+          "cached_tokens": 5
+        }
+      },
+      "timings": {
+        "cache_n": 5,
+        "prompt_n": 3487,
+        "prompt_ms": 9939.349,
+        "prompt_per_token_ms": 2.85040120447376,
+        "prompt_per_second": 350.8278057244997,
+        "predicted_n": 19,
+        "predicted_ms": 1988.459,
+        "predicted_per_token_ms": 110.46994444444445,
+        "predicted_per_second": 9.052235927419172
+      },
+      "elapsedMs": 12116
+    }
+  ]
+}

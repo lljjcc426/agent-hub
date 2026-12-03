@@ -1,0 +1,168 @@
+diff --git a/packages/harness/src/contracts/file-operation.ts b/packages/harness/src/contracts/file-operation.ts
+index 92a181f..63eae79 100644
+--- a/packages/harness/src/contracts/file-operation.ts
++++ b/packages/harness/src/contracts/file-operation.ts
+@@ -1,6 +1,6 @@
+ import type { HarnessTool } from './index.js'
+ 
+-export type FileOperation = 'page-read' | 'whole-file-edit' | 'file-patch' | 'file-change'
++export type FileOperation = 'page-read' | 'content-search' | 'whole-file-edit' | 'file-patch' | 'file-change'
+ 
+ // Preserve built-in semantics when a host copies the schema or changes the tool name.
+ // An unrelated tool called file_edit has its own implementation and contract.
+diff --git a/packages/harness/src/environments/proposals.ts b/packages/harness/src/environments/proposals.ts
+index 9502f97..2adceca 100644
+--- a/packages/harness/src/environments/proposals.ts
++++ b/packages/harness/src/environments/proposals.ts
+@@ -131,14 +131,14 @@ export function createProposalWorkspace(
+       return file
+     }, { snapshotPaths: () => [...view].filter(([, file]) => file !== null).map(([path]) => path) })
+     const definition = search(current)
+-    tools.push({ ...definition, async execute(args, ctx) {
++    tools.push(builtinFileTool('content-search', { ...definition, async execute(args, ctx) {
+       const view = current // Edits replace the map. A running search stays pinned to this view.
+       const execute = (signal: AbortSignal) => search(view).execute(args, { ...ctx, signal })
+       if (!extensions.searches) return execute(ctx.signal)
+       const key = JSON.stringify([ctx.principal, ctx.runId, ctx.grantDigest, [...grants],
+         [...view].map(([path, file]) => [path, file?.revision]), args])
+       return structuredClone(await extensions.searches.read(key, ctx.signal, execute))
+-    } })
++    } }))
+   }
+   if (grants.size) {
+     tools.push(builtinFileTool('whole-file-edit', edit))
+diff --git a/packages/harness/src/environments/text-operations.ts b/packages/harness/src/environments/text-operations.ts
+index 1e0866a..926f26e 100644
+--- a/packages/harness/src/environments/text-operations.ts
++++ b/packages/harness/src/environments/text-operations.ts
+@@ -1,5 +1,6 @@
+ import { maxResultBytes, type HarnessTool, type JsonObject, type ToolContext } from '../contracts/index.js'
+ import { matchesGlob } from 'node:path'
++import { createHash } from 'node:crypto'
+ import { hitContext, lineSpan, searchMatcher } from './text-location.js'
+ import { patchMismatch } from './patch-diagnostic.js'
+ import { builtinFileTool } from '../contracts/file-operation.js'
+@@ -122,7 +123,7 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
+     : list
+       ? 'Paths may be files or subdirectories. Directory narrows that selection. Defaults to the project root.'
+       : 'Set paths to the files to search.'
+-  return {
++  return builtinFileTool('content-search', {
+     name: 'file_search',
+     effect: 'read',
+     description: 'Find text (regex=true for RE2, contextLines=0–3). Returns matching lines with file revision, snippet and nextOffset. ' + scopeHint,
+@@ -143,6 +144,8 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
+       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER),
+         limit = integer(args.limit, 25, 1, 100)
+       const matches: JsonObject[] = []
++      // The runtime compares empty first pages. Reuse revisions already read by this scan.
++      const fingerprint = offset === 0 ? createHash('sha256') : undefined
+       let found = 0, emitted = 0, bytes = 0, exactBytes = 0, skipped = 0
+       const skippedPaths: string[] = []
+       // Reserve even a maximal cursor and skipped count so diagnostics discovered late
+@@ -152,6 +155,8 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
+       }))
+       const response = (nextOffset: number | null): JsonObject => {
+         const page: JsonObject = { matches, nextOffset }
++        if (fingerprint && !found && nextOffset === null)
++          page.searchedRevision = fingerprint.digest('hex')
+         if (skipped) {
+           page.unreadableFiles = skipped
+           page.unreadableExamples = skippedPaths
+@@ -171,10 +176,12 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
+           if (exact) throw error
+           // Directory listings can include binary, oversized, or concurrently removed files.
+           skipped++
++          if (!found) fingerprint?.update(JSON.stringify([path, null]))
+           if (skippedPaths.length < 3) skippedPaths.push(path)
+           continue
+         }
+         signal.throwIfAborted()
++        if (!found) fingerprint?.update(JSON.stringify([path, file.revision]))
+         const size = Buffer.byteLength(file.text)
+         bytes += size
+         if (exact && (exactBytes += size) > maxSnapshotBytes) throw new Error('Select at most 1 MiB of files per search')
+@@ -211,7 +218,7 @@ export function searchTool(load: Load, { list, snapshotPaths }: SearchScope = {}
+       signal.throwIfAborted()
+       return response(null)
+     },
+-  }
++  })
+ }
+ 
+ export function planTextReplacements(
+diff --git a/packages/harness/src/runtime/progress.ts b/packages/harness/src/runtime/progress.ts
+index b68d8bf..ee8db00 100644
+--- a/packages/harness/src/runtime/progress.ts
++++ b/packages/harness/src/runtime/progress.ts
+@@ -1,6 +1,6 @@
+ import type { JsonObject, ToolCall } from '../contracts/index.js'
+ import { stableId } from './journal.js'
+-import { parseArgs } from './registry.js'
++import { excerpt, parseArgs } from './registry.js'
+ 
+ export interface ToolReceipt { content: string; outcome?: string; checkFailure?: boolean }
+ 
+@@ -9,8 +9,29 @@ interface Failure { count: number; name: string; path?: string }
+ /** One task's recent, repeatable failures. Rebuild in transcript order, including parallel reads. */
+ export class TaskProgress {
+   private failures = new Map<string, Failure>()
++  private searches = new Map<string, { revision: string; count: number }>()
+   private pending?: string
+ 
++  observeSearch(call: ToolCall, page: JsonObject) {
++    const args = parseArgs(call)
++    if (Number(args.offset ?? 0) !== 0 || !Array.isArray(page.matches)) return
++    const directory = args.directory === '.' || args.directory === './' ? '' : args.directory ?? ''
++    const paths = Array.isArray(args.paths) ? [...new Set(args.paths)].sort() : []
++    const key = stableId(call.name, JSON.stringify([args.query, args.regex === true, directory, paths]))
++    const previous = this.searches.get(key)
++    this.searches.delete(key)
++    const revision = page.searchedRevision
++    if (typeof revision !== 'string' || page.nextOffset !== null || page.matches.length) return
++    const count = previous?.revision === revision ? previous.count + 1 : 1
++    this.searches.set(key, { revision, count })
++    if (this.searches.size > 32) this.searches.delete(this.searches.keys().next().value!)
++    if (count % 2) return
++    const scope = excerpt(JSON.stringify({ directory: directory || '.', ...(paths.length ? { paths } : {}) }), 200)
++    return { count, reason: 'repeated-empty-search', message: 'This content search returned zero hits ' + count +
++      ' times on the same readable file revisions in ' + scope + '. For a filename, list paths by name if available. ' +
++      'For source text, try another symbol or read a relevant file.' }
++  }
++
+   takeAlternative() {
+     const name = this.pending && this.failures.get(this.pending)?.name
+     this.pending = undefined
+diff --git a/packages/harness/src/runtime/run.ts b/packages/harness/src/runtime/run.ts
+index e87b0d0..250cde7 100644
+--- a/packages/harness/src/runtime/run.ts
++++ b/packages/harness/src/runtime/run.ts
+@@ -649,13 +649,26 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
+   async function appendResults(task: Task, calls: ToolCall[], messages: Message[], progress: TaskProgress, withheld?: string) {
+     function append(call: ToolCall, receipt: ToolReceipt) {
+       const operation = task.tools.get(call.name)?.fileOperation
+-      const hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
++      let hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
+       let content = receipt.content
++      if (operation === 'content-search' && receipt.outcome === 'tool.completed') {
++        const page = JSON.parse(content) as JsonObject
++        hint = progress.observeSearch(call, page)
++        if (page.searchedRevision !== undefined) {
++          delete page.searchedRevision
++          content = JSON.stringify(page)
++        }
++      }
+       if (hint) {
+         const op = stableId(runId, task.id, call.id), key = 'progress/' + op
+         if (!log.read(key)) log.commit(key, hint, { taskId: task.id, type: 'task.progress_hint',
+           data: { name: call.name, operationId: op, ...hint } })
+-        content = JSON.stringify({ ...JSON.parse(content), runtimeHint: hint.message })
++        const response = { ...JSON.parse(content), runtimeHint: hint.message }
++        content = JSON.stringify(response)
++        if (operation === 'content-search' && Buffer.byteLength(content) > maxResultBytes) {
++          delete response.unreadableExamples
++          content = JSON.stringify(response)
++        }
+       }
+       messages.push({ role: 'tool', callId: call.id, content })
+     }

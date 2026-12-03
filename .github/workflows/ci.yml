@@ -40,6 +40,10 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: npm ci
+      - run: npm ci --prefix packages/harness
       - run: npm run check
+      - name: Install and exercise the standalone Harness tarball
+        if: matrix.node == '22.19.0'
+        run: npm --prefix packages/harness run test:packed
       - name: Check whitespace
         run: git show --format= --check HEAD

@@ -1,0 +1,777 @@
+{
+  "case": "pytest-dev__pytest-10081",
+  "revision": "a89d927cb3c834bb5074db0c5a1a497859be871e",
+  "arm": "before",
+  "model": "qwen3-8b",
+  "prompt_sha256": "5d556c6c4f38e9e001ff4e9e2d7fbb69b8247ad2ebf9ff82d771e38dcee80b37",
+  "cleared_slots": 2,
+  "exitcode": 1,
+  "timeout": false,
+  "seconds": 57.581,
+  "changed": false,
+  "submission_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "submission_bytes": 0,
+  "verdict": {
+    "resolved": false,
+    "reason": "empty submission"
+  },
+  "usage": {
+    "requests": 32,
+    "coverage": 32,
+    "known_input": 95626,
+    "known_output": 1102,
+    "known_cached_input": 91646,
+    "known_total": 96728,
+    "known_uncached_total": 5082,
+    "total": 96728,
+    "uncached_total": 5082
+  },
+  "roles": {
+    "parent": {
+      "requests": 32,
+      "coverage": 32,
+      "known_input": 95626,
+      "known_output": 1102,
+      "known_cached_input": 91646,
+      "failure": []
+    }
+  },
+  "requests": [
+    {
+      "request_bytes": 7137,
+      "http_status": 200,
+      "elapsed_s": 3.151,
+      "tokens": [
+        1890,
+        32
+      ],
+      "cached_input_tokens": 0
+    },
+    {
+      "request_bytes": 8593,
+      "http_status": 200,
+      "elapsed_s": 2.359,
+      "tokens": [
+        2191,
+        35
+      ],
+      "cached_input_tokens": 1886
+    },
+    {
+      "request_bytes": 8969,
+      "http_status": 200,
+      "elapsed_s": 2.201,
+      "tokens": [
+        2247,
+        34
+      ],
+      "cached_input_tokens": 2187
+    },
+    {
+      "request_bytes": 9342,
+      "http_status": 200,
+      "elapsed_s": 1.43,
+      "tokens": [
+        2302,
+        35
+      ],
+      "cached_input_tokens": 2243
+    },
+    {
+      "request_bytes": 9718,
+      "http_status": 200,
+      "elapsed_s": 1.429,
+      "tokens": [
+        2358,
+        34
+      ],
+      "cached_input_tokens": 2298
+    },
+    {
+      "request_bytes": 10091,
+      "http_status": 200,
+      "elapsed_s": 1.683,
+      "tokens": [
+        2413,
+        35
+      ],
+      "cached_input_tokens": 2354
+    },
+    {
+      "request_bytes": 10467,
+      "http_status": 200,
+      "elapsed_s": 1.499,
+      "tokens": [
+        2469,
+        34
+      ],
+      "cached_input_tokens": 2409
+    },
+    {
+      "request_bytes": 10840,
+      "http_status": 200,
+      "elapsed_s": 2.255,
+      "tokens": [
+        2524,
+        35
+      ],
+      "cached_input_tokens": 2465
+    },
+    {
+      "request_bytes": 11216,
+      "http_status": 200,
+      "elapsed_s": 2.909,
+      "tokens": [
+        2580,
+        34
+      ],
+      "cached_input_tokens": 2520
+    },
+    {
+      "request_bytes": 11589,
+      "http_status": 200,
+      "elapsed_s": 2.823,
+      "tokens": [
+        2635,
+        35
+      ],
+      "cached_input_tokens": 2576
+    },
+    {
+      "request_bytes": 11965,
+      "http_status": 200,
+      "elapsed_s": 2.275,
+      "tokens": [
+        2691,
+        34
+      ],
+      "cached_input_tokens": 2631
+    },
+    {
+      "request_bytes": 12338,
+      "http_status": 200,
+      "elapsed_s": 2.191,
+      "tokens": [
+        2746,
+        35
+      ],
+      "cached_input_tokens": 2687
+    },
+    {
+      "request_bytes": 12714,
+      "http_status": 200,
+      "elapsed_s": 1.988,
+      "tokens": [
+        2802,
+        34
+      ],
+      "cached_input_tokens": 2742
+    },
+    {
+      "request_bytes": 13087,
+      "http_status": 200,
+      "elapsed_s": 1.52,
+      "tokens": [
+        2857,
+        35
+      ],
+      "cached_input_tokens": 2798
+    },
+    {
+      "request_bytes": 13463,
+      "http_status": 200,
+      "elapsed_s": 1.893,
+      "tokens": [
+        2913,
+        34
+      ],
+      "cached_input_tokens": 2853
+    },
+    {
+      "request_bytes": 13836,
+      "http_status": 200,
+      "elapsed_s": 1.605,
+      "tokens": [
+        2968,
+        35
+      ],
+      "cached_input_tokens": 2909
+    },
+    {
+      "request_bytes": 14212,
+      "http_status": 200,
+      "elapsed_s": 1.502,
+      "tokens": [
+        3024,
+        34
+      ],
+      "cached_input_tokens": 2964
+    },
+    {
+      "request_bytes": 14585,
+      "http_status": 200,
+      "elapsed_s": 1.489,
+      "tokens": [
+        3079,
+        35
+      ],
+      "cached_input_tokens": 3020
+    },
+    {
+      "request_bytes": 14961,
+      "http_status": 200,
+      "elapsed_s": 1.471,
+      "tokens": [
+        3135,
+        34
+      ],
+      "cached_input_tokens": 3075
+    },
+    {
+      "request_bytes": 15334,
+      "http_status": 200,
+      "elapsed_s": 1.497,
+      "tokens": [
+        3190,
+        35
+      ],
+      "cached_input_tokens": 3131
+    },
+    {
+      "request_bytes": 15710,
+      "http_status": 200,
+      "elapsed_s": 1.468,
+      "tokens": [
+        3246,
+        34
+      ],
+      "cached_input_tokens": 3186
+    },
+    {
+      "request_bytes": 16083,
+      "http_status": 200,
+      "elapsed_s": 1.545,
+      "tokens": [
+        3301,
+        35
+      ],
+      "cached_input_tokens": 3242
+    },
+    {
+      "request_bytes": 16459,
+      "http_status": 200,
+      "elapsed_s": 1.509,
+      "tokens": [
+        3357,
+        34
+      ],
+      "cached_input_tokens": 3297
+    },
+    {
+      "request_bytes": 16832,
+      "http_status": 200,
+      "elapsed_s": 1.524,
+      "tokens": [
+        3412,
+        35
+      ],
+      "cached_input_tokens": 3353
+    },
+    {
+      "request_bytes": 17208,
+      "http_status": 200,
+      "elapsed_s": 1.482,
+      "tokens": [
+        3468,
+        34
+      ],
+      "cached_input_tokens": 3408
+    },
+    {
+      "request_bytes": 17581,
+      "http_status": 200,
+      "elapsed_s": 1.514,
+      "tokens": [
+        3523,
+        35
+      ],
+      "cached_input_tokens": 3464
+    },
+    {
+      "request_bytes": 17957,
+      "http_status": 200,
+      "elapsed_s": 1.479,
+      "tokens": [
+        3579,
+        34
+      ],
+      "cached_input_tokens": 3519
+    },
+    {
+      "request_bytes": 18330,
+      "http_status": 200,
+      "elapsed_s": 1.517,
+      "tokens": [
+        3634,
+        35
+      ],
+      "cached_input_tokens": 3575
+    },
+    {
+      "request_bytes": 18706,
+      "http_status": 200,
+      "elapsed_s": 1.488,
+      "tokens": [
+        3690,
+        34
+      ],
+      "cached_input_tokens": 3630
+    },
+    {
+      "request_bytes": 19079,
+      "http_status": 200,
+      "elapsed_s": 1.591,
+      "tokens": [
+        3745,
+        35
+      ],
+      "cached_input_tokens": 3686
+    },
+    {
+      "request_bytes": 19455,
+      "http_status": 200,
+      "elapsed_s": 1.514,
+      "tokens": [
+        3801,
+        34
+      ],
+      "cached_input_tokens": 3741
+    },
+    {
+      "request_bytes": 19828,
+      "http_status": 200,
+      "elapsed_s": 1.527,
+      "tokens": [
+        3856,
+        35
+      ],
+      "cached_input_tokens": 3797
+    }
+  ],
+  "tool_calls": [
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.completed",
+      "arguments": {
+        "directory": ".",
+        "offset": 0,
+        "limit": 100
+      },
+      "output_sha256": "a35813c72fa72129c01e24d1a60ffbc7abcb711bdfc24f34d0a3784929a7d8b6"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": ""
+      },
+      "error": "Choose either paths or directory"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.failed",
+      "arguments": {
+        "query": "unittest.TestCase.tearDown",
+        "paths": [
+          "src"
+        ],
+        "directory": "src"
+      },
+      "error": "Choose either paths or directory"
+    }
+  ]
+}

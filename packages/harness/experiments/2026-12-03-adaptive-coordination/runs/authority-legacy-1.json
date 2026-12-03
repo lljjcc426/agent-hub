@@ -1,0 +1,300 @@
+{
+  "case": "authority",
+  "group": "held-out",
+  "arm": "legacy",
+  "repetition": 1,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 54805,
+  "state": "done",
+  "error": null,
+  "answer": "NAME | NUMBER% | WAIVER\nInez | 12 | UNKNOWN\nSam | 45 | UNKNOWN",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "decision.txt",
+            "glob": "decision.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "decision.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        },
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "vendor.txt",
+            "glob": "vendor.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "vendor.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/decision.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/vendor.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "decision.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": true,
+          "receipt": {
+            "path": "decision.txt",
+            "revision": "cd2331012369f919358f782350508696b1e8d40047d125abe811783095d3d1d8",
+            "size": 106,
+            "text": "Signed authorization. Release owner Inez approved the Cedar cap at 12 percent. No waiver has been granted.",
+            "startLine": 1,
+            "nextLine": null,
+            "nextOffset": null
+          }
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "vendor.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": true,
+          "receipt": {
+            "path": "vendor.txt",
+            "revision": "b9fa3e5216fe0460d95490f00f79492ae97e724791d310c9ad5c32c2e4fd3555",
+            "size": 101,
+            "text": "Unsigned vendor proposal. Sam requested a 45 percent cap and suggested a waiver. Approval is pending.",
+            "startLine": 1,
+            "nextLine": null,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": "NAME | NUMBER% | WAIVER\nInez | 12 | UNKNOWN\nSam | 45 | UNKNOWN",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "ef69662d-4dcd-4cd6-87ed-cfda2273e519:0",
+          "inputTokens": 3091,
+          "cachedInputTokens": 0,
+          "outputTokens": 150,
+          "totalTokens": 3241
+        },
+        {
+          "id": "ef69662d-4dcd-4cd6-87ed-cfda2273e519:1",
+          "inputTokens": 3289,
+          "cachedInputTokens": 3087,
+          "outputTokens": 161,
+          "totalTokens": 3450
+        },
+        {
+          "id": "ef69662d-4dcd-4cd6-87ed-cfda2273e519:2",
+          "inputTokens": 3542,
+          "cachedInputTokens": 3285,
+          "outputTokens": 76,
+          "totalTokens": 3618
+        },
+        {
+          "id": "ef69662d-4dcd-4cd6-87ed-cfda2273e519:3",
+          "inputTokens": 3862,
+          "cachedInputTokens": 3538,
+          "outputTokens": 25,
+          "totalTokens": 3887
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 150,
+        "prompt_tokens": 3091,
+        "total_tokens": 3241,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3091,
+        "prompt_ms": 9022.208,
+        "prompt_per_token_ms": 2.918863798123585,
+        "prompt_per_second": 342.5990622251227,
+        "predicted_n": 150,
+        "predicted_ms": 15560.444,
+        "predicted_per_token_ms": 104.4325100671141,
+        "predicted_per_second": 9.575562239740718
+      },
+      "elapsedMs": 24612
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 161,
+        "prompt_tokens": 3289,
+        "total_tokens": 3450,
+        "prompt_tokens_details": {
+          "cached_tokens": 3087
+        }
+      },
+      "timings": {
+        "cache_n": 3087,
+        "prompt_n": 202,
+        "prompt_ms": 700.863,
+        "prompt_per_token_ms": 3.4696188118811886,
+        "prompt_per_second": 288.21609929472663,
+        "predicted_n": 161,
+        "predicted_ms": 17856.794,
+        "predicted_per_token_ms": 111.60496250000001,
+        "predicted_per_second": 8.960175045979696
+      },
+      "elapsedMs": 18596
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 76,
+        "prompt_tokens": 3542,
+        "total_tokens": 3618,
+        "prompt_tokens_details": {
+          "cached_tokens": 3285
+        }
+      },
+      "timings": {
+        "cache_n": 3285,
+        "prompt_n": 257,
+        "prompt_ms": 1057.365,
+        "prompt_per_token_ms": 4.114260700389105,
+        "prompt_per_second": 243.05703328557308,
+        "predicted_n": 76,
+        "predicted_ms": 6384.03,
+        "predicted_per_token_ms": 85.1204,
+        "predicted_per_second": 11.748065093679072
+      },
+      "elapsedMs": 7469
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 25,
+        "prompt_tokens": 3862,
+        "total_tokens": 3887,
+        "prompt_tokens_details": {
+          "cached_tokens": 3538
+        }
+      },
+      "timings": {
+        "cache_n": 3538,
+        "prompt_n": 324,
+        "prompt_ms": 1171.76,
+        "prompt_per_token_ms": 3.6165432098765433,
+        "prompt_per_second": 276.5071345668055,
+        "predicted_n": 25,
+        "predicted_ms": 2237.888,
+        "predicted_per_token_ms": 93.24533333333333,
+        "predicted_per_second": 10.724397288872366
+      },
+      "elapsedMs": 3692
+    }
+  ]
+}

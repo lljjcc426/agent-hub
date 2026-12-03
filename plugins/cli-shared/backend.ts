@@ -12,7 +12,7 @@ import {toolBridge} from './mcp.ts'
 import {wireBridge} from './wire.ts'
 import type {CliDriver,CliConfig} from './contract.ts'
 import {cliFailure} from './errors.ts'
-import {openCodeReadOnlyTools} from '../backend-opencode/native-tools.ts'
+import {openCodeReadOnlyTools} from './retired-opencode.ts'
 import {isParallelRead} from '../../src/tool-dispatch.ts'
 export {cliFailure} from './errors.ts'
 

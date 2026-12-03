@@ -1,0 +1,64 @@
+{
+  "host": "Apple M5 Pro",
+  "memory_gib": 48,
+  "node": "24.15.0",
+  "swebench": "3.0.10",
+  "aider_commit": "7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f",
+  "instances": {
+    "psf__requests-1142": {
+      "base": "22623bd8c265b78b161542663ee980738441c307",
+      "archive_sha256": "d15dfee1539ca385122a041c8a91f7c04785063fa7ceeed054f8465ee57cbfb6",
+      "image": "swebench/sweb.eval.x86_64.psf_1776_requests-1142@sha256:b2733e57feb4cfaeac24ab5ec496d4cb89a37db53bd0ca72eaededdb2ce19d1c"
+    },
+    "pytest-dev__pytest-10081": {
+      "base": "da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea",
+      "archive_sha256": "e65773d2b2377dc6c53a265de1795cb630af778b06121354f0036204add83bb3",
+      "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-10081@sha256:58951c0d236ade36cd508d48e87819c488ed28c60abda963f8d4df99d89c030c"
+    },
+    "pytest-dev__pytest-5262": {
+      "base": "58e6a09db49f34886ff13f3b7520dd0bcd7063cd",
+      "archive_sha256": "379da9a0ab35a61997ae368d221b28b00d3c3e359d877dcf2c886331c8f01a6d",
+      "image": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-5262@sha256:0d6480e4b7519e81cdc8359fedfeb5389e1949f31a8bc9da7869b0d66a7ce2a4"
+    }
+  },
+  "builds": {
+    "a89d927cb3c834bb5074db0c5a1a497859be871e": "d9a549ed0851160e333d980e6cb090e7008931b73c766f8572252f70d6f2271a",
+    "d411d84dedc8d4cd41568d3be62f9b853004695b": "f0ad118de251477e829d15ed7a8b4b16a48d5fda8de27e724d5994fd964532a6",
+    "490f3f62aea9da00ef25db0083766df75ac5eff8": "1e5f07dce147cd3843740be7d44139335335fc060bbc9c2770522b0807089dde",
+    "88a26645aff9ba7e0f323a9f7c73446f848b7407": "5a9e937bba32555940ea29a5cb2b3e74d00215caabbb09ad34accacef30a6484",
+    "d284f5c9bbfac534ace05cb0e1042eed1822792f": "5df475102821d5b122744b67ce4e5f8fb5de781f0d11d438f902bb4ed1b7af09"
+  },
+  "inference": {
+    "llama_cpp": "b1-c1a4feb",
+    "weights": "Qwen3-8B-Q4_K_M.gguf",
+    "slots": 2,
+    "context_per_slot": 16384,
+    "temperature": 0.0,
+    "seed": 42,
+    "model": "qwen3-8b",
+    "--reasoning": "off",
+    "--parallel": "2",
+    "--ctx-size": "32768",
+    "--seed": "42",
+    "--temp": "0",
+    "--cache-ram": "0"
+  },
+  "pairs": {
+    "1": [
+      "a89d927cb3c834bb5074db0c5a1a497859be871e",
+      "88a26645aff9ba7e0f323a9f7c73446f848b7407"
+    ],
+    "2": [
+      "88a26645aff9ba7e0f323a9f7c73446f848b7407",
+      "490f3f62aea9da00ef25db0083766df75ac5eff8"
+    ],
+    "3": [
+      "490f3f62aea9da00ef25db0083766df75ac5eff8",
+      "d411d84dedc8d4cd41568d3be62f9b853004695b"
+    ],
+    "2b": [
+      "d411d84dedc8d4cd41568d3be62f9b853004695b",
+      "d284f5c9bbfac534ace05cb0e1042eed1822792f"
+    ]
+  }
+}

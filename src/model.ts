@@ -15,7 +15,7 @@ export class ModelOutputLimitError extends Error {
  constructor(){super('The model exhausted its output token budget before completing the reply')}
 }
 export interface NativeRequest { id:string; method:string; params:any }
-export interface ToolSpec {type:'function';name:string;description:string;inputSchema:Record<string,unknown>}
+export interface ToolSpec {effect?:'read'|'write';unmeteredInference?:true;type:'function';name:string;description:string;inputSchema:Record<string,unknown>}
 export interface ToolContent {type:'inputText'|'inputImage';text?:string;imageUrl?:string}
 /** Public assistant output only. Provider reasoning and tool arguments never enter this channel. */
 export interface ModelOutput {id:string;type:'start'|'delta'|'end';text?:string;phase:'answer'|'commentary'}

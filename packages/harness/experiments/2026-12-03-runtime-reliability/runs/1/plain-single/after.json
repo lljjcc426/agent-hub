@@ -1,0 +1,49 @@
+{
+  "agent": "harness",
+  "exitcode": 0,
+  "timeout": false,
+  "wall_s": 3.524,
+  "model_requests": 3,
+  "usage_coverage": 3,
+  "cleared_slots": 2,
+  "reported_tokens": [
+    3576,
+    114
+  ],
+  "requests": [
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 3542, "temperature": null, "http_status": 200, "elapsed_s": 1.537, "tokens": [1067, 36], "cached_input_tokens": 0, "llama_timings": {"prompt_n": 1067, "prompt_ms": 840.659, "predicted_n": 36, "predicted_ms": 693.356, "cache_n": 0}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 4004, "temperature": null, "http_status": 200, "elapsed_s": 0.94, "tokens": [1197, 39], "cached_input_tokens": 1063, "llama_timings": {"prompt_n": 134, "prompt_ms": 185.156, "predicted_n": 39, "predicted_ms": 750.857, "cache_n": 1063}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch"], "request_bytes": 4423, "temperature": null, "http_status": 200, "elapsed_s": 0.87, "tokens": [1312, 39], "cached_input_tokens": 1193, "llama_timings": {"prompt_n": 119, "prompt_ms": 112.865, "predicted_n": 39, "predicted_ms": 753.076, "cache_n": 1193}}
+  ],
+  "case": "plain-single",
+  "stage": "1",
+  "arm": "after",
+  "commit": "88a26645aff9ba7e0f323a9f7c73446f848b7407",
+  "status": "completed",
+  "changed": true,
+  "artifact_grade": true,
+  "prompt_sha256": "1174078dea174421002e5f73aac4cef79c3b72ecf09763733ec27b780f8b0a7b",
+  "children": {
+    "created": 0,
+    "withInference": 0,
+    "completed": 0
+  },
+  "tools": {
+    "file_read/completed": 1,
+    "file_edit/completed": 1
+  },
+  "errors": [],
+  "progress": [],
+  "public": [],
+  "repository": [],
+  "final_excerpt": "The delivery code \"CEDAR-5894\" has been successfully written to `answer.txt`. The file is now created and contains the required information. No further action is needed.",
+  "patch_sha256": "ab5dd31b814eee19ed55abccf742ccaf7711e9df53e1fcf8a90d1774bbf5fd00",
+  "inference_events": [
+    {"sequence": 3, "role": "root", "task_id": "4dc85f48-9317-4bf3-a68b-86b13b1d7973", "kind": "model.started", "step": 1, "usage": null, "duration_ms": null},
+    {"sequence": 4, "role": "root", "task_id": "4dc85f48-9317-4bf3-a68b-86b13b1d7973", "kind": "model.completed", "step": 1, "usage": {"inputTokens": 1067, "outputTokens": 36, "cachedInputTokens": 0, "totalTokens": 1103}, "duration_ms": 1548},
+    {"sequence": 7, "role": "root", "task_id": "4dc85f48-9317-4bf3-a68b-86b13b1d7973", "kind": "model.started", "step": 2, "usage": null, "duration_ms": null},
+    {"sequence": 8, "role": "root", "task_id": "4dc85f48-9317-4bf3-a68b-86b13b1d7973", "kind": "model.completed", "step": 2, "usage": {"inputTokens": 1197, "outputTokens": 39, "cachedInputTokens": 1063, "totalTokens": 1236}, "duration_ms": 942},
+    {"sequence": 11, "role": "root", "task_id": "4dc85f48-9317-4bf3-a68b-86b13b1d7973", "kind": "model.started", "step": 3, "usage": null, "duration_ms": null},
+    {"sequence": 12, "role": "root", "task_id": "4dc85f48-9317-4bf3-a68b-86b13b1d7973", "kind": "model.completed", "step": 3, "usage": {"inputTokens": 1312, "outputTokens": 39, "cachedInputTokens": 1193, "totalTokens": 1351}, "duration_ms": 873}
+  ]
+}

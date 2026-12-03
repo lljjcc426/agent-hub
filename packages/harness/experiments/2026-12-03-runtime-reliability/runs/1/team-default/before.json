@@ -1,0 +1,46 @@
+{
+  "agent": "harness-team",
+  "exitcode": 0,
+  "timeout": false,
+  "wall_s": 3.717,
+  "model_requests": 2,
+  "usage_coverage": 2,
+  "cleared_slots": 2,
+  "reported_tokens": [
+    3085,
+    114
+  ],
+  "requests": [
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "delegate"], "request_bytes": 4638, "temperature": null, "http_status": 200, "elapsed_s": 2.501, "tokens": [1432, 70], "cached_input_tokens": 0, "llama_timings": {"prompt_n": 1432, "prompt_ms": 1132.985, "predicted_n": 70, "predicted_ms": 1364.152, "cache_n": 0}},
+    {"path": "/v1/chat/completions", "model": "qwen3-8b", "stream": false, "tool_names": ["file_list", "file_read", "file_edit", "file_search", "file_patch", "delegate"], "request_bytes": 5380, "temperature": null, "http_status": 200, "elapsed_s": 1.077, "tokens": [1653, 44], "cached_input_tokens": 1428, "llama_timings": {"prompt_n": 225, "prompt_ms": 212.371, "predicted_n": 44, "predicted_ms": 859.53, "cache_n": 1428}}
+  ],
+  "case": "team-default",
+  "stage": "1",
+  "arm": "before",
+  "commit": "a89d927cb3c834bb5074db0c5a1a497859be871e",
+  "status": "completed",
+  "changed": false,
+  "artifact_grade": false,
+  "prompt_sha256": "d3f887df86436d060309b694ccb6c822f431b6073fd7b5b3a58bbddd6a847541",
+  "children": {
+    "created": 2,
+    "withInference": 0,
+    "completed": 0
+  },
+  "tools": {
+    "delegate/completed": 1
+  },
+  "errors": [],
+  "progress": [],
+  "public": [],
+  "repository": [],
+  "final_excerpt": "The delegate function encountered an error because the task roles were not recognized. Please ensure that the roles are properly defined or use a different approach to achieve the desired outcome. Let me know how you'd like to proceed.",
+  "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "inference_events": [
+    {"sequence": 3, "role": "root", "task_id": "aa6f3b6e-6b57-4d56-b93b-57a68067f274", "kind": "model.started", "step": 1, "usage": null, "duration_ms": null},
+    {"sequence": 4, "role": "root", "task_id": "aa6f3b6e-6b57-4d56-b93b-57a68067f274", "kind": "model.completed", "step": 1, "usage": {"inputTokens": 1432, "outputTokens": 70, "cachedInputTokens": 0, "totalTokens": 1502}, "duration_ms": 2512},
+    {"sequence": 11, "role": "root", "task_id": "aa6f3b6e-6b57-4d56-b93b-57a68067f274", "kind": "model.started", "step": 2, "usage": null, "duration_ms": null},
+    {"sequence": 12, "role": "root", "task_id": "aa6f3b6e-6b57-4d56-b93b-57a68067f274", "kind": "model.completed", "step": 2, "usage": {"inputTokens": 1653, "outputTokens": 44, "cachedInputTokens": 1428, "totalTokens": 1697}, "duration_ms": 1079}
+  ],
+  "child_reads": []
+}

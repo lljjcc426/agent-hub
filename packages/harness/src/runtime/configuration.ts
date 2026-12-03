@@ -1,0 +1,153 @@
+import { publicTestTool } from './public-tests.js'
+import { createHash } from 'node:crypto'
+import type { RunOptions, JsonObject } from '../contracts/index.js'
+import { integer } from './budget.js'
+import { canonical, register, requiredText, schemaCompiler } from './registry.js'
+
+export function configure(options: RunOptions) {
+  const { principal, requestId, provider, scopeKey, prompt } = options
+  const maxInput = integer('maxInputBytes', options.limits?.maxInputBytes ?? 128 * 1024, 1, 64 * 1024 * 1024)
+  for (const [name, value, max] of [
+    ['principal', principal, 1024],
+    ['requestId', requestId, 1024],
+    ['scopeKey', scopeKey, 8192],
+    ['provider ID', provider.id, 8192],
+    ['prompt', prompt, maxInput],
+  ] as const)
+    requiredText(name, value, max)
+  if (options.deliverables?.length && !options.captureFiles)
+    throw new Error('Deliverable acceptance requires a file capture adapter')
+  const instructions = options.instructions ?? ''
+  if (Buffer.byteLength(instructions) > maxInput) throw new Error('Instructions exceed size limit')
+  const maxSteps = integer('maxSteps', options.limits?.maxSteps ?? 32, 1, 2048)
+  const maxToolCalls = integer('maxToolCalls', options.limits?.maxToolCalls ?? 128, 0, 32768)
+  const maxChildren = integer('maxChildren', options.limits?.maxChildren ?? 4, 0, 256)
+  const concurrency = integer('concurrency', options.limits?.concurrency ?? 4, 1, 64)
+  const maxDepth = integer('maxDepth', options.limits?.maxDepth ?? 1, 0, 16)
+  const maxRepairs = integer('maxOutputRepairs', options.maxOutputRepairs ?? 2, 0, 10)
+  const maxTokens = options.limits?.maxTokens,
+    maxCostMicros = options.limits?.maxCostMicros
+  if (maxTokens !== undefined) integer('maxTokens', maxTokens, 0, Number.MAX_SAFE_INTEGER)
+  if (maxCostMicros !== undefined) integer('maxCostMicros', maxCostMicros, 0, Number.MAX_SAFE_INTEGER)
+  const compile = schemaCompiler()
+  const validateOutput = options.outputSchema && compile(options.outputSchema)
+
+  if (
+    (maxTokens !== undefined || maxCostMicros !== undefined) &&
+    options.tools?.some((tool) => tool.unmeteredInference)
+  )
+    throw new Error('A granted external executor cannot guarantee this run budget')
+  const tools = options.tools ?? []
+  const rootTools = register(options.publicTests ? [...tools, publicTestTool(options.publicTests)] : tools, compile)
+  const grants = [...rootTools.values()].map(({ spec, effect }) => ({ ...spec, effect }))
+  const allowDelegation = options.allowDelegation === true && maxChildren > 0 && maxDepth > 0
+  if (options.approvals) {
+    integer('approval timeout', options.approvals.timeoutMs, 1, 2_147_483_647)
+    if (!options.store.decideApproval || !options.store.journal)
+      throw new Error('This store does not support durable approvals')
+    if (
+      !options.approvals.tools.length ||
+      options.approvals.tools.some(
+        (name) =>
+          !rootTools.has(name) &&
+          !(
+            name === 'apply_artifact' &&
+            allowDelegation &&
+            options.captureFiles &&
+            rootTools.get('file_edit')?.effect === 'write'
+          ),
+      )
+    )
+      throw new Error('Approval policy names an unavailable tool')
+  }
+  const childProvider = allowDelegation ? (options.childProvider ?? provider) : provider
+  if (allowDelegation) requiredText('child provider ID', childProvider.id, 8192)
+  const maxContextBytes = options.contextBytes === 0 ? 64 * 1024 * 1024 : options.contextBytes ?? 64 * 1024
+  const roles = new Map(Object.entries(options.roles ?? {}))
+  const roleBindings: JsonObject = Object.create(null)
+  for (const [name, role] of roles) {
+    requiredText('role', name, 64)
+    if (role.maxSteps !== undefined) integer('role maxSteps', role.maxSteps, 1, maxSteps)
+    if (role.outputSchema) compile(role.outputSchema)
+    if (role.contextBytes !== undefined) integer('role contextBytes', role.contextBytes, 1, maxContextBytes)
+    roleBindings[name] = {
+      ...(role.outputSchema && { outputSchema: role.outputSchema }),
+      provider: role.provider?.id ?? childProvider.id,
+      ...(role.contextBytes !== undefined && {contextBytes:role.contextBytes}),
+      instructions: role.instructions ?? '',
+      tools: role.tools ? [...role.tools] : null,
+      maxSteps: role.maxSteps ?? maxSteps,
+    }
+  }
+  const extra: JsonObject = {}
+  if (options.contextBytes !== undefined) extra.contextBytes = integer('contextBytes', options.contextBytes, 0, 64 * 1024 * 1024)
+  if (maxDepth !== 1) extra.maxDepth = maxDepth
+  if (maxInput !== 128 * 1024) extra.maxInputBytes = maxInput
+  if (maxTokens !== undefined) extra.maxTokens = maxTokens
+  if (maxCostMicros !== undefined) extra.maxCostMicros = maxCostMicros
+  if (roles.size) extra.roles = roleBindings
+  if (options.reportDelivery !== undefined && !['compact', 'inline'].includes(options.reportDelivery))
+    throw new Error('Unknown report delivery mode')
+  if (allowDelegation && options.reportDelivery === 'inline') extra.reportDelivery = 'inline'
+  if (options.asyncTeam) extra.asyncTeam = true
+  if (options.approvals)
+    extra.approvals = {
+      tools: [...new Set(options.approvals.tools)].sort(),
+      timeoutMs: options.approvals.timeoutMs,
+    }
+  const unmetered = options.tools?.filter((tool) => tool.unmeteredInference).map((tool) => tool.name)
+  if (unmetered?.length) extra.unmeteredInference = unmetered
+  if (options.sessionId) extra.sessionId = options.sessionId
+  if (options.captureFiles) extra.capture = true
+  if (options.deliverables?.length) extra.deliverables = options.deliverables.map((item) => ({ ...item }))
+  if (options.limits?.maxWallMs !== undefined)
+    extra.maxWallMs = integer('maxWallMs', options.limits.maxWallMs, 1, 2_147_483_647)
+  if (options.outputSchema) extra.outputSchema = options.outputSchema
+  if (options.acceptOutput) extra.accept = true
+  if (options.repositoryRepair) {
+    requiredText('repository repair policy identity', options.repositoryRepair.id, 1024)
+    extra.repositoryRepair = options.repositoryRepair.id
+  }
+  if (options.publicTests) extra.publicTests = options.publicTests.id
+  if (maxRepairs !== 2) extra.maxRepairs = maxRepairs
+  const fingerprint = createHash('sha256')
+    .update(
+      canonical({
+        provider: provider.id,
+        scopeKey,
+        prompt,
+        instructions,
+        grants,
+        allowDelegation,
+        maxSteps,
+        maxToolCalls,
+        maxChildren,
+        concurrency,
+        hasChildTools: !!options.childTools,
+        ...(childProvider.id !== provider.id && { childProvider: childProvider.id }),
+        ...(Object.keys(extra).length && { extensions: extra }),
+      }),
+    )
+    .digest('hex')
+  return {
+    maxInput,
+    maxSteps,
+    maxToolCalls,
+    maxChildren,
+    concurrency,
+    maxDepth,
+    maxRepairs,
+    maxTokens,
+    maxCostMicros,
+    instructions,
+    compile,
+    validateOutput,
+    rootTools,
+    grants,
+    allowDelegation,
+    childProvider,
+    roles,
+    roleBindings,
+    fingerprint,
+  }
+}

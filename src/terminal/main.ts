@@ -29,6 +29,7 @@ const help = () =>
   roppo -p "prompt"               Print the result of one request
   cat notes.txt | roppo -p "Summarize"   Send piped text with an instruction
   roppo login | logout | init     Connect an account or start local setup
+  roppo harness --help            Run the standalone local Harness
 
   --output-format FORMAT         text, json or stream-json (print mode)
   --json                         Alias for --output-format json
@@ -55,6 +56,7 @@ const help = () =>
   roppo -r [会话 ID]           选择已有个人对话
   roppo -p "消息"              运行一次并输出回复，可接收管道输入
   roppo login | logout | init  登录、退出账号或初始化本机实例
+  roppo harness --help         使用独立的本地 Harness
   roppo lang zh | en           保存界面语言
 
   --lang zh | en               仅切换此次运行的界面语言
@@ -562,6 +564,10 @@ async function interactive(client: TerminalClient, c: Conversation, o: Options) 
   return nextConversation
 }
 export async function main(args: string[]): Promise<number> {
+  if (args[0] === 'harness') {
+    const cli = await import('#roppo-harness/cli')
+    return cli.main(args.slice(1))
+  }
   let json = args.includes('--json') || ['json', 'stream-json'].includes(args[args.indexOf('--output-format') + 1] ?? '')
   let streaming = args[args.indexOf('--output-format') + 1] === 'stream-json'
   try {

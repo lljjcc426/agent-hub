@@ -32,6 +32,22 @@ it.each([
   }))
 })
 
+it('pages the native Gemini catalog and selects text generation models with their advertised limits',async()=>{
+ const endpoint={kind:'gemini',baseUrl:'https://generativelanguage.googleapis.com/v1beta'} as const
+ const reader=vi.fn(async(input:string)=>{
+  const url=new URL(input)
+  expect(url.searchParams.get('pageSize')).toBe('1000')
+  return Response.json(url.searchParams.get('pageToken')==='second'
+   ?{models:[{name:'models/text',inputTokenLimit:8192,outputTokenLimit:1024,supportedGenerationMethods:['generateContent']}]}
+   :{models:[{name:'models/vectors',supportedGenerationMethods:['embedContent']}],nextPageToken:'second'})
+ })
+ vi.stubGlobal('fetch',reader)
+ const rows=await apiModelCatalog(endpoint,'fixture')
+ expect(reader).toHaveBeenCalledTimes(2)
+ expect(selectableModelIds(rows,endpoint)).toEqual(['text'])
+ expect(catalogModelWindow(rows,'text')).toEqual({context:8192,output:1024})
+})
+
 it('reads text-generation pages from the Bailian workspace for the same credential', async () => {
   const base='https://workspace.cn-beijing.maas.aliyuncs.com'
   const fetchModelList=vi.fn(async (input:string) => {

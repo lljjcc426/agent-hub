@@ -1,0 +1,124 @@
+[
+  {
+    "case": "same-slots-q1",
+    "wire_bytes": 7958,
+    "request_sha256": "ee6bba3e5034fd290dc1cc3297fdcf98bf770c36633b6fef667f34fee9da929d",
+    "model": "qwen3-8b",
+    "latency_s": 4.655,
+    "usage": {
+      "completion_tokens": 79,
+      "prompt_tokens": 2002,
+      "total_tokens": 2081,
+      "prompt_tokens_details": {
+        "cached_tokens": 631
+      }
+    },
+    "message": {
+      "role": "assistant",
+      "content": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group yesterday.\",\n  \"Q3\": \"Caroline would likely pursue counseling and mental health fields.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    "finish_reason": "stop",
+    "answers": {
+      "Q1": "Caroline researched adoption agencies.",
+      "Q2": "Caroline went to the LGBTQ support group yesterday.",
+      "Q3": "Caroline would likely pursue counseling and mental health fields.",
+      "Q4": "The charity race raised awareness for mental health.",
+      "Q5": "Caroline realized that self-care is really important."
+    },
+    "scores": [
+      0.6666666666666666,
+      0.0,
+      0.18181818181818182,
+      0.4444444444444445,
+      0.0
+    ]
+  },
+  {
+    "case": "same-slots-q1-plus-date",
+    "wire_bytes": 7983,
+    "request_sha256": "a2b75c3b93ec8c462fd7b09f0f3b97fc6e8ddb04e1448145c0c0d603c4045d3f",
+    "model": "qwen3-8b",
+    "latency_s": 4.947,
+    "usage": {
+      "completion_tokens": 91,
+      "prompt_tokens": 2017,
+      "total_tokens": 2108,
+      "prompt_tokens_details": {
+        "cached_tokens": 639
+      }
+    },
+    "message": {
+      "role": "assistant",
+      "content": "{\n  \"Q1\": \"Caroline researched adoption agencies.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group on 8 May, 2023.\",\n  \"Q3\": \"Caroline would likely pursue counseling and mental health fields in her education.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    "finish_reason": "stop",
+    "answers": {
+      "Q1": "Caroline researched adoption agencies.",
+      "Q2": "Caroline went to the LGBTQ support group on 8 May, 2023.",
+      "Q3": "Caroline would likely pursue counseling and mental health fields in her education.",
+      "Q4": "The charity race raised awareness for mental health.",
+      "Q5": "Caroline realized that self-care is really important."
+    },
+    "scores": [
+      0.6666666666666666,
+      0.30769230769230765,
+      0.14285714285714288,
+      0.4444444444444445,
+      0.0
+    ]
+  },
+  {
+    "case": "q5-neutral-wording",
+    "wire_bytes": 7941,
+    "request_sha256": "b007c6958c5c9da0e407095b30aa8221b422a42ece7954ded89e2e1328b113f0",
+    "model": "qwen3-8b",
+    "latency_s": 5.066,
+    "usage": {
+      "completion_tokens": 92,
+      "prompt_tokens": 1996,
+      "total_tokens": 2088,
+      "prompt_tokens_details": {
+        "cached_tokens": 639
+      }
+    },
+    "message": {
+      "role": "assistant",
+      "content": "{\n  \"Q1\": \"Caroline researched adoption agencies that support LGBTQ+ individuals.\",\n  \"Q2\": \"Caroline went to the LGBTQ support group yesterday.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Melanie ran the charity race, and she realized that self-care is really important.\"\n}"
+    },
+    "finish_reason": "stop",
+    "answers": {
+      "Q1": "Caroline researched adoption agencies that support LGBTQ+ individuals.",
+      "Q2": "Caroline went to the LGBTQ support group yesterday.",
+      "Q3": "Caroline would likely pursue fields in counseling and mental health.",
+      "Q4": "The charity race raised awareness for mental health.",
+      "Q5": "Melanie ran the charity race, and she realized that self-care is really important."
+    }
+  },
+  {
+    "case": "q2-two-dates",
+    "wire_bytes": 8060,
+    "request_sha256": "00bba67e242b2d5ca4c93441e13530766912aaaffb9e67281bd231494d2a9e27",
+    "model": "qwen3-8b",
+    "latency_s": 5.833,
+    "usage": {
+      "completion_tokens": 112,
+      "prompt_tokens": 2026,
+      "total_tokens": 2138,
+      "prompt_tokens_details": {
+        "cached_tokens": 639
+      }
+    },
+    "message": {
+      "role": "assistant",
+      "content": "{\n  \"Q1\": \"Caroline researched adoption agencies that support LGBTQ+ individuals.\",\n  \"Q2\": \"The conversation where Caroline reported attending the LGBTQ support group was on 8 May, 2023, and she attended it on 8 May, 2023.\",\n  \"Q3\": \"Caroline would likely pursue fields in counseling and mental health.\",\n  \"Q4\": \"The charity race raised awareness for mental health.\",\n  \"Q5\": \"Caroline realized that self-care is really important.\"\n}"
+    },
+    "finish_reason": "stop",
+    "answers": {
+      "Q1": "Caroline researched adoption agencies that support LGBTQ+ individuals.",
+      "Q2": "The conversation where Caroline reported attending the LGBTQ support group was on 8 May, 2023, and she attended it on 8 May, 2023.",
+      "Q3": "Caroline would likely pursue fields in counseling and mental health.",
+      "Q4": "The charity race raised awareness for mental health.",
+      "Q5": "Caroline realized that self-care is really important."
+    }
+  }
+]

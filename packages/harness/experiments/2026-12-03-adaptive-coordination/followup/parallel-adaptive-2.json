@@ -1,0 +1,232 @@
+{
+  "case": "parallel",
+  "group": "independent",
+  "arm": "adaptive",
+  "repetition": 2,
+  "revision": "fcc0139a77ed15c033ea81fa9a9c576d52e6c001",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 29088,
+  "state": "done",
+  "error": null,
+  "answer": "The provided file paths are not relative to the workspace. I will adjust the paths to be relative and attempt to read the files again. Let's try with the correct relative paths.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "north.txt",
+            "glob": "north.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "north.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        },
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "south.txt",
+            "glob": "south.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "south.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/north.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/south.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "The provided file paths are not relative to the workspace. I will adjust the paths to be relative and attempt to read the files again. Let's try with the correct relative paths.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "13317725-82b5-4899-a7b6-2edebda9fe35:0",
+          "inputTokens": 3122,
+          "cachedInputTokens": 0,
+          "outputTokens": 174,
+          "totalTokens": 3296
+        },
+        {
+          "id": "13317725-82b5-4899-a7b6-2edebda9fe35:1",
+          "inputTokens": 3344,
+          "cachedInputTokens": 3118,
+          "outputTokens": 298,
+          "totalTokens": 3642
+        },
+        {
+          "id": "13317725-82b5-4899-a7b6-2edebda9fe35:2",
+          "inputTokens": 3734,
+          "cachedInputTokens": 3340,
+          "outputTokens": 37,
+          "totalTokens": 3771
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 174,
+        "prompt_tokens": 3122,
+        "total_tokens": 3296,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3122,
+        "prompt_ms": 3389.368,
+        "prompt_per_token_ms": 1.0856399743754004,
+        "prompt_per_second": 921.115677022973,
+        "predicted_n": 174,
+        "predicted_ms": 5974.706,
+        "predicted_per_token_ms": 34.53587283236994,
+        "predicted_per_second": 28.955399646442853
+      },
+      "elapsedMs": 9373
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 298,
+        "prompt_tokens": 3344,
+        "total_tokens": 3642,
+        "prompt_tokens_details": {
+          "cached_tokens": 3118
+        }
+      },
+      "timings": {
+        "cache_n": 3118,
+        "prompt_n": 226,
+        "prompt_ms": 316.973,
+        "prompt_per_token_ms": 1.4025353982300885,
+        "prompt_per_second": 712.9944821798703,
+        "predicted_n": 298,
+        "predicted_ms": 15836.489,
+        "predicted_per_token_ms": 53.321511784511785,
+        "predicted_per_second": 18.75415693465894
+      },
+      "elapsedMs": 16162
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 37,
+        "prompt_tokens": 3734,
+        "total_tokens": 3771,
+        "prompt_tokens_details": {
+          "cached_tokens": 3340
+        }
+      },
+      "timings": {
+        "cache_n": 3340,
+        "prompt_n": 394,
+        "prompt_ms": 527.37,
+        "prompt_per_token_ms": 1.338502538071066,
+        "prompt_per_second": 747.1035515861729,
+        "predicted_n": 37,
+        "predicted_ms": 2931.928,
+        "predicted_per_token_ms": 81.44244444444445,
+        "predicted_per_second": 12.278609843079368
+      },
+      "elapsedMs": 3468
+    }
+  ]
+}

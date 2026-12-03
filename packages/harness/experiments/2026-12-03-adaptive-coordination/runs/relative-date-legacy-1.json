@@ -1,0 +1,138 @@
+{
+  "case": "relative-date",
+  "group": "held-out",
+  "arm": "legacy",
+  "repetition": 1,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 16418,
+  "state": "done",
+  "error": null,
+  "answer": "Asha | 2026-05-18",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "diary.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": true,
+          "receipt": {
+            "path": "diary.txt",
+            "revision": "0c8e0dd6d1f4fc9d25269ac1ff570e8ae2350ab2eeb840c484d35acd5aa6f390",
+            "size": 112,
+            "text": "Conversation recorded on 18 May 2026. Asha: I attended the review yesterday. Bao: I receive the report tomorrow.",
+            "startLine": 1,
+            "nextLine": null,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": "Asha | 2026-05-18",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "8d762ff1-e30d-4621-9a8a-164d3ee451c0:0",
+          "inputTokens": 3069,
+          "cachedInputTokens": 0,
+          "outputTokens": 39,
+          "totalTokens": 3108
+        },
+        {
+          "id": "8d762ff1-e30d-4621-9a8a-164d3ee451c0:1",
+          "inputTokens": 3238,
+          "cachedInputTokens": 3065,
+          "outputTokens": 15,
+          "totalTokens": 3253
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 39,
+        "prompt_tokens": 3069,
+        "total_tokens": 3108,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3069,
+        "prompt_ms": 9406.133,
+        "prompt_per_token_ms": 3.064885304659498,
+        "prompt_per_second": 326.27648365167704,
+        "predicted_n": 39,
+        "predicted_ms": 4563.014,
+        "predicted_per_token_ms": 120.07931578947368,
+        "predicted_per_second": 8.327828930614722
+      },
+      "elapsedMs": 14044
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 15,
+        "prompt_tokens": 3238,
+        "total_tokens": 3253,
+        "prompt_tokens_details": {
+          "cached_tokens": 3065
+        }
+      },
+      "timings": {
+        "cache_n": 3065,
+        "prompt_n": 173,
+        "prompt_ms": 770.413,
+        "prompt_per_token_ms": 4.453254335260116,
+        "prompt_per_second": 224.55488160246517,
+        "predicted_n": 15,
+        "predicted_ms": 1305.828,
+        "predicted_per_token_ms": 93.27342857142857,
+        "predicted_per_second": 10.721166953074983
+      },
+      "elapsedMs": 2110
+    }
+  ]
+}

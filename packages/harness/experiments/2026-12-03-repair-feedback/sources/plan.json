@@ -1,0 +1,41 @@
+{
+  "baseline": "9759559",
+  "familiar": [
+    "pallets__flask-5014",
+    "polyglot/python-tree-building (single and team)"
+  ],
+  "held_out": [
+    "pytest-dev__pytest-10051",
+    "pytest-dev__pytest-10081",
+    "pytest-dev__pytest-10356"
+  ],
+  "selection": "all three pytest 7.2 instances in the pinned Verified dataset, prior to implementation and model output. Distinct concerns in one repository; no model-directed changes after this set opens.",
+  "model": "qwen3-8b",
+  "temperature": 0,
+  "seed": 42,
+  "thinking": false,
+  "per_slot_context": 16384,
+  "max_output": 4096,
+  "rounds": 32,
+  "wall_seconds": 180,
+  "protocol": "Same problem text, project base, seed, role, extended-files, model and 180s deadline in both arms. Candidate adds test runner and edit diagnostics. Alternate order across cases. Known Aider single and two assistants. Public tests use original visible tests only; hidden patch/gold evaluated outside agent. Model calls, wall time, input/output, output diff and official grader per case.",
+  "parquet_sha256": "a45b1fe4e2f0c8390b2b2938ac83e92ed5979000856808f3679c07812e9e6dcd",
+  "bases": {
+    "pallets__flask-5014": "7ee9ceb71e868944a46e1ff00b506772a53a4f1d",
+    "pytest-dev__pytest-10051": "aa55975c7d3f6c9f6d7f68accc41bb7cadf0eb9a",
+    "pytest-dev__pytest-10081": "da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea",
+    "pytest-dev__pytest-10356": "3c1534944cbd34e8a41bc9e76818018fadefc9a1"
+  },
+  "swe_instances": [
+    "pallets__flask-5014",
+    "pytest-dev__pytest-10051",
+    "pytest-dev__pytest-10081",
+    "pytest-dev__pytest-10356"
+  ],
+  "public_modules": {
+    "pallets__flask-5014": "tests/test_blueprints.py",
+    "pytest-dev__pytest-10051": "testing/logging/test_fixture.py",
+    "pytest-dev__pytest-10081": "testing/test_unittest.py",
+    "pytest-dev__pytest-10356": "testing/test_mark.py"
+  }
+}

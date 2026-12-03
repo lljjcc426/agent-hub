@@ -1,0 +1,250 @@
+{
+  "calls": [
+    {
+      "seq": 1,
+      "role": "config",
+      "http": 200,
+      "input": 753,
+      "output": 185,
+      "cachedInput": 0,
+      "ms": 6151,
+      "sources": [
+        "e88d9c9b12657103200e8994f970311d78a7a6048156ea9109c33d46e3260c50",
+        "54cfd7d254bed2497896f9d8a1f71902797c7d6d2fd5feafe6a1705c580fcbb9",
+        "3f021c3040a5e0ef9c055869e230f999bbd852527572f69eabe38ae51c432f8b"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "argparsing.py",
+          "offset": 0,
+          "regex": false,
+          "paths": [
+            "src/_pytest/config/argparsing.py",
+            "src/_pytest/helpconfig.py",
+            "src/_pytest/_io/terminalwriter.py",
+            "src/_pytest/_io/__init__.py"
+          ]
+        },
+        {
+          "name": "file_search",
+          "query": "pytestdebug.log",
+          "offset": 0,
+          "regex": false,
+          "paths": [
+            "src/_pytest/config/argparsing.py",
+            "src/_pytest/helpconfig.py",
+            "src/_pytest/_io/terminalwriter.py",
+            "src/_pytest/_io/__init__.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "role": "io",
+      "http": 200,
+      "input": 755,
+      "output": 187,
+      "cachedInput": 0,
+      "ms": 6555,
+      "sources": [
+        "0b6815ea89a49e6f505a95873544212f65c8cd69e97d844a59552fc1ef240d27",
+        "f2b997db670128cfa3e0cb1a74dbe41eeb5c93066ea34bf1a42a2792326d6cf1",
+        "9c8672799bd52e439108fcc166570d46dca15d9f17535a98d91bbfa401821ef3"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "terminalwriter.py",
+          "offset": 0,
+          "regex": false,
+          "paths": [
+            "src/_pytest/config/argparsing.py",
+            "src/_pytest/helpconfig.py",
+            "src/_pytest/_io/terminalwriter.py",
+            "src/_pytest/_io/__init__.py"
+          ]
+        },
+        {
+          "name": "file_search",
+          "query": "test_repro_skip_class.py",
+          "offset": 0,
+          "regex": false,
+          "paths": [
+            "src/_pytest/config/argparsing.py",
+            "src/_pytest/helpconfig.py",
+            "src/_pytest/_io/terminalwriter.py",
+            "src/_pytest/_io/__init__.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "role": "config",
+      "http": 200,
+      "input": 1096,
+      "output": 86,
+      "cachedInput": 749,
+      "ms": 2943,
+      "sources": [
+        "e88d9c9b12657103200e8994f970311d78a7a6048156ea9109c33d46e3260c50",
+        "54cfd7d254bed2497896f9d8a1f71902797c7d6d2fd5feafe6a1705c580fcbb9",
+        "3f021c3040a5e0ef9c055869e230f999bbd852527572f69eabe38ae51c432f8b",
+        "efda4e0b411ff49eb2e1876aea00a1d87549def6be4c31bdc4559e203626f78d",
+        "27fba6a797af7888a61e4a9c352ffee11e5979d3c1bda8e78d291fdc85dc0b42",
+        "7d274c0c46df2c07aad3dd74ec1a211a734b810dff7e9a56f7c196cd1b10924d"
+      ],
+      "actions": []
+    },
+    {
+      "seq": 4,
+      "role": "io",
+      "http": 200,
+      "input": 1086,
+      "output": 67,
+      "cachedInput": 751,
+      "ms": 2177,
+      "sources": [
+        "0b6815ea89a49e6f505a95873544212f65c8cd69e97d844a59552fc1ef240d27",
+        "f2b997db670128cfa3e0cb1a74dbe41eeb5c93066ea34bf1a42a2792326d6cf1",
+        "9c8672799bd52e439108fcc166570d46dca15d9f17535a98d91bbfa401821ef3",
+        "736eb53308d669b901b07664faa950db2112a6705949891d247742bf98c8c522",
+        "f4331c7865428ce6518005c5d3c2965878d6952cf478d164f9703291d4529b78",
+        "78b2c898d9c04786cf0368f7cfe941ae85ac00c8c1b310af9bc89b7ba49ce9d2"
+      ],
+      "actions": []
+    },
+    {
+      "seq": 5,
+      "role": "parent",
+      "http": 200,
+      "input": 1980,
+      "output": 150,
+      "cachedInput": 3,
+      "ms": 5254,
+      "sources": [
+        "8884a6f40a6ac0a335f6fa12caa58acfc668b465767b689a118103f469f274e6",
+        "a422dc5d1e3cb7b0fe21ab56ddbf5318ea7c566738cd63bad6873be2ffe004a7",
+        "94065792d5f77c876fb168440c79427a2e5df082dee90a49c56b2447a0e129cf",
+        "ad4dc7eeaf50ffeabcf7cfb62c55a31ce7d31da9e30842451e0c55d7d09e5639"
+      ],
+      "actions": []
+    }
+  ],
+  "sourceCatalog": {
+    "e88d9c9b12657103200e8994f970311d78a7a6048156ea9109c33d46e3260c50": {
+      "role": "config",
+      "source": "schemas",
+      "payloadSha256": "71ee0a83bdae8e2c42d764f59441e18e3cd4dde4373c5712cb26d571636b9847",
+      "tokens": 353,
+      "exposures": 2
+    },
+    "54cfd7d254bed2497896f9d8a1f71902797c7d6d2fd5feafe6a1705c580fcbb9": {
+      "role": "config",
+      "source": "system",
+      "payloadSha256": "a0017da0d17d5460c018214dcceed4c38d7d718d51d663135b5520046296e24e",
+      "tokens": 59,
+      "exposures": 2
+    },
+    "3f021c3040a5e0ef9c055869e230f999bbd852527572f69eabe38ae51c432f8b": {
+      "role": "config",
+      "source": "user",
+      "payloadSha256": "524abfadc85e93c74eda91147027956e7b962de49937eb834f4f4fcfb56b2f75",
+      "tokens": 141,
+      "exposures": 2
+    },
+    "0b6815ea89a49e6f505a95873544212f65c8cd69e97d844a59552fc1ef240d27": {
+      "role": "io",
+      "source": "schemas",
+      "payloadSha256": "71ee0a83bdae8e2c42d764f59441e18e3cd4dde4373c5712cb26d571636b9847",
+      "tokens": 353,
+      "exposures": 2
+    },
+    "f2b997db670128cfa3e0cb1a74dbe41eeb5c93066ea34bf1a42a2792326d6cf1": {
+      "role": "io",
+      "source": "system",
+      "payloadSha256": "a0017da0d17d5460c018214dcceed4c38d7d718d51d663135b5520046296e24e",
+      "tokens": 59,
+      "exposures": 2
+    },
+    "9c8672799bd52e439108fcc166570d46dca15d9f17535a98d91bbfa401821ef3": {
+      "role": "io",
+      "source": "user",
+      "payloadSha256": "3a488acdf6099aa5554864de21c3173843985528bc3fa1e323f5d0f926dafb91",
+      "tokens": 143,
+      "exposures": 2
+    },
+    "efda4e0b411ff49eb2e1876aea00a1d87549def6be4c31bdc4559e203626f78d": {
+      "role": "config",
+      "source": "assistant/calls",
+      "payloadSha256": "d28e876b62361fe5c7ed4e97ace2edafb6ca0d6d7b2872177e21b4a1508300b6",
+      "tokens": 246,
+      "exposures": 1
+    },
+    "27fba6a797af7888a61e4a9c352ffee11e5979d3c1bda8e78d291fdc85dc0b42": {
+      "role": "config",
+      "source": "tool/file_search",
+      "payloadSha256": "a351dae6e0f11601a1bd7ae3916c60c67353f8db7b8cf66c1396507b526be044",
+      "tokens": 38,
+      "exposures": 1
+    },
+    "7d274c0c46df2c07aad3dd74ec1a211a734b810dff7e9a56f7c196cd1b10924d": {
+      "role": "config",
+      "source": "tool/file_search",
+      "payloadSha256": "42c9a2c842ce4979cf52f7210f9f4ad9e64293f354ff3ef56a5752b26b481d34",
+      "tokens": 104,
+      "exposures": 1
+    },
+    "736eb53308d669b901b07664faa950db2112a6705949891d247742bf98c8c522": {
+      "role": "io",
+      "source": "assistant/calls",
+      "payloadSha256": "2845e72e6bf9513e3761bedf52fb8bf1eac1bf6c6eb4a3126c43a493b28ddf90",
+      "tokens": 250,
+      "exposures": 1
+    },
+    "f4331c7865428ce6518005c5d3c2965878d6952cf478d164f9703291d4529b78": {
+      "role": "io",
+      "source": "tool/file_search",
+      "payloadSha256": "57eae7fd302c004ec992ba836f8bab26ffa91b0512ac9b5b4c2205c8ab943f32",
+      "tokens": 99,
+      "exposures": 1
+    },
+    "78b2c898d9c04786cf0368f7cfe941ae85ac00c8c1b310af9bc89b7ba49ce9d2": {
+      "role": "io",
+      "source": "tool/file_search",
+      "payloadSha256": "4fb44bdb9c63eedcb66809e93d4ebf43259a738484edd23a6278d86f02756d30",
+      "tokens": 29,
+      "exposures": 1
+    },
+    "8884a6f40a6ac0a335f6fa12caa58acfc668b465767b689a118103f469f274e6": {
+      "role": "parent",
+      "source": "schemas",
+      "payloadSha256": "5f21aecf3dfe988dcdc1b4e927e025802d13ac820d6b02e8d8bafa94cad226b0",
+      "tokens": 742,
+      "exposures": 1
+    },
+    "a422dc5d1e3cb7b0fe21ab56ddbf5318ea7c566738cd63bad6873be2ffe004a7": {
+      "role": "parent",
+      "source": "user",
+      "payloadSha256": "a8035a6c6f31dc5baefb2d7b5f7bf17037285cf639e851c321895dca1c3ea190",
+      "tokens": 166,
+      "exposures": 1
+    },
+    "94065792d5f77c876fb168440c79427a2e5df082dee90a49c56b2447a0e129cf": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "bb05fb70e3f5b77d44161e845dd84ba4251fbbb048ed6286989f1aa3a45274e3",
+      "tokens": 419,
+      "exposures": 1
+    },
+    "ad4dc7eeaf50ffeabcf7cfb62c55a31ce7d31da9e30842451e0c55d7d09e5639": {
+      "role": "parent",
+      "source": "tool/delegate",
+      "payloadSha256": "918c75034b22939bf2e1d147cc3a291db4a4905d20a82370f16c9a74dc38eff5",
+      "tokens": 323,
+      "exposures": 1
+    }
+  }
+}

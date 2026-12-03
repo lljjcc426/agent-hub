@@ -1,0 +1,13 @@
+{
+  "runtimeRevision": "fcc0139a77ed15c033ea81fa9a9c576d52e6c001",
+  "typecheck": {"command": "npm run typecheck", "status": "passed", "scope": ["host", "chat web", "component preview"]},
+  "host": {"command": "vitest run --maxWorkers=1 tests/direct-harness.spec.ts tests/work.spec.ts tests/backend-api.spec.ts tests/api-usage.spec.ts tests/api-context.spec.ts", "files": 5, "passed": 166, "failed": 0},
+  "harness": {"command": "npm run test:harness", "passed": 176, "failed": 0},
+  "overlapRegression": {
+    "test": "forwards an older background conflict while the parent is waiting on a different batch",
+    "firstCandidate": "205850f", "actualBefore": "older conflict stayed pending until the unrelated job finished",
+    "after": "the parent received the conflict while the unrelated job was still running",
+    "focusedFixSuite": {"passed": 7, "failed": 0}
+  },
+  "earlierSuite": {"runtimeRevision": "205850f", "passed": 151, "failed": 1, "failure": "Existing new-file proposal test exceeded its 5000 ms deadline", "isolatedRetry": "passed at the existing timeout"}
+}

@@ -1,0 +1,120 @@
+{
+  "key": "direct-1",
+  "arm": "final",
+  "build": "42fb732ffa8329b31713773eb6b2d522cf864bca315fe3ce9d1be63be42ce494",
+  "model": "Qwen3-8B-Q4_K_M",
+  "evidence": "RELEASE_CODE VENA73\nINTEGRITY_CODE MAGI29",
+  "prompt": "Read receipt.txt yourself. Output only the value after the label RELEASE_CODE.",
+  "expected": "VENA73",
+  "status": "completed",
+  "output": "VENA73",
+  "passed": true,
+  "parentAnswerCorrect": true,
+  "childReportExact": false,
+  "wallMs": 18489,
+  "totals": {
+    "calls": 2,
+    "input": 846,
+    "output": 41,
+    "cached": 354,
+    "total": 887
+  },
+  "byRole": {
+    "parent": {
+      "calls": 2,
+      "input": 846,
+      "output": 41,
+      "cached": 354,
+      "total": 887
+    },
+    "child": {
+      "calls": 0,
+      "input": 0,
+      "output": 0,
+      "cached": 0,
+      "total": 0
+    }
+  },
+  "attemptedQwenCalls": 2,
+  "completeMetering": true,
+  "operations": [
+    {
+      "name": "file_read",
+      "owner": "parent",
+      "content": "{\"path\":\"receipt.txt\",\"revision\":\"61f619303fc9b73a5814aa005f328706067e1bedff411050bc0eb610f185de55\",\"text\":\"RELEASE_CODE VENA73\\nINTEGRITY_CODE MAGI29\",\"nextOffset\":null}"
+    }
+  ],
+  "evidenceSha256": "61f619303fc9b73a5814aa005f328706067e1bedff411050bc0eb610f185de55",
+  "samples": [
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Read receipt.txt yourself. Output only the value after the label RELEASE_CODE."
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "pRA1kP238IkajEuZXJJNhPHsvjBO193j",
+            "name": "file_read",
+            "arguments": "{\"path\": \"receipt.txt\", \"offset\": 0, \"limit\": 8000}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 355,
+        "outputTokens": 36,
+        "cachedInputTokens": 3,
+        "totalTokens": 391
+      },
+      "ms": 13705
+    },
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Read receipt.txt yourself. Output only the value after the label RELEASE_CODE."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "pRA1kP238IkajEuZXJJNhPHsvjBO193j",
+              "name": "file_read",
+              "arguments": "{\"path\": \"receipt.txt\", \"offset\": 0, \"limit\": 8000}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "pRA1kP238IkajEuZXJJNhPHsvjBO193j",
+          "content": "{\"path\":\"receipt.txt\",\"revision\":\"61f619303fc9b73a5814aa005f328706067e1bedff411050bc0eb610f185de55\",\"text\":\"RELEASE_CODE VENA73\\nINTEGRITY_CODE MAGI29\",\"nextOffset\":null}"
+        }
+      ],
+      "reply": {
+        "text": "VENA73",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 491,
+        "outputTokens": 5,
+        "cachedInputTokens": 351,
+        "totalTokens": 496
+      },
+      "ms": 4757
+    }
+  ]
+}

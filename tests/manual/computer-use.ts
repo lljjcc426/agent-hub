@@ -1,5 +1,5 @@
 /**
- * Exercise a Chat Worker through the bundled OpenCode CLI and real native drivers.
+ * Exercise a Chat Worker through the built-in Harness and real native drivers.
  * The scripted loopback model makes tool names and action order reproducible.
  */
 import assert from 'node:assert/strict'
@@ -14,10 +14,8 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {Runtime} from '../../src/runtime.ts'
 import {configSchema} from '../../src/config.ts'
 import {BackendRegistry} from '../../src/backends/registry.ts'
-import {bundledCLI} from '../../src/backends/bundled-opencode.ts'
 import {serve} from '../../src/server.ts'
 
-assert(bundledCLI,'Install the bundled OpenCode CLI before running this test')
 assert.equal(process.platform,'darwin','The native window fixture requires macOS')
 const root=realpathSync(mkdtempSync(join(tmpdir(),'roppo-computer-use-')))
 const outputDirectory=process.argv[2]?resolve(process.argv[2]):undefined
@@ -27,8 +25,8 @@ const called:string[]=[]
 const failures:string[]=[]
 const nativeApp=join(root,'Roppo Desktop Test.app')
 const nativeId='dev.roppo.test.desktop-capture'
-const browser=(action:string, extra:Record<string,unknown>={})=>({name:'roppo_superagent_browser',arguments:{action,requestId:action,...extra}})
-const desktop=(action:string, args:Record<string,unknown>={})=>({name:'roppo_superagent_desktop',arguments:{action,requestId:action,arguments:args}})
+const browser=(action:string, extra:Record<string,unknown>={})=>({name:'superagent_browser',arguments:{action,requestId:action,...extra}})
+const desktop=(action:string, args:Record<string,unknown>={})=>({name:'superagent_desktop',arguments:{action,requestId:action,arguments:args}})
 const previous=(action:string)=>{assert(values.has(action),'Missing tool output for '+action);return values.get(action)}
 const session=()=>previous('open').id
 const ref=(action:string,element:string)=>{
@@ -75,8 +73,8 @@ const api=createServer(async(req,res)=>{
     assert.equal(input.model,'fixture-worker')
     const tools=(input.tools??[]).map((item:any)=>item.name)
     if(tools.length){
-      assert(tools.includes('roppo_superagent_browser'))
-      assert(tools.includes('roppo_superagent_desktop'))
+      assert(tools.includes('superagent_browser'))
+      assert(tools.includes('superagent_desktop'))
     }
     const next=tools.length ? plan[step++]?.() : undefined
     const report=JSON.stringify({state:'ready',summary:'Verified the browser and native desktop',reply:'Verified captures',question:null,askedBy:null,decision:null,handbacks:[],files:[]})
@@ -203,7 +201,7 @@ try {
     http.server.closeAllConnections()
     await new Promise<void>(done=>http.server.close(()=>done()))
   }
-  console.log(JSON.stringify({openCode:bundledCLI.cliVersion,elapsedMs:Math.round(performance.now()-started),called,
+  console.log(JSON.stringify({harness:'roppo',elapsedMs:Math.round(performance.now()-started),called,
     captures:captures.map(asset=>({type:asset.mime,bytes:asset.bytes})),pageRecordedMs:previous('record_stop').durationMs}))
 }finally{
   await host.close()

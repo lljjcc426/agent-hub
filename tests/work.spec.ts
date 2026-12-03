@@ -1,7 +1,7 @@
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync,existsSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {it,expect,afterEach} from 'vitest'
+import {it,expect,afterEach,vi} from 'vitest'
 import {configSchema} from '../src/config.ts'
 import {Store} from '../src/store.ts'
 import {WorkManager,type WorkOwner} from '../src/work.ts'
@@ -17,6 +17,19 @@ function fixture(timeout=2000,capture=false){
  return {manager,store,owner,wakes,cwd,root,patches}
 }
 async function settle(f:ReturnType<typeof fixture>,id:string){for(let i=0;i<200;i++){await f.manager.tick();const item=f.store.get<any>('work',id);if(!['running','starting'].includes(item.state))return item;await new Promise(r=>setTimeout(r,25))}throw Error('Managed process did not finish')}
+it('releases grouped waits on cancellation and denies jobs belonging to another owner', async () => {
+ const {manager,owner}=fixture()
+ const job=await manager.agent(owner,'slow','wait-test')
+ const controller=new AbortController()
+ await expect(manager.waitAgents({...owner,ticketId:'other'},[[job.id]],controller.signal,()=>false)).rejects.toThrow('outside')
+ const waiting=manager.waitAgents(owner,[[job.id]],controller.signal,()=>false)
+ controller.abort(Error('parent cancelled'))
+ await expect(waiting).rejects.toThrow('parent cancelled')
+ expect(manager.read(owner,job.id).state).toBe('running')
+ await manager.stop(owner,job.id)
+ const result=await manager.waitAgents(owner,[[job.id]],new AbortController().signal,()=>false)
+ expect(result).toMatchObject([{id:job.id,state:'cancelled'}])
+})
 it('pages a large UTF-8 log through a code point split across disk blocks',()=>{
  const f=fixture(),id='unicode-log',file=join(f.manager.directory,id+'.output')
  const item={...f.owner,id,kind:'shell' as const,state:'completed' as const,createdAt:0,notify:'held' as const}
@@ -92,10 +105,22 @@ it('stops subagents on handoff and revokes their active state',async()=>{
  expect(f.store.get<any>('work',item.id).state).toBe('cancelled')
 })
 it('enforces the background deadline and wakes with the retained cancellation result',async()=>{
- const f=fixture(100),item=await f.manager.shell(f.owner,'sleep 2','deadline',0)
- f.manager.turnEnded('task','a');await new Promise(r=>setTimeout(r,160));await f.manager.tick()
- expect(f.store.get<any>('work',item.id)).toMatchObject({state:'cancelled',notify:'sent'})
- expect(f.wakes[0].error).toContain('deadline')
+ const f=fixture(100),item=await f.manager.shell(f.owner,'sleep 60','deadline',0)
+ const start=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(start)
+ try{
+  f.manager.turnEnded('task','a')
+  const deadline=start+100
+  expect(f.store.get<any>('work',item.id)?.deadline).toBe(deadline)
+  clock.mockReturnValue(deadline-1)
+  await f.manager.tick()
+  expect(f.store.get<any>('work',item.id)).toMatchObject({state:'running',notify:'auto'})
+  expect(f.wakes).toHaveLength(0)
+  clock.mockReturnValue(deadline)
+  await f.manager.tick()
+  expect(f.store.get<any>('work',item.id)).toMatchObject({state:'cancelled',notify:'sent'})
+  expect(f.wakes).toHaveLength(1)
+  expect(f.wakes[0].error).toContain('deadline')
+ }finally{clock.mockRestore()}
 })
 it('enforces read-only commands and prevents another task from accessing jobs',async()=>{
  const f=fixture(),owner={...f.owner,sandbox:'read-only' as const}
@@ -160,4 +185,15 @@ it('does not attribute overlapping workspace snapshots to different workers',asy
  expect(f.patches).toEqual([])
  expect(readFileSync(join(f.cwd,'a.txt'),'utf8')).toBe('A\n')
  expect(readFileSync(join(f.cwd,'b.txt'),'utf8')).toBe('B\n')
+})
+
+it.runIf(process.platform==='darwin')('sends deduplicated input to an owned terminal inside the configured sandbox',async()=>{
+ const f=fixture(),command='test -t 0 || exit 9; read first; read last; printf "%s/%s" "$first" "$last" > interactive.txt'
+ const job=await f.manager.shell(f.owner,command,'interaction',0,undefined,'superagent_shell','terminal')
+ await expect(f.manager.sendInput({...f.owner,assignmentId:'other'},job.id,'bad\n',false,'outside')).rejects.toThrow()
+ await f.manager.sendInput(f.owner,job.id,'one\n',false,'one')
+ await f.manager.sendInput(f.owner,job.id,'one\n',false,'one')
+ await f.manager.sendInput(f.owner,job.id,'two\n',false,'two')
+ expect((await settle(f,job.id)).exitCode).toBe(0)
+ expect(readFileSync(join(f.cwd,'interactive.txt'),'utf8')).toBe('one/two')
 })

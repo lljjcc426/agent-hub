@@ -1,6 +1,6 @@
 /** Opt-in: real, pinned vendor CLI binaries against a deterministic LOCAL provider.
  * This proves CLI/MCP/session compatibility, not a real model/provider response.
- * Usage: tsx tests/manual/cli-protocol.ts claude|gemini|opencode CLI_PREFIX
+ * Usage: tsx tests/manual/cli-protocol.ts claude|gemini CLI_PREFIX
  */
 import {createServer} from 'node:http'
 import {mkdtempSync,writeFileSync,readFileSync} from 'node:fs'
@@ -9,7 +9,6 @@ import {join,resolve} from 'node:path'
 import {strict as assert} from 'node:assert'
 import claude from '../../plugins/backend-claude/index.ts'
 import gemini from '../../plugins/backend-gemini/index.ts'
-import opencode from '../../plugins/backend-opencode/index.ts'
 import {buildBackendPackage,activateBackendPackages} from '../../src/backends/plugin-package.ts'
 import {configSchema} from '../../src/config.ts'
 import {Store} from '../../src/store.ts'
@@ -64,9 +63,8 @@ const baseUrl='http://127.0.0.1:'+(server.address() as any).port
 const selections={
  claude:{plugin:claude,config:{command:join(prefix,'node_modules/.bin/claude'),cliVersion:'2.1.319',model:'claude-sonnet-4-6',baseUrl}},
  gemini:{plugin:gemini,config:{command:process.execPath,args:[join(prefix,'node_modules/@google/gemini-cli/bundle/gemini.js')],cliVersion:'0.67.0',model:'gemini-2.5-flash',baseUrl}},
- opencode:{plugin:opencode,config:{command:join(prefix,'node_modules/.bin/opencode'),cliVersion:'1.19.5',model:'anthropic/claude-sonnet-4-6',baseUrl}},
 }
-const selected=selections[kind as keyof typeof selections];if(!selected)throw Error('Select claude, gemini or opencode')
+const selected=selections[kind as keyof typeof selections];if(!selected)throw Error('Select claude or gemini')
 // Capture ONLY this local fixture's vendor process output for protocol diagnosis.
 const wrapper=join(root,'capture.mjs')
 writeFileSync(wrapper,`import {spawn} from 'node:child_process';import {appendFileSync} from 'node:fs';const p=spawn(process.argv[2],process.argv.slice(3),{stdio:['pipe','pipe','pipe']});process.stdin.pipe(p.stdin);for(const [s,o] of [[p.stdout,process.stdout],[p.stderr,process.stderr]])s.on('data',b=>{if(process.env.XDG_STATE_HOME)appendFileSync(process.env.XDG_STATE_HOME+'/cli-fixture.log',b);o.write(b)});p.on('close',c=>process.exit(c??1));p.on('error',()=>process.exit(1));`)

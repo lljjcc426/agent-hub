@@ -1,0 +1,71 @@
+{
+  "observed_at_utc": "2026-12-02T16:39:25.465798+00:00",
+  "sources": {
+    "workspace_deployments": "all deployments/*/state/state.sqlite",
+    "desktop_acceptance": "desktop Roppo acceptance/*/state/state.sqlite",
+    "harness_qwen_and_v2": "all *.sqlite in these two benchmark roots, excluding names with backup; live WAL used where present",
+    "new_tool_experiment": "top-level JSONs with structured samples[].reply.calls or modelSamples[].reply.calls; advertised tool schemas, repeated history calls and offline tokenizer fixtures excluded"
+  },
+  "by_source": {
+    "workspace_deployments": {
+      "dbs": 8,
+      "source_tool_rows": 8393,
+      "searches": 3,
+      "with_start_end_ms": 3,
+      "has_query_options": 0,
+      "root": 3
+    },
+    "desktop_acceptance": {
+      "dbs": 9,
+      "source_tool_rows": 0
+    },
+    "harness-qwen-comparison-20261202": {
+      "dbs": 70,
+      "runs_across_files": 70,
+      "all_tool_started_before_dedup": 217,
+      "searches": 2,
+      "root": 2,
+      "with_start_end_sequence": 2,
+      "has_query_options": 2,
+      "has_paths_or_directory": 2
+    },
+    "harness-v2-20261202": {
+      "dbs": 8,
+      "runs_across_files": 10,
+      "all_tool_started_before_dedup": 30,
+      "searches": 1,
+      "root": 1,
+      "with_start_end_sequence": 1,
+      "has_query_options": 1,
+      "has_paths_or_directory": 1
+    }
+  },
+  "new_experiment_model_transcript_files": 18,
+  "new_experiment_model_reply_entries": 63,
+  "new_experiment_raw_search_calls": 0,
+  "distinct_observed_executions": 6,
+  "executions_by_tool": {
+    "direct_search": 3,
+    "file_search": 3
+  },
+  "search_pairs_same_source_and_possible_same_run": 1,
+  "possible_distinct_child_pairs_after_identity_and_nonoverlap_filters": 0,
+  "proven_compatible_overlaps": 0,
+  "authorization_view_comparison": "No pair reached the view/option check if possible_distinct_child_pairs is zero. Millisecond intervals for host chat-call, original-order execution events for harness; neither is search queue arrival telemetry. No authorization or query hash exported.",
+  "sampling_limits": "Deployment data include seeded demo and acceptance sessions. Historical child tools often only offered file_read. Counts apply solely to recorded named executions, not potential search demand or future traffic. A parent-stage run is excluded even if a different parent call overlaps. Missing source timestamps do not establish nonoverlap.",
+  "db_errors": [],
+  "host_matching_rows_crosscheck": {
+    "chat_call": 3,
+    "execution_call": 3,
+    "retained_tool_receipt": 3,
+    "execution_calls_without_matching_chat_call_id": 0,
+    "desktop_acceptance_matches_all_three_record_kinds": 0,
+    "host_call_durations_ms_sorted": [
+      23,
+      24,
+      39
+    ],
+    "distinct_root_direct_runs": 3,
+    "source": "scripted workspace cards preview"
+  }
+}

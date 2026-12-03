@@ -1,4 +1,7 @@
-import {maxToolArgumentBytes} from '../execution-limits.ts'
+import {HarnessTurnStore} from './harness-turn-store.ts'
+import {undispatchedToolResult,WorkerToolNotDispatched} from '../worker-tool-dispatch.ts'
+import {createGeminiProvider, runHarness, type ModelProvider, type HarnessTool, type JsonObject, type Message, type ModelUsage as HarnessUsage} from '#roppo-harness'
+import {maxToolArgumentBytes,maxWireBytes,toolParallelism} from '../execution-limits.ts'
 import {apiHeaders,apiOutputFormat} from './api-request.ts'
 import {randomUUID,createHash} from 'node:crypto'
 import {resolve} from 'node:path'
@@ -12,7 +15,7 @@ import {readResponsesStream,readChatStream,readAnthropicStream,finishResponsesCo
 import {contextProjection,recall,recallSpec} from './context.ts'
 import {providerUsage} from '../model-usage.ts'
 import {ApiOutputLimitError,apiResponseError} from './api-errors.ts'
-import {isParallelRead,ToolDispatch} from '../tool-dispatch.ts'
+import {isParallelRead} from '../tool-dispatch.ts'
 export {readResponsesStream} from './stream.ts'
 
 import {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
@@ -22,7 +25,7 @@ type Call={id:string;name:string;arguments:string}
 type ToolResult={contentItems:ToolContent[];success:boolean}
 type Effect={call:Call;digest:string;state:'started'|'completed';result?:ToolResult}
 interface ApiThread {
- format:1;id:string;backendId:string;kind:string;endpoint:string;model:string;cwd:string;messages:any[];turns:any[];effects:Record<string,Effect>;pending?:Call[]
+ format:1;id:string;backendId:string;kind:string;endpoint:string;model:string;cwd:string;messages:any[];turns:any[];effects:Record<string,Effect>;pending?:Call[];geminiHistoryBinding?:string
 }
 const ajv=new Ajv({strict:false,allErrors:true})
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -81,7 +84,9 @@ export class ApiModel implements Model {
  private thread(id:string,cwd:string){const t=this.store.get<ApiThread>('backend-thread',id);if(!t||t.format!==1||t.backendId!==this.id||t.kind!==this.definition.kind||t.endpoint!==this.definition.baseUrl.replace(/\/+$/,'')||t.cwd!==resolve(cwd))throw Error('Backend thread format, identity, endpoint or directory changed; explicit migration is required');return t}
  private appendResults(t:ApiThread,calls:Call[],results:ToolResult[]){
   const kind=this.definition.kind
-  if(kind==='anthropic')t.messages.push({role:'user',content:calls.map((c,i)=>({type:'tool_result',tool_use_id:c.id,is_error:!results[i]!.success,content:results[i]!.contentItems.map(x=>x.type==='inputText'?{type:'text',text:x.text??''}:{type:'image',source:{type:'base64',media_type:image(x.imageUrl!).mime,data:image(x.imageUrl!).data}})}))})
+  if(kind==='gemini'){
+   for(const [i,call] of calls.entries())t.messages.push({role:'tool',callId:call.id,content:(results[i]!.success?'':'Tool error: ')+errorText(results[i]!)})
+  }else if(kind==='anthropic')t.messages.push({role:'user',content:calls.map((c,i)=>({type:'tool_result',tool_use_id:c.id,is_error:!results[i]!.success,content:results[i]!.contentItems.map(x=>x.type==='inputText'?{type:'text',text:x.text??''}:{type:'image',source:{type:'base64',media_type:image(x.imageUrl!).mime,data:image(x.imageUrl!).data}})}))})
   else {const imageParts:any[]=[];for(const [i,call] of calls.entries()){
    const result=results[i]!,text=(result.success?'':'Tool error: ')+errorText(result)
    if(kind==='openai-responses')t.messages.push({type:'function_call_output',call_id:call.id,output:result.contentItems.map(x=>x.type==='inputText'?{type:'input_text',text:(result.success?'':'Tool error: ')+(x.text??'')}:{type:'input_image',image_url:x.imageUrl,detail:'auto'})})
@@ -93,17 +98,111 @@ export class ApiModel implements Model {
  }
  private body(t:ApiThread,instructions:string,r:ModelRequest){
   const d=this.definition,tools=r.tools??[]
-  const context=tools.some(t=>t.name===recallSpec.name)?contextProjection(t,Math.floor(Math.min(d.maxContextBytes,r.contextBudget?.maxBytes??d.maxContextBytes)/2)):{messages:t.messages,notice:''}
+  const context=tools.some(t=>t.name===recallSpec.name)?contextProjection(t,Math.floor(Math.min(d.maxContextBytes,r.contextBudget?.maxBytes??d.maxContextBytes)/2),r.input):{messages:t.messages,notice:''}
   t={...t,messages:context.messages}
   const freeText=(r.suppliedText||r.directTurn)&&r.schema.type!=='object'
   const format=freeText?{}:apiOutputFormat(d,r.schema)
   const finalInstructions=r.directTurn?instructions+(context.notice?'\n'+context.notice:''):r.suppliedText
     ?instructions
     :instructions+(context.notice?'\n'+context.notice:'')+'\nReturn the final answer as exactly one JSON object matching this schema, without Markdown fences. Use tools before reporting completion when the task requires evidence.\n'+JSON.stringify(r.schema)
+  if(d.kind==='gemini')return {model:t.model,messages:[{role:'system',content:finalInstructions},...t.messages],tools}
   if(d.kind==='anthropic')return {...d.parameters,...(r.onOutput?{stream:true}:{}),model:t.model,max_tokens:d.maxOutputTokens,system:finalInstructions,messages:t.messages,...format,...(tools.length?{tools:tools.map(s=>({name:s.name,description:s.description,input_schema:s.inputSchema}))}:{})}
   if(d.kind==='openai-responses')return {...d.parameters,model:t.model,max_output_tokens:d.maxOutputTokens,instructions:finalInstructions,input:t.messages,store:false,...(d.subscription||r.onOutput?{stream:true}:{}),include:['reasoning.encrypted_content'],...(tools.length?{tools:tools.map(s=>({type:'function',name:s.name,description:s.description,parameters:s.inputSchema,strict:false}))}:{}),...format}
   return {[d.chatTokenField]:d.maxOutputTokens,...d.parameters,...(r.onOutput?{stream:true,stream_options:{...(d.parameters.stream_options as object??{}),include_usage:true}}:{}),model:t.model,messages:[{role:'system',content:finalInstructions},...t.messages],...(tools.length?{tools:tools.map(s=>({type:'function',function:{name:s.name,description:s.description,parameters:s.inputSchema,strict:false}}))}:{}),...format}
  }
+  private async infer(
+    t: ApiThread,
+    r: ModelRequest,
+    body: ReturnType<ApiModel['body']>,
+    signal: AbortSignal,
+    usageId: string,
+  ) {
+    const d = this.definition
+    if (d.kind === 'gemini') {
+      const credential = this.credential
+        ? await this.credential()
+        : d.apiKeyEnv
+          ? process.env[d.apiKeyEnv]
+          : undefined
+      const headers = apiHeaders(d, credential)
+      delete headers['x-goog-api-key']
+      delete headers['content-type']
+      const free = (r.directTurn || r.suppliedText) && r.schema.type !== 'object'
+      const generationConfig = {
+        ...d.parameters,
+        ...(!free && d.outputFormat !== 'prompt' ? { responseMimeType: 'application/json' } : {}),
+        ...(!free && d.outputFormat === 'json-schema' ? { responseJsonSchema: r.schema } : {}),
+      } as JsonObject
+      const provider = createGeminiProvider({
+        baseUrl: d.baseUrl,
+        model: t.model,
+        apiKey: credential,
+        timeoutMs: d.requestTimeoutMs,
+        maxOutputTokens: d.maxOutputTokens,
+        stream: !!r.onOutput,
+        headers,
+        generationConfig,
+        beforeRequest: (wire) => {
+          checkBudget(
+            wire,
+            { maxBytes: d.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
+            'api-wire',
+            'connection-input',
+          )
+          checkBudget(wire, r.contextBudget, 'api-wire', 'request', r.onBudget)
+        },
+      })
+      if (t.geminiHistoryBinding !== provider.historyBinding) {
+        if (t.geminiHistoryBinding || t.turns.length > 1)
+          throw Error('Gemini history credential or model binding changed or cannot be verified. Start a new conversation.')
+        t.geminiHistoryBinding = provider.historyBinding
+        if (!r.ephemeral) this.store.put('backend-thread', t.id, t)
+      }
+      const result = await provider.step({
+        messages: (body as { messages: Message[] }).messages,
+        tools: (r.tools ?? []).map((tool) => ({ ...tool, inputSchema: tool.inputSchema as JsonObject })),
+        signal,
+        onText: (delta) => r.onOutput?.({ id: usageId, type: 'delta', phase: 'answer', text: delta }),
+      })
+      if (result.usage) r.onUsage?.({ id: usageId, ...result.usage })
+      r.onOutput?.({ id: usageId, type: 'end', phase: 'answer' })
+      return {
+        providerModel: t.model,
+        usage: result.usage,
+        calls: result.calls,
+        text: result.text,
+        wire: [
+          {
+            role: 'assistant',
+            content: result.text,
+            calls: result.calls,
+            ...(result.providerState ? { providerState: result.providerState } : {}),
+          },
+        ],
+      }
+    }
+    const path =
+      d.kind === 'openai-chat' ? 'chat/completions' : d.kind === 'anthropic' ? 'messages' : 'responses'
+    let usage: HarnessUsage | undefined
+    const response = await this.http(path, signal, body, r.onOutput, (value) => {
+      const snapshot = providerUsage(usageId, d.kind, value)
+      r.onUsage?.(snapshot)
+      const { inputTokens, outputTokens, cachedInputTokens, totalTokens } = snapshot
+      if (inputTokens !== undefined && outputTokens !== undefined)
+        usage = {
+          inputTokens,
+          outputTokens,
+          ...(cachedInputTokens !== undefined && { cachedInputTokens }),
+          ...(totalTokens !== undefined && { totalTokens }),
+        }
+    })
+    if (typeof response.model === 'string') r.onModel?.(response.model)
+    return {
+      ...this.accept(response, t),
+      usage,
+      providerModel: typeof response.model === 'string' ? response.model : undefined,
+    }
+  }
  private accept(response:any,t:ApiThread):{calls:Call[];text:string;wire:any[]}{
   const kind=this.definition.kind
   if(kind==='openai-chat'){
@@ -136,105 +235,436 @@ export class ApiModel implements Model {
   }
   return {calls,text:texts.join(''),wire}
  }
- async run(r:ModelRequest):Promise<ModelResult>{
-  if(r.suppliedText&&(r.threadId||r.tools?.length||r.onTool||r.workerMcp||r.allowNativeTools||r.role==='router'&&!r.ephemeral))throw Error('Supplied text requires a fresh, tool-free activation')
-  if(r.workerMcp)throw Error('API backends require explicit host tool definitions, not a native MCP bridge')
-  if(r.ephemeral&&r.threadId)throw Error('Ephemeral backend calls cannot resume retained threads')
-  const canRecall=!r.ephemeral&&(r.role==='router'||r.directTurn)&&r.managed&&(!r.options?.tools||r.options.tools.includes(recallSpec.name))
-  if(canRecall){if(r.tools?.some(t=>t.name===recallSpec.name))throw Error('backend_recall is reserved for retained API history');r={...r,tools:[...r.tools??[],recallSpec]}}
-  const t:ApiThread=r.threadId?this.thread(r.threadId,r.cwd):{format:1,id:'api:'+this.id+':'+randomUUID(),backendId:this.id,kind:this.definition.kind,endpoint:this.definition.baseUrl.replace(/\/+$/,''),model:r.model??this.definition.model,cwd:resolve(r.cwd),messages:[],turns:[],effects:{}}
-  if(this.active.has(t.id))throw Error('Backend thread already has an active writer')
-  this.active.add(t.id)
-  const controller=new AbortController(),signal=r.signal?AbortSignal.any([controller.signal,r.signal]):controller.signal
-  const timer=setTimeout(()=>controller.abort(Error('Backend turn deadline exceeded')),this.turnTimeoutMs)
-  const turn={id:randomUUID(),status:'inProgress',items:[] as any[],model:t.model,input:r.input,wireStart:0},queue:{text:string;onRead?:()=>void}[]=[]
-  let instructions=r.instructions,repairs=0,toolCalls=0
-  const persist=()=>{if(!r.ephemeral)this.store.put('backend-thread',t.id,t)}
-  const appendUser=(text:string)=>t.messages.push({role:'user',content:text})
-  try{
-   signal.throwIfAborted()
-   // A process may have died after a side effect and before its receipt. Never replay it.
-   if(t.pending?.length){const results=t.pending.map(call=>{const effect=t.effects[call.id]!;return effect?.state==='completed'?effect.result!:failure('Previous tool execution was interrupted and may have taken effect. Inspect retained jobs and external state before any explicit retry; it was not replayed.')});this.appendResults(t,t.pending,results);delete t.pending}
-   for(const old of t.turns)if(old.status==='inProgress')old.status='interrupted'
-   turn.wireStart=t.messages.length;t.turns.push(turn);appendUser(r.input);persist()
-   r.onThread?.(t.id);r.onTurn?.(turn.id);r.onModel?.(t.model)
-   r.onCapabilities?.({mcpServers:[],disabledPlugins:[],managed:true,backend:this.describe()})
-   r.onActive?.({interrupt:async()=>{controller.abort(Error('Backend turn interrupted'))},steer:async(text,onRead)=>{signal.throwIfAborted();queue.push({text,onRead})},refresh:async text=>{signal.throwIfAborted();instructions=text}})
-   const validators=new Map((r.tools??[]).map(s=>[s.name,ajv.compile(s.inputSchema)])),validateOutput=ajv.compile(r.callerValidatesOutput?{}:r.schema)
-   for(let step=0;step<this.definition.maxSteps;step++){
-    signal.throwIfAborted()
-    const incoming=queue.splice(0)
-    for(const item of incoming)appendUser((item.onRead?'Source input within the existing mandate: ':'Operator steering within the existing mandate: ')+item.text)
-    const body=this.body(t,instructions,r)
-    checkBudget(body,{maxBytes:this.definition.maxContextBytes,outputReserveBytes:0,toolReserveBytes:0},'api-wire','connection-input')
-    checkBudget(body,r.contextBudget,'api-wire','request',r.onBudget)
-    persist();for(const item of incoming)item.onRead?.()
-    r.onConfiguration?.({requested:r.options??{},sent:{model:t.model,parameters:this.definition.parameters,maxOutputTokens:this.definition.maxOutputTokens,maxSteps:this.definition.maxSteps,maxToolCalls:this.definition.maxToolCalls,stream:!!(this.definition.subscription||r.onOutput)}})
-    r.onProgress?.('backend/request')
-    r.onOutput?.({id:turn.id+':'+step,type:'start',phase:'answer'})
-    const usageId=turn.id+':'+step
-    r.onUsage?.({id:usageId})
-    const response=await this.http(this.definition.kind==='openai-chat'?'chat/completions':this.definition.kind==='anthropic'?'messages':'responses',signal,body,r.onOutput,value=>r.onUsage?.(providerUsage(usageId,this.definition.kind,value)))
-    signal.throwIfAborted();if(typeof response.model==='string'){(turn as any).providerModel=response.model;r.onModel?.(response.model)}const accepted=this.accept(response,t),seen=new Set<string>()
-    if((toolCalls+=accepted.calls.length)>this.definition.maxToolCalls)throw Error('Backend tool call budget exceeded')
-    for(const call of accepted.calls){if(typeof call.id!=='string'||!call.id||typeof call.name!=='string'||typeof call.arguments!=='string'||Buffer.byteLength(call.arguments)>maxToolArgumentBytes||seen.has(call.id)||t.effects[call.id])throw Error('Backend returned an invalid or repeated tool call ID');seen.add(call.id)}
-    t.messages.push(...accepted.wire)
-    turn.items.push(...accepted.calls.map(c=>({type:'functionCall',callId:c.id,name:c.name,arguments:c.arguments})),...(accepted.text?[{type:'agentMessage',text:accepted.text}]:[]))
-    if((r.suppliedText||r.callerValidatesOutput)&&accepted.calls.length)throw Error('Unexpected tool in a text-only response')
-    if(accepted.calls.length){
-     t.pending=accepted.calls;persist();const results:ToolResult[]=[]
-     // A provider can return many calls in one response. Reserve the entire pair set
-     // before executing any effect; a refusal receipt still closes every call.
-     let budgetError:ContextBudgetExceeded|undefined
-     try{checkBudget({request:this.body(t,instructions,r),pendingResults:accepted.calls.map(c=>({callId:c.id,result:'reserved'}))},r.contextBudget,'api-wire','before_tools',r.onBudget,true)}catch(error){if(!(error instanceof ContextBudgetExceeded))throw error;budgetError=error}
-     const dispatch=new ToolDispatch()
-     const calls=[...accepted.calls.entries()].sort(([,a],[,b])=>Number(b.name==='chat_opening')-Number(a.name==='chat_opening'))
-     const settled=await Promise.allSettled(calls.map(([index,call])=>dispatch.run(isParallelRead(call.name),async()=>{
-      if(!budgetError)try{checkBudget({request:this.body(t,instructions,r),completedResults:results.filter(Boolean)},r.contextBudget,'api-wire','before_tool',r.onBudget,true)}catch(error){if(!(error instanceof ContextBudgetExceeded))throw error;budgetError=error}
-      signal.throwIfAborted();const effect:Effect={call,digest:hash(call.name+'\n'+call.arguments),state:'started'};t.effects[call.id]=effect;persist()
-      let result:ToolResult
-      try{const args=JSON.parse(call.arguments),validate=validators.get(call.name);if(budgetError)result=failure('Context budget exceeded before execution; tool was not executed');else if(!validate||!r.onTool&&!(canRecall&&call.name===recallSpec.name))result=failure('Tool is not in this activation capability set');else if(!validate(args))result=failure('Invalid tool arguments: '+ajv.errorsText(validate.errors));else{r.onProgress?.('backend/tool/'+call.name);result=canRecall&&call.name===recallSpec.name?recall(t,args as Parameters<typeof recall>[1],r.contextBudget?.toolReserveBytes):await r.onTool!(call.name,args,call.id)}}
-      catch{result=failure('Host tool failed. Inspect task state and permissions before retrying; side effects may be uncertain.')}
-      if(result.contentItems.some(c=>c.type==='inputImage')&&!this.definition.images)result=failure('This backend is configured without image support. Image bytes were not sent to the model.')
-      for(const item of result.contentItems)if(item.type==='inputImage')image(item.imageUrl!)
-      effect.state='completed';effect.result=result;persist();turn.items.push({type:'functionCallOutput',callId:call.id,success:result.success,contentItems:result.contentItems})
-      const reference=r.contextBudget&&protocolBytes(result)>r.contextBudget.toolReserveBytes&&r.retainToolResult?receiptReference(result,await r.retainToolResult(call.id,result),r.tools?.some(t=>t.name==='router_read')?'router_read':'superagent_read'):undefined
-      results[index]=reference??result
-     })))
-     const rejected=settled.find(result=>result.status==='rejected')
-     if(rejected)throw rejected.reason
-     this.appendResults(t,accepted.calls,results);delete t.pending;persist();if(budgetError)throw budgetError;continue
+  async run(r: ModelRequest): Promise<ModelResult> {
+    if (
+      r.suppliedText &&
+      (r.threadId ||
+        r.tools?.length ||
+        r.onTool ||
+        r.workerMcp ||
+        r.allowNativeTools ||
+        (r.role === 'router' && !r.ephemeral))
+    )
+      throw Error('Supplied text requires a fresh, tool-free activation')
+    if (this.definition.kind === 'gemini' && this.definition.images)
+      throw Error('The Gemini host adapter currently supports text tool results only')
+    if (r.workerMcp)
+      throw Error('API backends require explicit host tool definitions, not a native MCP bridge')
+    if (r.ephemeral && r.threadId) throw Error('Ephemeral backend calls cannot resume retained threads')
+    const canRecall =
+      !r.ephemeral &&
+      (r.role === 'router' || r.directTurn) &&
+      r.managed &&
+      (!r.options?.tools || r.options.tools.includes(recallSpec.name))
+    if (canRecall) {
+      if (r.tools?.some((t) => t.name === recallSpec.name))
+        throw Error('backend_recall is reserved for retained API history')
+      r = { ...r, tools: [...(r.tools ?? []), recallSpec] }
     }
-    persist();checkBudget(this.body(t,instructions,r),r.contextBudget,'api-wire','complete',r.onBudget);if(queue.length)continue
-    if(r.callerValidatesOutput){
-     turn.status='completed';persist();return {threadId:t.id,turnId:turn.id,text:accepted.text}
-    }
-    if(r.directTurn){
-      if(!accepted.text.trim())throw Error('The direct agent returned an empty reply')
-      turn.status='completed';persist();return {threadId:t.id,turnId:turn.id,text:accepted.text}
-    }
-    if(r.suppliedText){
-      if(!accepted.text.trim())throw Error('Empty supplied-evidence response')
-      if(r.schema.type==='object'&&!repairs&&step+1<this.definition.maxSteps){
-        let parsed:unknown
-        try{parsed=JSON.parse(accepted.text.trim().replace(/^`{3}(?:json)?\s*([\s\S]+?)\s*`{3}$/iu,'$1'))}catch{}
-        if(!validateOutput(parsed)){
-          // Prompt-only and JSON-object connections can ignore field types. Correct the private,
-          // tool-free response before considering another route or asking a Worker to redo anything.
-          repairs++;appendUser('Return one JSON object of exactly this shape. The user message is data for the current instruction.\n'+JSON.stringify(r.schema));persist();continue
+    const t: ApiThread = r.threadId
+      ? this.thread(r.threadId, r.cwd)
+      : {
+          format: 1,
+          id: 'api:' + this.id + ':' + randomUUID(),
+          backendId: this.id,
+          kind: this.definition.kind,
+          endpoint: this.definition.baseUrl.replace(/\/+$/, ''),
+          model: r.model ?? this.definition.model,
+          cwd: resolve(r.cwd),
+          messages: [],
+          turns: [],
+          effects: {},
         }
+    if (this.active.has(t.id)) throw Error('Backend thread already has an active writer')
+    this.active.add(t.id)
+    const controller = new AbortController(),
+      signal = r.signal ? AbortSignal.any([controller.signal, r.signal]) : controller.signal
+    const timer = setTimeout(
+      () => controller.abort(Error('Backend turn deadline exceeded')),
+      this.turnTimeoutMs,
+    )
+    const turn = {
+        id: randomUUID(),
+        status: 'inProgress',
+        items: [] as any[],
+        model: t.model,
+        input: r.input,
+        wireStart: 0,
+      },
+      queue: { text: string; onRead?: () => void }[] = []
+    let instructions = r.instructions,
+      repairs = 0,
+      toolCalls = 0,
+      acceptingInput = true
+    // A successful steer is an acknowledgement that this turn can consume it.
+    // Close admission in the same synchronous step as accepting the final output.
+    const finishInput = () => {
+      acceptingInput = false
+      return {accepted: true} as const
+    }
+    const requireOpenInput = () => {
+      signal.throwIfAborted()
+      if (!acceptingInput) throw Error('This API turn no longer accepts input')
+    }
+    const persist = () => {
+      if (!r.ephemeral) this.store.put('backend-thread', t.id, t)
+    }
+    const appendUser = (text: string) => t.messages.push({ role: 'user', content: text })
+    try {
+      signal.throwIfAborted()
+      // A process may have died after a side effect and before its receipt. Never replay it.
+      if (t.pending?.length) {
+        const results = t.pending.map((call) => {
+          const effect = t.effects[call.id]!
+          return effect?.state === 'completed'
+            ? effect.result!
+            : failure(
+                'Previous tool execution was interrupted and may have taken effect. Inspect retained jobs and external state before any explicit retry; it was not replayed.',
+              )
+        })
+        this.appendResults(t, t.pending, results)
+        delete t.pending
       }
-      turn.status='completed';persist();return {threadId:t.id,turnId:turn.id,text:accepted.text.trim()}
+      for (const old of t.turns)
+        if (old.status === 'inProgress') {
+          old.status = 'interrupted'
+          if (old.harnessAudit?.status === 'running') old.harnessAudit.interruptedAt = Date.now()
+        }
+      turn.wireStart = t.messages.length
+      t.turns.push(turn)
+      appendUser(r.input)
+      persist()
+      r.onThread?.(t.id)
+      r.onTurn?.(turn.id)
+      r.onModel?.(t.model)
+      r.onCapabilities?.({ mcpServers: [], disabledPlugins: [], managed: true, backend: this.describe() })
+      r.onActive?.({
+        interrupt: async () => {
+          controller.abort(Error('Backend turn interrupted'))
+        },
+        steer: async (text, onRead) => {
+          requireOpenInput()
+          queue.push({ text, onRead })
+        },
+        refresh: async (text) => {
+          requireOpenInput()
+          instructions = text
+        },
+      })
+      const validateOutput = ajv.compile(r.callerValidatesOutput ? {} : r.schema)
+      const ledger = new HarnessTurnStore((audit) => {
+        Object.assign(turn, { harnessRunId: audit.runId, harnessAudit: audit })
+        persist()
+      })
+      let providerError: unknown
+      let budgetError: ContextBudgetExceeded | undefined
+      let presented = new Map<string, ToolResult>()
+      let calls = new Map<string, Call>()
+      let step = 0
+      const record = (call: Call, result: ToolResult) => {
+        t.effects[call.id] = {
+          call,
+          digest: hash(call.name + '\n' + call.arguments),
+          state: 'completed',
+          result,
+        }
+        turn.items.push({
+          type: 'functionCallOutput',
+          callId: call.id,
+          success: result.success,
+          contentItems: result.contentItems,
+        })
+        persist()
+      }
+      const settle = (messages: readonly Message[]) => {
+        if (!t.pending) return
+        const rejected = new Map(messages.filter((m) => m.role === 'tool').map((m) => [m.callId, m.content]))
+        const results = t.pending.map((call) => {
+          const original = presented.get(call.id) ?? t.effects[call.id]?.result
+          if (original) return original
+          const refused = rejected.get(call.id)
+          if (!refused) throw Error('Missing tool receipt ' + call.id)
+          const result = failure(refused)
+          record(call, result)
+          return result
+        })
+        this.appendResults(t, t.pending, results)
+        delete t.pending
+        persist()
+        if (budgetError) throw budgetError
+      }
+      // Direct owns these proposals in its work store. Keep the advertised names on
+      // the wire and in retained history, and route only the inner registry call.
+      const hostNames = new Set(r.tools?.map(spec => spec.name))
+      const artifactBindings = new Map<string, string>()
+      for (const name of ['read_artifact', 'apply_artifact']) {
+        if (!hostNames.has(name)) continue
+        let binding = 'direct_' + name, n = 0
+        while (hostNames.has(binding)) binding = 'direct_' + name + '_' + ++n
+        artifactBindings.set(name, binding)
+      }
+      const tools: HarnessTool[] = (r.tools ?? []).map((spec) => ({
+        name: artifactBindings.get(spec.name) ?? spec.name,
+        description: spec.description,
+        inputSchema: spec.inputSchema as JsonObject,
+        effect: spec.effect ?? (isParallelRead(spec.name) ? 'read' : 'write'),
+        ...(spec.unmeteredInference ? {unmeteredInference:true} : {}),
+        execute: async (args, context) => {
+          const call = calls.get(context.callId!)
+          if (!call) throw Error('Missing provider call binding')
+          if (!budgetError)
+            try {
+              checkBudget(
+                { request: this.body(t, instructions, r), completedResults: [...presented.values()] },
+                r.contextBudget,
+                'api-wire',
+                'before_tool',
+                r.onBudget,
+                true,
+              )
+            } catch (error) {
+              if (!(error instanceof ContextBudgetExceeded)) throw error
+              budgetError = error
+            }
+          context.signal.throwIfAborted()
+          t.effects[call.id] = { call, digest: hash(call.name + '\n' + call.arguments), state: 'started' }
+          persist()
+          let result: ToolResult
+          const attempt = r.workerInputState?.()
+          if (queue.length) {
+            result = undispatchedToolResult()
+          } else if (attempt && !attempt.current) {
+            result = undispatchedToolResult()
+            providerError = new WorkerToolNotDispatched(attempt.attemptId, attempt.dataRevision)
+          } else if (budgetError)
+            result = failure('Context budget exceeded before execution; tool was not executed')
+          else if (canRecall && call.name === recallSpec.name)
+            result = recall(t, args as Parameters<typeof recall>[1], r.contextBudget?.toolReserveBytes)
+          else if (!r.onTool || call.name !== spec.name) result = failure('Tool is not in this activation capability set')
+          else {
+            r.onProgress?.('backend/tool/' + call.name)
+            result = await r.onTool(call.name, args, call.id)
+          }
+          if (result.contentItems.some((c) => c.type === 'inputImage') && !this.definition.images)
+            result = failure(
+              'This backend is configured without image support. Image bytes were not sent to the model.',
+            )
+          for (const item of result.contentItems) if (item.type === 'inputImage') image(item.imageUrl!)
+          record(call, result)
+          const reference =
+            r.contextBudget && protocolBytes(result) > r.contextBudget.toolReserveBytes && r.retainToolResult
+              ? receiptReference(
+                  result,
+                  await r.retainToolResult(call.id, result),
+                  r.tools?.some((t) => t.name === 'router_read') ? 'router_read' : 'superagent_read',
+                )
+              : undefined
+          presented.set(call.id, reference ?? result)
+          // Canonical multimodal results live in the host's wire history. Avoid copying
+          // them into the text-only transcript or retaining private image bytes twice.
+          return { callId: call.id, success: result.success }
+        },
+      }))
+      const provider: ModelProvider = {
+        id: this.id + '/' + t.model,
+        step: async ({ messages, signal: activeSignal }) => {
+          try {
+            settle(messages)
+            if (providerError) throw providerError
+            const attempt = r.workerInputState?.()
+            if (attempt && !attempt.current)
+              throw new WorkerToolNotDispatched(attempt.attemptId, attempt.dataRevision)
+            const last = messages.at(-1)
+            if (step > 0 && last?.role === 'user') appendUser(last.content)
+            const incoming = queue.splice(0)
+            for (const item of incoming)
+              appendUser(
+                (item.onRead
+                  ? 'Source input within the existing mandate: '
+                  : 'Operator steering within the existing mandate: ') + item.text,
+              )
+            const body = this.body(t, instructions, r)
+            // Native Gemini constructs its final wire envelope in the standalone provider.
+            if (this.definition.kind !== 'gemini') {
+              checkBudget(
+                body,
+                { maxBytes: this.definition.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
+                'api-wire',
+                'connection-input',
+              )
+              checkBudget(body, r.contextBudget, 'api-wire', 'request', r.onBudget)
+            }
+            persist()
+            for (const item of incoming) item.onRead?.()
+            r.onConfiguration?.({
+              requested: r.options ?? {},
+              sent: {
+                harness: 'roppo',
+                model: t.model,
+                parameters: this.definition.parameters,
+                maxOutputTokens: this.definition.maxOutputTokens,
+                maxSteps: this.definition.maxSteps,
+                maxToolCalls: this.definition.maxToolCalls,
+                stream: !!(this.definition.subscription || r.onOutput),
+              },
+            })
+            r.onProgress?.('backend/request')
+            const usageId = turn.id + ':' + step++
+            r.onOutput?.({ id: usageId, type: 'start', phase: 'answer' })
+            r.onUsage?.({ id: usageId })
+            const accepted = await this.infer(t, r, body, activeSignal, usageId),
+              seen = new Set<string>()
+            if (
+              r.allowPlainTextReply &&
+              !accepted.calls.length &&
+              accepted.text.trim() &&
+              !/^\s*\{\s*"reply"/u.test(accepted.text)
+            ) {
+              let parsed = true
+              try {
+                JSON.parse(accepted.text)
+              } catch {
+                parsed = false
+              }
+              if (!parsed && validateOutput({ reply: accepted.text }))
+                accepted.text = JSON.stringify({ reply: accepted.text })
+            }
+            r.workerInputAccepted?.()
+            activeSignal.throwIfAborted()
+            if (accepted.providerModel) Object.assign(turn, { providerModel: accepted.providerModel })
+            if ((toolCalls += accepted.calls.length) > this.definition.maxToolCalls)
+              throw Error('Backend tool call budget exceeded')
+            for (const call of accepted.calls) {
+              if (
+                typeof call.id !== 'string' ||
+                !call.id ||
+                typeof call.name !== 'string' ||
+                typeof call.arguments !== 'string' ||
+                Buffer.byteLength(call.arguments) > maxToolArgumentBytes ||
+                seen.has(call.id) ||
+                t.effects[call.id]
+              )
+                throw Error('Backend returned an invalid or repeated tool call ID')
+              seen.add(call.id)
+            }
+            if ((r.suppliedText || r.callerValidatesOutput) && accepted.calls.length)
+              throw Error('Unexpected tool in a text-only response')
+            t.messages.push(...accepted.wire)
+            turn.items.push(
+              ...accepted.calls.map((c) => ({
+                type: 'functionCall',
+                callId: c.id,
+                name: c.name,
+                arguments: c.arguments,
+              })),
+              ...(accepted.text ? [{ type: 'agentMessage', text: accepted.text }] : []),
+            )
+            calls = new Map(accepted.calls.map((call) => [call.id, call]))
+            presented = new Map()
+            if (accepted.calls.length) {
+              t.pending = accepted.calls
+              try {
+                checkBudget(
+                  {
+                    request: this.body(t, instructions, r),
+                    pendingResults: accepted.calls.map((c) => ({ callId: c.id, result: 'reserved' })),
+                  },
+                  r.contextBudget,
+                  'api-wire',
+                  'before_tools',
+                  r.onBudget,
+                  true,
+                )
+              } catch (error) {
+                if (!(error instanceof ContextBudgetExceeded)) throw error
+                budgetError = error
+              }
+            } else
+              checkBudget(this.body(t, instructions, r), r.contextBudget, 'api-wire', 'complete', r.onBudget)
+            persist()
+            return {
+              text: accepted.text,
+              usage: accepted.usage,
+              calls: [...accepted.calls].sort(
+                (a, b) => Number(b.name === 'chat_opening') - Number(a.name === 'chat_opening'),
+              ).map(call => artifactBindings.has(call.name) ? { ...call, name: artifactBindings.get(call.name)! } : call),
+            }
+          } catch (error) {
+            providerError = error
+            throw error
+          }
+        },
+      }
+      const run = await runHarness({
+        // The API adapter owns provider-native history and compacts the actual wire body above.
+        contextBytes: 0,
+        provider,
+        tools,
+        store: ledger,
+        requestId: turn.id,
+        principal: JSON.stringify(r.principal ?? { role: r.role ?? 'worker' }),
+        scopeKey: t.id,
+        prompt: turn.id,
+        signal,
+        limits: {
+          maxSteps: this.definition.maxSteps,
+          maxToolCalls: this.definition.maxToolCalls,
+          concurrency: toolParallelism,
+          maxInputBytes: maxWireBytes,
+        },
+        maxOutputRepairs: 10,
+        acceptOutput: async (text) => {
+          if (queue.length)
+            return { accepted: false, feedback: 'Consider the latest steering before finishing.' }
+          if (r.directTurn || r.callerValidatesOutput) return finishInput()
+          let value: unknown, parseError: string | undefined
+          try {
+            value = JSON.parse(
+              r.suppliedText ? text.trim().replace(/^`{3}(?:json)?\s*([\s\S]+?)\s*`{3}$/iu, '$1') : text,
+            )
+          } catch (error) {
+            parseError = (error as SyntaxError).message
+          }
+          if (
+            validateOutput(value) ||
+            (r.suppliedText &&
+              (r.schema.type !== 'object' || repairs > 0 || step >= this.definition.maxSteps))
+          )
+            return finishInput()
+          if (++repairs > 2 || step >= this.definition.maxSteps) {
+            providerError = new ApiFailure('model_reply_invalid')
+            throw providerError
+          }
+          return {
+            accepted: false,
+            feedback:
+              'Invalid final output: ' +
+              (parseError ?? ajv.errorsText(validateOutput.errors)) +
+              '. Inside JSON strings, escape line breaks as \\n. Return only one valid JSON object matching the supplied schema. Correct the reply only; do not repeat completed tools.\n' +
+              JSON.stringify(r.schema),
+          }
+        },
+      })
+      if (run.status !== 'completed')
+        throw providerError ?? budgetError ?? new Error(run.output ?? 'Harness turn failed')
+      turn.status = 'completed'
+      persist()
+      const text = run.output!
+      return {
+        threadId: t.id,
+        turnId: turn.id,
+        text: r.directTurn ? text : r.suppliedText ? text.trim() : JSON.stringify(JSON.parse(text)),
+      }
+    } catch (error) {
+      turn.status = signal.aborted ? 'interrupted' : 'failed'
+      turn.items.push({ type: 'error', text: signal.aborted ? 'Backend turn interrupted' : String(error) })
+      persist()
+      throw error
+    } finally {
+      acceptingInput = false
+      clearTimeout(timer)
+      this.active.delete(t.id)
     }
-    let value:unknown,parseError:string|undefined;try{value=JSON.parse(accepted.text)}catch(error){parseError=(error as SyntaxError).message}
-    if(parseError||!validateOutput(value)){
-     if(++repairs>2||step+1>=this.definition.maxSteps)throw new ApiFailure('model_reply_invalid')
-     appendUser('Invalid final output: '+(parseError??ajv.errorsText(validateOutput.errors))+'. Return only a valid JSON object matching the supplied schema. Inside JSON strings, escape line breaks as \\n and quotes as \\". Correct the reply only; do not repeat completed tools.');persist();continue
-    }
-    turn.status='completed';persist();return {threadId:t.id,turnId:turn.id,text:JSON.stringify(value)}
-   }
-   throw Error('Backend agent step limit exceeded')
-  }catch(error){turn.status=signal.aborted?'interrupted':'failed';turn.items.push({type:'error',text:signal.aborted?'Backend turn interrupted':String(error)});persist();throw error}
-  finally{clearTimeout(timer);this.active.delete(t.id)}
- }
+  }
+
 }

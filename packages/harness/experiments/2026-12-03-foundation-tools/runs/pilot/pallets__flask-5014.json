@@ -1,0 +1,152 @@
+{
+  "case": "pallets__flask-5014",
+  "revision": "911690b008a8173404e7c19529cc90cdc4d2dfca",
+  "arm": "pilot",
+  "model": "qwen3-8b",
+  "prompt_sha256": "60a76ee88e70890a24f37e13b23ca34507497b1ca5fdb41ab2a0153e2b30d5c4",
+  "cleared_slots": 2,
+  "exitcode": 0,
+  "timeout": false,
+  "seconds": 10.222,
+  "changed": false,
+  "submission_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "submission_bytes": 0,
+  "verdict": {
+    "resolved": false,
+    "reason": "empty submission"
+  },
+  "usage": {
+    "requests": 6,
+    "coverage": 6,
+    "known_input": 10237,
+    "known_output": 227,
+    "known_cached_input": 8348,
+    "known_total": 10464,
+    "known_uncached_total": 2116,
+    "total": 10464,
+    "uncached_total": 2116
+  },
+  "roles": {
+    "parent": {
+      "requests": 6,
+      "coverage": 6,
+      "known_input": 10237,
+      "known_output": 227,
+      "known_cached_input": 8348,
+      "failure": []
+    }
+  },
+  "requests": [
+    {
+      "request_bytes": 5222,
+      "http_status": 200,
+      "elapsed_s": 2.936,
+      "tokens": [
+        1561,
+        32
+      ],
+      "cached_input_tokens": 0
+    },
+    {
+      "request_bytes": 5569,
+      "http_status": 200,
+      "elapsed_s": 0.845,
+      "tokens": [
+        1614,
+        32
+      ],
+      "cached_input_tokens": 1557
+    },
+    {
+      "request_bytes": 5916,
+      "http_status": 200,
+      "elapsed_s": 0.838,
+      "tokens": [
+        1667,
+        32
+      ],
+      "cached_input_tokens": 1610
+    },
+    {
+      "request_bytes": 6263,
+      "http_status": 200,
+      "elapsed_s": 1.151,
+      "tokens": [
+        1720,
+        47
+      ],
+      "cached_input_tokens": 1663
+    },
+    {
+      "request_bytes": 6691,
+      "http_status": 200,
+      "elapsed_s": 0.516,
+      "tokens": [
+        1806,
+        17
+      ],
+      "cached_input_tokens": 1716
+    },
+    {
+      "request_bytes": 7082,
+      "http_status": 200,
+      "elapsed_s": 1.578,
+      "tokens": [
+        1869,
+        67
+      ],
+      "cached_input_tokens": 1802
+    }
+  ],
+  "tool_calls": [
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "app"
+        ],
+        "directory": "app"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "app"
+        ],
+        "directory": "app"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "Blueprint",
+        "paths": [
+          "app"
+        ],
+        "directory": "app"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "run_public_tests",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "18114bcc2708bf0294085e7cf255dc5308d4070f4b9e6a4ad54c6c306139c68b"
+    }
+  ]
+}

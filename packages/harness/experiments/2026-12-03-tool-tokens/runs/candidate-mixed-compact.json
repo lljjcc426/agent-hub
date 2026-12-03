@@ -1,0 +1,83 @@
+{
+  "version": "candidate",
+  "delivery": "compact",
+  "build": "6374635bb397d6a96ec97229b18b30d03acee6579e5cde974bf367525d14a834",
+  "method": "First delegate and all six child steps are deterministic. All coordinator steps after delegation are real unmodified Qwen inference. Worker model usage is exactly zero in this fixture. Input and output totals include every actual model call.",
+  "expected": [
+    "AMD8",
+    "QFX2",
+    "LKJ7"
+  ],
+  "reportBytes": [
+    5696,
+    5696,
+    5696
+  ],
+  "correctReports": true,
+  "passed": true,
+  "run": {
+    "runId": "d78398bd-3f22-4061-a073-00b99121231b",
+    "principal": "mixed",
+    "requestId": "mixed",
+    "status": "completed",
+    "output": "[\"AMD8\", \"QFX2\", \"LKJ7\"]"
+  },
+  "modelSamples": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "You are the release coordinator. Given the three ordered assistant reports, return the RESULT_CODE values as a JSON array of strings in their original order. Reply with the array alone."
+        },
+        {
+          "role": "user",
+          "content": "Get the three full group reports using delegation, then return their three RESULT_CODE values in order."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "delegate",
+              "name": "delegate",
+              "arguments": "{\"tasks\":[{\"files\":[\"group-0.txt\"],\"prompt\":\"Read group-0.txt and return its full report.\"},{\"files\":[\"group-1.txt\"],\"prompt\":\"Read group-1.txt and return its full report.\"},{\"files\":[\"group-2.txt\"],\"prompt\":\"Read group-2.txt and return its full report.\"}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "delegate",
+          "content": "[{\"taskId\":\"a9f1375103bb2ff49f93cf356d2a8e9debc7021b13a4eab0b2ff90cfbb4f5b04\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=AMD8\\ncheck 01 service 1 endpoints passed integration tests at revision 2023\\ncheck 02 service 1 endpoints passed integration tests at revision 2024\\ncheck 03 service 1 endpoints passed integration tests at revision 2025\\ncheck 04 service 1 endpoints passed integration tests at revision 2026\\ncheck 05 service 1 \",\"nextOffset\":320},{\"taskId\":\"b8dd51b6d2e10c0b7e128684f0b1c2965d54b3534b158711889136915125e200\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=QFX2\\ncheck 01 service 2 endpoints passed integration tests at revision 2023\\ncheck 02 service 2 endpoints passed integration tests at revision 2024\\ncheck 03 service 2 endpoints passed integration tests at revision 2025\\ncheck 04 service 2 endpoints passed integration tests at revision 2026\\ncheck 05 service 2 \",\"nextOffset\":320},{\"taskId\":\"b847c2ab73a7029e9401ca306d7c8c8f0eacfac5785a283e9783266d822c2e9d\",\"status\":\"completed\",\"truncated\":true,\"receipt\":\"task.completed\",\"preview\":\"RESULT_CODE=LKJ7\\ncheck 01 service 3 endpoints passed integration tests at revision 2023\\ncheck 02 service 3 endpoints passed integration tests at revision 2024\\ncheck 03 service 3 endpoints passed integration tests at revision 2025\\ncheck 04 service 3 endpoints passed integration tests at revision 2026\\ncheck 05 service 3 \",\"nextOffset\":320}]"
+        }
+      ],
+      "reply": {
+        "text": "[\"AMD8\", \"QFX2\", \"LKJ7\"]",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 1537,
+        "outputTokens": 15,
+        "cachedInputTokens": 3,
+        "totalTokens": 1552
+      },
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate",
+        "task_result"
+      ]
+    }
+  ],
+  "totals": {
+    "input": 1537,
+    "output": 15,
+    "cached": 3
+  },
+  "excerpts": [
+    [
+      true,
+      true,
+      true
+    ]
+  ]
+}

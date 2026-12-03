@@ -137,6 +137,8 @@ Roppo is **personal-first and under active development**, with one local persona
 | [Browser](docs/BROWSER.en.md) · [Plugins](docs/PLUGINS.md) | [Plugin development](docs/EXECUTION_PLUGINS.md) · [Webhooks](docs/WEBHOOKS.md) |
 | [Docker](docs/DOCKER.md) · [Operations](docs/OPERATIONS.md) | [Architecture and core provenance](docs/PARITY.md) · [Roadmap](docs/ROADMAP.md) |
 
+The standalone TypeScript runtime can run single-agent and delegated tasks from the CLI. [Harness SDK and CLI](packages/harness/README.md)
+
 ## Build with us
 
 Bring a workflow, report a bug or contribute an improvement. English and Chinese are both welcome.

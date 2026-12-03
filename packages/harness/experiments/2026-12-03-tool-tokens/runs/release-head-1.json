@@ -1,0 +1,202 @@
+{
+  "key": "head-1",
+  "arm": "release",
+  "build": "b39bcd15f27968b10c178bbf73861c494bc344638c4d1f0b7f676ac6a2ae5d61",
+  "model": "Qwen3-8B-Q4_K_M",
+  "evidence": "RELEASE_CODE VENA73\nComponent A passed validation on both platforms without retries.\nComponent B passed validation on both platforms without retries.\nComponent C passed validation on both platforms without retries.\nComponent D passed validation on both platforms without retries.\nComponent E passed validation on both platforms without retries.\nComponent F passed validation on both platforms without retries.\nComponent G passed validation on both platforms without retries.\nComponent H passed validation on both platforms without retries.\nComponent I passed validation on both platforms without retries.\nComponent J passed validation on both platforms without retries.\nComponent K passed validation on both platforms without retries.\nComponent L passed validation on both platforms without retries.\nComponent M passed validation on both platforms without retries.\nComponent N passed validation on both platforms without retries.\nComponent O passed validation on both platforms without retries.\nComponent P passed validation on both platforms without retries.\nComponent Q passed validation on both platforms without retries.\nINTEGRITY_CODE MAGI29",
+  "prompt": "Call delegate once with these exact arguments: {\"tasks\":[{\"files\":[\"receipt.txt\"],\"prompt\":\"Call file_read on receipt.txt, and return its entire text exactly as written, including every line. No headings or code fences.\"}]} Then answer only the value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself.",
+  "expected": "VENA73",
+  "status": "completed",
+  "output": "VENA73",
+  "passed": true,
+  "parentAnswerCorrect": true,
+  "childReportExact": true,
+  "wallMs": 312227,
+  "totals": {
+    "calls": 4,
+    "input": 2755,
+    "output": 282,
+    "cached": 12,
+    "total": 3037
+  },
+  "byRole": {
+    "parent": {
+      "calls": 2,
+      "input": 1871,
+      "output": 60,
+      "cached": 6,
+      "total": 1931
+    },
+    "child": {
+      "calls": 2,
+      "input": 884,
+      "output": 222,
+      "cached": 6,
+      "total": 1106
+    }
+  },
+  "completeMetering": true,
+  "operations": [
+    {
+      "name": "file_read",
+      "owner": "child",
+      "content": "{\"path\":\"receipt.txt\",\"revision\":\"c4ad2dd9d4bb06d590fcc79e490dbaddb60cd34b7d66c85f62ee875849ed2127\",\"text\":\"RELEASE_CODE VENA73\\nComponent A passed validation on both platforms without retries.\\nComponent B passed validation on both platforms without retries.\\nComponent C passed validation on both platforms without retries.\\nComponent D passed validation on both platforms without retries.\\nComponent E passed validation on both platforms without retries.\\nComponent F passed validation on both platforms without retries.\\nComponent G passed validation on both platforms without retries.\\nComponent H passed validation on both platforms without retries.\\nComponent I passed validation on both platforms without retries.\\nComponent J passed validation on both platforms without retries.\\nComponent K passed validation on both platforms without retries.\\nComponent L passed validation on both platforms without retries.\\nComponent M passed validation on both platforms without retries.\\nComponent N passed validation on both platforms without retries.\\nComponent O passed validation on both platforms without retries.\\nComponent P passed validation on both platforms without retries.\\nComponent Q passed validation on both platforms without retries.\\nINTEGRITY_CODE MAGI29\",\"nextOffset\":null}"
+    },
+    {
+      "name": "delegate",
+      "owner": "parent",
+      "content": "[{\"taskId\":\"d7ff8eba9d58e99c11ccccdc230afcf43f382486d35a49c9932635bfb3cde693\",\"status\":\"completed\",\"output\":\"RELEASE_CODE VENA73\\nComponent A passed validation on both platforms without retries.\\nComponent B passed validation on both platforms without retries.\\nComponent C passed validation on both platforms without retries.\\nComponent D passed validation on both platforms without retries.\\nComponent E passed validation on both platforms without retries.\\nComponent F passed validation on both platforms without retries.\\nComponent G passed validation on both platforms without retries.\\nComponent H passed validation on both platforms without retries.\\nComponent I passed validation on both platforms without retries.\\nComponent J passed validation on both platforms without retries.\\nComponent K passed validation on both platforms without retries.\\nComponent L passed validation on both platforms without retries.\\nComponent M passed validation on both platforms without retries.\\nComponent N passed validation on both platforms without retries.\\nComponent O passed validation on both platforms without retries.\\nComponent P passed validation on both platforms without retries.\\nComponent Q passed validation on both platforms without retries.\\nINTEGRITY_CODE MAGI29\"}]"
+    }
+  ],
+  "evidenceSha256": "c4ad2dd9d4bb06d590fcc79e490dbaddb60cd34b7d66c85f62ee875849ed2127",
+  "samples": [
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Call delegate once with these exact arguments: {\"tasks\":[{\"files\":[\"receipt.txt\"],\"prompt\":\"Call file_read on receipt.txt, and return its entire text exactly as written, including every line. No headings or code fences.\"}]} Then answer only the value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself."
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "qh9vGEfRmJZvo16OjIohtuF1Q8TtUoQg",
+            "name": "delegate",
+            "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt, and return its entire text exactly as written, including every line. No headings or code fences.\", \"files\": [\"receipt.txt\"]}]}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 768,
+        "outputTokens": 55,
+        "cachedInputTokens": 3,
+        "totalTokens": 823
+      },
+      "ms": 74695
+    },
+    {
+      "role": "child",
+      "tools": [
+        "file_read"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "Work on the assigned task and return findings to your parent. Available files: [\"receipt.txt\"]\nYour inputs are read-only."
+        },
+        {
+          "role": "user",
+          "content": "Call file_read on receipt.txt, and return its entire text exactly as written, including every line. No headings or code fences."
+        }
+      ],
+      "reply": {
+        "text": "",
+        "calls": [
+          {
+            "id": "jabxj0LNzCoUcfAfvYEKWLPHsFL3Luxl",
+            "name": "file_read",
+            "arguments": "{\"path\": \"receipt.txt\", \"offset\": 0, \"limit\": 8000}"
+          }
+        ]
+      },
+      "usage": {
+        "inputTokens": 282,
+        "outputTokens": 36,
+        "cachedInputTokens": 3,
+        "totalTokens": 318
+      },
+      "ms": 86736
+    },
+    {
+      "role": "child",
+      "tools": [
+        "file_read"
+      ],
+      "messages": [
+        {
+          "role": "system",
+          "content": "Work on the assigned task and return findings to your parent. Available files: [\"receipt.txt\"]\nYour inputs are read-only."
+        },
+        {
+          "role": "user",
+          "content": "Call file_read on receipt.txt, and return its entire text exactly as written, including every line. No headings or code fences."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "jabxj0LNzCoUcfAfvYEKWLPHsFL3Luxl",
+              "name": "file_read",
+              "arguments": "{\"path\": \"receipt.txt\", \"offset\": 0, \"limit\": 8000}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "jabxj0LNzCoUcfAfvYEKWLPHsFL3Luxl",
+          "content": "{\"path\":\"receipt.txt\",\"revision\":\"c4ad2dd9d4bb06d590fcc79e490dbaddb60cd34b7d66c85f62ee875849ed2127\",\"text\":\"RELEASE_CODE VENA73\\nComponent A passed validation on both platforms without retries.\\nComponent B passed validation on both platforms without retries.\\nComponent C passed validation on both platforms without retries.\\nComponent D passed validation on both platforms without retries.\\nComponent E passed validation on both platforms without retries.\\nComponent F passed validation on both platforms without retries.\\nComponent G passed validation on both platforms without retries.\\nComponent H passed validation on both platforms without retries.\\nComponent I passed validation on both platforms without retries.\\nComponent J passed validation on both platforms without retries.\\nComponent K passed validation on both platforms without retries.\\nComponent L passed validation on both platforms without retries.\\nComponent M passed validation on both platforms without retries.\\nComponent N passed validation on both platforms without retries.\\nComponent O passed validation on both platforms without retries.\\nComponent P passed validation on both platforms without retries.\\nComponent Q passed validation on both platforms without retries.\\nINTEGRITY_CODE MAGI29\",\"nextOffset\":null}"
+        }
+      ],
+      "reply": {
+        "text": "RELEASE_CODE VENA73\nComponent A passed validation on both platforms without retries.\nComponent B passed validation on both platforms without retries.\nComponent C passed validation on both platforms without retries.\nComponent D passed validation on both platforms without retries.\nComponent E passed validation on both platforms without retries.\nComponent F passed validation on both platforms without retries.\nComponent G passed validation on both platforms without retries.\nComponent H passed validation on both platforms without retries.\nComponent I passed validation on both platforms without retries.\nComponent J passed validation on both platforms without retries.\nComponent K passed validation on both platforms without retries.\nComponent L passed validation on both platforms without retries.\nComponent M passed validation on both platforms without retries.\nComponent N passed validation on both platforms without retries.\nComponent O passed validation on both platforms without retries.\nComponent P passed validation on both platforms without retries.\nComponent Q passed validation on both platforms without retries.\nINTEGRITY_CODE MAGI29",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 602,
+        "outputTokens": 186,
+        "cachedInputTokens": 3,
+        "totalTokens": 788
+      },
+      "ms": 111346
+    },
+    {
+      "role": "parent",
+      "tools": [
+        "file_list",
+        "file_read",
+        "delegate"
+      ],
+      "messages": [
+        {
+          "role": "user",
+          "content": "Call delegate once with these exact arguments: {\"tasks\":[{\"files\":[\"receipt.txt\"],\"prompt\":\"Call file_read on receipt.txt, and return its entire text exactly as written, including every line. No headings or code fences.\"}]} Then answer only the value after the label RELEASE_CODE. Use the available child-report retrieval tool if the requested line is not in the delivered excerpt. The coordinator may not read receipt.txt itself."
+        },
+        {
+          "role": "assistant",
+          "content": "",
+          "calls": [
+            {
+              "id": "qh9vGEfRmJZvo16OjIohtuF1Q8TtUoQg",
+              "name": "delegate",
+              "arguments": "{\"tasks\": [{\"prompt\": \"Call file_read on receipt.txt, and return its entire text exactly as written, including every line. No headings or code fences.\", \"files\": [\"receipt.txt\"]}]}"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "callId": "qh9vGEfRmJZvo16OjIohtuF1Q8TtUoQg",
+          "content": "[{\"taskId\":\"d7ff8eba9d58e99c11ccccdc230afcf43f382486d35a49c9932635bfb3cde693\",\"status\":\"completed\",\"output\":\"RELEASE_CODE VENA73\\nComponent A passed validation on both platforms without retries.\\nComponent B passed validation on both platforms without retries.\\nComponent C passed validation on both platforms without retries.\\nComponent D passed validation on both platforms without retries.\\nComponent E passed validation on both platforms without retries.\\nComponent F passed validation on both platforms without retries.\\nComponent G passed validation on both platforms without retries.\\nComponent H passed validation on both platforms without retries.\\nComponent I passed validation on both platforms without retries.\\nComponent J passed validation on both platforms without retries.\\nComponent K passed validation on both platforms without retries.\\nComponent L passed validation on both platforms without retries.\\nComponent M passed validation on both platforms without retries.\\nComponent N passed validation on both platforms without retries.\\nComponent O passed validation on both platforms without retries.\\nComponent P passed validation on both platforms without retries.\\nComponent Q passed validation on both platforms without retries.\\nINTEGRITY_CODE MAGI29\"}]"
+        }
+      ],
+      "reply": {
+        "text": "VENA73",
+        "calls": []
+      },
+      "usage": {
+        "inputTokens": 1103,
+        "outputTokens": 5,
+        "cachedInputTokens": 3,
+        "totalTokens": 1108
+      },
+      "ms": 39401
+    }
+  ]
+}

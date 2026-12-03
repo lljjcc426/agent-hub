@@ -1,0 +1,46 @@
+{
+  "name": "@roppo/harness",
+  "version": "0.2.0",
+  "description": "An embeddable single- and multi-agent execution runtime",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "roppo-harness": "./dist/cli/bin.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:packed": "node test/packed.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "diff": "9.0.0",
+    "eventsource-parser": "3.1.1",
+    "re2js": "2.10.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.0.0",
+    "typescript": "6.0.3"
+  },
+  "optionalDependencies": {
+    "@lydell/node-pty": "1.2.0-beta.18"
+  }
+}

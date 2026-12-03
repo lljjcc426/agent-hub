@@ -14,14 +14,11 @@ import type {PluginBackendDefinition} from '../backend-config.ts'
 import type {Model,ModelRequest,ModelResult,BackendDescription} from '../model.ts'
 import type {ToolResult} from '../chat-permissions.ts'
 import type {ThreadStore} from './api.ts'
-import {networkEnvironment,sandboxCommand} from '../sandbox.ts'
-import {supportsOpenCodeTools} from '../../plugins/backend-opencode/native-tools.ts'
+import {sandboxCommand} from '../sandbox.ts'
 import {hostPrivateFiles} from '../private-files.ts'
 import {stableDigest} from '../sources.ts'
 import {ContextBudgetExceeded,type BudgetReceipt} from '../context-budget.ts'
-import {retainedWebPages} from './opencode-read-recovery.ts'
 import {normalizeUsage} from '../model-usage.ts'
-import {nativeToolBatchSchema} from './native-tool-batch.ts'
 import {backendEnvelope,backendResult,backendDiagnosticSchema,backendIssueSchema,backendWorkerActivitySchema,BackendPluginError,InvalidReplyError,type BackendDiagnostic} from './plugin-contract.ts'
 import {installBackendPackage,readBackendPackage,backendObjects,validatePluginValue,type BackendPackage} from './plugin-package.ts'
 
@@ -41,11 +38,9 @@ export const pluginIdentity=(definition:PluginBackendDefinition,pkg:BackendPacka
 /** Native IDs never escape this adapter. Host thread bindings retain an immutable package digest. */
 export class ProcessBackend implements Model {
  private readonly sessionIdentity:string
- private readonly hostHarness:boolean
- constructor(readonly id:string,readonly definition:PluginBackendDefinition,readonly pkg:BackendPackage,private config:Pick<Config,'stateDir'|'codex'|'work'|'turnTimeoutMs'>,private store:ThreadStore,harnessSessionIdentity?:string){
-  this.hostHarness=harnessSessionIdentity!==undefined
-  this.sessionIdentity=harnessSessionIdentity??pluginIdentity(definition,pkg)
-  if(pkg.manifest.id==='opencode-cli'&&definition.config.apiProtocol&&!this.hostHarness)throw Error('API protocol is supplied by the selected model connection')
+ constructor(readonly id:string,readonly definition:PluginBackendDefinition,readonly pkg:BackendPackage,private config:Pick<Config,'stateDir'|'codex'|'work'|'turnTimeoutMs'>,private store:ThreadStore){
+  if(pkg.manifest.id==='opencode-cli')throw Error('The OpenCode execution backend was retired. Select an API model connection.')
+  this.sessionIdentity=pluginIdentity(definition,pkg)
   validatePluginValue(pkg.manifest.configSchema,definition.config,'configuration')
   if(Object.keys(definition.env).some(k=>!pkg.manifest.environment.includes(k)||['HOME','PATH','NODE_OPTIONS','NODE_PATH','TMPDIR','TMP','TEMP'].includes(k)))throw Error('Execution backend environment is not declared or is host-owned')
  }
@@ -58,19 +53,10 @@ export class ProcessBackend implements Model {
  private pinned(record?:PluginThread){return record?readBackendPackage(join(backendObjects(this.config.stateDir),record.digest),record.digest):installBackendPackage(this.pkg.directory,this.config.stateDir,this.pkg.digest)}
  private save(record:PluginThread){this.store.put('backend-plugin-thread',record.id,record)}
  async run(request:ModelRequest):Promise<ModelResult>{
-  const hasHarnessTransport=Boolean(request.harnessProviderUrl)
-  if(this.hostHarness!==hasHarnessTransport||!this.hostHarness&&(request.harnessWorkspace||request.harnessPrivateFiles)){
-   throw new BackendPluginError('configuration_invalid',this.id)
-  }
+  if(request.harnessProviderUrl||request.harnessWorkspace||request.harnessPrivateFiles)throw new BackendPluginError('configuration_invalid',this.id)
   const old=request.threadId?this.record(request.threadId):undefined,pkg=this.pinned(old),caps=pkg.manifest.capabilities
-  const subagentWeb=request.role==='subagent'&&!request.operator&&this.config.work.network
-  const defaultOpenCodeTools=supportsOpenCodeTools(pkg.manifest)&&request.allowNativeTools===true&&request.managed===true&&
-   !request.ephemeral&&request.options?.tools===undefined&&!!request.onTool&&!!request.tools?.length&&
-   (request.role==='worker'||subagentWeb)
   const {opencodeNativeTools:unusedOpenCode,allowNativeTools:unusedGrant,webEvidenceQuery,webFetchReplay,opencodeWebPages:unusedPages,...activation}=request
-  request=defaultOpenCodeTools?{...activation,opencodeNativeTools:{network:this.config.work.network},
-   ...(this.config.work.network&&webEvidenceQuery&&supportsOpenCodeTools(pkg.manifest,3)?{webEvidenceQuery}:{}),
-  }:activation
+  request=activation
   if(request.nativeTool&&!caps.nativeTools?.includes(request.nativeTool))throw new BackendPluginError('unsupported',this.id)
   if(old&&!caps.resume)throw new BackendPluginError('unsupported',this.id)
   if(request.managed&&(!caps.managed||!caps.tools||!caps.resume||!caps.history||!caps.contextBudget))throw new BackendPluginError('unsupported',this.id)
@@ -79,11 +65,7 @@ export class ProcessBackend implements Model {
   const cwd=canonical(request.cwd)
   if(old&&old.cwd!==cwd)throw Error('Execution backend workspace changed; explicit migration required')
   const record:PluginThread=old??{id:'plugin:'+randomUUID(),backendId:this.id,pluginId:pkg.manifest.id,digest:pkg.digest,stateVersion:pkg.manifest.stateVersion,identity:this.sessionIdentity,cwd,state:'running',effectIds:[]}
-  const ticketId=request.activity?.ticketId
-  if(webFetchReplay&&ticketId&&request.role==='worker'&&!request.operator&&this.hostHarness&&request.opencodeNativeTools?.network&&supportsOpenCodeTools(pkg.manifest,5)){
-   const pages=retainedWebPages(this.store,this.config.stateDir,webFetchReplay,{ticketId,backendId:this.id,identity:record.identity,cwd})
-   if(pages.length)request={...request,opencodeWebPages:pages}
-  }
+
   if(record.effectIds.some(id=>this.store.get<PluginToolEffect>('backend-plugin-tool',id)?.state==='running'))throw new BackendPluginError('outcome_unknown',this.id)
   let transport:Awaited<ReturnType<ProcessBackend['launch']>>|undefined
   try{
@@ -105,21 +87,12 @@ export class ProcessBackend implements Model {
    let text=result.text
    if(!request.callerValidatesOutput&&Object.keys(request.schema).length){
     let output:unknown
-    try{output=JSON.parse(text)}catch{
-     // The managed CLI may complete an ordinary answer without the outer reply object.
-     // Leave malformed reply envelopes to validation instead of displaying their raw contents.
-     if(!this.hostHarness||!request.allowPlainTextReply||!text.trim()||/^\s*\{\s*"reply"/.test(text))throw new InvalidReplyError(this.id,text.slice(0,16000))
-     output={reply:text}
-     text=JSON.stringify(output)
-    }
+    try{output=JSON.parse(text)}catch{throw new InvalidReplyError(this.id,text.slice(0,16000))}
     if(!ajv.compile(request.schema)(output))throw new InvalidReplyError(this.id,text.slice(0,16000))
    }
    record.state='completed';this.save(record)
    return {threadId:record.id,turnId:result.turnId,text}
   }catch(error){
-   if(this.hostHarness&&!request.signal?.aborted&&request.harnessCheckpointed?.()&&error instanceof BackendPluginError&&
-      (error.diagnostic?.reason==='provider_status'&&error.diagnostic.httpStatus===409||error.diagnostic?.operation==='transport'&&error.diagnostic.reason==='timeout'))
-    error=new BackendPluginError('outcome_unknown',this.id,{operation:'transport',reason:'turn_checkpoint'})
    record.state=request.signal?.aborted?'interrupted':'failed'
    record.lastFailure={at:Date.now(),code:error instanceof BackendPluginError?error.code:'process_failed',...(error instanceof BackendPluginError&&error.diagnostic?{diagnostic:error.diagnostic}:{})}
    this.save(record);throw error
@@ -169,11 +142,7 @@ export class ProcessBackend implements Model {
  }
  private async launch(pkg:BackendPackage,cwd:string,request?:ModelRequest,record?:PluginThread){
   const scratch=mkdtempSync(join(tmpdir(),'agenthub-backend-'))
-  const dataRoot=join(this.config.stateDir,'backend-plugin-data',this.id,this.sessionIdentity)
-  // A native shell has the process sandbox's file access. Mount just this
-  // thread's OpenCode data. Older pinned packages keep their original layout.
-  const threadData=record?join(dataRoot,'threads',stableDigest(record.id)):scratch
-  const dataDirectory=supportsOpenCodeTools(pkg.manifest)?threadData:dataRoot
+  const dataDirectory=join(this.config.stateDir,'backend-plugin-data',this.id,this.sessionIdentity)
   mkdirSync(dataDirectory,{recursive:true,mode:0o700})
   let child:ChildProcessWithoutNullStreams|undefined,closed=false,sequence=0,toolCalls=0,lastBudget:BudgetReceipt|undefined,buffer=''
   const pending=new Map<number,{resolve:(v:any)=>void;reject:(e:Error)=>void}>(),readReceipts=new Map<number,()=>void>(),inflightTools=new Set<string>(),callbackIds=new Set<number>()
@@ -295,7 +264,6 @@ export class ProcessBackend implements Model {
     case 'capabilities':request.onCapabilities?.(z.object({mcpServers:z.array(text),disabledPlugins:z.array(text),managed:z.boolean()}).strict().parse(value));break
     case 'progress':request.onProgress?.(text.parse(value));break
     case 'issue':request.onBackendIssue?.(backendIssueSchema.parse(value));break
-    case 'toolBatch':if(supportsOpenCodeTools(pkg.manifest))request.onNativeToolBatch?.(nativeToolBatchSchema.parse(value));break
     case 'output':request.onOutput?.(z.object({id:text,type:z.enum(['start','delta','end']),text:z.string().max(1_000_000).optional(),phase:z.enum(['answer','commentary'])}).strict().parse(value));break
     case 'contextReady':request.onContextReady?.();break
     case 'budget':{lastBudget=z.object({basis:z.enum(['api-wire','native-protocol']),phase:text,bytes:z.number().nonnegative(),maxBytes:z.number().positive(),reservedBytes:z.number().nonnegative(),status:z.enum(['within_budget','exceeded'])}).strict().parse(value);request.onBudget?.(lastBudget);if(lastBudget.status==='exceeded')throw new ContextBudgetExceeded(lastBudget);break}
@@ -309,20 +277,12 @@ export class ProcessBackend implements Model {
   const close=async()=>{clearTimeout(timer);request?.signal?.removeEventListener('abort',abort);fail(new BackendPluginError('process_failed',this.id));readReceipts.clear();await exited;rmSync(scratch,{recursive:true,force:true})}
   try{
    const runner=fileURLToPath(new URL('./plugin-worker.mjs',import.meta.url)),env:Record<string,string>={PATH:process.env.PATH??'',HOME:scratch,TMPDIR:scratch,LANG:process.env.LANG??'en_US.UTF-8'}
-   const openCodeWeb=request?.opencodeNativeTools?.network&&supportsOpenCodeTools(pkg.manifest,3)
-   if(openCodeWeb)Object.assign(env,networkEnvironment())
    for(const [key,reference] of Object.entries(this.definition.env)){if(process.env[reference]===undefined)throw new BackendPluginError('auth_required',this.id);env[key]=process.env[reference]!}
-   if(openCodeWeb){
-    const bypass=['127.0.0.1','localhost',env.NO_PROXY,env.no_proxy].filter(Boolean).join(',')
-    env.NO_PROXY=env.no_proxy=bypass
-   }
    for(const path of [...this.definition.readPaths,...this.definition.writePaths])if(!isAbsolute(path))throw Error('Execution backend paths must be absolute')
    const state=canonical(this.config.stateDir)
    for(const path of this.definition.writePaths)if(inside(canonical(path),state)||inside(state,canonical(path)))throw Error('Execution plugin cannot request writes to host state')
    const workDirectory=record?cwd:scratch
-   const workspaceWrite=request?.sandbox==='workspace-write'&&request.role==='worker'&&
-    (request.opencodeNativeTools||this.hostHarness&&request.harnessProviderUrl&&request.harnessWorkspace==='edit')
-   const command=sandboxCommand({sandboxDriver:this.config.work.sandboxDriver,codex:this.config.codex,cwd:workDirectory,scratch,sandbox:workspaceWrite?'workspace-write':'read-only',network:pkg.manifest.network,privateState:state,privatePaths:hostPrivateFiles(),attachments:[runner,process.execPath,join(pkg.directory,'plugin.mjs'),...this.definition.readPaths],writablePaths:[dataDirectory,...this.definition.writePaths],command:'exec '+[process.execPath,runner].map(quote).join(' ')})
+   const command=sandboxCommand({sandboxDriver:this.config.work.sandboxDriver,codex:this.config.codex,cwd:workDirectory,scratch,sandbox:'read-only',network:pkg.manifest.network,privateState:state,privatePaths:hostPrivateFiles(),attachments:[runner,process.execPath,join(pkg.directory,'plugin.mjs'),...this.definition.readPaths],writablePaths:[dataDirectory,...this.definition.writePaths],command:'exec '+[process.execPath,runner].map(quote).join(' ')})
    child=spawn(command.command,command.args,{cwd:workDirectory,env,stdio:['pipe','pipe','pipe'],detached:true})
    exited=new Promise<void>(done=>child!.once('close',()=>done()))
    child.stderr.resume();child.stdin.on('error',()=>fail(new BackendPluginError('process_failed',this.id)))
@@ -339,7 +299,7 @@ export class ProcessBackend implements Model {
        const waiter=pending.get(m.id);if(!waiter)throw Error('Unexpected backend response');pending.delete(m.id)
        if(m.error){
         const {code,diagnostic}=m.error
-        if(diagnostic?.effectFree&&!supportsOpenCodeTools(pkg.manifest)){
+        if(diagnostic?.effectFree){
          delete diagnostic.readOnlyHistory
          if(pkg.manifest.id!=='codex-cli')delete diagnostic.effectFree
         }

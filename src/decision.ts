@@ -70,6 +70,7 @@ export class DecisionLayer {
     if(provider.apiKeyEnv&&!credential?.trim())fail('missing_credentials')
     headers.set('content-type','application/json')
     if(provider.kind==='anthropic'){headers.set('anthropic-version','2023-06-01');if(credential)headers.set('x-api-key',credential)}
+    else if(provider.kind==='gemini'){if(credential)headers.set('x-goog-api-key',credential)}
     else if(credential)headers.set('authorization','Bearer '+credential)
     const instructions=decisionInstructions+(config.instructions?'\nAdditional classification guidance:\n'+config.instructions:'')
     let path:string,body:unknown
@@ -83,6 +84,11 @@ export class DecisionLayer {
       path='chat/completions';body={...p,model:provider.model,messages:[{role:'system',content:instructions+'\nReturn only JSON matching '+JSON.stringify(outputSchema)},{role:'user',content:state}],stream:false,[provider.chatTokenField]:config.maxOutputTokens,...(format==='prompt'?{}:{response_format:format==='json-object'?{type:'json_object'}:{type:'json_schema',json_schema:{name:'roppo_decision',strict:true,schema:outputSchema}}})}
      }else if(provider.kind==='openai-responses'){
       path='responses';body={...p,model:provider.model,instructions:instructions+'\nReturn only JSON matching '+JSON.stringify(outputSchema),input:[{role:'user',content:state}],store:false,stream:false,max_output_tokens:config.maxOutputTokens,...(format==='prompt'?{}:{text:{...(p.text as object??{}),format:format==='json-object'?{type:'json_object'}:{type:'json_schema',name:'roppo_decision',strict:true,schema:outputSchema}}})}
+     }else if(provider.kind==='gemini'){
+      path='models/'+encodeURIComponent(provider.model.replace(/^models\//,''))+':generateContent'
+      body={systemInstruction:{parts:[{text:instructions+'\nReturn only JSON matching '+JSON.stringify(outputSchema)}]},
+       contents:[{role:'user',parts:[{text:state}]}],generationConfig:{...p,maxOutputTokens:config.maxOutputTokens,candidateCount:1,
+        ...(format==='prompt'?{}:{responseMimeType:'application/json'}),...(format==='json-schema'?{responseJsonSchema:outputSchema}:{})}}
      }else{
       path='messages';body={...p,model:provider.model,system:instructions+'\nReturn only JSON matching '+JSON.stringify(outputSchema),messages:[{role:'user',content:state}],max_tokens:config.maxOutputTokens,stream:false,...(format==='json-schema'?{output_config:{...(p.output_config as object??{}),format:{type:'json_schema',schema:outputSchema}}}:{})}
      }
@@ -96,7 +102,7 @@ export class DecisionLayer {
     let raw:any
     try{raw=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{fail('invalid_json')}
     // Usage is retained even if the provider's answer is unusable. Unknown counts stay unknown.
-    base.tokenUsage=providerUsage('request',provider.kind,raw.usage)
+    base.tokenUsage=providerUsage('request',provider.kind,raw.usage??raw.usageMetadata)
     try{base.usage=usage(raw.usage)}catch{fail('invalid_usage')}
     let decisions:DecisionRecord['decisions'],confidence:DecisionRecord['confidence']
     try{
@@ -109,6 +115,7 @@ export class DecisionLayer {
      }else{
       let text:string
       if(provider.kind==='openai-chat'){const c=raw.choices?.[0],m=c?.message;if(raw.choices?.length!==1||c.finish_reason!=='stop'||m?.refusal||m?.tool_calls?.length)fail('incomplete_output');text=m.content}
+      else if(provider.kind==='gemini'){const c=raw.candidates?.[0];if(raw.candidates?.length!==1||c.finishReason!=='STOP'||!Array.isArray(c.content?.parts)||c.content.parts.some((p:any)=>typeof p.text!=='string'))fail('incomplete_output');text=c.content.parts.filter((p:any)=>p.thought!==true).map((p:any)=>p.text).join('')}
       else if(provider.kind==='anthropic'){if(raw.stop_reason!=='end_turn'||!Array.isArray(raw.content)||raw.content.some((c:any)=>!['text','thinking','redacted_thinking'].includes(c.type)))fail('incomplete_output');text=raw.content.filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('')}
       else{if(raw.status!=='completed'||!Array.isArray(raw.output)||raw.output.some((c:any)=>!['message','reasoning'].includes(c.type)||c.type==='message'&&c.content?.some((p:any)=>p.type!=='output_text')))fail('incomplete_output');text=raw.output.filter((c:any)=>c.type==='message').flatMap((c:any)=>c.content.map((p:any)=>p.text)).join('')}
       decisions=answerSchema.parse(JSON.parse(text!)).decisions

@@ -1,0 +1,331 @@
+{
+  "case": "pytest-dev__pytest-10081",
+  "revision": "6fbafd0262cb53c5538554f5afdc9e8d2d0c3e42",
+  "arm": "delivery",
+  "model": "qwen3-8b",
+  "prompt_sha256": "5d556c6c4f38e9e001ff4e9e2d7fbb69b8247ad2ebf9ff82d771e38dcee80b37",
+  "cleared_slots": 2,
+  "exitcode": 0,
+  "timeout": false,
+  "seconds": 24.442,
+  "changed": false,
+  "submission_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "submission_bytes": 0,
+  "verdict": {
+    "resolved": false,
+    "reason": "empty submission"
+  },
+  "usage": {
+    "requests": 15,
+    "coverage": 15,
+    "known_input": 43976,
+    "known_output": 485,
+    "known_cached_input": 40498,
+    "known_total": 44461,
+    "known_uncached_total": 3963,
+    "total": 44461,
+    "uncached_total": 3963
+  },
+  "roles": {
+    "parent": {
+      "requests": 15,
+      "coverage": 15,
+      "known_input": 43976,
+      "known_output": 485,
+      "known_cached_input": 40498,
+      "failure": []
+    }
+  },
+  "requests": [
+    {
+      "request_bytes": 8131,
+      "http_status": 200,
+      "elapsed_s": 2.52,
+      "tokens": [
+        2234,
+        30
+      ],
+      "cached_input_tokens": 0
+    },
+    {
+      "request_bytes": 8596,
+      "http_status": 200,
+      "elapsed_s": 0.66,
+      "tokens": [
+        2317,
+        25
+      ],
+      "cached_input_tokens": 2230
+    },
+    {
+      "request_bytes": 10339,
+      "http_status": 200,
+      "elapsed_s": 0.997,
+      "tokens": [
+        2666,
+        30
+      ],
+      "cached_input_tokens": 2313
+    },
+    {
+      "request_bytes": 10804,
+      "http_status": 200,
+      "elapsed_s": 0.817,
+      "tokens": [
+        2749,
+        31
+      ],
+      "cached_input_tokens": 2662
+    },
+    {
+      "request_bytes": 11148,
+      "http_status": 200,
+      "elapsed_s": 0.745,
+      "tokens": [
+        2801,
+        31
+      ],
+      "cached_input_tokens": 2745
+    },
+    {
+      "request_bytes": 11490,
+      "http_status": 200,
+      "elapsed_s": 0.779,
+      "tokens": [
+        2853,
+        31
+      ],
+      "cached_input_tokens": 2797
+    },
+    {
+      "request_bytes": 11834,
+      "http_status": 200,
+      "elapsed_s": 0.847,
+      "tokens": [
+        2905,
+        31
+      ],
+      "cached_input_tokens": 2849
+    },
+    {
+      "request_bytes": 12176,
+      "http_status": 200,
+      "elapsed_s": 0.812,
+      "tokens": [
+        2957,
+        31
+      ],
+      "cached_input_tokens": 2901
+    },
+    {
+      "request_bytes": 12643,
+      "http_status": 200,
+      "elapsed_s": 0.817,
+      "tokens": [
+        3041,
+        31
+      ],
+      "cached_input_tokens": 2953
+    },
+    {
+      "request_bytes": 12987,
+      "http_status": 200,
+      "elapsed_s": 0.809,
+      "tokens": [
+        3093,
+        31
+      ],
+      "cached_input_tokens": 3037
+    },
+    {
+      "request_bytes": 13331,
+      "http_status": 200,
+      "elapsed_s": 0.828,
+      "tokens": [
+        3145,
+        31
+      ],
+      "cached_input_tokens": 3089
+    },
+    {
+      "request_bytes": 13675,
+      "http_status": 200,
+      "elapsed_s": 0.828,
+      "tokens": [
+        3197,
+        31
+      ],
+      "cached_input_tokens": 3141
+    },
+    {
+      "request_bytes": 14019,
+      "http_status": 200,
+      "elapsed_s": 1.463,
+      "tokens": [
+        3249,
+        59
+      ],
+      "cached_input_tokens": 3193
+    },
+    {
+      "request_bytes": 14511,
+      "http_status": 200,
+      "elapsed_s": 0.513,
+      "tokens": [
+        3347,
+        17
+      ],
+      "cached_input_tokens": 3245
+    },
+    {
+      "request_bytes": 14913,
+      "http_status": 200,
+      "elapsed_s": 1.259,
+      "tokens": [
+        3422,
+        45
+      ],
+      "cached_input_tokens": 3343
+    }
+  ],
+  "tool_calls": [
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "."
+      },
+      "output_sha256": "d0d2d7a20f6ab6e69ee84b9fdcd3850e962d0475709f6aa83657ed9984f2a7fd",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_list",
+      "outcome": "tool.completed",
+      "arguments": {
+        "directory": ".",
+        "glob": "**/*.py"
+      },
+      "output_sha256": "273b5997a01fe4b2b12b2960043c1b7be50c404713b92cf2af559df111e6d754"
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "."
+      },
+      "output_sha256": "d0d2d7a20f6ab6e69ee84b9fdcd3850e962d0475709f6aa83657ed9984f2a7fd",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "testing"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "bench"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "scripts"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "extra"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "doc"
+      },
+      "output_sha256": "d0d2d7a20f6ab6e69ee84b9fdcd3850e962d0475709f6aa83657ed9984f2a7fd",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "testing"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "scripts"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "scripts"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "file_search",
+      "outcome": "tool.completed",
+      "arguments": {
+        "query": "test_repro_skip_class.py",
+        "directory": "scripts"
+      },
+      "output_sha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "hit_count": 0
+    },
+    {
+      "role": "parent",
+      "name": "run_public_tests",
+      "outcome": "tool.completed",
+      "arguments": {},
+      "output_sha256": "0d0bd22ec12450172699a2316f72f8c60ba1b887980f74f8760dc5de25ed2a71"
+    }
+  ]
+}

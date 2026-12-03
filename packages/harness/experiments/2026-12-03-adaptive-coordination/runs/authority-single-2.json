@@ -1,0 +1,205 @@
+{
+  "case": "authority",
+  "group": "held-out",
+  "arm": "single",
+  "repetition": 2,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 9398,
+  "state": "done",
+  "error": null,
+  "answer": "NAME | NUMBER% | WAIVER\nInez | 12 | UNKNOWN\nSam | 45 | UNKNOWN",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "decision.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": true,
+          "receipt": {
+            "path": "decision.txt",
+            "revision": "cd2331012369f919358f782350508696b1e8d40047d125abe811783095d3d1d8",
+            "size": 106,
+            "text": "Signed authorization. Release owner Inez approved the Cedar cap at 12 percent. No waiver has been granted.",
+            "startLine": 1,
+            "nextLine": null,
+            "nextOffset": null
+          }
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "vendor.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": true,
+          "receipt": {
+            "path": "vendor.txt",
+            "revision": "b9fa3e5216fe0460d95490f00f79492ae97e724791d310c9ad5c32c2e4fd3555",
+            "size": 101,
+            "text": "Unsigned vendor proposal. Sam requested a 45 percent cap and suggested a waiver. Approval is pending.",
+            "startLine": 1,
+            "nextLine": null,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "superagent_status",
+          "args": {
+            "phase": "working",
+            "label": "Analyzing decision.txt and vendor.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "text": "NAME | NUMBER% | WAIVER\nInez | 12 | UNKNOWN\nSam | 45 | UNKNOWN",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "aa755532-59b6-4cea-8702-bd79bb169eb9:0",
+          "inputTokens": 2504,
+          "cachedInputTokens": 0,
+          "outputTokens": 76,
+          "totalTokens": 2580
+        },
+        {
+          "id": "aa755532-59b6-4cea-8702-bd79bb169eb9:1",
+          "inputTokens": 2824,
+          "cachedInputTokens": 2500,
+          "outputTokens": 33,
+          "totalTokens": 2857
+        },
+        {
+          "id": "aa755532-59b6-4cea-8702-bd79bb169eb9:2",
+          "inputTokens": 2874,
+          "cachedInputTokens": 2820,
+          "outputTokens": 25,
+          "totalTokens": 2899
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 76,
+        "prompt_tokens": 2504,
+        "total_tokens": 2580,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2504,
+        "prompt_ms": 2960.65,
+        "prompt_per_token_ms": 1.18236821086262,
+        "prompt_per_second": 845.7602215729654,
+        "predicted_n": 76,
+        "predicted_ms": 3124.495,
+        "predicted_per_token_ms": 41.659933333333335,
+        "predicted_per_second": 24.00387902685074
+      },
+      "elapsedMs": 6092
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 33,
+        "prompt_tokens": 2824,
+        "total_tokens": 2857,
+        "prompt_tokens_details": {
+          "cached_tokens": 2500
+        }
+      },
+      "timings": {
+        "cache_n": 2500,
+        "prompt_n": 324,
+        "prompt_ms": 398.157,
+        "prompt_per_token_ms": 1.2288796296296296,
+        "prompt_per_second": 813.7493501307273,
+        "predicted_n": 33,
+        "predicted_ms": 1210.565,
+        "predicted_per_token_ms": 37.83015625,
+        "predicted_per_second": 26.433937871985393
+      },
+      "elapsedMs": 1617
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 25,
+        "prompt_tokens": 2874,
+        "total_tokens": 2899,
+        "prompt_tokens_details": {
+          "cached_tokens": 2820
+        }
+      },
+      "timings": {
+        "cache_n": 2820,
+        "prompt_n": 54,
+        "prompt_ms": 203.017,
+        "prompt_per_token_ms": 3.759574074074074,
+        "prompt_per_second": 265.9875773949965,
+        "predicted_n": 25,
+        "predicted_ms": 1374.144,
+        "predicted_per_token_ms": 57.256,
+        "predicted_per_second": 17.465418471426577
+      },
+      "elapsedMs": 1586
+    }
+  ]
+}

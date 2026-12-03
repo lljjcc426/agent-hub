@@ -1,0 +1,232 @@
+{
+  "case": "authority",
+  "group": "held-out",
+  "arm": "single",
+  "repetition": 1,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 55431,
+  "state": "done",
+  "error": null,
+  "answer": "The provided paths are not relative to the workspace. I will adjust the paths to be relative and then read the files. Let's start with `decision.txt`.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "decision.txt",
+            "glob": "decision.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "decision.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        },
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "vendor.txt",
+            "glob": "vendor.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "vendor.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/decision.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/vendor.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "The provided paths are not relative to the workspace. I will adjust the paths to be relative and then read the files. Let's start with `decision.txt`.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "0f8ddffc-f050-4f6f-9ccd-61940b6a9cf4:0",
+          "inputTokens": 2506,
+          "cachedInputTokens": 0,
+          "outputTokens": 174,
+          "totalTokens": 2680
+        },
+        {
+          "id": "0f8ddffc-f050-4f6f-9ccd-61940b6a9cf4:1",
+          "inputTokens": 2728,
+          "cachedInputTokens": 2502,
+          "outputTokens": 257,
+          "totalTokens": 2985
+        },
+        {
+          "id": "0f8ddffc-f050-4f6f-9ccd-61940b6a9cf4:2",
+          "inputTokens": 3077,
+          "cachedInputTokens": 2724,
+          "outputTokens": 33,
+          "totalTokens": 3110
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 174,
+        "prompt_tokens": 2506,
+        "total_tokens": 2680,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2506,
+        "prompt_ms": 7072.21,
+        "prompt_per_token_ms": 2.8221109337589785,
+        "prompt_per_second": 354.34468150691225,
+        "predicted_n": 174,
+        "predicted_ms": 16088.761,
+        "predicted_per_token_ms": 92.99861849710983,
+        "predicted_per_second": 10.752847904198465
+      },
+      "elapsedMs": 23184
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 257,
+        "prompt_tokens": 2728,
+        "total_tokens": 2985,
+        "prompt_tokens_details": {
+          "cached_tokens": 2502
+        }
+      },
+      "timings": {
+        "cache_n": 2502,
+        "prompt_n": 226,
+        "prompt_ms": 1139.387,
+        "prompt_per_token_ms": 5.041535398230089,
+        "prompt_per_second": 198.35227187952822,
+        "predicted_n": 257,
+        "predicted_ms": 26452.962,
+        "predicted_per_token_ms": 103.3318828125,
+        "predicted_per_second": 9.677555201568731
+      },
+      "elapsedMs": 27615
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 33,
+        "prompt_tokens": 3077,
+        "total_tokens": 3110,
+        "prompt_tokens_details": {
+          "cached_tokens": 2724
+        }
+      },
+      "timings": {
+        "cache_n": 2724,
+        "prompt_n": 353,
+        "prompt_ms": 1200.363,
+        "prompt_per_token_ms": 3.4004617563739377,
+        "prompt_per_second": 294.07770815994826,
+        "predicted_n": 33,
+        "predicted_ms": 3120.945,
+        "predicted_per_token_ms": 97.52953125,
+        "predicted_per_second": 10.253304688163361
+      },
+      "elapsedMs": 4358
+    }
+  ]
+}

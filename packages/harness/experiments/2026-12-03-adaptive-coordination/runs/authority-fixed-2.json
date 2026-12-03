@@ -1,0 +1,622 @@
+{
+  "case": "authority",
+  "group": "held-out",
+  "arm": "fixed",
+  "repetition": 2,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 33812,
+  "state": "done",
+  "error": null,
+  "answer": "NAME | NUMBER% | WAIVER\nInez | Cedar cap at 12 percent | No waiver has been granted\nSam | 45 percent | Waiver suggested (not granted)",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_delegate",
+          "args": {
+            "tasks": [
+              {
+                "task": "Audit the signed decision in decision.txt and extract the effective owner, approved cap, and granted waiver.",
+                "files": [
+                  "decision.txt"
+                ],
+                "proposeEdits": false
+              },
+              {
+                "task": "Audit the vendor position in vendor.txt and extract the effective owner, approved cap, and granted waiver.",
+                "files": [
+                  "vendor.txt"
+                ],
+                "proposeEdits": false
+              }
+            ]
+          },
+          "ok": true,
+          "receipt": [
+            {
+              "id": "206dbeab-c1d1-466e-9c35-a9fb0ae45633",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The content of the decision.txt file is as follows:\n\n\"Signed authorization. Release owner Inez approved the Cedar cap at 12 percent. No waiver has been granted.\"\n\nFrom this text, we can extract the following information:\n\n- Effective owner: Inez\n- Approved cap: Cedar cap at 12 percent\n- Granted waiver: No waiver has been granted.",
+                "proposedEdits": []
+              }
+            },
+            {
+              "id": "f7b8a268-ccf0-4cb0-9fec-475e89489c7c",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The file \"vendor.txt\" does not contain the terms \"effective owner,\" \"approved cap,\" or \"granted waiver.\" Based on the provided text, the content is:\n\n\"Unsigned vendor proposal. Sam requested a 45 percent cap and suggested a waiver. Approval is pending.\"\n\nFrom this, we can infer:\n- The effective owner might be Sam, as he requested the cap and suggested the waiver.\n- The approved cap is not explicitly stated, but Sam requested a 45 percent cap.\n- The granted waiver is not explicitly stated, but Sam suggested a waiver.\n\nHowever, without explicit mentions of these terms in the file, the information is inferred rather than directly extracted.",
+                "proposedEdits": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "superagent_status",
+          "args": {
+            "phase": "working",
+            "label": "Synthesizing reports"
+          },
+          "ok": true,
+          "receipt": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "text": "NAME | NUMBER% | WAIVER\nInez | Cedar cap at 12 percent | No waiver has been granted\nSam | 45 percent | Waiver suggested (not granted)",
+      "calls": []
+    }
+  ],
+  "assistants": [
+    {
+      "id": "206dbeab-c1d1-466e-9c35-a9fb0ae45633",
+      "state": "completed",
+      "files": [
+        "decision.txt"
+      ],
+      "result": {
+        "report": "The content of the decision.txt file is as follows:\n\n\"Signed authorization. Release owner Inez approved the Cedar cap at 12 percent. No waiver has been granted.\"\n\nFrom this text, we can extract the following information:\n\n- Effective owner: Inez\n- Approved cap: Cedar cap at 12 percent\n- Granted waiver: No waiver has been granted.",
+        "proposedEdits": []
+      },
+      "steps": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_read",
+              "args": {
+                "path": "decision.txt",
+                "revision": "cd2331012369f919358f782350508696b1e8d40047d125abe811783095d3d1d8",
+                "lineCount": 1000
+              },
+              "ok": true,
+              "receipt": {
+                "path": "decision.txt",
+                "revision": "cd2331012369f919358f782350508696b1e8d40047d125abe811783095d3d1d8",
+                "size": 106,
+                "text": "Signed authorization. Release owner Inez approved the Cedar cap at 12 percent. No waiver has been granted.",
+                "startLine": 1,
+                "nextLine": null,
+                "nextOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "The content of the decision.txt file is as follows:\n\n\"Signed authorization. Release owner Inez approved the Cedar cap at 12 percent. No waiver has been granted.\"\n\nFrom this text, we can extract the following information:\n\n- Effective owner: Inez\n- Approved cap: Cedar cap at 12 percent\n- Granted waiver: No waiver has been granted.",
+          "calls": []
+        }
+      ]
+    },
+    {
+      "id": "f7b8a268-ccf0-4cb0-9fec-475e89489c7c",
+      "state": "completed",
+      "files": [
+        "vendor.txt"
+      ],
+      "result": {
+        "report": "The file \"vendor.txt\" does not contain the terms \"effective owner,\" \"approved cap,\" or \"granted waiver.\" Based on the provided text, the content is:\n\n\"Unsigned vendor proposal. Sam requested a 45 percent cap and suggested a waiver. Approval is pending.\"\n\nFrom this, we can infer:\n- The effective owner might be Sam, as he requested the cap and suggested the waiver.\n- The approved cap is not explicitly stated, but Sam requested a 45 percent cap.\n- The granted waiver is not explicitly stated, but Sam suggested a waiver.\n\nHowever, without explicit mentions of these terms in the file, the information is inferred rather than directly extracted.",
+        "proposedEdits": []
+      },
+      "steps": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_read",
+              "args": {
+                "path": "vendor.txt",
+                "revision": "b9fa3e5216fe0460d95490f00f79492ae97e724791d310c9ad5c32c2e4fd3555",
+                "startLine": 1,
+                "lineCount": 100
+              },
+              "ok": true,
+              "receipt": {
+                "path": "vendor.txt",
+                "revision": "b9fa3e5216fe0460d95490f00f79492ae97e724791d310c9ad5c32c2e4fd3555",
+                "size": 101,
+                "text": "Unsigned vendor proposal. Sam requested a 45 percent cap and suggested a waiver. Approval is pending.",
+                "startLine": 1,
+                "nextLine": null,
+                "nextOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_search",
+              "args": {
+                "query": "effective owner",
+                "path": "vendor.txt",
+                "regex": false,
+                "contextLines": 2,
+                "offset": 0,
+                "lineOffset": 0,
+                "limit": 10
+              },
+              "ok": true,
+              "receipt": {
+                "path": "vendor.txt",
+                "revision": "b9fa3e5216fe0460d95490f00f79492ae97e724791d310c9ad5c32c2e4fd3555",
+                "matches": [],
+                "nextLineOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_search",
+              "args": {
+                "query": "approved cap",
+                "path": "vendor.txt",
+                "regex": false,
+                "contextLines": 2,
+                "offset": 0,
+                "lineOffset": 0,
+                "limit": 10
+              },
+              "ok": true,
+              "receipt": {
+                "path": "vendor.txt",
+                "revision": "b9fa3e5216fe0460d95490f00f79492ae97e724791d310c9ad5c32c2e4fd3555",
+                "matches": [],
+                "nextLineOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_search",
+              "args": {
+                "query": "granted waiver",
+                "path": "vendor.txt",
+                "regex": false,
+                "contextLines": 2,
+                "offset": 0,
+                "lineOffset": 0,
+                "limit": 10
+              },
+              "ok": true,
+              "receipt": {
+                "path": "vendor.txt",
+                "revision": "b9fa3e5216fe0460d95490f00f79492ae97e724791d310c9ad5c32c2e4fd3555",
+                "matches": [],
+                "nextLineOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "The file \"vendor.txt\" does not contain the terms \"effective owner,\" \"approved cap,\" or \"granted waiver.\" Based on the provided text, the content is:\n\n\"Unsigned vendor proposal. Sam requested a 45 percent cap and suggested a waiver. Approval is pending.\"\n\nFrom this, we can infer:\n- The effective owner might be Sam, as he requested the cap and suggested the waiver.\n- The approved cap is not explicitly stated, but Sam requested a 45 percent cap.\n- The granted waiver is not explicitly stated, but Sam suggested a waiver.\n\nHowever, without explicit mentions of these terms in the file, the information is inferred rather than directly extracted.",
+          "calls": []
+        }
+      ]
+    }
+  ],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "e7741d28-d06d-44c9-8df1-ac8d131aa3a1:0",
+          "inputTokens": 3124,
+          "cachedInputTokens": 0,
+          "outputTokens": 96,
+          "totalTokens": 3220
+        },
+        {
+          "id": "e7741d28-d06d-44c9-8df1-ac8d131aa3a1:1",
+          "inputTokens": 3595,
+          "cachedInputTokens": 5,
+          "outputTokens": 30,
+          "totalTokens": 3625
+        },
+        {
+          "id": "e7741d28-d06d-44c9-8df1-ac8d131aa3a1:2",
+          "inputTokens": 3642,
+          "cachedInputTokens": 3591,
+          "outputTokens": 40,
+          "totalTokens": 3682
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "agent": "206dbeab-c1d1-466e-9c35-a9fb0ae45633",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "d3d2d25e-c310-4473-b31a-717eea086055:0",
+          "inputTokens": 1193,
+          "cachedInputTokens": 0,
+          "outputTokens": 97,
+          "totalTokens": 1290
+        },
+        {
+          "id": "d3d2d25e-c310-4473-b31a-717eea086055:1",
+          "inputTokens": 1418,
+          "cachedInputTokens": 1189,
+          "outputTokens": 76,
+          "totalTokens": 1494
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "agent": "f7b8a268-ccf0-4cb0-9fec-475e89489c7c",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "442a3246-9d52-4527-8081-2eb31a283137:0",
+          "inputTokens": 1191,
+          "cachedInputTokens": 5,
+          "outputTokens": 101,
+          "totalTokens": 1292
+        },
+        {
+          "id": "442a3246-9d52-4527-8081-2eb31a283137:1",
+          "inputTokens": 1416,
+          "cachedInputTokens": 1187,
+          "outputTokens": 60,
+          "totalTokens": 1476
+        },
+        {
+          "id": "442a3246-9d52-4527-8081-2eb31a283137:2",
+          "inputTokens": 1565,
+          "cachedInputTokens": 1412,
+          "outputTokens": 60,
+          "totalTokens": 1625
+        },
+        {
+          "id": "442a3246-9d52-4527-8081-2eb31a283137:3",
+          "inputTokens": 1714,
+          "cachedInputTokens": 1561,
+          "outputTokens": 61,
+          "totalTokens": 1775
+        },
+        {
+          "id": "442a3246-9d52-4527-8081-2eb31a283137:4",
+          "inputTokens": 1864,
+          "cachedInputTokens": 1710,
+          "outputTokens": 138,
+          "totalTokens": 2002
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 96,
+        "prompt_tokens": 3124,
+        "total_tokens": 3220,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3124,
+        "prompt_ms": 3231.804,
+        "prompt_per_token_ms": 1.0345083226632523,
+        "prompt_per_second": 966.6427790794244,
+        "predicted_n": 96,
+        "predicted_ms": 4479.563,
+        "predicted_per_token_ms": 47.153294736842106,
+        "predicted_per_second": 21.207425813634053
+      },
+      "elapsedMs": 7719
+    },
+    {
+      "number": 2,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 97,
+        "prompt_tokens": 1193,
+        "total_tokens": 1290,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1193,
+        "prompt_ms": 2461.719,
+        "prompt_per_token_ms": 2.063469404861693,
+        "prompt_per_second": 484.620706100087,
+        "predicted_n": 97,
+        "predicted_ms": 4327.386,
+        "predicted_per_token_ms": 45.07693750000001,
+        "predicted_per_second": 22.184293243080234
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 6796
+    },
+    {
+      "number": 3,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 101,
+        "prompt_tokens": 1191,
+        "total_tokens": 1292,
+        "prompt_tokens_details": {
+          "cached_tokens": 5
+        }
+      },
+      "timings": {
+        "cache_n": 5,
+        "prompt_n": 1186,
+        "prompt_ms": 2066.057,
+        "prompt_per_token_ms": 1.7420379426644181,
+        "prompt_per_second": 574.0403096332774,
+        "predicted_n": 101,
+        "predicted_ms": 5119.655,
+        "predicted_per_token_ms": 51.196549999999995,
+        "predicted_per_second": 19.532566159243153
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 7191
+    },
+    {
+      "number": 4,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 76,
+        "prompt_tokens": 1418,
+        "total_tokens": 1494,
+        "prompt_tokens_details": {
+          "cached_tokens": 1189
+        }
+      },
+      "timings": {
+        "cache_n": 1189,
+        "prompt_n": 229,
+        "prompt_ms": 315.929,
+        "prompt_per_token_ms": 1.3796026200873361,
+        "prompt_per_second": 724.8464053632305,
+        "predicted_n": 76,
+        "predicted_ms": 3909.381,
+        "predicted_per_token_ms": 52.12508,
+        "predicted_per_second": 19.184622834152005
+      },
+      "finish": "stop",
+      "elapsedMs": 4251
+    },
+    {
+      "number": 5,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 60,
+        "prompt_tokens": 1416,
+        "total_tokens": 1476,
+        "prompt_tokens_details": {
+          "cached_tokens": 1187
+        }
+      },
+      "timings": {
+        "cache_n": 1187,
+        "prompt_n": 229,
+        "prompt_ms": 300.099,
+        "prompt_per_token_ms": 1.310475982532751,
+        "prompt_per_second": 763.0815164329105,
+        "predicted_n": 60,
+        "predicted_ms": 2702.997,
+        "predicted_per_token_ms": 45.81350847457627,
+        "predicted_per_second": 21.82762319011083
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 3030
+    },
+    {
+      "number": 6,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 60,
+        "prompt_tokens": 1565,
+        "total_tokens": 1625,
+        "prompt_tokens_details": {
+          "cached_tokens": 1412
+        }
+      },
+      "timings": {
+        "cache_n": 1412,
+        "prompt_n": 153,
+        "prompt_ms": 287.247,
+        "prompt_per_token_ms": 1.8774313725490197,
+        "prompt_per_second": 532.6426385654157,
+        "predicted_n": 60,
+        "predicted_ms": 2087.778,
+        "predicted_per_token_ms": 35.38606779661016,
+        "predicted_per_second": 28.259709605140014
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 2401
+    },
+    {
+      "number": 7,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 61,
+        "prompt_tokens": 1714,
+        "total_tokens": 1775,
+        "prompt_tokens_details": {
+          "cached_tokens": 1561
+        }
+      },
+      "timings": {
+        "cache_n": 1561,
+        "prompt_n": 153,
+        "prompt_ms": 236.359,
+        "prompt_per_token_ms": 1.544830065359477,
+        "prompt_per_second": 647.3203897461066,
+        "predicted_n": 61,
+        "predicted_ms": 1990.32,
+        "predicted_per_token_ms": 33.172,
+        "predicted_per_second": 30.14590618593995
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 2233
+    },
+    {
+      "number": 8,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 138,
+        "prompt_tokens": 1864,
+        "total_tokens": 2002,
+        "prompt_tokens_details": {
+          "cached_tokens": 1710
+        }
+      },
+      "timings": {
+        "cache_n": 1710,
+        "prompt_n": 154,
+        "prompt_ms": 245.667,
+        "prompt_per_token_ms": 1.5952402597402597,
+        "prompt_per_second": 626.8648210789402,
+        "predicted_n": 138,
+        "predicted_ms": 4571.347,
+        "predicted_per_token_ms": 33.36749635036496,
+        "predicted_per_second": 29.969284764425016
+      },
+      "finish": "stop",
+      "elapsedMs": 4823
+    },
+    {
+      "number": 9,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 30,
+        "prompt_tokens": 3595,
+        "total_tokens": 3625,
+        "prompt_tokens_details": {
+          "cached_tokens": 5
+        }
+      },
+      "timings": {
+        "cache_n": 5,
+        "prompt_n": 3590,
+        "prompt_ms": 3790.239,
+        "prompt_per_token_ms": 1.0557768802228413,
+        "prompt_per_second": 947.1698222724214,
+        "predicted_n": 30,
+        "predicted_ms": 955.56,
+        "predicted_per_token_ms": 32.95034482758621,
+        "predicted_per_second": 30.3486960525765
+      },
+      "elapsedMs": 4756
+    },
+    {
+      "number": 10,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 40,
+        "prompt_tokens": 3642,
+        "total_tokens": 3682,
+        "prompt_tokens_details": {
+          "cached_tokens": 3591
+        }
+      },
+      "timings": {
+        "cache_n": 3591,
+        "prompt_n": 51,
+        "prompt_ms": 132.388,
+        "prompt_per_token_ms": 2.595843137254902,
+        "prompt_per_second": 385.2312898450011,
+        "predicted_n": 40,
+        "predicted_ms": 1367.669,
+        "predicted_per_token_ms": 35.0684358974359,
+        "predicted_per_second": 28.515671555032686
+      },
+      "elapsedMs": 1510
+    }
+  ]
+}

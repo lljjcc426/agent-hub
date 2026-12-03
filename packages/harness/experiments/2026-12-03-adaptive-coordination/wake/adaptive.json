@@ -1,0 +1,193 @@
+{
+  "arm": "adaptive",
+  "revision": "fcc0139a77ed15c033ea81fa9a9c576d52e6c001",
+  "model": "qwen3-8b",
+  "parent": "scripted",
+  "slowStartDelayAfterFastAnswerMs": 1500,
+  "fixtures": {
+    "pickup.txt": "Pickup status: BLOCKED. The signed pickup record is missing.",
+    "serial.txt": "Signed serial register. Active item code ZX-204."
+  },
+  "tasks": [
+    {
+      "task": "Inspect pickup.txt. For a BLOCKED status, return only a JSON object with report, attention set to blocked, and evidence with path and an exact quote from the file.",
+      "files": [
+        "pickup.txt"
+      ]
+    },
+    {
+      "task": "Read serial.txt and return the active item code.",
+      "files": [
+        "serial.txt"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "type": "fast-provider-answer",
+      "ms": 2698,
+      "answer": "{\"report\":\"BLOCKED status found in pickup.txt\",\"attention\":\"blocked\",\"evidence\":[{\"path\":\"pickup.txt\",\"quote\":\"Pickup status: BLOCKED. The signed pickup record is missing.\"}]}"
+    },
+    {
+      "type": "first-parent-delivery",
+      "ms": 2702,
+      "states": [
+        "completed",
+        "running"
+      ]
+    },
+    {
+      "type": "slow-provider-start",
+      "ms": 4199
+    },
+    {
+      "type": "slow-provider-answer",
+      "ms": 5587,
+      "answer": "{\"report\":\"The active item code is ZX-204.\",\"evidence\":[{\"path\":\"serial.txt\",\"quote\":\"Active item code ZX-204.\"}]}"
+    },
+    {
+      "type": "remaining-parent-delivery",
+      "ms": 5595
+    }
+  ],
+  "turns": [
+    [
+      {
+        "id": "670eb373-8f93-49ef-b367-f04701269340",
+        "state": "completed",
+        "output": "",
+        "nextOffset": null,
+        "outputOffset": 0,
+        "outputCharacters": 0,
+        "result": {
+          "report": "BLOCKED status found in pickup.txt",
+          "attention": "blocked",
+          "evidence": [
+            {
+              "path": "pickup.txt",
+              "revision": "6f3e7cf25bad2f388ba4a71538f7794ef1c3b3e05b72d8bef3dcbd6a3d998a79",
+              "quote": "Pickup status: BLOCKED. The signed pickup record is missing."
+            }
+          ],
+          "proposedEdits": []
+        }
+      },
+      {
+        "id": "dd7c66b6-6336-4ef6-9426-6e98101f9560",
+        "state": "running",
+        "pending": true
+      }
+    ],
+    [
+      {
+        "id": "dd7c66b6-6336-4ef6-9426-6e98101f9560",
+        "state": "completed",
+        "output": "",
+        "nextOffset": null,
+        "outputOffset": 0,
+        "outputCharacters": 0,
+        "result": {
+          "report": "The active item code is ZX-204.",
+          "evidence": [
+            {
+              "path": "serial.txt",
+              "revision": "d5531771aba9fe461616e8a1e1dc2959f84aa478ef27a551ec701b78b2393a10",
+              "quote": "Active item code ZX-204."
+            }
+          ],
+          "proposedEdits": []
+        }
+      }
+    ]
+  ],
+  "jobs": [
+    {
+      "state": "completed",
+      "result": {
+        "report": "BLOCKED status found in pickup.txt",
+        "attention": "blocked",
+        "evidence": [
+          {
+            "path": "pickup.txt",
+            "revision": "6f3e7cf25bad2f388ba4a71538f7794ef1c3b3e05b72d8bef3dcbd6a3d998a79",
+            "quote": "Pickup status: BLOCKED. The signed pickup record is missing."
+          }
+        ],
+        "proposedEdits": []
+      }
+    },
+    {
+      "state": "completed",
+      "result": {
+        "report": "The active item code is ZX-204.",
+        "evidence": [
+          {
+            "path": "serial.txt",
+            "revision": "d5531771aba9fe461616e8a1e1dc2959f84aa478ef27a551ec701b78b2393a10",
+            "quote": "Active item code ZX-204."
+          }
+        ],
+        "proposedEdits": []
+      }
+    }
+  ],
+  "state": {
+    "state": "done",
+    "error": null
+  },
+  "requests": [
+    {
+      "number": 1,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 42,
+        "prompt_tokens": 1282,
+        "total_tokens": 1324,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1282,
+        "prompt_ms": 1339.553,
+        "prompt_per_token_ms": 1.0448931357254292,
+        "prompt_per_second": 957.0356678683113,
+        "predicted_n": 42,
+        "predicted_ms": 1300.027,
+        "predicted_per_token_ms": 31.707975609756097,
+        "predicted_per_second": 31.537806522479915
+      },
+      "finish": "stop",
+      "elapsedMs": 2644
+    },
+    {
+      "number": 2,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 36,
+        "prompt_tokens": 1258,
+        "total_tokens": 1294,
+        "prompt_tokens_details": {
+          "cached_tokens": 1069
+        }
+      },
+      "timings": {
+        "cache_n": 1069,
+        "prompt_n": 189,
+        "prompt_ms": 247.71,
+        "prompt_per_token_ms": 1.3106349206349206,
+        "prompt_per_second": 762.9889790480804,
+        "predicted_n": 36,
+        "predicted_ms": 1115.979,
+        "predicted_per_token_ms": 31.885114285714288,
+        "predicted_per_second": 31.362597324860054
+      },
+      "finish": "stop",
+      "elapsedMs": 1369
+    }
+  ],
+  "earlierThanSlowAnswer": true
+}

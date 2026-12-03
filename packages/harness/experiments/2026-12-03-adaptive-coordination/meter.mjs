@@ -11,6 +11,8 @@ export async function startMeter(upstream) {
     const row = { number: entries.length + 1 }
     entries.push(row)
     const start = performance.now()
+    const downstream = new AbortController()
+    res.once('close', () => { if (!res.writableEnded) downstream.abort(Error('Host closed the model request')) })
     try {
       const parts = []
       for await (const chunk of req) parts.push(chunk)
@@ -18,14 +20,14 @@ export async function startMeter(upstream) {
       const request = JSON.parse(body)
       row.role = request.messages[0].content.includes('You are a temporary assistant.') ? 'assistant' : 'main'
       const response = await fetch(new URL(req.url, upstream), { method:'POST', body,
-        headers:{ 'content-type':'application/json' }, signal:AbortSignal.timeout(150000) })
+        headers:{ 'content-type':'application/json' }, signal:AbortSignal.any([downstream.signal,AbortSignal.timeout(150000)]) })
       row.status = response.status
       const type = response.headers.get('content-type') ?? 'application/json'
       res.writeHead(response.status, { 'content-type':type })
       const received = []
       for await (const chunk of response.body) {
         received.push(chunk)
-        if (!res.write(chunk)) await once(res, 'drain')
+        if (!res.write(chunk)) await once(res, 'drain', {signal:downstream.signal})
       }
       const raw = Buffer.concat(received).toString()
       if (!response.ok) row.error = raw.slice(0, 350)
@@ -52,10 +54,17 @@ export async function startMeter(upstream) {
 }
 
 export async function clearSlots(upstream) {
-  const response = await fetch(new URL('/slots', upstream))
-  if (!response.ok) throw Error('Expected enabled llama.cpp slots')
-  const slots = await response.json()
-  if (!slots.length || slots.some(s => s.is_processing !== false)) throw Error('Benchmark slots must be idle')
+  const deadline = performance.now()+30000
+  let slots
+  for (;;) {
+    const response = await fetch(new URL('/slots', upstream), {signal:AbortSignal.timeout(5000)})
+    if (!response.ok) throw Error('Expected enabled llama.cpp slots')
+    slots = await response.json()
+    if (!slots.length) throw Error('Expected configured inference slots')
+    if (slots.every(s => s.is_processing === false)) break
+    if (performance.now() >= deadline) throw Error('Benchmark slots must be idle')
+    await new Promise(resolve=>setTimeout(resolve,250))
+  }
   for (const slot of slots) {
     const reset = await fetch(new URL('/slots/'+slot.id+'?action=erase', upstream), {method:'POST'})
     if (!reset.ok) throw Error('Could not clear slot '+slot.id)

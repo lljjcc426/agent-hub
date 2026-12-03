@@ -1,0 +1,276 @@
+{
+  "case": "parallel",
+  "group": "independent",
+  "arm": "single",
+  "repetition": 2,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 20427,
+  "state": "done",
+  "error": null,
+  "answer": "It seems there is a revision conflict when trying to read the files. This might be due to the files being updated or modified by another process. To resolve this, we need to ensure we are reading the latest version of the files. Let me try again with the correct revision.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "",
+            "pattern": "north.txt",
+            "glob": "north.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "north.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        },
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "",
+            "pattern": "south.txt",
+            "glob": "south.txt",
+            "offset": 0,
+            "limit": 1
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "south.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "north.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "ok": false,
+          "receipt": "revision_conflict: Read the current version."
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "south.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "ok": false,
+          "receipt": "revision_conflict: Read the current version."
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "north.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "ok": false,
+          "receipt": "revision_conflict: Read the current version."
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "south.txt",
+            "offset": 0,
+            "limit": 10000,
+            "revision": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          "ok": false,
+          "receipt": "revision_conflict: Read the current version."
+        }
+      ]
+    },
+    {
+      "text": "It seems there is a revision conflict when trying to read the files. This might be due to the files being updated or modified by another process. To resolve this, we need to ensure we are reading the latest version of the files. Let me try again with the correct revision.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "adb56a14-75ab-43e1-b5b1-97964949f684:0",
+          "inputTokens": 2501,
+          "cachedInputTokens": 0,
+          "outputTokens": 88,
+          "totalTokens": 2589
+        },
+        {
+          "id": "adb56a14-75ab-43e1-b5b1-97964949f684:1",
+          "inputTokens": 2637,
+          "cachedInputTokens": 2497,
+          "outputTokens": 172,
+          "totalTokens": 2809
+        },
+        {
+          "id": "adb56a14-75ab-43e1-b5b1-97964949f684:2",
+          "inputTokens": 2849,
+          "cachedInputTokens": 2633,
+          "outputTokens": 172,
+          "totalTokens": 3021
+        },
+        {
+          "id": "adb56a14-75ab-43e1-b5b1-97964949f684:3",
+          "inputTokens": 3061,
+          "cachedInputTokens": 2845,
+          "outputTokens": 57,
+          "totalTokens": 3118
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 88,
+        "prompt_tokens": 2501,
+        "total_tokens": 2589,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 2501,
+        "prompt_ms": 2375.964,
+        "prompt_per_token_ms": 0.9500055977608957,
+        "prompt_per_second": 1052.6253764787682,
+        "predicted_n": 88,
+        "predicted_ms": 3050.881,
+        "predicted_per_token_ms": 35.067597701149424,
+        "predicted_per_second": 28.516353145206253
+      },
+      "elapsedMs": 5433
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 172,
+        "prompt_tokens": 2637,
+        "total_tokens": 2809,
+        "prompt_tokens_details": {
+          "cached_tokens": 2497
+        }
+      },
+      "timings": {
+        "cache_n": 2497,
+        "prompt_n": 140,
+        "prompt_ms": 240.933,
+        "prompt_per_token_ms": 1.72095,
+        "prompt_per_second": 581.0744065777623,
+        "predicted_n": 172,
+        "predicted_ms": 5987.8,
+        "predicted_per_token_ms": 35.01637426900585,
+        "predicted_per_second": 28.558068071745883
+      },
+      "elapsedMs": 6237
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 172,
+        "prompt_tokens": 2849,
+        "total_tokens": 3021,
+        "prompt_tokens_details": {
+          "cached_tokens": 2633
+        }
+      },
+      "timings": {
+        "cache_n": 2633,
+        "prompt_n": 216,
+        "prompt_ms": 279.935,
+        "prompt_per_token_ms": 1.2959953703703704,
+        "prompt_per_second": 771.6076946433993,
+        "predicted_n": 172,
+        "predicted_ms": 6070.865,
+        "predicted_per_token_ms": 35.50213450292397,
+        "predicted_per_second": 28.167320472453266
+      },
+      "elapsedMs": 6359
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 57,
+        "prompt_tokens": 3061,
+        "total_tokens": 3118,
+        "prompt_tokens_details": {
+          "cached_tokens": 2845
+        }
+      },
+      "timings": {
+        "cache_n": 2845,
+        "prompt_n": 216,
+        "prompt_ms": 273.826,
+        "prompt_per_token_ms": 1.267712962962963,
+        "prompt_per_second": 788.822098705017,
+        "predicted_n": 57,
+        "predicted_ms": 1982.741,
+        "predicted_per_token_ms": 35.40608928571429,
+        "predicted_per_second": 28.24372926166353
+      },
+      "elapsedMs": 2267
+    }
+  ]
+}

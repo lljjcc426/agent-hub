@@ -1,0 +1,35 @@
+{
+  "errorCode": 13,
+  "code": "ERR_SQLITE_ERROR",
+  "message": "database or disk is full",
+  "interruptedTrials": [
+    "parallel-adaptive-2",
+    "dependency-fixed-2"
+  ],
+  "registeredAnswersRetained": true,
+  "abandonedDatabase": {
+    "jobs": [
+      [
+        "direct",
+        "running"
+      ]
+    ],
+    "messages": [
+      "user"
+    ],
+    "question": "Use exactly two real assistants in one direct_delegate batch. Give each a self-contained assignment covering part of the request or checking the result independently, then synthesize their reports.\nUse dispatch.txt to find the effective ledger. In that ledger find the order and its escalation contact. Return only ORDER | CONTACT. Put UNKNOWN for an unassigned contact.",
+    "workItems": 0,
+    "usageState": "running",
+    "steps": [
+      {
+        "id": "bcd42a79-da62-4d8a-b08b-d3e39d964bc0:0"
+      }
+    ]
+  },
+  "server": {
+    "lastTask": 9222,
+    "event": "cancel task",
+    "lastSlot": 1
+  },
+  "recovery": "Temporary trial databases moved to a workspace-owned memory volume. No missing provider counts or elapsed durations were estimated."
+}

@@ -1,0 +1,241 @@
+{
+  "case": "party",
+  "group": "simple",
+  "arm": "fixed",
+  "repetition": 2,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 13080,
+  "state": "done",
+  "error": null,
+  "answer": "The person who attended the review is Rina.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "visit.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "visit.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/visit.txt"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "visit.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "path": "visit.txt",
+            "revision": "1360fb48ce5eaae6c9559c3fd876e83d63bb4c64442348a6a3a5aa5c8c743bef",
+            "size": 97,
+            "text": "Signed visit record, 10 June 2026. Rina attended the review. Dana sent congratulations afterward.",
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": "The person who attended the review is Rina.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "79849ea8-a465-410f-8579-7967d4893fd7:0",
+          "inputTokens": 3099,
+          "cachedInputTokens": 0,
+          "outputTokens": 69,
+          "totalTokens": 3168
+        },
+        {
+          "id": "79849ea8-a465-410f-8579-7967d4893fd7:1",
+          "inputTokens": 3196,
+          "cachedInputTokens": 3095,
+          "outputTokens": 65,
+          "totalTokens": 3261
+        },
+        {
+          "id": "79849ea8-a465-410f-8579-7967d4893fd7:2",
+          "inputTokens": 3311,
+          "cachedInputTokens": 3192,
+          "outputTokens": 21,
+          "totalTokens": 3332
+        },
+        {
+          "id": "79849ea8-a465-410f-8579-7967d4893fd7:3",
+          "inputTokens": 3446,
+          "cachedInputTokens": 3307,
+          "outputTokens": 11,
+          "totalTokens": 3457
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 69,
+        "prompt_tokens": 3099,
+        "total_tokens": 3168,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3099,
+        "prompt_ms": 3580.322,
+        "prompt_per_token_ms": 1.1553152629880608,
+        "prompt_per_second": 865.5646056416156,
+        "predicted_n": 69,
+        "predicted_ms": 2652.914,
+        "predicted_per_token_ms": 39.01344117647059,
+        "predicted_per_second": 25.63219162023345
+      },
+      "elapsedMs": 6241
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 65,
+        "prompt_tokens": 3196,
+        "total_tokens": 3261,
+        "prompt_tokens_details": {
+          "cached_tokens": 3095
+        }
+      },
+      "timings": {
+        "cache_n": 3095,
+        "prompt_n": 101,
+        "prompt_ms": 161.886,
+        "prompt_per_token_ms": 1.6028316831683167,
+        "prompt_per_second": 623.8958279282951,
+        "predicted_n": 65,
+        "predicted_ms": 2853.427,
+        "predicted_per_token_ms": 44.584796875,
+        "predicted_per_second": 22.42917025737823
+      },
+      "elapsedMs": 3024
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 21,
+        "prompt_tokens": 3311,
+        "total_tokens": 3332,
+        "prompt_tokens_details": {
+          "cached_tokens": 3192
+        }
+      },
+      "timings": {
+        "cache_n": 3192,
+        "prompt_n": 119,
+        "prompt_ms": 157.57,
+        "prompt_per_token_ms": 1.3241176470588234,
+        "prompt_per_second": 755.2199022656597,
+        "predicted_n": 21,
+        "predicted_ms": 1041.823,
+        "predicted_per_token_ms": 52.091150000000006,
+        "predicted_per_second": 19.197118896396027
+      },
+      "elapsedMs": 1208
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 11,
+        "prompt_tokens": 3446,
+        "total_tokens": 3457,
+        "prompt_tokens_details": {
+          "cached_tokens": 3307
+        }
+      },
+      "timings": {
+        "cache_n": 3307,
+        "prompt_n": 139,
+        "prompt_ms": 446.968,
+        "prompt_per_token_ms": 3.2155971223021584,
+        "prompt_per_second": 310.98423153335364,
+        "predicted_n": 11,
+        "predicted_ms": 891.775,
+        "predicted_per_token_ms": 89.1775,
+        "predicted_per_second": 11.213590872137031
+      },
+      "elapsedMs": 1348
+    }
+  ]
+}

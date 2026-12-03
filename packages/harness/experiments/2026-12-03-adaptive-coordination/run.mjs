@@ -6,11 +6,15 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { clearSlots, startMeter } from './meter.mjs'
 
-const [endpoint, baselineArg, outputArg] = process.argv.slice(2)
-if (!endpoint || !baselineArg || !outputArg) throw Error('Usage: node --import tsx run.mjs http://127.0.0.1:PORT BASE_CHECKOUT OUTPUT_DIR')
+const [endpoint, baselineArg, outputArg, mode, caseId, selectedArm, selectedRep] = process.argv.slice(2)
+if (!endpoint || !baselineArg || !outputArg || (mode && !['--candidate-only','--repeat-trial'].includes(mode)))
+  throw Error('Usage: node --import tsx run.mjs ROOT_URL BASE_CHECKOUT OUTPUT_DIR [--candidate-only | --repeat-trial CASE ARM REP]')
 const here = dirname(fileURLToPath(import.meta.url))
 const current = resolve(here, '../../../..'), baseline = resolve(baselineArg), output = resolve(outputArg)
 const plan = JSON.parse(await readFile(join(here, 'plan.json'), 'utf8'))
+if (mode === '--repeat-trial' && (!plan.cases.some(c=>c.id===caseId) || !plan.arms.includes(selectedArm) ||
+    !Number.isInteger(Number(selectedRep)) || Number(selectedRep)<1 || Number(selectedRep)>plan.repetitions))
+  throw Error('Choose a registered trial for the separate output directory')
 const upstream = new URL(endpoint)
 const git = (cwd, ...args) => execFileSync('git', args, {cwd,encoding:'utf8'}).trim()
 const revision = dir => git(dir, 'rev-parse', 'HEAD')
@@ -21,7 +25,9 @@ const model = 'qwen3-8b', turnTimeoutMs = 240000
 const settings = {kind:'openai-chat', model, maxSteps:10, maxToolCalls:20, maxOutputTokens:384,
   chatTokenField:'max_tokens', parameters:{temperature:plan.temperature,seed:plan.seed}, requestTimeoutMs:140000}
 const scratch = await realpath(await mkdtemp(join(tmpdir(),'adaptive-study-')))
-const project = join(scratch,'project'), stateDir = join(scratch,'state')
+const stateRoot = process.env.ROPPO_STUDY_STATE_ROOT
+  ? await realpath(await mkdtemp(join(process.env.ROPPO_STUDY_STATE_ROOT,'adaptive-state-'))) : scratch
+const project = join(scratch,'project'), stateDir = join(stateRoot,'state')
 const meter = await startMeter(upstream)
 const parse = text => { try { return JSON.parse(text) } catch { return text } }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -90,6 +96,8 @@ try {
     for (const [i,fixture] of plan.cases.entries()) {
       const offset = (i + (rep-1)*2) % plan.arms.length
       for (const arm of [...plan.arms.slice(offset), ...plan.arms.slice(0,offset)]) {
+        if (mode === '--candidate-only' && arm !== 'adaptive') continue
+        if (mode === '--repeat-trial' && (fixture.id !== caseId || arm !== selectedArm || rep !== Number(selectedRep))) continue
         const file=join(output,fixture.id+'-'+arm+'-'+rep+'.json')
         if (await access(file).then(()=>true,()=>false)) {
           const prior=JSON.parse(await readFile(file,'utf8'))
@@ -98,10 +106,14 @@ try {
           continue
         }
         const result=await trial(fixture,arm,rep)
-        await writeFile(file,JSON.stringify(result,null,2).replaceAll(scratch,'<fixture>')+'\n',{flag:'wx'})
+        await writeFile(file,JSON.stringify(result,null,2).replaceAll(scratch,'<fixture>').replaceAll(stateRoot,'<fixture-state>')+'\n',{flag:'wx'})
         console.log(JSON.stringify({case:fixture.id,arm,rep,exact:result.exact,requests:result.requests.length,
           children:result.assistants.length,ms:result.elapsedMs,error:result.error}))
       }
     }
   }
-} finally { await meter.close(); await rm(scratch,{recursive:true,force:true}) }
+} finally {
+  await meter.close()
+  await rm(scratch,{recursive:true,force:true})
+  if (stateRoot !== scratch) await rm(stateRoot,{recursive:true,force:true})
+}

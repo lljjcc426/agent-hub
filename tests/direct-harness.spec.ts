@@ -1072,6 +1072,10 @@ it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by
       await use(r,'file_patch',{path:'added',revision:draft.revision,edits:[{oldText:'one',newText:'two'}]})
       return 'created'
     }
+    const delegateSchema = r.tools!.find(tool => tool.name === 'direct_delegate')!.inputSchema as any
+    expect(delegateSchema.properties.tasks.items.properties.template).toBeUndefined()
+    const invalidTemplate = await r.onTool!('direct_delegate',{tasks:[{task:'try',files:[],template:'file_patch'}]},randomUUID())
+    expect(invalidTemplate.contentItems[0]?.text).toContain('Omit template')
     const [child] = await use(r,'direct_delegate',{tasks:[{task:'Create added',files:['source','large'],createFiles:['added'],proposeEdits:true}]})
     const {id} = child.result.artifacts[0]
     expect(existsSync(join(f.cwd,'added'))).toBe(false)

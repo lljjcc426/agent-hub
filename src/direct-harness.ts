@@ -208,11 +208,15 @@ const attachmentTool = spec(
   'Read a file attached to this conversation. Text results can be paged.',
   attachmentInput
 )
-const delegateTool = spec(
-  'direct_delegate',
-  'Run up to four independent temporary assistants in parallel on named workspace file snapshots. For new proposals grant exact absent paths in createFiles with proposeEdits. Choose an installed role template if requested. Set background to work independently and collect each job with superagent_job. Each receives only its task and selected files.',
-  delegateInput
-)
+function delegateTool(templates: readonly { id: string }[]) {
+  const task = delegateInput.shape.tasks.element
+  const selected = templates.length
+    ? task.extend({ template: z.enum(templates.map(role => role.id)).optional() })
+    : task.omit({ template: true })
+  return spec('direct_delegate',
+    'Run up to four assistants on named snapshots. For new proposals use createFiles with proposeEdits. Background jobs can be collected with superagent_job.',
+    delegateInput.extend({ tasks: z.array(selected).min(1).max(4) }))
+}
 type TurnRef = Pick<ModelResult, 'threadId' | 'turnId'>
 type RetainedAnswer = { state: 'unknown' | 'retry' } | { state: 'complete'; text: string }
 
@@ -662,7 +666,7 @@ export class DirectHarness {
         ? this.host.store.get<TemplateEntry>('worker-template', task.template)
         : undefined
       if (task.template && (!entry || entry.removedAt))
-        throw Error('The selected assistant template is unavailable')
+        throw Error('unknown_template: Omit template for the default assistant, or use an installed ID from assistantTemplates.')
       const template = entry
         ? { id: task.template!, digest: entry.manifest.digest, instructions: entry.manifest.instructions }
         : undefined
@@ -1136,19 +1140,20 @@ export class DirectHarness {
           if (run.allowSubagents) tools.push(applyArtifactTool)
         }
       }
-      if (run.allowSubagents) tools.push(delegateTool, readArtifactTool)
-      if (run.startPlan)
-        tools = tools.filter((tool) =>
-          [listTool, readTool, searchTool, attachmentTool, receiptTool].includes(tool)
-        )
-      const grant = () => this.assert(owner, signal)
-      const quote = message.quote ? this.host.chat.directQuote(conversation, message.quote) : undefined
       const templates = run.allowSubagents
         ? store
             .list<TemplateEntry>('worker-template')
             .filter((entry) => !entry.removedAt)
             .map(({ manifest }) => ({ id: manifest.id + '@' + manifest.version, label: manifest.label }))
         : undefined
+      if (run.allowSubagents) tools.push(delegateTool(templates ?? []), readArtifactTool)
+      if (run.startPlan)
+        tools = tools.filter((tool) =>
+          [listTool, readTool, searchTool, attachmentTool, receiptTool].includes(tool)
+        )
+      const grant = () => this.assert(owner, signal)
+      const quote = message.quote ? this.host.chat.directQuote(conversation, message.quote) : undefined
+
       const payload = {
         message: message.text,
         ...(run.directCheckpoint?.retried ? { recovery: 'Resume the interrupted request. The previous attempt had only performed reads.' } : {}),

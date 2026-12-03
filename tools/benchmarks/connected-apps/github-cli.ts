@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {GithubError} from './github-errors.ts'
+
 
 const exec=promisify(execFile)
 
@@ -16,11 +16,11 @@ export async function githubCliToken(account:string|undefined,signal?:AbortSigna
    env,signal,timeout:5000,maxBuffer:4096,encoding:'utf8',
   })
   const token=stdout.trim()
-  if(!/^[a-zA-Z\d_]{1,500}$/.test(token))throw new GithubError('auth_required')
+  if(!/^[a-zA-Z\d_]{1,500}$/.test(token))throw Error('GitHub CLI authentication is required for the benchmark')
   return token
  }catch(error){
   signal?.throwIfAborted()
-  if((error as NodeJS.ErrnoException)?.code==='ENOENT')throw new GithubError('cli_unavailable')
-  throw new GithubError('auth_required')
+  if((error as NodeJS.ErrnoException)?.code==='ENOENT')throw Error('GitHub CLI is unavailable for the benchmark')
+  throw Error('GitHub CLI authentication is required for the benchmark')
  }
 }

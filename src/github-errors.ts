@@ -4,7 +4,7 @@ const messages = {
  invalid_request: 'Supply a GitHub repository and valid arguments for this operation.',
  unconfigured: 'No GitHub connection is available for this operation.',
  auth_required: 'GitHub authentication is required or has expired.',
- cli_unavailable: 'GitHub CLI (gh) is unavailable on the deployment host.',
+ oauth_client_required: 'Configure the GitHub OAuth application on this host before signing in.',
  access_denied: 'The connection or task lacks access to this repository or operation.',
  not_found: 'GitHub could not find the requested resource or grant access to it.',
  rate_limited: 'GitHub is rate limiting the connection. Use its retry interval before trying again.',

@@ -56,10 +56,10 @@ const entryCheckCopy = {
     'Provide the Bot ID and Secret from your WeCom administrator.',
     '请填写企业微信管理员提供的 Bot ID 与 Secret。'
   ],
-  github_signed_in: ['GitHub is signed in on the host.', '宿主已登录 GitHub。'],
+  github_signed_in: ['GitHub OAuth is connected.', 'GitHub 官方授权已连接。'],
   github_sign_in_required: [
-    'Sign in to GitHub on the host, then check again.',
-    '请在宿主登录 GitHub 后重新检查。'
+    'Open Connectors and authorize your GitHub account, then check again.',
+    '请前往「连接器」点击 GitHub 官方授权，再重新检查。'
   ],
   allow_observed_sender: [
     'Send a message from the target software, then allow the observed sender.',
@@ -208,8 +208,8 @@ function entryOfficeForm(entry) {
         'repository',
         L('Repository', '仓库'),
         L(
-          'Repository owner/name, for example your-team/project. The host uses its existing GitHub sign-in.',
-          '填写“所有者/仓库名”，例如 your-team/project。宿主复用已有 GitHub 登录。'
+          'Repository owner/name, for example your-team/project. Event delivery uses the GitHub account you authorized in Connectors.',
+          '填写“所有者/仓库名”，例如 your-team/project。事件订阅使用你在「连接器」中授权的 GitHub 账号。'
         ),
         'text',
         true

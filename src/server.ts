@@ -199,14 +199,16 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       ['localhost','127.0.0.1','[::1]'].includes(new URL(requestOrigin).hostname)
     const appRoute=/^\/api\/connected-apps\/([a-z]+)\/(callback|start|disconnect|bind|remove|client)$/.exec(path)
     const appKind=appKinds.find(k=>k===appRoute?.[1])
-    if (appKind && isCommunication(appKind) && appRoute?.[2]==='callback' && req.method==='GET') {
+    if (appKind && (isCommunication(appKind) || appKind==='github') && appRoute?.[2]==='callback' && req.method==='GET') {
       const params=new URL(req.url!,requestOrigin).searchParams
       const live=!options.configurationPreview && !stopping && !changing && !unavailable
       const key=communicationCookieName(appKind,requestOrigin)
       const cookies=(req.headers.cookie??'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(key+'='))
       const browserNonce=cookies.length===1?cookies[0]!.slice(key.length+1):undefined
-      const relay=live && runtime.communicationAccounts.browserRelay(appKind,requestOrigin,params)
-      const ok=live && !relay && await runtime.communicationAccounts.callback(appKind,requestOrigin,params,browserNonce)
+      const relay=live && appKind!=='github' && runtime.communicationAccounts.browserRelay(appKind,requestOrigin,params)
+      const ok=live && !relay && (appKind==='github'
+        ? await runtime.github.oauth.callback(requestOrigin,params,browserNonce,(...args)=>runtime.github.completeOAuth(...args))
+        : await runtime.communicationAccounts.callback(appKind,requestOrigin,params,browserNonce))
       if(ok)res.setHeader('set-cookie',communicationCookie(appKind,requestOrigin,'',0))
       res.writeHead(303,{location:relay||'/configure#connectors/apps'+(ok?'':'/auth-error'),'referrer-policy':'no-referrer'})
       res.end()
@@ -490,6 +492,22 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         }finally{res.off('close',closed)}
         return
       }
+      if(appKind==='github' && appRoute?.[2]==='start'){
+        z.object({}).strict().parse(input)
+        const initiatingRuntime=runtime
+        const started=runtime.github.oauth.start(owner,requestOrigin,()=>{
+          requireCurrentOperator(req)
+          if(runtime!==initiatingRuntime || (account.status(req).user?.id??'local-operator')!==owner)throw new GithubError('auth_required')
+        })
+        res.setHeader('set-cookie',communicationCookie('github',requestOrigin,started.browserNonce,600))
+        send(res,200,{url:started.url});return
+      }
+      if(appKind==='github' && appRoute?.[2]==='client'){
+        runtime.github.oauth.configure(input);send(res,200,{configured:true});return
+      }
+      if(appKind==='github' && (appRoute?.[2]==='bind' || appRoute?.[2]==='remove')){
+        send(res,410,{code:'github_oauth_required'});return
+      }
       if(path==='/api/connected-apps/network'){
         const {revision}=z.object({revision:z.number().int().nonnegative()}).strict().parse(input)
         runtime.updateSettings(revision,{work:{...runtime.config.work,network:true}})
@@ -560,7 +578,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       if(path==='/api/connectors/github/setup'||path==='/api/connectors/github/task-network'||path==='/api/connectors/github/disconnect'||path==='/api/connectors/github/permissions'){
         if(options.configurationPreview){send(res,403,{code:'preview_restricted'});return}
         const authorize=()=>requireCurrentOperator(req)
-        if(path.endsWith('/setup'))send(res,200,await runtime.github.connect(input,authorize))
+        if(path.endsWith('/setup'))send(res,410,{code:'github_oauth_required'})
         else if(path.endsWith('/task-network')){
           const {revision}=z.object({revision:z.number().int().nonnegative()}).strict().parse(input)
           authorize()

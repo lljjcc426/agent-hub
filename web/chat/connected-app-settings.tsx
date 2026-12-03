@@ -93,6 +93,7 @@ export function ConnectedAppSettings({
           ? L('DingTalk', '钉钉')
           : names[kind]
   const opened = (item: Item) => {
+    if (item.kind === 'github') { login('github'); return }
     select(item.kind)
     setSourceId(item.sources?.[0]?.id ?? '')
     setResource('')
@@ -107,13 +108,10 @@ export function ConnectedAppSettings({
   }
   useEffect(() => {
     setExtra([])
-    if ((selected !== 'github' && selected !== 'linear') || app?.connection.status !== 'connected' || !view?.network) return
+    if (selected !== 'linear' || app?.connection.status !== 'connected' || !view?.network) return
     const stop = new AbortController()
-    const choices = selected === 'github'
-      ? load<string[]>('/github/repositories', undefined, stop.signal)
-        .then(rows => rows.map(value => ({label: value, value})))
-      : load<{id:string; name:string; key?:string}[]>('/linear/teams', undefined, stop.signal)
-        .then(rows => rows.map(team => ({value: team.id, label: team.key ? team.name + ' (' + team.key + ')' : team.name})))
+    const choices = load<{id:string; name:string; key?:string}[]>('/linear/teams', undefined, stop.signal)
+      .then(rows => rows.map(team => ({value: team.id, label: team.key ? team.name + ' (' + team.key + ')' : team.name})))
     choices.then(rows => {
       if (!stop.signal.aborted) setExtra(rows)
     }).catch(() => {}) // Manual entry remains available if the provider cannot list choices.
@@ -206,15 +204,17 @@ export function ConnectedAppSettings({
             <span className="connector-identity">
               <strong>{label(item.kind)}</strong>
               <span>
-                {item.bindings.some((b) => b.current)
-                  ? L('Available in normal chat', '普通会话可用')
+                {item.kind === 'github' && item.connection.status === 'auth_required'
+                  ? L('Reauthorize on GitHub', '需在 GitHub 重新授权')
+                  : item.bindings.some((b) => b.current)
+                  ? view.network ? L('Available in normal chat', '普通会话可用') : L('Authorized · task networking off', '已授权 · 任务联网已关闭')
                   : item.connection.status === 'connected'
                     ? L('Choose chat access', '待选择会话范围')
                     : L('Connection required', '待连接')}
               </span>
             </span>
             <Button onClick={() => opened(item)}>
-              {item.bindings.length ? L('Manage', '管理') : L('Set up', '接入')}
+              {item.kind === 'github' && !item.bindings.some(b=>b.current) ? L('Authorize on GitHub', '前往 GitHub 授权') : item.bindings.length ? L('Manage', '管理') : L('Set up', '接入')}
             </Button>
           </li>
         ))}
@@ -348,9 +348,7 @@ export function ConnectedAppSettings({
                     <TextField
                       list="rop-app-resource"
                       label={
-                        selected === 'github'
-                          ? L('Repository (owner/name)', '仓库（所有者/仓库名）')
-                          : chat
+                        chat
                             ? L(
                                 'Choose group or enter an authorized source/resource',
                                 '选择群，或输入已授权的来源/资源',
@@ -407,7 +405,7 @@ export function ConnectedAppSettings({
                   disabled={
                     busy ||
                     !view.network ||
-                    ((chat || selected === 'github') && !resource.trim()) ||
+                    (chat && !resource.trim()) ||
                     app.bindings.some((b) => b.current && b.resource === target)
                   }
                   onClick={() =>

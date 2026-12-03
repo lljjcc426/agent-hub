@@ -8,10 +8,9 @@ import type { AppConnection } from './contract.ts'
 
 type Kind = 'github' | 'linear' | 'notion'
 
-export function developmentBindingId(host: Runtime, kind: Kind) {
+export function developmentBindingId(host: Runtime, kind: Kind, principal: string) {
   if (kind !== 'github') return host.officeMcp.access(kind)?.id
-  const account = host.github.snapshot().account
-  return account && host.github.issueBinding(account)
+  return host.github.chatBinding(principal)
 }
 
 export function developmentConnection(
@@ -20,11 +19,11 @@ export function developmentConnection(
   principal: string,
   resource: string,
 ): AppConnection | undefined {
-  const binding = developmentBindingId(host, kind)
+  const binding = developmentBindingId(host, kind, principal)
   if (!binding || !host.config.work.network) return
   const scope =
     kind === 'github'
-      ? githubRepository(resource)
+      ? (resource ? githubRepository(resource) : '')
       : resource.trim()
         ? officeResource(kind, resource.trim())
         : ''
@@ -35,7 +34,7 @@ export function developmentConnection(
     ? officeReads(host, grant, scope)
     : githubReads(host, principal, host.github.snapshot().account!, binding, scope)
   if (!tools.length) return
-  const isCurrent = () => host.config.work.network && developmentBindingId(host, kind) === binding
+  const isCurrent = () => host.config.work.network && developmentBindingId(host, kind, principal) === binding
   const lookup = new Map(tools.map((tool) => [tool.name, tool]))
   return {
     id: kind,
@@ -51,7 +50,7 @@ export function developmentConnection(
         const linearId = name === 'issue_create' ? confirmed?.id : args.issueId
         const parent =
           kind === 'github'
-            ? { number: args.number }
+            ? { number: args.number, ...(!scope && {repository:args.repository}) }
             : kind === 'linear'
               ? { id: linearId }
               : { id: args.id ?? scope }

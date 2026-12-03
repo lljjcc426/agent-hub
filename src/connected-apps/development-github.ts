@@ -1,6 +1,6 @@
 import { githubIssueConnection, textPage, type HarnessTool, type JsonObject } from '#roppo-harness'
 import { z } from 'zod'
-import { githubFilePathSchema, githubRefSchema } from '../github-read.ts'
+import { githubFilePathSchema, githubRefSchema, githubRepository, githubRepositorySchema } from '../github-read.ts'
 import type { Runtime } from '../runtime.ts'
 import { readAction, writeAction, object, select } from './provider-tool.ts'
 
@@ -25,23 +25,37 @@ export function githubReads(
   revision: string,
   repository: string,
 ): HarnessTool[] {
-  const get = (suffix: string, signal: AbortSignal) =>
-    host.github.boundRepositoryRead(account, revision, repository, suffix, signal)
-  const issue = githubIssueConnection({ id: 'github', principal, account, repository, revision }, (n, ctx) =>
-    get('/issues/' + n, ctx.signal),
-  )
-  const pull = async (n: number, signal: AbortSignal) => {
-    const row = object(await get('/pulls/' + n, signal))
-    if (row.number !== n) throw Error('GitHub returned another pull request')
+  const target = repository ? {} : {repository: githubRepositorySchema.describe('GitHub owner/repo')}
+  const repo = (input: {repository?: unknown}) => repository || githubRepository(String(input.repository))!
+  const get = (input: {repository?: unknown}, suffix: string, signal: AbortSignal) =>
+    host.github.boundRepositoryRead(account, revision, repo(input), suffix, signal)
+  const issueTool = (name: string) => githubIssueConnection(
+    {id:'github', principal, account, repository:name, revision},
+    (n, ctx) => host.github.boundRepositoryRead(account, revision, name, '/issues/' + n, ctx.signal),
+  ).tools[0]!
+  const pull = async (input: {number: number; repository?: unknown}, signal: AbortSignal) => {
+    const row = object(await get(input, '/pulls/' + input.number, signal))
+    if (row.number !== input.number) throw Error('GitHub returned another pull request')
     return row
   }
   return [
-    ...issue.tools,
+    ...(repository ? [issueTool(repository)] : [
+      readAction('repositories_list', 'List a page of GitHub repositories this account can access, including private and organization repositories.',
+        z.object(paging).strict(), async (input, signal) => {
+          const rows = array(await host.github.boundRepositories(account, revision, input.page, input.limit, signal))
+          return {items:rows.map(row => select(row, ['full_name','private','default_branch','permissions'])),
+            nextPage:rows.length === input.limit ? input.page + 1 : null}
+        }),
+      readAction('issue_get', 'Read a GitHub issue by repository and number.',
+        z.object({repository:githubRepositorySchema, number}).strict(),
+        (input, _signal, ctx) => issueTool(repo(input)).execute({number:input.number}, ctx)),
+    ]),
     readAction(
       'file_get',
       'Read a UTF-8 repository file by exact path and optional Git ref. Use offset for subsequent pages and expectedSha to pin the blob.',
       z
         .object({
+          ...target,
           path: githubFilePathSchema,
           ref: githubRefSchema.optional(),
           expectedSha: sha.optional(),
@@ -51,7 +65,7 @@ export function githubReads(
         .strict(),
       async (input, signal) => {
         const row = object(
-          await host.github.boundRepositoryFile(account, revision, repository, input.path, input.ref, signal),
+          await host.github.boundRepositoryFile(account, revision, repo(input), input.path, input.ref, signal),
         )
         if (
           row.path !== input.path ||
@@ -83,18 +97,20 @@ export function githubReads(
       'Post an approved comment on one issue or PR in the selected repository.',
       z
         .object({
+          ...target,
           number,
           body: z.string().trim().min(1).max(16000),
         })
         .strict(),
       (input, signal) =>
-        host.github.boundComment(account, revision, repository, input.number, input.body, signal),
+        host.github.boundComment(account, revision, repo(input), input.number, input.body, signal),
     ),
     readAction(
       'pull_get',
       'Read PR status, base/head, change size and optionally a page of its description.',
       z
         .object({
+          ...target,
           number,
           includeBody: z.boolean().default(false),
           offset: z.number().int().min(0).default(0),
@@ -102,7 +118,7 @@ export function githubReads(
         })
         .strict(),
       async (input, signal) => {
-        const row = await pull(input.number, signal)
+        const row = await pull(input, signal)
         return {
           ...select(row, [
             'number',
@@ -128,6 +144,7 @@ export function githubReads(
       'Page through changed file names and counts. Supply path to inspect its patch on that page. Optional SHAs reject a moving PR.',
       z
         .object({
+          ...target,
           number,
           ...paging,
           path: z.string().min(1).max(1024).optional(),
@@ -139,7 +156,7 @@ export function githubReads(
       async (input, signal) => {
         const verify = async () => {
           if (!input.expectedHead && !input.expectedBase) return
-          const row = await pull(input.number, signal)
+          const row = await pull(input, signal)
           if (
             (input.expectedHead && object(row.head).sha !== input.expectedHead) ||
             (input.expectedBase && object(row.base).sha !== input.expectedBase)
@@ -148,7 +165,7 @@ export function githubReads(
         }
         await verify()
         const rows = array(
-          await get('/pulls/' + input.number + '/files?' + pageParams(input.page, input.limit), signal),
+          await get(input, '/pulls/' + input.number + '/files?' + pageParams(input.page, input.limit), signal),
         )
         await verify()
         const files = rows
@@ -172,10 +189,10 @@ export function githubReads(
     readAction(
       'commit_checks',
       'List CI checks for one exact commit. Read only failed conclusions with failuresOnly.',
-      z.object({ sha, ...paging, failuresOnly: z.boolean().default(false) }).strict(),
+      z.object({ ...target, sha, ...paging, failuresOnly: z.boolean().default(false) }).strict(),
       async (input, signal) => {
         const result = object(
-          await get('/commits/' + input.sha + '/check-runs?' + pageParams(input.page, input.limit), signal),
+          await get(input, '/commits/' + input.sha + '/check-runs?' + pageParams(input.page, input.limit), signal),
         )
         const rows = array(result.check_runs)
         const items = rows
@@ -198,10 +215,10 @@ export function githubReads(
     readAction(
       'commit_statuses',
       'Read external CI status contexts and their combined state for one exact commit.',
-      z.object({ sha, ...paging }).strict(),
+      z.object({ ...target, sha, ...paging }).strict(),
       async (input, signal) => {
         const result = object(
-          await get('/commits/' + input.sha + '/status?' + pageParams(input.page, input.limit), signal),
+          await get(input, '/commits/' + input.sha + '/status?' + pageParams(input.page, input.limit), signal),
         )
         const rows = array(result.statuses)
         return {
@@ -218,10 +235,10 @@ export function githubReads(
     readAction(
       'issue_comments',
       'Read a page of issue or PR discussion with authors and timestamps.',
-      z.object({ number, ...paging }).strict(),
+      z.object({ ...target, number, ...paging }).strict(),
       async (input, signal) => {
         const rows = array(
-          await get('/issues/' + input.number + '/comments?' + pageParams(input.page, input.limit), signal),
+          await get(input, '/issues/' + input.number + '/comments?' + pageParams(input.page, input.limit), signal),
         )
         return {
           items: rows.map((row) => ({
@@ -235,11 +252,11 @@ export function githubReads(
     readAction(
       'pull_list',
       'List open, closed or all pull requests in the connected repository.',
-      z.object({ state: z.enum(['open', 'closed', 'all']).default('open'), ...paging }).strict(),
+      z.object({ ...target, state: z.enum(['open', 'closed', 'all']).default('open'), ...paging }).strict(),
       async (input, signal) => {
         const params = pageParams(input.page, input.limit)
         params.set('state', input.state)
-        const rows = array(await get('/pulls?' + params, signal))
+        const rows = array(await get(input, '/pulls?' + params, signal))
         return {
           items: rows.map((row) =>
             select(row, ['number', 'title', 'state', 'draft', 'updated_at', 'html_url']),

@@ -1,12 +1,12 @@
 # 普通会话的应用连接器
 
-在 Roppo 中打开 **配置 → 连接器 → 普通会话应用**。首次使用时启用宿主的任务联网。每个账号单独选择普通会话可用的连接和资源，可以同时启用多个仓库、页面或群组。移除会话权限后，新任务及进行中的后续读取都会重新检查授权。
+在 Roppo 中打开 **配置 → 连接器 → 普通会话应用**。首次使用时启用宿主的任务联网。每个账号单独选择普通会话可用的连接和资源，可以同时启用多个页面或群组。移除会话权限后，新任务及进行中的后续读取都会重新检查授权。
 
 ## 接入与能力
 
 | 应用 | 用户怎么接入 | 普通会话已实现的操作 |
 | --- | --- | --- |
-| GitHub | 选择已登录的本机 `gh` 账号，或粘贴访问令牌。选择仓库，亦可填 `owner/repo` | 读 Issue、评论、PR 列表与详情、文件差异、指定 ref 的仓库文件、CI 检查和外部状态。可对 Issue 或 PR 发评论 |
+| GitHub | 点击「前往 GitHub 授权」，确认后账号对自己的普通会话生效 | 分页列出可访问仓库，读 Issue、评论、PR 列表与详情、文件差异、指定 ref 的仓库文件、CI 检查和外部状态。可对 Issue 或 PR 发评论 |
 | Linear | 点击官方 MCP 授权。可按名称或 key 选团队，也可手填团队 UUID；留空表示该账号授权的工作区 | 找团队、搜索和读取 Issue、读取讨论、创建与更新 Issue、添加评论。固定团队的读写都检查归属 |
 | Slack | 点击 Slack 登录。可选择搜索公开频道或同时搜索私有频道和私信，文件、成员及发消息分别授权 | 读频道历史和讨论串、发帖或回复。普通会话可生成工作区查询入口，点开后实时搜索消息、频道及已授权的文件和成员 |
 | Gmail | 点击 Google 登录。只读默认开启，可另选写入权限 | 列标签、搜索、读邮件和邮件串、列附件与分段读取 UTF-8 附件、创建和复核草稿、向明确收件人发信。搜索预览按页批量读取 |
@@ -21,6 +21,12 @@ Slack、Gmail、Outlook 的首次自托管部署需要管理员在平台登记 O
 Slack、Gmail、Outlook 的登录凭据按 Roppo 账号保存。GitHub、Linear、Notion 和企业机器人沿用当前宿主接入的身份，普通会话的资源授权按 Roppo 账号保存。多人共用同一宿主时，应由有权使用该平台身份的操作者配置资源。
 
 企业机器人读取已接收并获准的群消息。飞书文档还要求管理员开通对应只读权限，并把资源分享给机器人。邮件附件正文支持 UTF-8 文本，二进制文件和图片提供元数据。[飞书官方 MCP 能力](https://github.com/larksuite/lark-openapi-mcp) · [Graph 邮件附件](https://learn.microsoft.com/en-us/graph/api/message-list-attachments?view=graph-rest-1.0)
+
+### GitHub 官方授权
+
+部署方在 GitHub 登记 OAuth App，将回调地址设为本机或部署域名下的 `/api/connected-apps/github/callback`。在设置页保存 Client ID 和 Client Secret，或在服务环境中配置 `ROPPO_GITHUB_CLIENT_ID` 与 `ROPPO_GITHUB_CLIENT_SECRET`。每位使用者在 GitHub 确认自己的账号和权限。旧版 CLI 和令牌连接需要重新授权。
+
+成功回调后，当前账号的普通会话会在下一轮获得同一个 GitHub 工具目录。仓库随调用指定，仓库列表按页读取。私有仓库与组织资源的访问取决于用户实际同意的 OAuth 范围、组织审批和 SSO，写操作沿用会话审批。GitHub 设置中的「已授权的 OAuth 应用」可撤销服务端授权。[GitHub 授权流程](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) · [GitHub 权限范围](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)
 
 ### 在会话里查 Slack
 

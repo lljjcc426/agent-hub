@@ -1,3 +1,4 @@
+import {connectFixtureGithub,seedGithubGrant} from './fixtures/github-oauth.ts'
 import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -1569,9 +1570,7 @@ it('exposes a single account-bound GitHub issue action to Direct and fails close
     await expect(r.onTool!('github__issue_get',{number:7},'after-rebind')).rejects.toThrow('binding ended')
     return 'verified'
   },{work:{sandboxDriver:'disabled',network:true},execution:{direct:{githubIssues:{owner:'owner',account,repository:repo}},workers:[]}})
-  const dir=f.h.config.stateDir,key='AGENTHUB_SETUP_GITHUB_ACCESS_'+revision.replaceAll('-','').toUpperCase()
-  const secrets=prepareManagedConfig(dir,revision,managedConnections(dir),{[key]:token},true)
-  f.h.store.put('github-access','current',{id:revision,account,tools:[],checkedAt:Date.now()});secrets.finish()
+  seedGithubGrant(f.h,account,token,'owner',revision)
   await f.settle(f.send('get the issue'))
   expect(requests).toEqual(['https://api.github.com/repos/'+repo+'/issues/7'])
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified')
@@ -2049,14 +2048,41 @@ it.runIf(process.platform === 'darwin')('rechecks a proposal connector after the
 })
 
 async function bindTestGithub(h:Runtime) {
-  const {managedConnections,prepareManagedConfig}=await import('../src/managed-config.ts')
-  const dir=h.config.stateDir,revision=randomUUID(),account='repo-reader'
-  const key='AGENTHUB_SETUP_GITHUB_ACCESS_'+revision.replaceAll('-','').toUpperCase()
-  const saved=prepareManagedConfig(dir,revision,managedConnections(dir),{[key]:'fixture-token'},true)
-  h.store.put('github-access','current',{id:revision,account,tools:[],checkedAt:Date.now()})
-  saved.finish()
+  seedGithubGrant(h,'repo-reader','fixture-token')
   h.connectedApps.save('owner','github','fixture/project',0)
 }
+
+it('makes an OAuth account discoverable on the next normal chat turn and reads two repositories with one catalog',async()=>{
+  const original=globalThis.fetch,observed:string[]=[]
+  globalThis.fetch=async(input)=>{
+    const path=new URL(String(input)).pathname
+    if(path==='/user')return Response.json({login:'octocat'})
+    if(path==='/user/repos')return Response.json([{full_name:'org/one'},{full_name:'org/two'}])
+    const repo=/^\/repos\/(org\/(?:one|two))\/pulls\/7$/.exec(path)?.[1]
+    if(!repo)throw Error('Unexpected URL')
+    observed.push(repo);return Response.json({number:7,title:repo,base:{},head:{}})
+  }
+  cleanup.push(()=>{globalThis.fetch=original})
+  const f=fixture(async request=>{
+    const payload=JSON.parse(request.input)
+    if(!payload.connectedApps)return 'before authorization'
+    expect(payload.connectedApps).toEqual(['app:github'])
+    const hits=await use(request,'superagent_tools',{query:'github'})
+    expect(hits).toEqual(expect.arrayContaining([expect.objectContaining({connection:'app:github'})]))
+    const repositories=await use(request,'superagent_tool',{connection:'app:github',tool:'repositories_list',arguments:{limit:5},requestId:'list'})
+    for(const row of repositories.items){
+      const result=await use(request,'superagent_tool',{connection:'app:github',tool:'pull_get',arguments:{repository:row.full_name,number:7},requestId:row.full_name.replace('/','-')})
+      expect(result.title).toBe(row.full_name)
+    }
+    return 'two repositories read'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  await f.settle(f.send('before'))
+  vi.spyOn(f.h.connectorMcp,'inspectManaged').mockResolvedValue([])
+  await connectFixtureGithub(f.h,'test-token')
+  await f.settle(f.send('look for GitHub'))
+  expect(observed).toEqual(['org/one','org/two'])
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('two repositories read')
+})
 
 it('discovers app and MCP grants, assigns two fixed app reads, and rechecks the source before releasing either report',async()=>{
   let reads=0,writerCalls=0

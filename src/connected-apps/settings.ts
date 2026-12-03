@@ -28,7 +28,7 @@ export class ConnectedApps {
     return this.host.store.get<Settings>('direct-app-settings', principal) ?? { version: 0, bindings: [] }
   }
   private credential(kind: AppKind, owner: string, resource: string) {
-    if (isDevelopment(kind)) return developmentBindingId(this.host, kind)
+    if (isDevelopment(kind)) return developmentBindingId(this.host, kind, owner)
     if (isCommunication(kind)) return this.host.communicationAccounts.bind(kind, owner)?.revision
     return chinaBindingId(this.host, kind, resource)
   }
@@ -98,6 +98,16 @@ export class ConnectedApps {
       bindings: [...settings.bindings.filter((b) => b.id !== id), row],
     })
     if (old) this.invalidate(old)
+  }
+  /** Called in the same transaction that replaces the verified GitHub credential. */
+  setGithubAccount(owner: string, revision?: string) {
+    const settings = this.settings(owner)
+    const previous = settings.bindings.filter(row => row.kind === 'github')
+    if (!revision && !previous.length) return
+    const bindings = settings.bindings.filter(row => row.kind !== 'github')
+    if (revision) bindings.push({ id: 'app:github', kind: 'github', resource: '', credential: revision, generation: revision })
+    this.host.store.put('direct-app-settings', owner, {version: settings.version + 1, bindings})
+    for (const row of previous) this.invalidate(row)
   }
   remove(owner: string, id: string, version: number) {
     const settings = this.settings(owner)

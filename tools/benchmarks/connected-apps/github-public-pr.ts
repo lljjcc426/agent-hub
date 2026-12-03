@@ -17,8 +17,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ConnectorManager, type JsonObject } from '#roppo-harness'
 import { developmentConnection } from '../../../src/connected-apps/development.ts'
-import { GithubConnector } from '../../../src/github-connector.ts'
-import { githubCliToken } from '../../../src/github-cli.ts'
+import { GithubReader } from '../../../src/github-read.ts'
+import { githubCliToken } from './github-cli.ts'
 import type { Runtime } from '../../../src/runtime.ts'
 import { digest, openTokenizer } from './measure.ts'
 import { openReadProbe } from './github-read-probe.ts'
@@ -115,17 +115,21 @@ async function full() {
   }
 }
 function bindProjection() {
-  // Keep the pre-existing gh login in its keychain. Substitute only the saved account row
-  // with a process-local binding so this benchmark never changes application settings.
-  const connection = { id: 'public-pr-benchmark', account, source: 'cli', tools: [], checkedAt: Date.now() }
-  const host = {
-    config: { work: { network: true } },
-    store: {
-      get: (space: string, key: string) =>
-        space === 'github-access' && key === 'current' ? connection : undefined,
+  // Measure the production read/projection over one public PR; the benchmark
+  // credential stays in memory and does not register an application account.
+  const reader = new GithubReader(), revision = 'public-pr-benchmark'
+  const runtime = {
+    config: {work: {network: true}},
+    github: {
+      chatBinding: (principal: string) => principal === 'reader' ? revision : undefined,
+      snapshot: () => ({account}),
+      boundRepositoryRead: (login:string, binding:string, repo:string, suffix:string, signal:AbortSignal) => {
+        if (login!==account || binding!==revision || repo!==repository || suffix!=='/pulls/'+number)
+          throw Error('Outside the public PR benchmark')
+        return reader.readRest('repos/'+repo+suffix, credential, {signal,fresh:true,retryReadOnReset:true})
+      },
     },
   } as unknown as Runtime
-  const runtime = { ...host, github: new GithubConnector(host) } as Runtime
   const app = developmentConnection(runtime, 'github', 'reader', repository)!
   const manager = new ConnectorManager()
   manager.register(app)

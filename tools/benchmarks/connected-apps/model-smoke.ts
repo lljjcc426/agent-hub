@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Runtime } from '../../../src/runtime.ts'
 import { configSchema } from '../../../src/config.ts'
-import { managedConnections, prepareManagedConfig } from '../../../src/managed-config.ts'
+import { seedGithubGrant } from '../../../tests/fixtures/github-oauth.ts'
 
 const { values } = parseArgs({
   options: {
@@ -74,18 +74,7 @@ const stateDir = join(root, 'state'),
     }),
   )
 try {
-  const revision = randomUUID(),
-    account = 'fixture-reader'
-  const key = 'AGENTHUB_SETUP_GITHUB_ACCESS_' + revision.replaceAll('-', '').toUpperCase()
-  const prepared = prepareManagedConfig(
-    stateDir,
-    revision,
-    managedConnections(stateDir),
-    { [key]: 'fixture' },
-    true,
-  )
-  h.store.put('github-access', 'current', { id: revision, account, tools: [], checkedAt: Date.now() })
-  prepared.finish()
+  seedGithubGrant(h, 'fixture-reader', 'fixture')
   h.connectedApps.save('owner', 'github', 'github/github-mcp-server', 0)
   const trials = []
   const samples = Number(values.samples)

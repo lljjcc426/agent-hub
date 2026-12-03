@@ -44,7 +44,7 @@ export class DirectConnectors {
     this.mcp = new DirectMcp(host, parent, principal, receipts, lifetime)
     const currentConfig = host.config.execution.direct?.githubIssues
     const cfg = currentConfig && { ...currentConfig }
-    const revision = cfg && cfg.owner === principal && githubAllowed && host.github.issueBinding(cfg.account)
+    const revision = cfg && cfg.owner === principal && githubAllowed && host.github.chatBinding(principal) && host.github.issueBinding(cfg.account)
     if (!cfg || !revision) return
     const stillBound = () => {
       const policy = host.config.execution.direct?.githubIssues

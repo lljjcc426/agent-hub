@@ -101,7 +101,7 @@ it('binds GitHub PRs, files, CI and comments to one repository and coalesces two
     config: { work: { network: true } },
     github: {
       snapshot: () => ({ account: 'owner' }),
-      issueBinding: () => 'cred',
+      chatBinding: (principal:string) => principal==='alice' ? 'cred' : undefined,
       boundRepositoryRead: read,
       boundComment: comment,
     },
@@ -225,7 +225,7 @@ it('pages GitHub text from an exact blob, rejects unsafe paths and verifies hand
   }))
   const host = {
     config: { work: { network: true } },
-    github: { snapshot: () => ({ account: 'owner' }), issueBinding: () => 'cred', boundRepositoryFile: file },
+    github: { snapshot: () => ({ account: 'owner' }), chatBinding: (principal:string) => principal==='alice' ? 'cred' : undefined, boundRepositoryFile: file },
   } as unknown as Runtime
   const app = developmentConnection(host, 'github', 'alice', 'owner/repo')!
   const args = { path: 'lib/a b.ts', ref: 'fix/ticket', expectedSha: sha, offset: 7, limit: 4 }

@@ -1,3 +1,4 @@
+import {connectFixtureGithub} from './fixtures/github-oauth.ts'
 import {randomUUID} from 'node:crypto'
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -119,7 +120,7 @@ it('holds a ready deliverable after an unconfirmed GitHub write, including after
   expect(receipt).not.toHaveProperty('permission')
   expect(receipt).toMatchObject({success:false,contentItems:[{text:expect.stringContaining('"status":"uncertain"')}]})
  })
- await f.host.github.connect({token:'ghp_RESILIENCE_FIXTURE',repositories:[repository]},()=>{})
+ await connectFixtureGithub(f.host,'ghp_RESILIENCE_FIXTURE')
  f.start()
  await f.until(()=>f.goal().state==='held')
  const task=await f.trace()
@@ -137,7 +138,7 @@ it('confirms the same remote merge via readback and releases the retained delive
   expect(receipt).not.toHaveProperty('permission')
   expect(receipt).toMatchObject({success:false,contentItems:[{text:expect.stringContaining('"status":"uncertain"')}]})
  })
- await f.host.github.connect({token:'ghp_RESILIENCE_FIXTURE',repositories:[repository]},()=>{})
+ await connectFixtureGithub(f.host,'ghp_RESILIENCE_FIXTURE')
  f.start();await f.until(()=>f.goal().state==='held')
  expect(remote.lookups()).toBeGreaterThan(0)
  expect(f.host.store.list('goal-release')).toEqual([])
@@ -155,7 +156,7 @@ it('keeps a provider failure after a dispatched write behind the effects fence',
   expect(receipt).toMatchObject({success:false,contentItems:[{text:expect.stringContaining('"status":"uncertain"')}]})
   throw new BackendPluginError('rate_limited','codex',{operation:'run',reason:'provider_status',httpStatus:429,retryAfterMs:1,effectFree:true})
  })
- await f.host.github.connect({token:'ghp_RESILIENCE_FIXTURE',repositories:[repository]},()=>{})
+ await connectFixtureGithub(f.host,'ghp_RESILIENCE_FIXTURE')
  f.start();await f.until(()=>f.goal().state==='held')
  expect(await f.trace()).toMatchObject({unknownEffects:true,blocker:{kind:'outcomeUnknown'}})
  f.advance(60_000);await f.host.tick()

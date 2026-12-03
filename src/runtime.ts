@@ -288,12 +288,14 @@ export class Runtime {
     this.usage = new UsageLedger(this.store,join(this.config.stateDir,'watchdog','state.sqlite'))
     this.approvals = new Approvals(this.store)
     this.permissions=new ChatPermissions(this.store)
+    this.github=new GithubConnector(this)
     try{
       const initial=this.store.atomic(()=>{
         const previous=this.store.get<any>('settings','current')?.config as Config|undefined
         const settings=new Settings(this.store,config),model=options.model??new BackendRegistry(config,this.store)
         for(const source of config.sources){
-          const adapter:Source=options.sources?.find(s=>s.config.id===source.id)??this.sourceRegistry.create(source)
+          const adapter:Source=options.sources?.find(s=>s.config.id===source.id)??this.sourceRegistry.create(source,
+            source.kind==='github' && typeof source.options.githubOAuthGrant==='string' ? this.github.eventApi(source.options.githubOAuthGrant,source.repository!) : undefined)
           if(adapter instanceof ProcessSource)adapter.attach(this.store,()=>this.config.sources.find(s=>s.id===source.id))
           ;(adapter as Source).observeApi?.(sample=>{try{this.apiUsage.record(source.id,sample)}catch{try{this.store.put('api-usage-health',source.id,{status:'error',at:Date.now()})}catch{}}})
           this.sources.set(source.id,adapter)
@@ -308,7 +310,6 @@ export class Runtime {
     this.communicationAccounts=new CommunicationAccounts(config.stateDir,this.store)
     this.officeMcp=new OfficeMcp(config.stateDir,this.store,id=>{void this.connectorMcp.remove('@office:'+id)})
     this.connectorMcp=new HostMcpSessions(this.officeMcp)
-    this.github=new GithubConnector(this)
     this.scopes=new RouterScopes(this.store,config,id=>this.controllers.has(id)||[...this.controllers.keys()].some(k=>k.startsWith('router:')),this.sourceRegistry)
     try{this.memory=new RouterMemory(this.store,this.scopes,config.stateDir)}catch(error){this.approvals.close();this.store.close();unlinkSync(this.lock);throw error}
     this.routerIngress=new RouterIngress(config,this.store,this.sourceRegistry,this.scopes)

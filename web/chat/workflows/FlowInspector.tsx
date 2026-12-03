@@ -200,6 +200,7 @@ export function FlowInputs({
 }
 
 export function FlowInspector({
+  outputOnly,
   block,
   document,
   apply,
@@ -207,6 +208,7 @@ export function FlowInspector({
   validateSource,
   L,
 }: {
+  outputOnly?: boolean
   block?: FlowBlock
   document: FlowDocument
   apply: (value: unknown, toolRequirement?: FlowDocument['requirements']['toolSlots'][string]) => Promise<void>
@@ -231,6 +233,19 @@ export function FlowInspector({
     setMetaError('')
   }, [document.id, document.executionDigest, document.name, document.description, document.inputs, document.outputs])
 
+  if (outputOnly) return <div className="wf-inspector-stack">
+    <label className="wf-field">{L('Final output schema','最终结果的格式')}
+      <TextAreaField rows={8} className="wf-mono" value={outputsJson} onChange={e=>setOutputsJson(e.target.value)}/>
+    </label>
+    <small>{L('The last step supplies the result. This schema validates it.', '最后一步产生工作流结果。运行结束时，按此格式校验结果。')}</small>
+    {metaError && <p role="alert">{metaError}</p>}
+    <GlassButton onClick={()=>{
+      const result=safeJsonParse<FlowDocument['outputs']>(outputsJson)
+      if (!result.ok) return setMetaError(result.error)
+      setMetaError('')
+      updateDocMeta?.({outputs:result.value})
+    }}>{L('Apply','应用更改')}</GlassButton>
+  </div>
   if (!block) {
     const modelEntries = Object.entries(document.requirements.modelSlots)
     const toolEntries = Object.entries(document.requirements.toolSlots)

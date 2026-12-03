@@ -461,6 +461,23 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     }
     if(path==='/api/flows'||path.startsWith('/api/flows/')){
       requireCurrentOperator(req)
+      if (req.method === 'GET' && path.startsWith('/api/flows/catalog/')) {
+        const owner = account.status(req).user?.id ?? 'local-operator'
+        const project = runtime.chat.skillProject(owner, undefined)
+        if (path === '/api/flows/catalog/tools') {
+          const skills = library.chatSkills(runtime, endpoint, project).items.map(skill => ({kind:'skill',name:skill.name,id:skill.id}))
+          const tools = runtime.toolConnections.configured().filter(c => c.enabled).flatMap(c =>
+            c.allowedTools.map(name => ({kind:c.transport === 'plugin' ? 'tool' : 'mcp', name, id:c.id})))
+          send(res,200,[...skills,...tools])
+          return
+        }
+        if (path === '/api/flows/catalog/skill') {
+          const id = new URL(req.url!,requestOrigin).searchParams.get('id') ?? ''
+          const skill = library.chatSkill(runtime,endpoint,project,id)
+          send(res,skill ? 200 : 404,skill ? {instructions:skill.instructions} : {code:'skill_unavailable'})
+          return
+        }
+      }
       try{send(res,200,await flowHttp(runtime,req.method??'',path,req.method==='POST'?await operatorBody(req):undefined))}
       catch(e){
         if(e instanceof FlowCompileError)send(res,400,{code:e.message,diagnostics:e.diagnostics})

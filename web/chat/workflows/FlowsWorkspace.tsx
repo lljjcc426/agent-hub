@@ -9,7 +9,7 @@ import {
   ChevronRight,
   Download,
   FileJson,
-  FlaskConical,
+  X,
   Pencil,
   Play,
   Plus,
@@ -29,11 +29,11 @@ import {
   GlassIconButton,
   GlassModal,
   GlassTooltip,
-  JsonTreeInspector,
+
 } from '../lumina/LuminaPrimitives.tsx'
 import {useSpotlight} from '../lumina/use-spotlight.ts'
 import {useWorkspaceTransport} from '../workspace-context.tsx'
-import {FlowCanvas, STEP_CATALOG, friendlyEdgeLabel, friendlyKindName, type Labels} from './FlowCanvas.tsx'
+import {FlowCanvas, STEP_CATALOG, type CanvasTool, friendlyEdgeLabel, friendlyKindName, type Labels} from './FlowCanvas.tsx'
 import {FlowImportDialog, type BindingChoices, type ImportPreviewPayload} from './FlowImportWizard.tsx'
 import {FlowInspector, WorkflowVerifyPanel, type FlowRunDetail} from './FlowInspector.tsx'
 import {
@@ -126,7 +126,7 @@ export default function FlowsWorkspace({
   const {nodes, edges} = graph
   const [pickedNode, setPickedNode] = useState('')
   const [pickedEdge, setPickedEdge] = useState('')
-  const [rightTab, setRightTab] = useState<'inspect' | 'verify' | 'fixtures'>('inspect')
+  const [reportOpen, setReportOpen] = useState(false)
 
   const [busy, setBusy] = useState(false)
   const [runningVerify, setRunningVerify] = useState(false)
@@ -197,6 +197,7 @@ export default function FlowsWorkspace({
     setGraph({nodes: g.nodes, edges: g.edges})
     setPickedNode('')
     setPickedEdge('')
+    setReportOpen(false)
     setRun(undefined)
     setVerifyPendingApprovalRunId(null)
     setStudioRenaming(false)
@@ -359,7 +360,7 @@ export default function FlowsWorkspace({
       setError(parsed.error)
       return
     }
-    setRightTab('verify')
+    setReportOpen(true)
     setRunningVerify(true)
     setError('')
     setNotice('')
@@ -438,12 +439,28 @@ export default function FlowsWorkspace({
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  const handleInsertStep = (
+  const handleInsertStep = async (
     type: StepKind,
-    options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}},
+    options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}; tool?:CanvasTool},
   ) => {
     if (!currentDoc) return
     const block = newBlock(type, currentDoc, nodes)
+    if (options.tool) {
+      const tool=options.tool
+      if (block.type === 'llm') {
+        try {
+          const skill = await request<{instructions:string}>('/catalog/skill?id='+encodeURIComponent(tool.id))
+          block.instructions=skill.instructions
+          block.promptTemplate=tool.name
+        } catch(err) {setError(formatFlowError(err,L)); return}
+      } else if (block.type === 'tool') {
+        block.toolName=tool.name
+        block.toolSlot=block.id
+        setDoc(curr=>curr && ({...curr,requirements:{...curr.requirements,toolSlots:{...curr.requirements.toolSlots,
+          [block.id]:{kind:tool.kind==='mcp'?'mcp':'host_tool',tools:[tool.name],mode:'write',description:tool.id}}}}))
+      }
+      setDoc(curr=>curr && ({...curr,meta:{...curr.meta,nodeDescriptions:{...curr.meta?.nodeDescriptions,[block.id]:tool.name}}}))
+    }
     if (block.type === 'llm' && !currentDoc.requirements.modelSlots[block.modelSlot]) {
       setDoc(prev=>prev && ({...prev,requirements:{...prev.requirements,modelSlots:{...prev.requirements.modelSlots,[block.modelSlot]:{tier:'general',capabilities:[]}}}}))
     }
@@ -455,7 +472,7 @@ export default function FlowsWorkspace({
     setGraph({nodes: inserted.nodes, edges: inserted.edges})
     setPickedNode(inserted.insertedId)
     setPickedEdge('')
-    setRightTab('inspect')
+
   }
 
   const handleDeleteNode = useCallback((nodeId: string) => {
@@ -476,7 +493,7 @@ export default function FlowsWorkspace({
   const showRun = async (r: FlowRunDetail) => {
     const detail = await request<FlowRunDetail>('/runs/' + encodeURIComponent(r.runId))
     setRun(detail)
-    setRightTab('verify')
+    setReportOpen(true)
   }
 
   const handleBuildSubmit = async () => {
@@ -941,6 +958,7 @@ export default function FlowsWorkspace({
         <div className="wf-studio-split">
           <div className="wf-canvas-pane">
             <FlowCanvas
+              loadTools={()=>request<CanvasTool[]>('/catalog/tools')}
               document={currentDoc}
               nodes={nodes}
               edges={edges}
@@ -950,7 +968,7 @@ export default function FlowsWorkspace({
               states={runStates}
               onNodesEdgesChange={(n, e) => setGraph({nodes: n, edges: e})}
               onNotesChange={notes => setDoc(prev => prev && ({...prev, meta:{...prev.meta,notes}}))}
-              onSelectNode={id => { setPickedNode(id); if (id) setRightTab('inspect') }}
+              onSelectNode={setPickedNode}
               onSelectEdge={setPickedEdge}
               onInsertStepType={handleInsertStep}
               onDeleteNode={handleDeleteNode}
@@ -965,55 +983,16 @@ export default function FlowsWorkspace({
             />
           </div>
 
-          <aside className="wf-side-rail">
-            <nav className="wf-side-tabs" aria-label={L('Studio panels', '工作台面板')}>
-              {(
-                [
-                  ['inspect', L('Steps & Config', '步骤配置')],
-                  ['verify', L('Test run', '测试运行')],
-                  ['fixtures', L('Source JSON', '源文件')],
-                ] as const
-              ).map(([tabId, label]) => (
-                <button
-                  key={tabId}
-                  type="button"
-                  aria-current={rightTab === tabId ? 'page' : undefined}
-                  onClick={() => setRightTab(tabId)}
-                >
-                  {label}
-                </button>
-              ))}
-            </nav>
-
-            <div className="wf-side-scroll">
-              {(graphState?.diagnostics.length ?? 0) > 0 && (
-                <div className="wf-diag-list">
-                  {graphState!.diagnostics.map((d, idx) => (
-                    <button
-                      type="button"
-                      key={idx}
-                      className="wf-diag-item"
-                      onClick={() => {
-                        if (d.nodeId) setPickedNode(d.nodeId)
-                        else if (d.edgeId) setPickedEdge(d.edgeId)
-                      }}
-                    >
-                      <ShieldAlert size={13} />
-                      <div>
-                        <strong>{d.nodeId ?? d.edgeId ?? d.code}</strong>
-                        <span>
-                          {d.field ? `${d.field}: ` : ''}
-                          {d.message}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {rightTab === 'inspect' && (<>
+          <div className="wf-card-layer">
+            {pickedNode && <section className="wf-floating-card" aria-label={L('Node settings','节点设置')}>
+              <header><strong>{selectedBlock && selectedBlock.id !== currentDoc.execution.root.id ? friendlyKindName(transformKind(selectedBlock) ?? selectedBlock.type,L) : pickedNode.endsWith(':exit') ? L('Output','输出') : L('Workflow input','工作流输入')}</strong>
+                <GlassIconButton label={L('Close settings','关闭节点设置')} onClick={()=>setPickedNode('')}><X size={15}/></GlassIconButton>
+              </header>
+              <div className="wf-card-content">
                 <FlowInspector
-                  block={selectedBlock}
+                  key={pickedNode}
+                  outputOnly={pickedNode === currentDoc.execution.root.id + ':exit'}
+                  block={selectedBlock?.id === currentDoc.execution.root.id ? undefined : selectedBlock}
                   document={currentDoc}
                   validateSource={validateSource}
                   apply={async (value, toolRequirement) => {
@@ -1067,10 +1046,11 @@ export default function FlowsWorkspace({
                     </label>
                   })}
                 </div>}
-                </>
-              )}
-
-              {rightTab === 'verify' && (
+              </div>
+            </section>}
+            {reportOpen && <section className="wf-floating-card" aria-label={L('Test run','测试运行')}>
+              <header><strong>{L('Test run','测试运行')}</strong><GlassIconButton label={L('Close report','关闭测试报告')} onClick={()=>setReportOpen(false)}><X size={15}/></GlassIconButton></header>
+              <div className="wf-card-content">
                 <WorkflowVerifyPanel
                   document={currentDoc}
                   input={input}
@@ -1122,70 +1102,11 @@ export default function FlowsWorkspace({
                   }
                   L={L}
                 />
-              )}
+              </div>
+            </section>}
+          </div>
 
-              {rightTab === 'fixtures' && (
-                <div className="wf-inspector-stack">
-                  <div className="lg-glass wf-info-card">
-                    <h3>{L('Sample fixtures', '测试样例列表')}</h3>
-                    {!currentDoc.fixtures.samples.length ? (
-                      <p className="wf-muted-text">
-                        {L('No preset samples recorded.', '暂无预设测试样例。')}
-                      </p>
-                    ) : (
-                      <div className="wf-fixture-list">
-                        {currentDoc.fixtures.samples.map((sample) => (
-                          <div key={sample.id} className="wf-fixture-item">
-                            <div className="wf-card-row">
-                              <strong>{sample.name}</strong>
-                              <span className={`gate-risk-badge ${sample.expectedAssertionsPass ? 'is-approved' : 'is-denied'}`}>
-                                {sample.expectedAssertionsPass ? L('Expect pass', '预期通过') : L('Expect fail', '预期拦截')}
-                              </span>
-                            </div>
-                            <pre className="trace-code-block">{JSON.stringify(sample.inputs, null, 2)}</pre>
-                            <div className="wf-btn-row">
-                              <GlassButton
-                                size="sm"
-                                onClick={() => {
-                                  setInput(JSON.stringify(sample.inputs, null, 2))
-                                  setRightTab('verify')
-                                }}
-                              >
-                                {L('Fill into verify form', '填入测试表单')}
-                              </GlassButton>
-                              <GlassButton
-                                size="sm"
-                                tone="primary"
-                                icon={<FlaskConical size={13} />}
-                                onClick={() =>
-                                  void runAction(async () => {
-                                    await showRun(
-                                      await request<FlowRunDetail>('/' + encodeURIComponent(currentDoc.id) + '/dry-run', {
-                                        sampleId: sample.id,
-                                      }),
-                                    )
-                                  })
-                                }
-                              >
-                                <span>{L('Dry-run', '快速试跑')}</span>
-                              </GlassButton>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
 
-                  <JsonTreeInspector
-                    value={currentDoc}
-                    title=".roppo-workflow.json"
-                    searchable
-                    defaultExpandDepth={2}
-                  />
-                </div>
-              )}
-            </div>
-          </aside>
         </div>
       )}
 

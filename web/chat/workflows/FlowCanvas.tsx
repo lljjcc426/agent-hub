@@ -569,7 +569,10 @@ const nodeTypes = {
 }
 const edgeTypes = {flow: FlowEdgeLine}
 
+export type CanvasTool = {kind:'skill'|'tool'|'mcp';name:string;id:string}
 interface InnerCanvasProps {
+  loadTools: () => Promise<CanvasTool[]>
+
   document: FlowDocument
   nodes: CanvasNode[]
   edges: CanvasEdge[]
@@ -580,7 +583,7 @@ interface InnerCanvasProps {
   onNodesEdgesChange: (nodes: CanvasNode[], edges: CanvasEdge[]) => void
   onSelectNode: (id: string) => void
   onSelectEdge: (id: string) => void
-  onInsertStepType: (type: StepKind, options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}}) => void
+  onInsertStepType: (type: StepKind, options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}; tool?: CanvasTool}) => void
   onDeleteNode: (id: string) => void
   onMoveStep: (id: string, dir: 'up' | 'down') => void
   onNotesChange: (notes: NonNullable<NonNullable<FlowDocument['meta']>['notes']>) => void
@@ -589,6 +592,7 @@ interface InnerCanvasProps {
 }
 
 function FlowCanvasInner({
+  loadTools,
   document,
   nodes,
   edges,
@@ -608,6 +612,9 @@ function FlowCanvasInner({
 }: InnerCanvasProps) {
   const {screenToFlowPosition, fitView} = useReactFlow()
   const [measuredMap, setMeasuredMap] = useState<Record<string, {width?: number; height?: number}>>({})
+  const [pickerTab,setPickerTab] = useState<'nodes'|'tools'>('nodes')
+  const [tools,setTools] = useState<CanvasTool[]>([])
+  const [catalogStatus,setCatalogStatus] = useState('')
   const [stepQuery, setStepQuery] = useState('')
   const [pickerTarget, setPickerTarget] = useState<{edgeId?: string; afterNodeId?: string} | null>(null)
   const [mode, setMode] = useState<'pointer'|'hand'>('pointer')
@@ -771,7 +778,29 @@ function FlowCanvasInner({
                 <X size={13} />
               </button>
             </div>
+            <nav className="wf-btn-row">
+              <button className="lg-pill-btn" aria-pressed={pickerTab === 'nodes'} onClick={()=>setPickerTab('nodes')}>{L('Nodes','节点')}</button>
+              <button className="lg-pill-btn" aria-pressed={pickerTab === 'tools'} onClick={async()=>{
+                setPickerTab('tools')
+                setCatalogStatus(L('Loading…','正在读取工具…'))
+                try {setTools(await loadTools()); setCatalogStatus('')} catch (err) {setCatalogStatus(String(err))}
+              }}>{L('Tools','工具')}</button>
+            </nav>
             <TextField type="search" autoFocus label={L('Search steps', '搜索步骤')} placeholder={L('Search steps', '搜索步骤')} value={stepQuery} onChange={e => setStepQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setPickerTarget(null) }} />
+            {pickerTab === 'tools' && <>
+              {catalogStatus && <p role="status">{catalogStatus}</p>}
+              {(['skill','mcp','tool'] as const).map(kind => {
+                const items=tools.filter(t=>t.kind===kind && (t.name+' '+t.id).toLowerCase().includes(stepQuery.toLowerCase()))
+                return <section key={kind} className="wf-picker-group"><strong>{kind==='skill'?'Skills':kind==='mcp'?'MCP':L('Tools','工具')}</strong>
+                  {items.map(t=><button className="wf-picker-item" key={t.id+':'+t.name} onClick={()=>{
+                    onInsertStepType(t.kind==='skill'?'llm':'tool',{...pickerTarget,tool:t})
+                    setPickerTarget(null)
+                  }}>{t.name}</button>)}
+                  {!items.length && !catalogStatus && <small>{L('No matching tools','没有匹配的可用工具')}</small>}
+                </section>
+              })}
+            </>}
+            {pickerTab === 'nodes' && <>
             {!matchingSteps.length && <span role="status">{L('No matching steps', '没有匹配的步骤')}</span>}
             {(['action', 'control'] as const).filter(group => matchingSteps.some(item => item.group === group)).map((groupKey) => (
               <div key={groupKey} className="wf-picker-group">
@@ -804,6 +833,7 @@ function FlowCanvasInner({
                 </div>
               </div>
             ))}
+            </>}
           </div>
         </div>
       )}
@@ -835,9 +865,7 @@ function FlowCanvasInner({
         }}
         onNodeClick={(_, n) => {
           onSelectEdge('')
-          if (n.data.isStartSequence || n.data.isEndTerminal) {
-            onSelectNode('')
-          } else if (n.data.block) {
+          if (n.data.isEndTerminal || n.data.block) {
             onSelectNode(n.id)
           }
         }}

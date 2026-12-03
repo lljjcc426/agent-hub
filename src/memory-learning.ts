@@ -38,7 +38,7 @@ Return empty memories/topics when nothing is worth retaining.`
 
 export async function modelJSON(engine:AgentMemory,c:ScopeContext,purpose:string,input:unknown,schema:z.ZodType,signal:AbortSignal,triggerIds:string[],facts:MemoryFact[],options:{instructions?:string;timeoutMs?:number}={}){
  const {host}=engine,source=host.sources.get(c.trigger.source)!.config,timeoutMs=options.timeoutMs??120000
- const packet=host.memory.build(c,{purpose},'memory-'+purpose)
+ const packet=host.memory.build(c,{purpose},'memory-'+purpose,undefined,'omit')
  host.memory.bindInputs(c,packet.manifest,triggerIds)
  for(const f of facts){if(!packet.manifest.facts.some(r=>r.id===f.id))packet.manifest.facts.push({id:f.id,revision:f.revision});for(const ref of f.sources)if(!packet.manifest.evidence.some(r=>r.id===ref.id))packet.manifest.evidence.push(ref)}
  host.store.put('context-manifest',packet.manifest.id,packet.manifest)

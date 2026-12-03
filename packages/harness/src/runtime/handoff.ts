@@ -5,14 +5,14 @@ const maxReportPageCharacters = 2048
 
 export const reportReader: ToolDefinition = {
   name: 'task_result',
-  description: 'Read a child or assigned upstream report. Offset counts Unicode characters; use the reported length to seek, or nextOffset to continue.',
+  description: 'Read a child or assigned upstream report. Direct parents can read cited originals with section=evidence. Text offsets count Unicode characters; use the reported length to seek, or nextOffset to continue.',
   inputSchema: {
     type: 'object', required: ['id'], additionalProperties: false,
     properties: {
       id: { type: 'string', pattern: '^[0-9a-f]{64}$' },
       offset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
       limit: { type: 'integer', minimum: 1, maximum: maxReportPageCharacters },
-      section: { enum: ['text', 'artifacts'] },
+      section: { enum: ['text', 'artifacts', 'evidence'] },
     },
   },
 }

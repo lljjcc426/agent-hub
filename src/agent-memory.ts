@@ -1,3 +1,4 @@
+import {MemoryOriginals} from './memory-originals.ts'
 import {resourcePage,memoryCapacity} from './execution-limits.ts'
 import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
@@ -45,6 +46,9 @@ export class AgentMemory {
   if(schema>3)throw Error('Memory schema is newer than this host; use a compatible release')
   // Additive upgrade: legacy facts retain their IDs, state, audience and sources.
   host.store.atomic(()=>{for(const f of host.store.list<MemoryFact>('memory-fact'))if(!f.kind)host.store.put('memory-fact',f.id,{...f,kind:'fact',importance:3,protected:f.state==='active'});host.store.put('memory-schema','current',3);host.store.db.exec('PRAGMA user_version='+Math.max(7,Number(host.store.db.prepare('PRAGMA user_version').get()!.user_version)))})
+  const originals=new MemoryOriginals(this)
+  host.memory.recallOriginals=(c,q)=>originals.recall(c,q)
+  host.memory.validateOriginals=(c,refs)=>originals.validate(c,refs)
   host.memory.recall=(c,q)=>this.recall(c,q)
   host.memory.learning=c=>this.learning(c)
   host.memory.personalization=(c,facts)=>reflectionContext(this,c,facts)

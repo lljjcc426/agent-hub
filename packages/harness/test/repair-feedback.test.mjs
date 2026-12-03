@@ -251,14 +251,18 @@ test('a changed revision, a distinct path, and successful forward reads do not i
   assert.equal(fail('a','old').count, 3)
 })
 
-for (const action of ['plan','hidden-call']) {
-  test('repeated input failures switch tools for one turn and restore the grant after '+action, async t => {
+for (const { action, compact } of [
+  { action: 'plan' }, { action: 'hidden-call' }, { action: 'hidden-call', compact: true },
+]) {
+  test('repeated input failures switch tools for one turn and restore the grant after '+action+
+       (compact ? ' under context pressure' : ''), async t => {
     const {store,workspace} = await setup(t)
     let attempts=0, interrupted=true
     const provider={id:'alternate',step({messages,tools}) {
       const last=messages.at(-1)
       if (last.content.includes('paused for this turn after repeated failures') && last.role==='user') {
         assert.ok(!tools.some(tool=>tool.name==='file_search'))
+        if (compact) assert.ok(tools.some(tool => tool.name === 'context_recall'))
         if (interrupted) throw new Error('connection lost')
         return action==='plan' ? {text:'I will read the directory',calls:[]}
           : call('unoffered','file_search',{paths:['file'],query:'x'})
@@ -270,9 +274,11 @@ for (const action of ['plan','hidden-call']) {
       }
       if (last.content.includes('original tools are available')) return finish
       attempts++
-      return call('bad'+attempts,'file_search',{paths:['file'],query:'x\nx',directory:''})
+      const invalidQuery = compact ? 'needle'.repeat(80) + '\nx' : 'x\nx'
+      return call('bad'+attempts,'file_search',{paths:['file'],query:invalidQuery,directory:''})
     }}
-    const opts={...workspace,provider,store,principal:'p',requestId:'id',prompt:'fix'}
+    const opts={...workspace,provider,store,principal:'p',requestId:'id',prompt:'fix',
+      ...(compact && { contextBytes: 3200, tools: workspace.tools.filter(t => ['file_search','file_list'].includes(t.name)) })}
     const first=await runHarness(opts)
     assert.equal(first.status,'failed')
     assert.equal(attempts,6)

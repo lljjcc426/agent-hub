@@ -1,0 +1,302 @@
+{
+  "roppo": [
+    {
+      "turn": 0,
+      "original_run": "71d7208d-c3dd-4467-9350-aa298c52df01",
+      "receipt_match": true,
+      "wire_bytes": [
+        3472
+      ],
+      "original_usage": [
+        [
+          927,
+          2
+        ]
+      ],
+      "original_context_receipts": []
+    },
+    {
+      "turn": 1,
+      "original_run": "c52c19ac-5654-4018-b24e-107622e5739a",
+      "receipt_match": true,
+      "wire_bytes": [
+        6425
+      ],
+      "original_usage": [
+        [
+          1612,
+          2
+        ]
+      ],
+      "original_context_receipts": []
+    },
+    {
+      "turn": 2,
+      "original_run": "b772d25f-de67-448a-8043-4216f72a48a9",
+      "receipt_match": true,
+      "wire_bytes": [
+        8626,
+        8666,
+        8659,
+        8687,
+        8639
+      ],
+      "original_usage": [
+        [
+          2104,
+          36
+        ],
+        [
+          2076,
+          36
+        ],
+        [
+          2053,
+          20
+        ],
+        [
+          2086,
+          16
+        ],
+        [
+          2046,
+          26
+        ]
+      ],
+      "original_context_receipts": [
+        {
+          "beforeBytes": 11359,
+          "afterBytes": 8484,
+          "budgetBytes": 8500,
+          "archivedThrough": 0,
+          "removedMessages": 3,
+          "selected": [
+            "m1.0",
+            "m1.4",
+            "m1.6",
+            "m1.13",
+            "m3.0",
+            "m3.4",
+            "m3.7",
+            "m3.17"
+          ]
+        },
+        {
+          "beforeBytes": 12207,
+          "afterBytes": 8480,
+          "budgetBytes": 8500,
+          "archivedThrough": 0,
+          "removedMessages": 3,
+          "selected": [
+            "m1.0",
+            "m1.6",
+            "m3.0",
+            "m3.17"
+          ]
+        },
+        {
+          "beforeBytes": 13055,
+          "afterBytes": 8492,
+          "budgetBytes": 8500,
+          "archivedThrough": 0,
+          "removedMessages": 6,
+          "selected": [
+            "m1.0",
+            "m1.6",
+            "m3.0",
+            "m3.4",
+            "m3.7",
+            "m3.17"
+          ]
+        },
+        {
+          "beforeBytes": 13362,
+          "afterBytes": 8490,
+          "budgetBytes": 8500,
+          "archivedThrough": 0,
+          "removedMessages": 8,
+          "selected": [
+            "m1.0",
+            "m1.4",
+            "m1.6",
+            "m3.0",
+            "m3.4",
+            "m3.7",
+            "m3.17"
+          ]
+        },
+        {
+          "beforeBytes": 13593,
+          "afterBytes": 8398,
+          "budgetBytes": 8500,
+          "archivedThrough": 0,
+          "removedMessages": 8,
+          "selected": [
+            "m1.0",
+            "m1.6",
+            "m3.0",
+            "m3.4",
+            "m3.17"
+          ]
+        }
+      ]
+    },
+    {
+      "turn": 3,
+      "original_run": "92fb0847-be1f-4570-a6a1-eb78dbdc18df",
+      "receipt_match": true,
+      "wire_bytes": [
+        8608
+      ],
+      "original_usage": [
+        [
+          2032,
+          2
+        ]
+      ],
+      "original_context_receipts": [
+        {
+          "beforeBytes": 17331,
+          "afterBytes": 8378,
+          "budgetBytes": 8500,
+          "archivedThrough": 0,
+          "removedMessages": 9,
+          "selected": [
+            "m3.8",
+            "m3.11",
+            "m5.2",
+            "m5.3",
+            "m5.7",
+            "m5.9"
+          ]
+        }
+      ]
+    },
+    {
+      "turn": 4,
+      "original_run": "f352635e-9019-4338-ae3b-aa19df76ecec",
+      "receipt_match": true,
+      "wire_bytes": [
+        7921
+      ],
+      "original_usage": [
+        [
+          1991,
+          85
+        ]
+      ],
+      "original_context_receipts": [
+        {
+          "beforeBytes": 15786,
+          "afterBytes": 7779,
+          "budgetBytes": 8500,
+          "archivedThrough": 1,
+          "removedMessages": 13,
+          "selected": [
+            "r1.0.0",
+            "r1.0.4",
+            "r1.0.7",
+            "r1.0.8",
+            "r1.0.18",
+            "r1.0.19",
+            "m1.0",
+            "m1.2",
+            "m1.3",
+            "m1.4",
+            "m1.7",
+            "m1.11",
+            "m1.13",
+            "m1.15",
+            "m3.0",
+            "m3.3",
+            "m3.14",
+            "m12.0",
+            "m13.0",
+            "m13.5",
+            "m13.12",
+            "m13.15",
+            "m13.16",
+            "m13.19"
+          ]
+        }
+      ]
+    }
+  ],
+  "roppo-full": [
+    {
+      "turn": 0,
+      "original_run": "0109f4d9-9489-4b83-8b68-11a4dfc0dc5f",
+      "receipt_match": true,
+      "wire_bytes": [
+        3472
+      ],
+      "original_usage": [
+        [
+          927,
+          2
+        ]
+      ],
+      "original_context_receipts": []
+    },
+    {
+      "turn": 1,
+      "original_run": "f0231839-c357-4699-b75a-5b69956e2071",
+      "receipt_match": true,
+      "wire_bytes": [
+        6425
+      ],
+      "original_usage": [
+        [
+          1612,
+          2
+        ]
+      ],
+      "original_context_receipts": []
+    },
+    {
+      "turn": 2,
+      "original_run": "e181baf9-d392-433b-a87b-73bee4c3eac8",
+      "receipt_match": true,
+      "wire_bytes": [
+        11460
+      ],
+      "original_usage": [
+        [
+          2741,
+          2
+        ]
+      ],
+      "original_context_receipts": []
+    },
+    {
+      "turn": 3,
+      "original_run": "2ab7aaa0-c244-4682-874e-79c50e19fe31",
+      "receipt_match": true,
+      "wire_bytes": [
+        15066
+      ],
+      "original_usage": [
+        [
+          3559,
+          2
+        ]
+      ],
+      "original_context_receipts": []
+    },
+    {
+      "turn": 4,
+      "original_run": "2170916e-3d9f-466c-ac85-162f14380b5c",
+      "receipt_match": true,
+      "wire_bytes": [
+        15590
+      ],
+      "original_usage": [
+        [
+          3670,
+          89
+        ]
+      ],
+      "original_context_receipts": []
+    }
+  ]
+}

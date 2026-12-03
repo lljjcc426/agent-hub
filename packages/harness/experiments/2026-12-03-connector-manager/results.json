@@ -1,0 +1,109 @@
+{
+  "model": "qwen3-8b",
+  "rows": [
+    {
+      "scenario": "single",
+      "mode": "eager",
+      "measurement": "fixed trace / tokenizer",
+      "correct": true,
+      "modelSteps": 2,
+      "upstreamReads": 1,
+      "inputTokens": 406
+    },
+    {
+      "scenario": "single",
+      "mode": "compact",
+      "measurement": "fixed trace / tokenizer",
+      "correct": true,
+      "modelSteps": 2,
+      "upstreamReads": 1,
+      "inputTokens": 406
+    },
+    {
+      "scenario": "team",
+      "mode": "eager",
+      "measurement": "fixed trace / tokenizer",
+      "correct": true,
+      "childrenWithReadReceipt": 2,
+      "modelSteps": 6,
+      "upstreamReads": 2,
+      "inputTokens": 22085
+    },
+    {
+      "scenario": "team",
+      "mode": "compact",
+      "measurement": "fixed trace / tokenizer",
+      "correct": true,
+      "childrenWithReadReceipt": 2,
+      "modelSteps": 8,
+      "upstreamReads": 1,
+      "inputTokens": 4168
+    },
+    {
+      "scenario": "batch",
+      "mode": "eager",
+      "measurement": "fixed trace / tokenizer",
+      "correct": true,
+      "modelSteps": 2,
+      "upstreamReads": 8,
+      "inputTokens": 1761
+    },
+    {
+      "scenario": "batch",
+      "mode": "compact",
+      "measurement": "fixed trace / tokenizer",
+      "correct": true,
+      "modelSteps": 2,
+      "upstreamReads": 8,
+      "inputTokens": 646
+    },
+    {
+      "scenario": "live",
+      "mode": "eager",
+      "measurement": "provider usage",
+      "correct": true,
+      "modelSteps": 2,
+      "upstreamReads": 1,
+      "inputTokens": 7094,
+      "outputTokens": 35,
+      "answer": "The status of issue number 7 is **open**.",
+      "exactFormat": false
+    },
+    {
+      "scenario": "live",
+      "mode": "compact",
+      "measurement": "provider usage",
+      "correct": true,
+      "modelSteps": 2,
+      "upstreamReads": 1,
+      "inputTokens": 866,
+      "outputTokens": 35,
+      "answer": "The status of issue number 7 is **open**.",
+      "exactFormat": false
+    },
+    {
+      "scenario": "team-live",
+      "mode": "eager",
+      "measurement": "provider usage",
+      "correct": true,
+      "childrenWithReadReceipt": 2,
+      "modelSteps": 6,
+      "upstreamReads": 2,
+      "inputTokens": 15525,
+      "outputTokens": 196,
+      "answer": "Both analyst assistants have completed their checks on issue number 7 in the ticket ledger. The observed status for issue number 7 is \"open\" in both reports."
+    },
+    {
+      "scenario": "team-live",
+      "mode": "compact",
+      "measurement": "provider usage",
+      "correct": true,
+      "childrenWithReadReceipt": 2,
+      "modelSteps": 6,
+      "upstreamReads": 1,
+      "inputTokens": 3107,
+      "outputTokens": 240,
+      "answer": "The observed status of issue number 7 in the ticket ledger from both analysts is \"open\". The issue has an amount of 21 and is related to a \"fixture\". Both checks have been completed independently."
+    }
+  ]
+}

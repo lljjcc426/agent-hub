@@ -1,3 +1,4 @@
+import { loadConnectorProfile } from './connector-profile.js'
 import { randomUUID } from 'node:crypto'
 import { lstat, realpath, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -41,6 +42,7 @@ Files are exposed only with --workspace. --write enables version-checked edits.
 --shell with --workspace and --write enables host commands for trusted projects, with optional interactive stdin/PTY.
 --public-test-command JSON configures a fixed argv to run public tests in a trusted workspace; --public-test-timeout-ms defaults to 60000.
 --repair-check-command JSON enables repository acceptance in a trusted Git root. The host issue probe must be read-only: exit 0 for satisfied, 1 for reproduced, and 2+ for an unavailable check.
+--connector-profile FILE loads host-owned MCP bindings and role grants. --code-mode enables bounded JavaScript tool batches.
 --delegate enables assistants on selected snapshots. With --write they can propose file changes.`
 
 // An embedded host supplies its own instructions. The interactive and batch CLI share this workspace contract.
@@ -120,6 +122,8 @@ export async function main(args: string[]): Promise<number> {
       options: {
         db: { type: 'string' },
         workspace: { type: 'string' },
+        'connector-profile': { type: 'string' },
+        'code-mode': { type: 'boolean' },
         shell: { type: 'boolean' },
         write: { type: 'boolean' },
         delegate: { type: 'boolean' },
@@ -161,7 +165,10 @@ export async function main(args: string[]): Promise<number> {
         ? [
             'db',
             'workspace',
-            'write', 'shell',
+            'write',
+            'shell',
+            'connector-profile',
+            'code-mode',
             'delegate',
             'request-id',
             'resume',
@@ -340,8 +347,19 @@ export async function main(args: string[]): Promise<number> {
     const interrupt = () => controller.abort(new Error('Run interrupted'))
     process.once('SIGINT', interrupt)
     process.once('SIGTERM', interrupt)
+    let profile: Awaited<ReturnType<typeof loadConnectorProfile>> | undefined
     try {
+      const path = values['connector-profile']
+      if (path) {
+        if (values.write && values.workspace) {
+          const rel = relative(await realpath(values.workspace), await realpath(path))
+          if (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
+            throw new Error('Keep the trusted connector profile outside a writable model workspace')
+        }
+        profile = await loadConnectorProfile(path, principal, controller.signal)
+      }
       const run = await runHarness({
+        connectors:profile?.connectors, roles:profile?.roles, toolExposure:profile?.toolExposure, codeMode:values['code-mode'],
         provider,
         childProvider,
         publicTests,
@@ -393,6 +411,7 @@ export async function main(args: string[]): Promise<number> {
       console.log(JSON.stringify(run))
       return run.status === 'completed' || run.status === 'running' ? 0 : run.status === 'cancelled' ? 130 : 1
     } finally {
+      await profile?.close()
       await commands?.close()
       process.off('SIGINT', interrupt)
       process.off('SIGTERM', interrupt)

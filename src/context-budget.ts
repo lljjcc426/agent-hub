@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto'
+import {resultMetadata} from '#roppo-harness'
 import type {ToolContent} from './model.ts'
 
 /** Bytes are UTF-8 serialized host protocol, not a tokenizer estimate. */
@@ -18,7 +18,7 @@ export function checkBudget(value:unknown,budget:ContextBudget|undefined,basis:B
  if(receipt.status==='exceeded')throw new ContextBudgetExceeded(receipt)
 }
 /** A complete tool receipt reference, never a substring of JSON or a half tool pair. */
-export function receiptReference(value:unknown,id:string,reader='superagent_read'){const success=(value as any)?.success===true;return {success,contentItems:[{type:'inputText' as const,text:JSON.stringify({status:'retained',resultSuccess:success,receiptId:id,resource:'model-tool-receipt/'+id,bytes:protocolBytes(value),sha256:createHash('sha256').update(JSON.stringify(value)).digest('hex'),notice:'Full tool result retained by host. Do not repeat its effects. Read this resource with '+reader+' and follow nextOffset until it is null; record access is checked on each read.'})}]}}
+export function receiptReference(value:unknown,id:string,reader='superagent_read'){const success=(value as any)?.success===true;return {success,contentItems:[{type:'inputText' as const,text:JSON.stringify({status:'retained',resultSuccess:success,receiptId:id,resource:'model-tool-receipt/'+id,...resultMetadata(JSON.stringify(value)),notice:'Full tool result retained by host. Do not repeat its effects. Read this resource with '+reader+' and follow nextOffset until it is null; record access is checked on each read.'})}]}}
 
 function endsInsideSurrogatePair(text:string,end:number){
  return end>0 && end<text.length && /[\uD800-\uDBFF]/.test(text[end-1]!) && /[\uDC00-\uDFFF]/.test(text[end]!)

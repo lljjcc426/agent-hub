@@ -1,3 +1,4 @@
+import { feishuReplyUuid, feishuThreadConnection, type ConnectorConnection, type Json } from '#roppo-harness'
 import {record,records,recordPages} from '../records.ts'
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {createInterface} from 'node:readline'
@@ -444,7 +445,18 @@ export class FeishuSource extends MessageSource {
     }
     return this.config.feishu!.cli?this.api('GET','typed/threads/'+encodeURIComponent(thread.slice(separator+1))):this.api('GET','im/v1/messages/'+encodeURIComponent(thread.slice(separator+1)))
   }
-  async deliver(message:OutboundMessage):Promise<void>{
+  /** The caller resolves an admitted trigger and supplies the same current authority used by the host. */
+  threadConnection(trigger:Trigger,grant:{principal:string;revision:string;allowReply?:boolean;authorize:NonNullable<ConnectorConnection['authorize']>}):ConnectorConnection{
+    const anchor=structuredClone(trigger),channel=anchor.channel
+    if(anchor.source!==this.config.id||typeof anchor.meta.messageId!=='string'||typeof anchor.meta.chat!=='string')throw Error('An admitted Feishu message is required')
+    if(grant.allowReply&&(!channel||channel.source!==anchor.source||channel.address.chat!==anchor.meta.chat||channel.address.messageId!==anchor.meta.messageId))throw Error('Feishu reply anchor mismatch')
+    return feishuThreadConnection({id:'feishu',principal:grant.principal,revision:bodyDigest([grant.revision,anchor.source,anchor.id,channel]),authorize:grant.authorize,
+      read:async()=>JSON.parse(JSON.stringify(await this.read({resource:'message',trigger:anchor,pageSize:1}))) as Json,
+      ...(grant.allowReply&&channel&&{reply:(text:string,ctx:{operationId:string;signal:AbortSignal})=>this.sendReply({id:ctx.operationId,channel,text,kind:'reply'},ctx.signal)}),
+    })
+  }
+  async deliver(message:OutboundMessage):Promise<void>{ await this.sendReply(message) }
+  private async sendReply(message:OutboundMessage,signal?:AbortSignal){
     const id=message.channel.address.messageId
     if(!id||!this.permitted(message.channel.address.chat!))throw Error('Feishu reply is outside configured chats')
     await this.verifiedAccount(this.sourceContext,true)
@@ -453,8 +465,13 @@ export class FeishuSource extends MessageSource {
     const actor=direct?this.directActor(chat):undefined
     if(original.chat_id!==chat||message.channel.source!==this.config.id||
         (direct?(!actor||this.fromMessage(original,chat)?.actor.id!==actor):message.channel.thread!==chat+':'+root))throw Error('Feishu reply destination does not match its authorized thread')
-    const uuid=createHash('sha256').update(message.id).digest('hex').slice(0,32)
-    try{await this.api('POST','im/v1/messages/'+encodeURIComponent(id)+'/reply',{msg_type:'text',content:JSON.stringify({text:message.text}),reply_in_thread:!direct,uuid})}
+    const uuid=feishuReplyUuid(message.id)
+    signal?.throwIfAborted()
+    try{
+      const response=await this.api('POST','im/v1/messages/'+encodeURIComponent(id)+'/reply',{msg_type:'text',content:JSON.stringify({text:message.text}),reply_in_thread:!direct,uuid},signal)
+      const messageId=response?.message_id??response?.data?.message_id
+      return {accepted:true,uuid,...(typeof messageId==='string'&&{messageId})}
+    }
     catch{throw new UncertainDelivery('Feishu reply outcome unknown; reconcile message before replay')}
   }
 }

@@ -1,3 +1,5 @@
+import { stableDigest } from './sources.ts'
+import type {PinnedRead} from './connector-read-grants.ts'
 import {hasSystemTerminal,type InputMode} from '#roppo-harness/terminal'
 import type { DirectFileProposal } from './direct-proposals.ts'
 import {StringDecoder} from 'node:string_decoder'
@@ -25,10 +27,27 @@ export const isDirectWork=(ticketId:string)=>ticketId.startsWith('direct:')
 export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean;reviewBasis?:{attemptId:string;inputDigest:string}}
 type ShellTool = 'superagent_shell' | 'direct_edit'
 export interface WorkItem extends WorkOwner {
- id:string;kind:'shell'|'agent';state:'starting'|'running'|'completed'|'failed'|'cancelled'|'interrupted';
- fileProposals?:DirectFileProposal[];shellTool?:ShellTool;inputMode?:InputMode;modelCwd?:string;patchRoots?:string[];contendedRoots?:string[];
- createdAt:number;endedAt?:number;pid?:number;command?:string;prompt?:string;threadId?:string;
- notify:'auto'|'held'|'sent'|'collected'|'dropped';deadline?:number;result?:unknown;exitCode?:number|null;error?:string
+  id: string
+  kind: 'shell' | 'agent'
+  state: 'starting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+  connectorReads?: PinnedRead[]
+  fileProposals?: DirectFileProposal[]
+  shellTool?: ShellTool
+  inputMode?: InputMode
+  modelCwd?: string
+  patchRoots?: string[]
+  contendedRoots?: string[]
+  createdAt: number
+  endedAt?: number
+  pid?: number
+  command?: string
+  prompt?: string
+  threadId?: string
+  notify: 'auto' | 'held' | 'sent' | 'collected' | 'dropped'
+  deadline?: number
+  result?: unknown
+  exitCode?: number | null
+  error?: string
 }
 export interface WorkHooks {
  valid(owner:WorkOwner):boolean
@@ -167,13 +186,23 @@ export class WorkManager {
   }
   return jobs.filter(job=>job.shellTool==='superagent_shell'||commands.has(job.id))
  }
- private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;shellTool?:ShellTool;inputMode?:InputMode}){
+ private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
   if(previous){
    const item=this.own(owner,previous)
-   if(item.kind!==kind||item.inputMode!==body.inputMode||item.command!==body.command||item.prompt!==body.prompt||(item.shellTool&&item.shellTool!==body.shellTool))
-    throw Error('Work request id reused with different content')
+   const changedReads =
+     (item.connectorReads || body.connectorReads) &&
+     stableDigest(item.connectorReads ?? []) !== stableDigest(body.connectorReads ?? [])
+   if (
+     item.kind !== kind ||
+     item.inputMode !== body.inputMode ||
+     item.command !== body.command ||
+     item.prompt !== body.prompt ||
+     changedReads ||
+     (item.shellTool && item.shellTool !== body.shellTool)
+   )
+     throw Error('Work request id reused with different content')
    return {item,fresh:false}
   }
   return this.store.atomic(()=>{
@@ -222,13 +251,15 @@ export class WorkManager {
   }
   return this.wait(owner,item.id,yieldMs)
  }
- async agent(owner:WorkOwner,prompt:string,requestId:string){
-  return this.agentBatch(owner,[{prompt,requestId}])[0]!
+ async agent(owner:WorkOwner,prompt:string,requestId:string,connectorReads?:PinnedRead[]){
+  return this.agentBatch(owner,[{prompt,requestId,connectorReads}])[0]!
  }
- agentBatch(owner:WorkOwner,requests:readonly {prompt:string;requestId:string}[]){
+ agentBatch(owner:WorkOwner,requests:readonly {prompt:string;requestId:string;connectorReads?:PinnedRead[]}[]){
   // Reserve the batch in one transaction before any child can call a model or a tool.
   const reservations=this.store.atomic(()=>{
-   const entries=requests.map(({prompt,requestId})=>this.create(owner,'agent',requestId,{prompt}))
+   const entries = requests.map(({ prompt, requestId, connectorReads }) =>
+     this.create(owner, 'agent', requestId, { prompt, ...(connectorReads?.length && { connectorReads }) }),
+   )
    if(entries.some(entry=>entry.fresh)){
     if(owner.depth>=this.config.work.maxDepth)throw Error('Subagent depth limit reached')
     if(this.list(owner.ticketId).filter(w=>w.kind==='agent'&&!terminal(w)).length>this.config.work.maxAgents)

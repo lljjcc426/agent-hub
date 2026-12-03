@@ -24,6 +24,7 @@ export interface McpConnectionOptions {
 }
 
 export interface McpConnection {
+  isCurrent():boolean
   tools: HarnessTool[]
   close(): Promise<void>
 }
@@ -87,6 +88,11 @@ function resultContent(result: CallToolResult): JsonObject {
 
 /** Open one explicitly granted connection. Remote readOnlyHint and titles do not grant capabilities. */
 export async function connectMcpTools(options: McpConnectionOptions): Promise<McpConnection> {
+  return openMcpConnection(options, true)
+}
+
+/** Internal transport primitive. Managed connections wrap it in a task grant. */
+export async function openMcpConnection(options: McpConnectionOptions, rootOnly: boolean): Promise<McpConnection> {
   const { namespace, principal } = options
   const timeout = options.timeoutMs ?? 30_000
   if (!principal?.trim() || !/^[A-Za-z0-9_-]+$/.test(namespace)) throw new Error('Invalid MCP principal or namespace')
@@ -155,7 +161,7 @@ export async function connectMcpTools(options: McpConnectionOptions): Promise<Mc
           description: tool.description ?? tool.name,
           inputSchema, effect,
           async execute(args, context) {
-            if (context.principal !== principal || context.runId !== context.taskId) throw new ToolNotExecutedError('MCP tool is outside this task grant')
+            if (context.principal !== principal || (rootOnly && context.runId !== context.taskId)) throw new ToolNotExecutedError('MCP tool is outside this task grant')
             if (catalogChanged) throw new ToolNotExecutedError('MCP tool catalog changed; reopen the connection')
             const signal = AbortSignal.any([context.signal, lifetime.signal, AbortSignal.timeout(timeout)])
             if (signal.aborted) throw new ToolNotExecutedError('MCP call cancelled before dispatch')
@@ -180,7 +186,7 @@ export async function connectMcpTools(options: McpConnectionOptions): Promise<Mc
       }
     } while (cursor !== undefined)
     if (catalogChanged || seen.size !== grants.size) throw new Error('Incomplete or changed MCP tool catalog')
-    return { tools, close }
+    return {tools,close,isCurrent:()=>!lifetime.signal.aborted && !catalogChanged}
   } catch (cause) {
     await close().catch(() => {})
     throw new Error('Unable to initialize the explicitly granted MCP tools', { cause })

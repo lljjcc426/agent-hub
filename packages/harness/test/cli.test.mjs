@@ -237,3 +237,30 @@ test('CLI binds a fixed repository issue probe and rejects unavailable checks be
   await assert.rejects(h.cli('run', ...command('process.exit(2)')), /failed|Command failed/i)
   assert.equal(h.requests(),1)
 })
+
+test('standalone CLI opens a scoped stdio profile, reads in Code Mode, and closes it',async t=>{
+  const h=await fixture(t,body=>{
+    if(body.messages.at(-1).role==='user'){
+      assert.deepEqual(body.tools.map(tool=>tool.function.name),['docs__echo','code_mode'])
+      return message(null,[call('batch','code_mode',{source:'return (await tools.docs__echo({text:"kept"})).structuredContent.text'})])
+    }
+    assert.equal(body.messages.at(-1).content,'"kept"')
+    return message('profile done')
+  })
+  const cwd=fileURLToPath(new URL('../',import.meta.url))
+  const source=[
+    "import {Server} from '@modelcontextprotocol/sdk/server/index.js'",
+    "import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'",
+    "import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js'",
+    "const s=new Server({name:'fixture',version:'1'},{capabilities:{tools:{}}})",
+    "s.setRequestHandler(ListToolsRequestSchema,()=>({tools:[{name:'echo',inputSchema:{type:'object',properties:{text:{type:'string'}}}}]}))",
+    "s.setRequestHandler(CallToolRequestSchema,r=>({content:[],structuredContent:r.params.arguments}))",
+    "await s.connect(new StdioServerTransport())",
+  ].join('\n')
+  const profile=join(h.workspace,'..','profile.json')
+  await writeFile(profile,JSON.stringify({connections:[{id:'docs',revision:'a',allowTools:{echo:'read'},
+    transport:{kind:'stdio',command:process.execPath,args:['--input-type=module','-e',source],cwd}}],
+    grants:[{connection:'docs',tool:'echo'}]}))
+  const run=await h.cli('run','--connector-profile',profile,'--code-mode','read the fixture')
+  assert.equal(run.output,'profile done')
+})

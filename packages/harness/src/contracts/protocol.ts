@@ -46,5 +46,6 @@ export function capabilities(): JsonObject {
     ],
     environment: ['file-snapshots', 'private-proposals', 'artifact-acceptance', 'public-tests'],
     mcp: ['stdio', 'streamable-http'],
+    toolMechanisms: ['scoped-connectors','progressive-discovery','code-mode','retained-results'],
   }
 }

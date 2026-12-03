@@ -7,7 +7,7 @@ const paths = {
   uniqueItems: true,
   items: { type: 'string', minLength: 1, maxLength: 1024 },
 }
-export function delegationSchema(roles?: readonly string[]): JsonObject { return {
+export function delegationSchema(roles?: readonly string[], workspace:'files'|'none'|'empty-lists'='files'): JsonObject { return {
   type: 'object',
   additionalProperties: false,
   required: ['tasks'],
@@ -19,14 +19,14 @@ export function delegationSchema(roles?: readonly string[]): JsonObject { return
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['prompt', 'files'],
+        required: workspace==='files'?['prompt','files']:['prompt'],
         properties: {
           prompt: { type: 'string', minLength: 1, maxLength: 8192 },
-          files: paths,
-          writeFiles: paths,
-          key: short,
+          ...(workspace==='files'?{files:paths,writeFiles:paths}:workspace==='empty-lists'?
+            {files:{...paths,maxItems:0},writeFiles:{...paths,maxItems:0}}:{}),
+          key: workspace==='files'?short:{...short,description:'Optional task key. Omit for independent tasks.'},
           ...(roles === undefined ? { role: short } : roles.length ? { role: { ...short, enum: [...roles], description: 'Optional. Omit for the default assistant.' } } : {}),
-          after: { type: 'array', maxItems: 15, uniqueItems: true, items: short },
+          after: { type: 'array', maxItems: 15, uniqueItems: true, items: short, ...(workspace!=='files'&&{description:'Omit or use [] for independent tasks. Dependencies are keys of other tasks only.'}) },
         },
       },
     },
@@ -73,7 +73,7 @@ export function parseDelegation(value: JsonObject, roles?: ReadonlyMap<string, u
     const item = raw as JsonObject
     const plan: DelegatedTask = {
       prompt: item.prompt as string,
-      files: item.files as string[],
+      files: (item.files ?? []) as string[],
       writeFiles: (item.writeFiles ?? []) as string[],
       key: (item.key ?? String(i + 1)) as string,
       after: (item.after ?? []) as string[],

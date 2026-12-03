@@ -12,7 +12,7 @@ import type {Trigger} from '../src/vendor/dsh-core/index.ts'
 const cleanups:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const cleanup of cleanups.splice(0).reverse())await cleanup()})
 
-async function fixture(){
+async function fixture(loseFirstReply=false){
   const root=mkdtempSync(join(tmpdir(),'roppo-feishu-inbox-'))
   const config=configSchema.parse({stateDir:join(root,'state'),acceptMode:'off',work:{sandboxDriver:'disabled',network:false},
     execution:{router:{mode:'host'}},sources:[
@@ -32,7 +32,7 @@ async function fixture(){
   let host:Runtime,source:FeishuSource,context:SourceContext
   async function connect(){
     source=new FeishuSource(config.sources[0]!,async(method,path,body)=>{
-      if(method==='POST'){replies.push({path,body});return {message_id:'om_response'}}
+      if(method==='POST'){replies.push({path,body});if(loseFirstReply&&replies.length===1)throw Error('Reply accepted, response lost');return {message_id:'om_response'}}
       if(path==='bot/v3/info')return {bot:{open_id:'ou_bot'}}
       if(path.startsWith('im/v1/messages/'))return {items:[native.get(path.split('/').at(-1)!)]}
       const chat=new URLSearchParams(path.split('?')[1]).get('container_id')
@@ -52,7 +52,7 @@ async function fixture(){
     await source.receiveEvent({type:'im.message.receive_v1',chat_id:chat,message_id:id,
       chat_type:fields.chat_type??'group'},context)
   }
-  return {get host(){return host},requests,replies,live,advance:(ms:number)=>{now+=ms},
+  return {get host(){return host},get source(){return source},requests,replies,live,advance:(ms:number)=>{now+=ms},
     async poll(...ids:string[]){polled=ids;try{await source.poll(context)}finally{polled=[]}},
     async restart(){await host.close();await connect()},
     received:()=>host.store.list<Trigger>('trigger').map(trigger=>trigger.meta.messageId),
@@ -141,4 +141,48 @@ it('keeps addressed requests and topic replies immediate and drops recalled pend
   await f.host.tick()
   expect(f.received()).toEqual(['om_direct','om_topic'])
   expect(f.pending()).toEqual([])
+})
+
+it('binds an admitted message, returns the provider reply ID, and prevents delegation of the outbound action',async()=>{
+  const {ConnectorManager,feishuReplyUuid}=await import('#roppo-harness')
+  const f=await fixture()
+  await f.live('om_bound','oc_one',{chat_type:'p2p'})
+  const trigger=f.host.store.list<Trigger>('trigger').find(t=>t.meta.messageId==='om_bound')!
+  expect(trigger.channel?.address.chat).toBe('oc_one')
+  let allowed=true
+  const manager=new ConnectorManager()
+  manager.register(f.source.threadConnection(trigger,{principal:'owner',revision:'v1',allowReply:true,authorize:()=>{if(!allowed)throw Error('ended')}}))
+  const scope=manager.bind('owner',[{connection:'feishu',tool:'message_read'},{connection:'feishu',tool:'reply'}])
+  const ctx={principal:'owner',runId:'r',taskId:'r',operationId:'durable-op',signal:AbortSignal.timeout(4000)}
+  expect(await scope.tools[0]!.execute({},ctx)).toMatchObject({status:'available',message:{id:'om_bound'}})
+  expect(()=>scope.narrow([{connection:'feishu',tool:'reply'}])).toThrow()
+  await expect(scope.tools[1]!.execute({text:'answer',recipient:'oc_two'},ctx)).rejects.toThrow()
+  expect(await scope.tools[1]!.execute({text:'answer'},ctx)).toEqual({accepted:true,uuid:feishuReplyUuid('durable-op'),messageId:'om_response'})
+  allowed=false
+  await expect(scope.tools[1]!.execute({text:'again'},ctx)).rejects.toThrow()
+  expect(f.replies.map(r=>r.path)).toEqual(['im/v1/messages/om_bound/reply'])
+})
+
+it('reconciles an accepted Feishu reply after a lost response and process-store reopen without sending twice',async()=>{
+ const {ConnectorManager,SqliteRunStore,runHarness}=await import('#roppo-harness')
+ const f=await fixture(true)
+ await f.live('om_lost','oc_one',{chat_type:'p2p'})
+ const trigger=f.host.store.list<Trigger>('trigger').find(t=>t.meta.messageId==='om_lost')!
+ const dir=mkdtempSync(join(tmpdir(),'feishu-outcome-'));cleanups.push(async()=>rmSync(dir,{recursive:true,force:true}))
+ const file=join(dir,'run.db'),manager=new ConnectorManager()
+ manager.register(f.source.threadConnection(trigger,{principal:'owner',revision:'v1',allowReply:true,authorize:()=>{}}))
+ const options={principal:'owner',scopeKey:'trigger',prompt:'send',requestId:'test',connectors:manager.bind('owner',[{connection:'feishu',tool:'reply'}]),
+   provider:{id:'test',step:async({messages}:{messages:readonly {role:string;content:string}[]})=>messages.at(-1)?.role==='tool'?
+     {text:messages.at(-1)!.content,calls:[]}:{text:'',calls:[{id:'one',name:'feishu__reply',arguments:JSON.stringify({text:'answer'})}]}}}
+ let store=new SqliteRunStore(file)
+ try {
+   const first=await runHarness({...options,store})
+   expect(first.status).toBe('failed')
+   const op=store.events('owner',first.runId).find(e=>e.type==='tool.unknown')!.data.operationId as string
+   store.close();store=new SqliteRunStore(file)
+   expect(f.replies.map(r=>r.path)).toEqual(['im/v1/messages/om_lost/reply'])
+   store.reconcile('owner',first.runId,op,{executed:true,result:{messageId:'om_confirmed'}})
+   expect((await runHarness({...options,store,resume:true})).output).toContain('om_confirmed')
+   expect(f.replies).toHaveLength(1)
+ } finally {store.close()}
 })

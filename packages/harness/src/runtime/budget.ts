@@ -66,6 +66,14 @@ export function budget(log: ExecutionLog, caps: RunCaps) {
       state.calls = get('calls') + calls
       save()
     },
+    programCall(operation: string) {
+      const key = 'program-call/' + operation
+      if (state[key]) return
+      if (get('calls') >= caps.maxToolCalls) throw new Error('Tool call budget exceeded')
+      state.calls = get('calls') + 1
+      state[key] = true
+      save()
+    },
     children(n: number, key: string) {
       const old = state[key]
       // Journals from the first checkpoint format stored a boolean. The exact old

@@ -61,3 +61,12 @@ export { fileChangeCommand, parseFileChange, changeSchema, type FileChange } fro
 export { terminalCommand, writeCommandInput, hasSystemTerminal, type InputMode } from './executors/terminal.js'
 export { InFlight } from './environments/in-flight.js'
 export { createWorkingTreeSnapshot } from './environments/working-tree.js'
+
+export { ConnectorManager, type ConnectorConnection, type ConnectorGrant, type ConnectorScope } from './connectors/manager.js'
+export { feishuThreadConnection, feishuReplyUuid } from './connectors/feishu-thread.js'
+export { githubIssueConnection, connectGithubIssueMcp, type IssueBinding } from './connectors/github-issue.js'
+export { runToolProgram, codeTool } from './tools/code-mode.js'
+export { findTools, toolSummary, definitionJson } from './tools/catalog.js'
+export { resultMetadata } from './tools/results.js'
+
+export { schemaCompiler as createToolSchemaCompiler, schemaError as toolSchemaError } from './runtime/registry.js'

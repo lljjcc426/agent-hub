@@ -34,11 +34,18 @@ export function configure(options: RunOptions) {
 
   if (
     (maxTokens !== undefined || maxCostMicros !== undefined) &&
-    options.tools?.some((tool) => tool.unmeteredInference)
+    [...(options.tools ?? []), ...(options.connectors?.tools ?? [])].some((tool) => tool.unmeteredInference)
   )
     throw new Error('A granted external executor cannot guarantee this run budget')
-  const tools = options.tools ?? []
+  options.connectors?.assertCurrent()
+  if (options.connectors && options.connectors.principal !== principal)
+    throw new Error('Connector principal mismatch')
+  if (options.toolExposure?.threshold !== undefined)
+    integer('tool threshold', options.toolExposure.threshold, 0, 256)
+  const tools = [...(options.tools ?? []), ...(options.connectors?.tools ?? [])]
   const rootTools = register(options.publicTests ? [...tools, publicTestTool(options.publicTests)] : tools, compile)
+  if (options.toolExposure?.rootActions?.some((name) => !rootTools.has(name)))
+    throw new Error('Unknown root action')
   const grants = [...rootTools.values()].map(({ spec, effect }) => ({ ...spec, effect }))
   const allowDelegation = options.allowDelegation === true && maxChildren > 0 && maxDepth > 0
   if (options.approvals) {
@@ -67,19 +74,34 @@ export function configure(options: RunOptions) {
   const roleBindings: JsonObject = Object.create(null)
   for (const [name, role] of roles) {
     requiredText('role', name, 64)
+    if (role.connectorGrants?.length) {
+      if (!options.connectors) throw new Error('Role needs a connector scope')
+      options.connectors.narrow(role.connectorGrants)
+    }
     if (role.maxSteps !== undefined) integer('role maxSteps', role.maxSteps, 1, maxSteps)
     if (role.outputSchema) compile(role.outputSchema)
     if (role.contextBytes !== undefined) integer('role contextBytes', role.contextBytes, 1, maxContextBytes)
     roleBindings[name] = {
       ...(role.outputSchema && { outputSchema: role.outputSchema }),
       provider: role.provider?.id ?? childProvider.id,
-      ...(role.contextBytes !== undefined && {contextBytes:role.contextBytes}),
+      ...(role.contextBytes !== undefined && { contextBytes: role.contextBytes }),
       instructions: role.instructions ?? '',
+      ...(role.connectorGrants && {
+        connectorGrants: structuredClone(role.connectorGrants) as unknown as JsonObject[],
+      }),
       tools: role.tools ? [...role.tools] : null,
       maxSteps: role.maxSteps ?? maxSteps,
     }
   }
   const extra: JsonObject = {}
+  if (options.connectors) extra.connectorScope = options.connectors.key
+  if (options.toolExposure)
+    extra.toolExposure = {
+      ...(options.toolExposure.rootActions && { rootActions: [...options.toolExposure.rootActions] }),
+      inline: [...(options.toolExposure.inline ?? [])],
+      threshold: options.toolExposure.threshold ?? 8,
+    }
+  if (options.codeMode) extra.codeMode = true
   if (options.contextBytes !== undefined) extra.contextBytes = integer('contextBytes', options.contextBytes, 0, 64 * 1024 * 1024)
   if (maxDepth !== 1) extra.maxDepth = maxDepth
   if (maxInput !== 128 * 1024) extra.maxInputBytes = maxInput
@@ -95,7 +117,7 @@ export function configure(options: RunOptions) {
       tools: [...new Set(options.approvals.tools)].sort(),
       timeoutMs: options.approvals.timeoutMs,
     }
-  const unmetered = options.tools?.filter((tool) => tool.unmeteredInference).map((tool) => tool.name)
+  const unmetered = tools.filter((tool) => tool.unmeteredInference).map((tool) => tool.name)
   if (unmetered?.length) extra.unmeteredInference = unmetered
   if (options.sessionId) extra.sessionId = options.sessionId
   if (options.captureFiles) extra.capture = true

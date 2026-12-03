@@ -19,7 +19,7 @@ try {
   const bin = join(dir, 'node_modules/.bin/roppo-harness')
   assert.match(execFileSync(bin, ['--help'], { encoding: 'utf8' }), /roppo-harness run/)
   execFileSync(process.execPath, ['--input-type=module', '-e',
-    "import { runHarness, connectMcpTools, SqliteRunStore } from '@roppo/harness'; new SqliteRunStore(':memory:').close(); if (!runHarness || !connectMcpTools) process.exit(1)"],
+    "import {ConnectorManager} from '@roppo/harness/connectors'; import { runHarness, connectMcpTools, SqliteRunStore } from '@roppo/harness'; new ConnectorManager(); new SqliteRunStore(':memory:').close(); if (!runHarness || !connectMcpTools) process.exit(1)"],
     { cwd: dir, stdio: 'inherit' })
   execFileSync(process.execPath, ['--test', join(root, 'test/cli.test.mjs')],
     { cwd: dir, stdio: 'inherit', env: { ...process.env, HARNESS_TEST_BIN: bin } })

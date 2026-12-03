@@ -88,7 +88,7 @@ function fixture(
   }
   const settle = async (id: string) => {
     await wait(() => !['running', 'pending'].includes(String(state(id)?.state)))
-    expect(state(id)).toMatchObject({ state: 'done' })
+    expect(state(id),String(state(id)?.error??'')).toMatchObject({ state: 'done' })
   }
   return { h, c, cwd, calls, send, settle, wait, state, close }
 }
@@ -1283,4 +1283,59 @@ it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by
   await f.settle(f.send('build',true))
   expect(existsSync(join(f.cwd,'renamed'))).toBe(false)
   expect(readFileSync(join(f.cwd,'source'),'utf8')).toBe(source)
+})
+
+it('delegates one host-classified MCP read with fixed arguments and excludes it from an ungranted assistant',async()=>{
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'direct-grant-'))),log=join(root,'calls')
+  cleanup.push(()=>rmSync(root,{recursive:true,force:true}))
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      const input=JSON.parse(r.input)
+      if(input.task==='ungranted'){
+        expect(r.tools?.some(t=>t.name==='direct_connector_read')).toBe(false)
+        return 'private'
+      }
+      expect(input.assignedReads).toEqual([{connection:'docs',tool:'echo',arguments:{text:'pinned'}}])
+      expect((await r.onTool!('direct_connector_read',{index:0,text:'other'},'invalid')).success).toBe(false)
+      const result=await r.onTool!('direct_connector_read',{index:0},'valid')
+      expect(result.contentItems[0]?.text).toBe('pinned')
+      return 'read'
+    }
+    const [{result:a},{result:b}]=await use(r,'direct_delegate',{tasks:[
+      {task:'reader',files:[],connectorReads:[{connection:'docs',tool:'echo',arguments:{text:'pinned'}}]},
+      {task:'ungranted',files:[]}]})
+    expect([a.report,b.report]).toEqual(['read','private'])
+    return 'finished'
+  },{execution:{direct:{toolConnections:['docs']},workers:[]},toolConnections:{docs:{transport:{kind:'stdio',
+    command:process.execPath,args:[fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs',import.meta.url)),log]},
+    allowedTools:['echo','crash'],readOnlyTools:['echo'],timeoutMs:5000}}})
+  await f.settle(f.send('delegate reads',true))
+  expect(readFileSync(log,'utf8').trim().split('\n')).toHaveLength(1)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('finished')
+})
+
+it('exposes a single account-bound GitHub issue action to Direct and fails closed on account replacement',async()=>{
+  const {managedConnections,prepareManagedConfig}=await import('../src/managed-config.ts')
+  const original=globalThis.fetch,requests:string[]=[]
+  const account='fixture-user',repo='fixture/project',revision=randomUUID(),token='fixture-token'
+  globalThis.fetch=async(input,init)=>{
+    const url=String(input);requests.push(url)
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer '+token)
+    return Response.json({number:7,state:'open',title:'Observed',body:'record',html_url:'https://github.com/'+repo+'/issues/7'})
+  }
+  cleanup.push(()=>{globalThis.fetch=original})
+  const f=fixture(async r=>{
+    expect(r.tools?.map(tool=>tool.name)).toContain('github__issue_get')
+    const result=await use(r,'github__issue_get',{number:7})
+    expect(result).toEqual({account,repository:repo,number:7,state:'open',title:'Observed',body:'record',url:'https://github.com/'+repo+'/issues/7'})
+    f.h.store.put('github-access','current',{id:'changed',account:'other',tools:[],checkedAt:Date.now()})
+    await expect(r.onTool!('github__issue_get',{number:7},'after-rebind')).rejects.toThrow('binding ended')
+    return 'verified'
+  },{work:{sandboxDriver:'disabled',network:true},execution:{direct:{githubIssues:{owner:'owner',account,repository:repo}},workers:[]}})
+  const dir=f.h.config.stateDir,key='AGENTHUB_SETUP_GITHUB_ACCESS_'+revision.replaceAll('-','').toUpperCase()
+  const secrets=prepareManagedConfig(dir,revision,managedConnections(dir),{[key]:token},true)
+  f.h.store.put('github-access','current',{id:revision,account,tools:[],checkedAt:Date.now()});secrets.finish()
+  await f.settle(f.send('get the issue'))
+  expect(requests).toEqual(['https://api.github.com/repos/'+repo+'/issues/7'])
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified')
 })

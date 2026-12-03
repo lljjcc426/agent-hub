@@ -2,6 +2,44 @@
 
 Roppo 的独立 TypeScript Agent 运行时。一个模型可以完成普通问答、连续调用工具或带多个助手工作。宿主也可以为角色选择不同模型。Node.js 最低版本为 22.19。
 
+## 连接器与工具
+
+从 `@roppo/harness/connectors` 导入 `ConnectorManager`。宿主通过 `register` 注册原生动作，或通过 `connectMcp` 接入 stdio、Streamable HTTP 服务。每个连接绑定主体与版本。将 `manager.bind(principal, grants)` 作为 `runHarness` 的 `connectors` 参数传入即可。
+
+```ts
+const grants = [{ connection: 'github', tool: 'issue_get', where: { number: 42 } }]
+const scope = manager.bind('alice', grants)
+const run = await runHarness({
+  principal: 'alice', scopeKey: 'support', requestId, prompt, provider, store,
+  connectors: scope, allowDelegation: true,
+  roles: { analyst: { connectorGrants: grants } },
+  codeMode: true,
+})
+```
+
+只运行一个 Agent 时可以省略角色和委派选项。小目录直接提供动作。大目录默认提供搜索，明确匹配任务时直接展示一个动作，搜索后激活最多三个匹配项。`tool_describe` 能分页读取完整定义。`toolExposure.inline` 可指定常用工具，`rootActions: []` 可让协调者只看到协作工具。每个角色的实际授权由宿主传入的 grants 决定。
+
+`code_mode` 接收异步 JavaScript，例如 `return (await tools.github__issue_get({number:42})).state`。每次子调用独立计入预算，沿用普通工具的审批与回执。较大的结果返回摘要、SHA-256 和 `ref`，可用 `tool_result({ref, offset, limit})` 按 Unicode 字符读取原始 JSON。SQLite 保存运行内原件，其他进程恢复时使用同一运行账本和授权版本。
+
+CLI 的 `--connector-profile FILE` 读取宿主配置，`--code-mode` 开启脚本，`--delegate` 开启助手。下面的配置把官方 GitHub MCP 服务绑定到指定账号和仓库。进程环境为源，配置中的环境变量名用于解析凭据。使用可写工作区时，将配置放在工作区之外。
+
+```json
+{
+  "connections": [{
+    "id": "github", "revision": "account-grant-1",
+    "transport": {
+      "kind": "stdio", "command": "github-mcp-server", "args": ["stdio"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "MY_GITHUB_TOKEN" }
+    },
+    "githubIssue": { "account": "alice", "repository": "example/project" }
+  }],
+  "grants": [{ "connection": "github", "tool": "issue_get", "where": { "number": 42 } }],
+  "roles": { "analyst": [{ "connection": "github", "tool": "issue_get", "where": { "number": 42 } }] }
+}
+```
+
+通用 MCP 可将 `githubIssue` 替换为 `"allowTools": {"remote.tool": "read"}`，再在 grants 里使用原始的 `remote.tool`。模型看到的名字形如 `docs__remote_tool`。HTTP 传输可用 `headerEnv` 把请求头绑定到环境变量。仅当返回值在同主体、同运行、同参数、同资源约束下等价时才启用 `shareReads`。外部权限或账号发生变化时，宿主应更新 `revision` 或撤销绑定，让新会话及历史结果适用新的授权范围。
+
 ## 安装并运行
 
 在本目录执行 `npm ci && npm test`。构建后的 CLI 入口为 `node dist/cli/bin.js`。安装打包后的 npm 包会提供 `roppo-harness`。Roppo 源码仓库还提供 `node bin/roppo.mjs harness`。运行 `npm run test:packed` 会在另一个空项目中安装打包产物，再经安装后的 CLI 验收。

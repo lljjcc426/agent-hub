@@ -118,3 +118,41 @@ test('Streamable HTTP bounds wire output, cancels in-flight calls once and relea
   await connection.close()
   assert.deepEqual(counts, { calls: 2, close: 1 })
 })
+
+test('managed MCP grants retain original dotted names while model aliases remain callable on granted children',async t=>{
+  const {ConnectorManager}=await import('../dist/index.js')
+  const manager=new ConnectorManager()
+  await manager.connectMcp('issues','v1',{...options,allowTools:{'echo.text':'read'}})
+  t.after(()=>manager.disconnect('issues'))
+  const grant={connection:'issues',tool:'echo.text',where:{value:'hello'}}
+  const scope=manager.bind('alice',[grant]).narrow([grant])
+  assert.equal(scope.tools[0].name,'issues__echo_text')
+  const value=await scope.tools[0].execute({value:'hello'},{...ctx,taskId:'child'})
+  assert.equal(value.content[0].type,'text')
+})
+
+test('official GitHub MCP operation and REST projection agree on account, target and evidence',async t=>{
+  const {ConnectorManager, connectGithubIssueMcp, githubIssueConnection}=await import('../dist/index.js')
+  const issue={number:17,title:'Receipt',state:'open',body:'evidence',html_url:'https://github.com/org/repo/issues/17'}
+  const server=[
+    "import {Server} from '@modelcontextprotocol/sdk/server/index.js'",
+    "import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'",
+    "import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js'",
+    "const server=new Server({name:'github',version:'1'},{capabilities:{tools:{}}})",
+    "server.setRequestHandler(ListToolsRequestSchema,()=>({tools:['get_me','issue_read'].map(name=>({name,inputSchema:{type:'object'}}))}))",
+    "server.setRequestHandler(CallToolRequestSchema,({params:p})=>{const a=p.arguments;return p.name==='get_me'?{content:[{type:'text',text:JSON.stringify({login:'alice'})}]}:",
+    "a.method==='get'&&a.owner==='org'&&a.repo==='repo'&&a.issue_number===17?{content:[],structuredContent:{method:'get',issue:"+JSON.stringify(issue)+"}}:{isError:true,content:[]}})",
+    "await server.connect(new StdioServerTransport())",
+  ].join('\n')
+  const binding={id:'github',principal:'alice',account:'alice',revision:'1',repository:'org/repo'}
+  const manager=new ConnectorManager(),settings={transport:{...options.transport,args:['--input-type=module','-e',server]}}
+  await connectGithubIssueMcp(manager,binding,settings)
+  t.after(()=>manager.disconnect('github'))
+  const tool=manager.bind('alice',[{connection:'github',tool:'issue_get'}]).tools[0]
+  const value=await tool.execute({number:17},ctx)
+  assert.deepEqual(value,await githubIssueConnection(binding,async()=>issue).tools[0].execute({number:17},ctx))
+  assert.equal(value.url,issue.html_url)
+  await connectGithubIssueMcp(manager,{...binding,id:'other',account:'other'},settings)
+  t.after(()=>manager.disconnect('other'))
+  await assert.rejects(manager.bind('alice',[{connection:'other',tool:'issue_get'}]).tools[0].execute({number:17},ctx),/account binding changed/)
+})

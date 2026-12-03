@@ -1,3 +1,10 @@
+import {publishedConnectorEvidence,recheckCachedOutput} from './connector-evidence.js'
+import type { ConnectorScope } from '../connectors/manager.js'
+import { TaskToolSurface } from './tool-surface.js'
+import { runJournaledProgram, checkProgramGrants } from './tool-program.js'
+import { codeTool } from '../tools/code-mode.js'
+import {retainOriginal} from './result-store.js'
+import { serializeResult } from '../tools/results.js'
 import { contextRecall, projectContext } from '../context/projection.js'
 import type { EvidencePassage, SessionEvidence } from '../context/evidence.js'
 import { PublicTestGate, publicTestName } from './public-tests.js'
@@ -43,6 +50,7 @@ import {
   type Registered,
 } from './registry.js'
 
+const delegationReports = new Set(['delegate', 'wait_tasks', 'task_result'])
 const artifactInput: JsonObject = {
   type: 'object',
   additionalProperties: false,
@@ -58,6 +66,10 @@ const applyArtifact = {
 }
 
 interface Task {
+  connectors?: ConnectorScope
+  surface?: TaskToolSurface
+  offered?: Set<string>
+  evidenceChecks?: Map<string, () => Promise<void>>
   fileReads: FileReadCoverage
   id: string
   provider: ModelProvider
@@ -79,16 +91,7 @@ interface Task {
   workspace?: ReturnType<typeof createProposalWorkspace>
 }
 function boundedResult(value: Json) {
-  const raw = JSON.stringify(value, (_key, item: unknown) => {
-    if (
-      item === undefined ||
-      ['function', 'symbol', 'bigint'].includes(typeof item) ||
-      (typeof item === 'number' && !Number.isFinite(item))
-    )
-      throw new Error('Tool returned a non-JSON value')
-    return item
-  })
-  if (typeof raw !== 'string') throw new Error('Tool returned a non-JSON value')
+  const raw = serializeResult(value)
   const bytes = Buffer.byteLength(raw)
   const output =
     bytes <= maxResultBytes
@@ -101,6 +104,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   // Bind host policy before invoking callbacks. Signal and provider/service instances stay live.
   options = {
     ...options,
+    toolExposure: options.toolExposure && { ...options.toolExposure, rootActions:options.toolExposure.rootActions && [...options.toolExposure.rootActions], inline:[...(options.toolExposure.inline??[])] },
     limits: options.limits && { ...options.limits },
     repositoryRepair: options.repositoryRepair && {
       id: options.repositoryRepair.id,
@@ -120,6 +124,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           key,
           {
             ...role,
+            connectorGrants: role.connectorGrants && structuredClone(role.connectorGrants),
             tools: role.tools && [...role.tools],
             outputSchema: role.outputSchema && structuredClone(role.outputSchema),
           },
@@ -151,27 +156,42 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   const approvalTools = options.approvals?.tools ?? []
   const protectedFileOps = new Set(approvalTools.map(name => rootTools.get(name)?.fileOperation))
   const protectWholeFile = approvalTools.includes('file_edit') || protectedFileOps.has('whole-file-edit')
-  const delegateSchema = delegationSchema([...roles.keys()])
+  const connectorOnly = !!options.connectors && !options.captureFiles && !options.childTools
+  const delegateSchema = delegationSchema([...roles.keys()], connectorOnly ? 'none' : 'files')
   const teamTools = teamDefinitions(delegateSchema)
   const delegate: ToolDefinition = {
     name: 'delegate',
-    description:
-      'Delegate a batch of tasks. Each receives its prompt and selected files. Optional key and after declare dependencies. writeFiles permits private proposals only. Return all reports.',
+    description: connectorOnly
+      ? 'Delegate a batch of connector tasks. Give each assistant a prompt and the role authorized to read the resource. Returns their reports.'
+      : 'Delegate a batch of tasks. Each receives its prompt and selected files. Optional key and after declare dependencies. writeFiles permits private proposals only. Return all reports.',
     inputSchema: delegateSchema,
   }
-  const validateDelegate = compile(delegationSchema())
+  const validateDelegate = compile(delegationSchema(undefined, connectorOnly ? 'empty-lists' : 'files'))
   if (options.resume && !store.takeOver) throw new Error('This store does not support recovery')
   const claim = options.resume
     ? store.takeOver!(principal, requestId, fingerprint)
     : store.claim(principal, requestId, fingerprint)
+  if (!claim.fresh && claim.run.status === 'completed' && options.connectors) {
+    await recheckCachedOutput(
+      options.connectors,
+      store.journal?.(principal, claim.run.runId),
+      claim.run.runId,
+      options.signal ?? new AbortController().signal,
+    )
+  }
   try {
     void Promise.resolve(options.onClaimed?.({ ...claim.run })).catch(() => {})
   } catch {}
   if (!claim.fresh) return claim.run
   const runId = claim.run.runId
-  const grantDigest = stableId(scopeKey, canonical(grants))
+  const grantDigest = stableId(
+    scopeKey,
+    canonical(grants),
+    ...(options.connectors ? [options.connectors.key] : []),
+  )
   const ledgerFailure = new AbortController()
   const log = executionLog(store, principal, runId, (error) => ledgerFailure.abort(error))
+  const publishEvidence = options.connectors && publishedConnectorEvidence(log)
   const format = log.read('format')
   const compactReports = format?.compactReports === true || (!options.resume && options.reportDelivery !== 'inline')
   // SQLite seeds format at claim time. Preserve the start time and the delivery contract on takeover.
@@ -314,7 +334,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           workspace?.tools ??
           (parent.depth === 0 ? await options.childTools?.(plan.files, context) : undefined) ??
           []
-        const inherited = offered.filter(
+        const connectors = role?.connectorGrants?.length
+          ? parent.connectors?.narrow(role.connectorGrants)
+          : undefined
+        const inherited = [...offered, ...(connectors?.tools ?? [])].filter(
           (t) =>
             parent.tools.get(t.name)?.effect === t.effect &&
             (t.effect === 'read' || (workspace && (t.name === 'file_edit' || t.name === 'file_patch'))) &&
@@ -333,7 +356,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           signal,
           provider: bound,
           workspace,
-          tools: register(inherited, compile),
+          tools: register(inherited, compile), connectors,
           maxSteps: role?.maxSteps ?? maxSteps,
           roleLimit: role?.maxSteps,
           validate: role?.outputSchema && compile(role.outputSchema),
@@ -384,8 +407,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return reports
   }
 
-  async function callTool(task: Task, call: ToolCall, withheld?: string): Promise<ToolReceipt> {
-    const op = stableId(runId, task.id, call.id),
+  class UnknownToolEffect extends Error {}
+
+  async function callTool(task: Task, call: ToolCall, withheld?: string, programOperation?: string, signal=task.signal): Promise<ToolReceipt> {
+    const op = programOperation ?? stableId(runId, task.id, call.id),
       key = 'tool/' + op
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
     const tool = task.tools.get(call.name)
@@ -403,24 +428,45 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     }
     const artifact = proposalTools(task).some((t) => t.name === call.name)
     const effect = tool?.effect ?? (call.name === 'apply_artifact' ? 'write' : 'read')
+    const effectiveGrant = task.connectors ? stableId(grantDigest, task.connectors.key) : grantDigest
     const context = {
       principal,
       runId,
       taskId: task.id,
       attemptId: details.attemptId,
-      grantDigest,
+      grantDigest: effectiveGrant,
       operationId: op,
       callId: call.id,
-      signal: task.signal,
+      signal: signal,
     }
     const digest = createHash('sha256').update(call.arguments).digest('hex')
     const previous = log.read(key)
+    const trackEvidence = () => {
+      if (!task.connectors?.hasPolicy(call.name)) return
+      const args = parseArgs(call),
+        scope = task.connectors
+      task.evidenceChecks ??= new Map()
+      task.evidenceChecks.set(canonical([call.name, args]), () =>
+        scope.check(call.name, args, { ...context, signal: task.signal }),
+      )
+      publishEvidence?.(call.name, args, context)
+    }
     if (previous && (previous.name !== call.name || previous.inputDigest !== digest))
       throw new Error('Recovered tool identity mismatch')
     const observeTest = (content: string, recovered: boolean) => {
       task.publicTestGate?.observe(call.name, effect === 'write', content, recovered)
     }
     if (previous?.phase === 'done') {
+      if (task.connectors?.has(call.name)) await task.connectors.check(call.name, parseArgs(call), context)
+      if (call.name === 'tool_result' && task.surface && previous.outcome === 'tool.completed') {
+        const page = await task.surface.reader().execute(parseArgs(call), context)
+        return { content: JSON.stringify(page), outcome: 'tool.completed' }
+      }
+      if (previous.outcome === 'tool.completed') trackEvidence()
+      if (call.name === codeTool.name && task.surface) {
+        await checkProgramGrants(log, op, task.connectors, context)
+        if (previous.hasOriginal === true) task.surface.hasOriginal = true
+      }
       observeTest(String(previous.content), true)
       if (task.workspace && Array.isArray(previous.changes))
         task.workspace.restore(previous.changes as JsonObject[])
@@ -446,7 +492,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         {
           ...intent,
           phase: 'done',
-          content, outcome: type, ...(checkFailure && { checkFailure }),
+          ...(call.name === codeTool.name && task.surface?.hasOriginal && { hasOriginal: true }),
+          content,
+          outcome: type,
+          ...(checkFailure && { checkFailure }),
           ...(changes && { changes }),
           ...(sessionContent !== undefined && { sessionContent }),
           ...(coordination || delegating ? { canPageReports: !!task.canPageReports } : {}),
@@ -467,9 +516,9 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           { ...intent, phase: 'started', unknown: true },
           { taskId: task.id, type: 'tool.unknown', data: { ...details, error: message } },
         )
-      throw new Error('Outcome unknown for write operation ' + op + '; inspect before retrying')
+      throw new UnknownToolEffect('Outcome unknown for write operation ' + op + '; inspect before retrying')
     }
-    if (previous && effect === 'write' && !task.workspace)
+    if (previous && effect === 'write' && (!task.workspace || !tool?.fileOperation))
       return unknown('Recovered a write intent without a result')
     if (withheld === call.name) {
       const error = 'This tool is paused for this turn after repeated failures. Choose another offered action.'
@@ -480,10 +529,13 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     let proposedFile: JsonObject | undefined
     let reviewedEdit: JsonObject | undefined
     try {
+      if (task.offered && !task.offered.has(call.name))
+        throw new Error('Tool was not offered in this task turn')
       if (!tool && !delegating && !coordination && !artifact && !recall)
         throw new Error('Tool is not available to this task')
       args = parseArgs(call)
       if (tool && !tool.validate(args)) throw schemaError(tool.validate)
+      if (task.connectors?.has(call.name)) await task.connectors.check(call.name, args, context)
       if (
         (recall && !compile(contextRecall.inputSchema)(args)) ||
         ((delegating || coordination?.name === 'spawn_tasks') && !validateDelegate(args)) ||
@@ -516,7 +568,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       const message = errorMessage(error)
       return done(JSON.stringify({ error: message, executed: false }), 'tool.rejected', { error: message }, undefined, true)
     }
-    task.signal.throwIfAborted()
+    signal.throwIfAborted()
     const filePatch = call.name === 'file_patch' || tool?.fileOperation === 'file-patch'
     const requiresApproval =
       approvalTools.includes(call.name) ||
@@ -532,15 +584,15 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
               ...details,
               runId,
               taskId: task.id,
-              grantDigest,
+              grantDigest: effectiveGrant,
               inputDigest: reviewedEdit ? stableId(digest, canonical(reviewedEdit)) : digest,
             },
             reviewedEdit ? { ...args, fileEdit: reviewedEdit } : args,
-            task.signal,
+            signal,
           )
         : undefined
     const execute = async () => {
-      task.signal.throwIfAborted()
+      signal.throwIfAborted()
       if (approval && (!approval.allowed || Date.now() >= approval.expiresAt)) {
         const error = 'Approval denied or expired'
         return done(JSON.stringify({ error, executed: false }), 'tool.rejected', { error })
@@ -555,7 +607,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         // Recording intent can block on another SQLite writer. Stop commands or expiry may win
         // during that wait. No external method has run, so an intervening cancellation is known.
         controls.refresh()
-        if (task.signal.aborted || Date.now() >= approval.expiresAt) {
+        if (signal.aborted || Date.now() >= approval.expiresAt) {
           const error = 'Approval interrupted or expired before dispatch'
           return done(JSON.stringify({ error, executed: false }), 'tool.rejected', { error })
         }
@@ -574,7 +626,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         } else if (coordination) {
           if (call.name === 'spawn_tasks') value = spawn()
           else if (call.name === 'wait_tasks') {
-            observed = await team.wait(task.id, args.ids as string[], args.mode === 'any', task.signal)
+            observed = await team.wait(task.id, args.ids as string[], args.mode === 'any', signal)
             const views: JsonObject[] = compactReports ? presentReports(task, observed).map((report) => {
               if (!team.wasObserved(task.id, String(report.taskId))) return report
               const pointer = { taskId: report.taskId!, status: report.status!, previouslyReturned: true }
@@ -629,8 +681,17 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             })
           } else value = await rootTools.get('file_edit')!.execute(reviewedEdit!, context)
         } else value = await tool!.execute(args, context)
-        result = boundedResult(value)
+        if (tool && task.surface && call.name !== 'tool_result') {
+          const raw = serializeResult(value),
+            bytes = Buffer.byteLength(raw)
+          const limit = options.toolExposure || options.connectors ? 3072 : maxResultBytes
+          const output =
+            bytes > limit ? retainOriginal(log, op, { taskId: task.id, name: call.name, args }, raw) : raw
+          if (bytes > limit) task.surface.hasOriginal = true
+          result = { output, bytes }
+        } else result = boundedResult(value)
       } catch (error) {
+        if (error instanceof UnknownToolEffect) throw error
         const message = errorMessage(error)
         if (error instanceof ToolNotExecutedError) {
           const rejection = { error: message, executed: false, ...(error.details && { diagnostic: error.details }) }
@@ -639,12 +700,15 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           return done(JSON.stringify(receipt), 'tool.rejected', receipt, undefined, error instanceof ToolArgumentError || !!error.details)
         }
         if (effect === 'write') return unknown(message)
-        task.signal.throwIfAborted()
+        signal.throwIfAborted()
         return done(JSON.stringify({ error: message }), 'tool.failed', { error: message })
       }
+      trackEvidence()
       return done(result.output, 'tool.completed', result, observed)
     }
-    return delegating || coordination ? execute() : io.run(effect === 'read', execute)
+    return delegating || coordination || (call.name === codeTool.name && task.surface)
+      ? execute()
+      : io.run(effect === 'read', execute)
   }
 
   async function appendResults(task: Task, calls: ToolCall[], messages: Message[], progress: TaskProgress, withheld?: string) {
@@ -690,6 +754,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           content = JSON.stringify(response)
         }
       }
+      task.surface?.observe(call.name, content)
+      if (delegationReports.has(call.name)) task.surface?.observeHandoff(content)
       messages.push({ role: 'tool', callId: call.id, content })
     }
     let index = 0
@@ -717,19 +783,78 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     if (!task.depth) messages.push(...history)
     const exposed = new Map<string,EvidencePassage>()
     const pins = new Set<number>()
-    const historyStart = messages.length
+    let historyStart = messages.length
     messages.push({ role: 'user', content: task.prompt })
-    const tools = [...task.tools.values()].map((t) => t.spec)
-    if (canDelegate(task)) {
-      tools.push(delegate)
-      if (options.asyncTeam) tools.push(...teamTools)
+    const rootActions =
+      !task.depth && options.toolExposure?.rootActions ? new Set(options.toolExposure.rootActions) : undefined
+    const definitions = [...task.tools.values()]
+      .map((t) => t.spec)
+      .filter((t) => !rootActions || rootActions.has(t.name))
+    const exposure = options.toolExposure ?? (task.connectors ? {} : undefined)
+    if (exposure || options.codeMode) {
+      const sourceNames = new Set(definitions.map((tool) => tool.name))
+      const surface: TaskToolSurface = new TaskToolSurface(
+        definitions,
+        exposure,
+        !!options.codeMode,
+        log,
+        async (owner, name, args, context, ref) => {
+          if (owner === task.id && name === codeTool.name) {
+            await checkProgramGrants(log, ref, task.connectors, context)
+            return true
+          }
+          if (!sourceNames.has(name) && !(owner === task.id && surface.controls.some((t) => t.name === name)))
+            return false
+          const connected = task.connectors?.has(name)
+          if (
+            owner !== task.id &&
+            (!connected ||
+              (!task.dependencies?.has(owner) &&
+                (log.read('task/' + owner)?.plan as JsonObject | undefined)?.parentId !== task.id))
+          )
+            return false
+          if (connected) await task.connectors!.check(name, args, context)
+          return true
+        },
+        async (args, ctx) => {
+          return runJournaledProgram(String(args.source), ctx, {
+            log,
+            names: [...sourceNames].filter((name) => task.offered?.has(name)),
+            isWrite: (name) => task.tools.get(name)?.effect === 'write',
+            connected: (name) => !!task.connectors?.has(name),
+            charge: (child) => meter.programCall(child),
+            call: (call, child, signal) => callTool(task, call, undefined, child, signal),
+            observe: (name, content) => surface.observe(name, content),
+          })
+        },
+      )
+      const discovery = surface.prime(task.prompt)
+      if (discovery) {
+        if (messages[0]?.role === 'system')
+          messages[0] = { ...messages[0], content: messages[0].content + '\n' + discovery }
+        else {
+          messages.unshift({ role: 'system', content: discovery })
+          historyStart++
+        }
+      }
+      task.surface = surface
+      surface.observeHandoff(task.instructions)
+      for (const [name, tool] of register([...surface.controls, surface.reader()], compile)) {
+        if (task.tools.has(name)) throw new Error('Tool name reserved by active tool surface: ' + name)
+        task.tools.set(name, tool)
+      }
     }
+    const coordinationTools: ToolDefinition[] = canDelegate(task)
+      ? [delegate, ...(options.asyncTeam ? teamTools : [])]
+      : []
     const seen = new Set<string>(),
       consumed = new Set<string>()
     const progress = new TaskProgress()
     let repairs = 0
     for (let turn = 0; turn < task.maxSteps; turn++) {
       task.signal.throwIfAborted()
+      task.connectors?.assertCurrent()
+      for (const check of task.evidenceChecks?.values() ?? []) await check()
       const key = 'model/' + task.id + '/' + turn
       const saved = log.read(key)
       const notes =
@@ -740,6 +865,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         consumed.add(note.id)
         messages.push({ role: 'user', content: note.text })
       }
+      const tools = [...(task.surface?.offered() ?? definitions), ...coordinationTools]
       const roundTools = task.canPageReports
         ? [...tools.filter(t => t.name !== reportReader.name), reportReader]
         : tools
@@ -767,6 +893,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (view.receipt && !saved?.reply && !log.read('context/' + task.id + '/' + turn))
         log.commit('context/' + task.id + '/' + turn, view.receipt,
           { taskId:task.id, type:'context.compacted', data:view.receipt })
+      if (task.surface) task.offered = new Set(view.tools.map((t) => t.name))
       const reply = await infer({
         taskId: task.id,
         turn,
@@ -815,6 +942,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         if (!recordedJoin) log.commit(joinKey, { reports })
         team.observed(task.id, reports)
         const views = compactReports ? presentReports(task, reports, 8192) : reports
+        task.surface?.observeHandoff(JSON.stringify(views))
         const prefix = 'Your remaining children have finished. Give the final result using these reports: '
         const message: Message = { role: 'user', content: prefix + excerpt(JSON.stringify(views), 8192) }
         if (options.sessionId && !task.depth && compactReports && views.some(view => view.truncated))
@@ -871,6 +999,23 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         options.sessionId,
         stableId(
           scopeKey,
+          ...(options.connectors ? [options.connectors.key] : []),
+          ...(options.toolExposure || options.codeMode
+            ? [
+                canonical({
+                  exposure: options.toolExposure
+                    ? {
+                        ...(options.toolExposure.rootActions && {
+                          rootActions: [...options.toolExposure.rootActions],
+                        }),
+                        inline: [...(options.toolExposure.inline ?? [])],
+                        threshold: options.toolExposure.threshold ?? 8,
+                      }
+                    : null,
+                  codeMode: !!options.codeMode,
+                }),
+              ]
+            : []),
           provider.id,
           canonical(grants),
           instructions,
@@ -908,6 +1053,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         },
       )
     output = await loop({
+      connectors: options.connectors,
       fileReads: new FileReadCoverage(),
       id: runId,
       allowDelegation,

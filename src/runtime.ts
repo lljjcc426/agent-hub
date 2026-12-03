@@ -797,7 +797,6 @@ export class Runtime {
     const toolLimit=backend&&isApiBackend(backend)
       ?Math.min(request.options?.maxToolCalls??backend.maxToolCalls,backend.limits?.maxToolCalls??Infinity)
       :request.options?.maxToolCalls
-    if(role!=='router'&&!request.directTurn)request=withCodeMode(request,toolLimit)
     let invokedEffect=false
     if(request.onTool){
       const invoke=request.onTool,{chatOpeningReady,signal}=request,dispatch=new ToolDispatch(signal)
@@ -814,7 +813,8 @@ export class Runtime {
         })
       }}
     }
-    if(!request.directTurn&&request.managed&&(role==='router'||role==='worker')&&this.model instanceof BackendRegistry)request=withProgressiveTools(request)
+    if(role!=='router' && (!request.directTurn || request.options?.tools?.includes(codeModeTool.name)))request=withCodeMode(request,toolLimit,true)
+    if(request.managed&&((!request.directTurn&&(role==='router'||role==='worker'))||(request.directTurn&&(request.tools?.length??0)>32))&&this.model instanceof BackendRegistry)request=withProgressiveTools(request)
     const workerReader=role==='worker'&&context.ticketId&&receiptAssignment&&request.tools?.some(tool=>tool.name==='superagent_read')
     const routerRebuild=request.tools?.some(tool=>tool.name==='router_read')?request.rebuildWorkingInput:undefined
     const inputBudget=request.contextBudget?workingInputBudget(request.contextBudget.maxBytes,protocolBytes({instructions:request.instructions,tools:request.tools,schema:request.schema})):undefined
@@ -990,6 +990,7 @@ export class Runtime {
     const owner:WorkOwner={ticketId:item.ticketId,assignmentId:item.assignmentId,cwd:item.cwd,sandbox:item.sandbox,agentId:item.id,depth:item.depth+1,network:item.network}
     const ticket=this.replanning.executionView(taskView(this.store,this.store.tickets.get(item.ticketId)!))
     let threadId:string|undefined,input=item.prompt!,round=0
+    if(item.connectorReads?.length)input+='\nAssigned connector reads: '+JSON.stringify(item.connectorReads.map(({revision,...read})=>read))
     for(;;){
       signal.throwIfAborted()
       while(this.paused){signal.throwIfAborted();await new Promise(r=>setTimeout(r,100))}
@@ -999,7 +1000,7 @@ export class Runtime {
       const inheritsParent=!this.config.execution.roles.subagent||backendId===parent?.backendId
       const options=inheritsParent?parent?.agentOptions:undefined
       const tools=this.availableWorkerSpecs({githubConnector:false,network:owner.network!==false})
-        .filter(s=>s.name!=='chat_deliver_file'&&s.name!=='workspace_browser')
+        .filter(s=>s.name!=='chat_deliver_file'&&s.name!=='workspace_browser'&&(item.connectorReads?.length||!['superagent_tools','superagent_tool'].includes(s.name)))
       let result
       try{result=await this.runModel({activity:{ticketId:item.ticketId,agentId:item.id,workerId:parent?.workerId,sourceId:ticket.mandate.actor.source,triggerId:ticket.origin.triggerId},role:'subagent',allowNativeTools:this.config.work.network&&owner.network!==false,backendId,options:options??{},cwd:owner.cwd,sandbox:owner.sandbox,model:threadId?undefined:this.config.models.subagent??(inheritsParent?parent?.model??this.config.models.worker:undefined),threadId,title:'Subagent: '+ticket.title,schema:reportSchema,instructions,input,signal,managed:true,privateState:this.config.stateDir,attachments:this.chat.uploads.taskPaths(ticket.id),archiveOnComplete:true,tools,onTool:(name,args)=>this.workerTools.call(owner,name,args,undefined,undefined,signal,true),onThread:id=>{threadId=id;this.store.put('work',item.id,{...this.store.get<WorkItem>('work',item.id)!,threadId:id})},onCapabilities:cap=>this.store.put('capabilities',item.id,{ticketId:item.ticketId,agentId:item.id,...cap}),onActive:control=>{this.controls.set(key,control);this.controlRevisions.set(key,revision)}})}
       finally{this.controls.delete(key);this.controlRevisions.delete(key)}

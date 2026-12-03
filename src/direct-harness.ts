@@ -1,4 +1,6 @@
 import { mkdirSync, realpathSync } from 'node:fs'
+import { DirectConnectors, readAssigned } from './direct-connectors.ts'
+import { delegatedRead, type PinnedRead } from './connector-read-grants.ts'
 import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
@@ -76,6 +78,7 @@ const delegateInput = z
           .object({
             task: z.string().trim().min(1).max(8000).describe('Self-contained assignment with the exact requested result. Assistants cannot see the user message.'),
             template: z.string().max(130).optional(),
+            connectorReads:z.array(delegatedRead).max(8).optional(),
             files: z.array(pathInput).max(24),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
@@ -209,8 +212,8 @@ const attachmentTool = spec(
   'Read a file attached to this conversation. Text results can be paged.',
   attachmentInput
 )
-function delegateTool(templates: readonly { id: string }[]) {
-  const task = delegateInput.shape.tasks.element
+function delegateTool(templates: readonly { id: string }[], connectors=false) {
+  const task = connectors ? delegateInput.shape.tasks.element : delegateInput.shape.tasks.element.omit({connectorReads:true})
   const selected = templates.length
     ? task.extend({ template: z.enum(templates.map(role => role.id)).optional() })
     : task.omit({ template: true })
@@ -276,6 +279,7 @@ type ChildInput = {
   materials: Materials
   proposeEdits: boolean
   adaptive?: true
+  connectorReads?: PinnedRead[]
   template?: { id: string; digest: string; instructions: string }
 }
 
@@ -302,6 +306,7 @@ function assistantResultPage(result: unknown, id: string, full: boolean, offset:
 }
 type Active = {
   searches: InFlight<ToolResult>
+  connectors?: DirectConnectors
   conversationId: string
   controller: AbortController
   owner?: WorkOwner
@@ -457,6 +462,7 @@ export class DirectHarness {
       browser: config.browser.enabled && direct?.browser?.enabled !== false,
       ...(run.allowSubagents && !run.startPlan && direct?.assistantScheduling === 'adaptive' && { assistantScheduling: 'adaptive' }),
       backend: session?.backendId && config.backends[session.backendId],
+      ...(direct?.githubIssues && {githubIssues:direct.githubIssues, revision:this.host.github.issueBinding(direct.githubIssues.account)}),
       connections: (direct?.toolConnections ?? []).map(id => [id, config.toolConnections[id]])
     })
   }
@@ -706,16 +712,33 @@ export class DirectHarness {
       const template = entry
         ? { id: task.template!, digest: entry.manifest.digest, instructions: entry.manifest.instructions }
         : undefined
-      captured.push({ task: task.task, materials, proposeEdits: task.proposeEdits, template,
-        ...(active.adaptive && { adaptive: true }) })
+      const connectorReads: PinnedRead[] = []
+      for (const read of task.connectorReads ?? []) {
+        if (!active.connectors) throw Error('No connector read granted')
+        connectorReads.push(await active.connectors.pin(read))
+      }
+      captured.push({
+        ...(connectorReads.length && { connectorReads }),
+        task: task.task,
+        materials,
+        proposeEdits: task.proposeEdits,
+        template,
+        ...(active.adaptive && { adaptive: true }),
+      })
     }
     this.assert(owner, signal)
     const requests = captured.map((child, index) => ({
       prompt: JSON.stringify(child),
-      requestId: stableDigest(JSON.stringify([
-        index, child.task, child.proposeEdits, child.template?.digest,
-        child.materials.map((f) => [f.path, f.revision])
-      ]))
+      requestId: stableDigest(
+        JSON.stringify([
+          index,
+          child.task,
+          child.proposeEdits,
+          child.template?.digest,
+          ...(child.connectorReads ? [child.connectorReads] : []),
+          child.materials.map((f) => [f.path, f.revision]),
+        ]),
+      ),
     }))
     const jobs = this.host.work.agentBatch(owner, requests).map(({ id, state }) => {
       active.outstanding.add(id)
@@ -777,13 +800,18 @@ export class DirectHarness {
       input: JSON.stringify({
         task: input.task,
         roleGuidance: input.template?.instructions,
+        ...(input.connectorReads?.length && {assignedReads:input.connectorReads.map(({revision,...action})=>action)}),
         files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
       }),
-      tools: [readTool, receiptTool, ...(input.materials.length ? [snapshotSearchTool] : []),
+      tools: [readTool, receiptTool, ...(input.connectorReads?.length?[readAssigned]:[]), ...(input.materials.length ? [snapshotSearchTool] : []),
         ...(input.proposeEdits ? [stagePatchTool, proposeTool] : [])],
-      onTool: async (name, args) => {
+      onTool: async (name, args,id) => {
         this.assert(owner, signal)
         try {
+          if (name === readAssigned.name && input.connectorReads?.length)
+            return await this.active
+              .get(owner.assignmentId)!
+              .connectors!.read(input.connectorReads, args, owner, id, signal)
           if (name === receiptTool.name) return this.readReceipt(owner, args)
           if (name === 'direct_read') {
             const page = readInput.parse(args)
@@ -930,9 +958,9 @@ export class DirectHarness {
           return response(result)
         }
         case 'superagent_tools': {
-          const { connection, tool } = connectionCatalogInput.parse(args)
+          const selection = connectionCatalogInput.parse(args)
           if (!this.connections(owner).length) throw Error('No MCP connections were granted')
-          return response(await this.host.toolConnections.catalog(owner, { connection, tool }))
+          return response(await this.host.toolConnections.catalog(owner, selection))
         }
         case 'superagent_tool': {
           const input = connectionCallInput.parse(args)
@@ -1163,6 +1191,13 @@ export class DirectHarness {
         network: this.host.config.work.network
       }
       active.owner = owner
+      active.connectors = new DirectConnectors(
+        this.host,
+        owner,
+        conversation.owner,
+        () => this.assert(owner, signal),
+        !run.router?.options?.tools || run.router.options.tools.includes('github__issue_get'),
+      )
       if (run.directCheckpoint?.retried && await this.recoverAnswer(run, cwd, signal)) return
       const message = store.get<ChatMessage>('chat-message', 'user:' + id)!
       for (const file of message.attachments ?? []) active.attachments.add(file.id)
@@ -1171,6 +1206,7 @@ export class DirectHarness {
       let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, run.allowSubagents ? assistantJobTool : jobTool]
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       if (this.connections(owner).length) tools.push(...mcpSpecs)
+      tools.push(...active.connectors.rootTools)
       if (
         this.host.config.browser.enabled &&
         this.host.config.work.network &&
@@ -1190,7 +1226,11 @@ export class DirectHarness {
             .filter((entry) => !entry.removedAt)
             .map(({ manifest }) => ({ id: manifest.id + '@' + manifest.version, label: manifest.label }))
         : undefined
-      if (run.allowSubagents) tools.push(delegateTool(templates ?? []), readArtifactTool)
+      if (run.allowSubagents)
+        tools.push(
+          delegateTool(templates ?? [], !!active.connectors.github || this.connections(owner).length > 0),
+          readArtifactTool,
+        )
       if (run.startPlan)
         tools = tools.filter((tool) =>
           [listTool, readTool, searchTool, attachmentTool, receiptTool].includes(tool)
@@ -1279,7 +1319,10 @@ export class DirectHarness {
           grant()
           if (!tools.some((tool) => tool.name === name))
             return response('Tool is unavailable for this turn', false)
-          const result = await this.call(owner, name, args, signal, callId)
+          const result =
+            name === 'github__issue_get'
+              ? await active.connectors!.issue(args as JsonObject, owner, callId, signal)
+              : await this.call(owner, name, args, signal, callId)
           grant()
           return result
         },

@@ -1,3 +1,4 @@
+import type { ConnectorGrant, ConnectorScope } from '../connectors/manager.js'
 import type { SessionEvidence } from '../context/evidence.js'
 import type { ModelUsage } from './usage.js'
 export type { ModelUsage } from './usage.js'
@@ -132,6 +133,7 @@ export interface WorkspaceBinding {
 }
 
 export interface AgentRole {
+  connectorGrants?: readonly ConnectorGrant[]
   /** Optional narrower input window for this role. */
   contextBytes?: number
   /** Validate the delegated report before it can unblock a dependent task. */
@@ -163,6 +165,9 @@ export interface RepositoryRepairPolicy {
 }
 
 export interface RunOptions {
+  connectors?: ConnectorScope
+  toolExposure?: { rootActions?: readonly string[]; inline?: readonly string[]; threshold?: number }
+  codeMode?: boolean
   repositoryRepair?: RepositoryRepairPolicy
   /** Serialized message and tool budget. Zero retains full history. */
   contextBytes?: number

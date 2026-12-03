@@ -186,3 +186,21 @@ it('reads the configured operator catalog without invoking a tool or widening th
   expect(calls()).toEqual([])
   await expect(host.toolConnections.inspect('missing')).rejects.toThrow('unavailable')
 })
+
+it('rechecks each Worker child read against its durable grant and the parent connection',async()=>{
+ const {host,owner,calls}=await fixture()
+ host.config.toolConnections.docs!.readOnlyTools=['echo']
+ const args={connection:'docs',tool:'echo',arguments:{text:'assigned'}}
+ const [pin]=await Promise.all([host.toolConnections.pinRead(owner,args)])
+ const child={...owner,depth:1,agentId:'scoped-child'}
+ // Admission records use the same shape written by WorkManager.agentBatch.
+ host.store.put('work',child.agentId,{...owner,id:child.agentId,state:'running',kind:'agent',connectorReads:[pin]})
+ expect(await host.toolConnections.catalog(child)).toEqual([{connection:'docs',tools:[{name:'echo',arguments:{text:'assigned'}}]}])
+ await expect(host.toolConnections.call(child,{...args,arguments:{text:'outside'},requestId:'no'})).rejects.toThrow('outside')
+ await expect(host.toolConnections.pinRead(child,{...args,tool:'write'})).rejects.toThrow()
+ expect((await host.workerTools.call(child,'superagent_tool',{...args,requestId:'one'})).success).toBe(true)
+ expect(calls()).toHaveLength(1)
+ const run=host.store.get<any>('run',owner.ticketId);host.store.put('run',owner.ticketId,{...run,agentOptions:{...run.agentOptions,toolConnections:[]}})
+ await expect(host.toolConnections.call(child,{...args,requestId:'one'})).rejects.toThrow()
+ expect(calls()).toHaveLength(1)
+})

@@ -86,6 +86,21 @@ export class GithubConnector {
  private repositoryChoices?:{id:string;at:number;names:string[]}
  private authFailure?:{id:string;status:GithubError['code']}
  constructor(private readonly host:Runtime){}
+ issueBinding(account:string){
+  const connection=this.current()
+  if(!connection||connection.account.toLowerCase()!==account.toLowerCase()||this.snapshot().taskAccess!=='ready')return
+  return connection.id
+ }
+ async boundIssue(account:string,revision:string,repository:string,number:number,signal:AbortSignal){
+  const check=()=>{signal.throwIfAborted();if(this.issueBinding(account)!==revision)throw new GithubError('access_denied')}
+  check()
+  const access=await this.access(signal,{check})
+  check()
+  const result=await this.reader.get('repos/'+repository+'/issues/'+number,access.token,signal)
+  this.live(access)
+  check()
+  return result
+ }
  private current(){return this.host.store.get<Connection>(namespace,current)}
  snapshot(){
   const connection=this.current()

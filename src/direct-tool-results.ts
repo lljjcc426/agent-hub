@@ -6,8 +6,8 @@ import type { ConnectorAccess } from './direct-mcp.ts'
 
 const access = new AsyncLocalStorage<Map<string, ConnectorAccess>>()
 export const directAccess = () => [...(access.getStore()?.values() ?? [])]
-export function observeDirectAccess(proof: ConnectorAccess) {
-  access.getStore()?.set(JSON.stringify([proof.connection, proof.tool, proof.revision]), proof)
+export function observeDirectAccess({ connection, tool, revision }: ConnectorAccess) {
+  access.getStore()?.set(JSON.stringify([connection, tool, revision]), { connection, tool, revision })
 }
 
 /** A retained program depends on every nested source; siblings keep their individual grants. */

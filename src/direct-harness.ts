@@ -635,6 +635,7 @@ export class DirectHarness {
       agentId?: string
       contextId?: string
       connectorAccess?: ConnectorAccess[]
+      connectorAccessVersion?: number
       tool?: string
       result: unknown
     }>('model-tool-receipt', id)
@@ -654,11 +655,18 @@ export class DirectHarness {
     // Historical connector and program outputs have no verifiable binding after an upgrade.
     if (!row.connectorAccess && (!row.tool || ['superagent_tool', 'direct_connector_read', 'github__issue_get', 'code_mode', 'direct_delegate', 'superagent_job'].includes(row.tool)))
       throw Error('Tool receipt has no verifiable connector binding')
+    // Earlier projections could omit the binding for an assistant proposal, including inside Code Mode.
+    if (!row.connectorAccessVersion && (row.agentId || !row.tool || ['read_artifact','code_mode','superagent_read','tool_result'].includes(row.tool))) {
+      const jobs = this.host.work.list('direct:' + row.triggerId)
+      for (const job of jobs) {
+        if (row.agentId ? job.id === row.agentId : job.fileProposals?.length)
+          await this.authorizeAssistantOutput(owner, job)
+      }
+    }
     for (const proof of row.connectorAccess ?? []) await this.active.get(owner.assignmentId)!.connectors!.assertAccess(proof)
     return response({ ...textPage(JSON.stringify(row.result), offset, limit), resource })
   }
-  private async authorizeReport(owner: WorkOwner, job: Pick<WorkItem,'kind'|'connectorReads'>) {
-    if (job.kind !== 'agent') return
+  private async authorizeAssistantOutput(owner: WorkOwner, job: Pick<WorkItem,'connectorReads'>) {
     for (const read of job.connectorReads ?? []) await this.active.get(owner.assignmentId)!.connectors!.assertAccess(read)
   }
   private receipt(owner: WorkOwner, job: ReturnType<Runtime['work']['read']>, mode?: CommandOutputMode, offset = 0, limit = 1200) {
@@ -683,7 +691,7 @@ export class DirectHarness {
       this.assert(owner, signal)
       const view = await this.host.work.wait(owner, job.id, 5000)
       if (view.state !== 'starting' && view.state !== 'running') {
-        await this.authorizeReport(owner, view)
+        await this.authorizeAssistantOutput(owner, view)
         return this.receipt(owner, view, mode)
       }
     }
@@ -694,7 +702,7 @@ export class DirectHarness {
     this.assert(owner, signal)
     const completed = await Promise.all(reports.map(async report => {
       const job = this.host.work.read(owner, String(report.taskId))
-      await this.authorizeReport(owner, job)
+      await this.authorizeAssistantOutput(owner, job)
       return this.receipt(owner, job)
     }))
     this.assert(owner, signal)
@@ -833,7 +841,7 @@ export class DirectHarness {
       // Reports and file proposals can both include material from the upstream reads.
       if (item.connectorReads?.some(read => !grants.has(stableDigest(read))))
         throw Error('The dependent assistant is missing an upstream connector read grant')
-      await this.authorizeReport(owner, item)
+      await this.authorizeAssistantOutput(owner, item)
       this.assert(owner, signal)
       if (isAssistantResult(item.result)) upstream.push({taskId: item.id, report: textPage(item.result.report, 0, 2048).text})
       const refs = []
@@ -914,6 +922,7 @@ export class DirectHarness {
         const callSignal=directCallSignal(signal)
         this.assert(owner, callSignal)
         try {
+          if (input.upstream?.length && item.connectorReads?.length) await this.authorizeAssistantOutput(owner, item)
           if (name === readAssigned.name && input.connectorReads?.length)
             return await this.active
               .get(owner.assignmentId)!
@@ -970,19 +979,19 @@ export class DirectHarness {
   }
   private proposalLookup(owner: WorkOwner) {
     // Several slots may share the same completed job and its captured source texts.
-    const jobs = new Map<string, { materials: Materials; proposals: DirectFileProposal[] } | undefined>()
+    const jobs = new Map<string, { materials: Materials; proposals: DirectFileProposal[]; connectorReads?: PinnedRead[] } | undefined>()
     return (id: string) => {
       const [jobId, slot] = id.split('.') as [string, string]
       if (!jobs.has(jobId)) {
         const item = this.host.work.directProposalJob(owner, jobId)
-        jobs.set(jobId, item && { materials: (JSON.parse(item.prompt) as ChildInput).materials, proposals: item.proposals })
+        jobs.set(jobId, item && { materials: (JSON.parse(item.prompt) as ChildInput).materials, proposals: item.proposals, connectorReads: item.connectorReads })
       }
       const job = jobs.get(jobId)
       const proposal = job?.proposals[Number(slot) - 1]
       if (!job || !proposal) return undefined
       const source = job.materials.find(file => file.path === proposal.path)
       if (!source) throw Error('Proposal source is unavailable')
-      return { source, proposal }
+      return { source, proposal, author: job }
     }
   }
   private async call(owner: WorkOwner, name: string, args: unknown, signal: AbortSignal, callId: string) {
@@ -998,6 +1007,13 @@ export class DirectHarness {
         case 'read_artifact': {
           const input = directArtifactReader.parse(args)
           const lookup = this.proposalLookup(owner)
+          const authors = new Set<Pick<WorkItem,'connectorReads'>>()
+          for (const id of 'id' in input ? [input.id] : input.ids) {
+            if (!applyArtifactInput.safeParse({id}).success) continue
+            const author = lookup(id)?.author
+            if (author) authors.add(author)
+          }
+          for (const author of authors) await this.authorizeAssistantOutput(owner, author)
           return response(directArtifactReader.read(input, (id, page) => {
             const file = lookup(id)
             return file && reviewDirectProposal(id, file.source, file.proposal, page)
@@ -1009,6 +1025,7 @@ export class DirectHarness {
           const input = parsed.data
           const file = this.proposalLookup(owner)(input.id)
           if (!file) throw Error('Unknown proposal in this Direct turn. Use a returned proposal ID.')
+          await this.authorizeAssistantOutput(owner, file.author)
           const { source, proposal } = file
           const preview = reviewDirectProposal(input.id, source, proposal, {})
           if (owner.sandbox !== 'workspace-write' || this.host.config.work.sandboxDriver === 'disabled')
@@ -1020,6 +1037,7 @@ export class DirectHarness {
             : proposal.batches.flat()
           const command = versionedEditCommand(owner.cwd, source.path, source.revision, operations)
           return await this.effect(owner, name, input, facts, signal, async permissionId => {
+            await this.authorizeAssistantOutput(owner, file.author)
             const result = await this.runEdit(owner, command, permissionId, signal)
             return result.success ? response({ id: input.id, path: source.path, applied: true }) : result
           })
@@ -1116,7 +1134,7 @@ export class DirectHarness {
             const job = this.host.work.read(owner, id)
             if (job.kind !== 'agent' || job.state !== 'completed' || !isAssistantResult(job.result))
               throw Error('No completed assistant report is available for this job')
-            await this.authorizeReport(owner, job)
+            await this.authorizeAssistantOutput(owner, job)
             const page = readReportText(job.result.report, offset, limit)
             this.active.get(owner.assignmentId)!.team.observed(owner.assignmentId, [{taskId: id}])
             return response({ id, state: job.state, result: page })
@@ -1133,7 +1151,7 @@ export class DirectHarness {
           if (input.text !== undefined || input.eof !== undefined) throw Error('Use action=input to send stdin.')
           const view = await this.host.work.inspectJob(jobOwner, { ...input, action: input.action })
           const active = this.active.get(owner.assignmentId)!
-          await this.authorizeReport(owner, view)
+          await this.authorizeAssistantOutput(owner, view)
           if (view.state !== 'starting' && view.state !== 'running') {
             if (view.kind === 'shell') active.commands.delete(input.id)
             else {

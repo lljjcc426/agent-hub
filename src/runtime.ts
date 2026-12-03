@@ -760,7 +760,7 @@ export class Runtime {
       // Code Mode can return a reference to the full result already saved within this call.
       if(call?.saved)return id
       this.store.put('model-tool-receipt',id,{id,activity,...context,scopeId,assignmentId:receiptAssignment,
-        contextId:manifest?.id,at:Date.now(),...(call?{tool:call.name}:{}),...(request.directTurn && {connectorAccess:directAccess()}),result})
+        contextId:manifest?.id,at:Date.now(),...(call?{tool:call.name}:{}),...(request.directTurn && {connectorAccessVersion:2,connectorAccess:directAccess()}),result})
       if(call)call.saved=true
       return id
     }

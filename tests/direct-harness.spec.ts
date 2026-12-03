@@ -1737,3 +1737,78 @@ it('hands connector-derived reports to a dependent assistant only within its pin
   expect(f.calls.some(request=>JSON.parse(request.input).task==='ungranted review')).toBe(false)
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('finished')
 })
+
+it('rechecks the connector binding when a primary agent reads or applies a dependent file proposal', async () => {
+  const read = {connection:'docs',tool:'echo',arguments:{text:'internal record'}}
+  const f = fixture(async request => {
+    const input = JSON.parse(request.input)
+    if (input.task === 'fetch') {
+      const result = await request.onTool!('direct_connector_read',{index:0},randomUUID())
+      expect(result.success).toBe(true)
+      return result.contentItems[0]!.text!
+    }
+    if (input.task === 'edit') {
+      await use(request,'file_patch',{path:'note.txt',revision:fileDigest('before'),
+        edits:[{oldText:'before',newText:input.upstream[0].report}]})
+      return 'prepared'
+    }
+    const [,edited] = await use(request,'direct_delegate',{tasks:[
+      {key:'source',task:'fetch',files:[],connectorReads:[read]},
+      {after:['source'],task:'edit',files:['note.txt'],connectorReads:[read],proposeEdits:true},
+    ]})
+    const id = edited.result.artifacts[0].id
+    expect((await use(request,'read_artifact',{id,view:'file'})).text).toBe('internal record')
+    const saved = f.h.store.list<{id:string;tool?:string;connectorAccess?:unknown[]}>('model-tool-receipt')
+      .find(receipt => receipt.tool === 'read_artifact')!
+    expect(saved.connectorAccess).toEqual([{connection:'docs',tool:'echo',revision:expect.any(String)}])
+    const oldId = saved.id + '-earlier'
+    f.h.store.put('model-tool-receipt',oldId,{...saved,id:oldId,connectorAccess:[],connectorAccessVersion:undefined})
+    const resources = [saved.id,oldId].map(key => ({resource:'model-tool-receipt/'+key}))
+    for (const resource of resources) expect((await use(request,'superagent_read',resource)).text).toContain('internal record')
+    f.h.config.toolConnections.docs!.enabled = false
+    for (const [name,args] of [
+      ['read_artifact',{id,view:'file'}],['read_artifact',{ids:[id]}],['apply_artifact',{id}],
+      ...resources.map(resource => ['superagent_read', resource] as const),
+    ] as const) {
+      const result = await request.onTool!(name,args,randomUUID())
+      expect(result.success).toBe(false)
+      expect(JSON.stringify(result)).not.toContain('internal record')
+    }
+    return 'checked'
+  }, cwd => mcpSettings(cwd,['echo']))
+  disableWorkerToolPath(f.h)
+  f.h.chat.setApprovalMode('owner','full')
+  writeFileSync(join(f.cwd,'note.txt'),'before')
+  await f.settle(f.send('fetch and propose',true))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('checked')
+  expect(readFileSync(join(f.cwd,'note.txt'),'utf8')).toBe('before')
+  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+})
+
+it.runIf(process.platform === 'darwin')('rechecks a proposal connector after the approval dialog closes', async () => {
+  const read = {connection:'docs',tool:'echo',arguments:{text:'proposed value'}}
+  const f = fixture(async request => {
+    if (request.role === 'subagent') {
+      const result = await request.onTool!('direct_connector_read',{index:0},randomUUID())
+      await use(request,'file_patch',{path:'note.txt',revision:fileDigest('before'),
+        edits:[{oldText:'before',newText:result.contentItems[0]!.text!}]})
+      return 'ready'
+    }
+    const [job] = await use(request,'direct_delegate',{tasks:[
+      {task:'draft',files:['note.txt'],connectorReads:[read],proposeEdits:true},
+    ]})
+    const result = await request.onTool!('apply_artifact',{id:job.result.artifacts[0].id},randomUUID())
+    expect(result.success).toBe(false)
+    return 'withheld'
+  }, cwd => mcpSettings(cwd,['echo']))
+  writeFileSync(join(f.cwd,'note.txt'),'before')
+  const run = f.send('apply the proposed value',true)
+  const pending = () => f.h.permissions.forChat(f.c.id).find(a => a.tool==='apply_artifact' && a.phase==='pending')
+  await f.wait(() => !!pending())
+  f.h.config.toolConnections.docs!.enabled = false
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  expect(f.h.work.list('direct:'+run).some(job => job.kind==='shell')).toBe(false)
+  expect(readFileSync(join(f.cwd,'note.txt'),'utf8')).toBe('before')
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('withheld')
+})

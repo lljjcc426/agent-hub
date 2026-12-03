@@ -388,7 +388,7 @@ export class WorkManager {
   try {
    const job=this.own(owner,id)
    if(job.kind==='agent'&&job.state==='completed'&&job.fileProposals?.length)
-    return {prompt:job.executionPrompt ?? job.prompt!,proposals:job.fileProposals}
+    return {prompt:job.executionPrompt ?? job.prompt!,proposals:job.fileProposals,connectorReads:job.connectorReads}
   } catch(error) { if(!(error instanceof WorkItemUnavailable))throw error }
   return undefined
  }

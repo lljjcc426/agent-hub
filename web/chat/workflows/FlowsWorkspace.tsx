@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
-  Boxes,
+  GitFork,
   Check,
   ChevronRight,
   Download,
@@ -322,7 +322,6 @@ export default function FlowsWorkspace({
         setDoc(undefined)
         location.hash = 'workflows'
       }
-      setNotice(L(`Deleted workflow "${target.name}".`, `已删除工作流「${target.name}」。`))
     })
   }
 
@@ -407,7 +406,6 @@ export default function FlowsWorkspace({
         bindings: prefillBindings(p),
       })
       await refreshList()
-      setNotice(L(`Imported "${p.document.name}".`, `已导入工作流「${p.document.name}」。`))
     } else {
       await refreshList()
       setPendingImportId(p.document.id)
@@ -549,8 +547,8 @@ export default function FlowsWorkspace({
               >
                 <span>{L('Blank flow', '空白创建')}</span>
               </GlassButton>
-              <GlassButton tone="primary" icon={<Sparkles size={15} />} onClick={() => setBuildOpen(true)}>
-                <span>{L('Build with AI', 'AI 构建')}</span>
+              <GlassButton tone="primary" onClick={() => setBuildOpen(true)}>
+                <span>{L('Build from requirements', '需求构建')}</span>
               </GlassButton>
             </div>
           </header>
@@ -561,13 +559,6 @@ export default function FlowsWorkspace({
               <span>{error}</span>
             </div>
           )}
-          {notice && (
-            <div className="wf-status-banner" role="status">
-              <Check size={15} />
-              <span>{notice}</span>
-            </div>
-          )}
-
           <div className="wf-filter-bar">
             <label className="rp-input wf-search-box">
               <span aria-hidden="true">
@@ -597,23 +588,9 @@ export default function FlowsWorkspace({
               {L('Loading workflows…', '正在加载工作流…')}
             </div>
           ) : list.length === 0 ? (
-            <div className="lg-glass wf-empty-card">
-              <Boxes size={30} />
-              <h2>{L('No workflows yet', '还没有工作流')}</h2>
-              <p>
-                {L(
-                  'Describe a flow in natural language, create one visually from scratch, or import a .roppo-workflow.json file.',
-                  '可以让 AI 参考之前的工作模式构建工作流，或空白搭建步骤流程，也支持导入他人导出的工作流文件。',
-                )}
-              </p>
-              <div className="wf-btn-row">
-                <GlassButton tone="primary" icon={<Sparkles size={15} />} onClick={() => setBuildOpen(true)}>
-                  <span>{L('Build with AI', 'AI 构建')}</span>
-                </GlassButton>
-                <GlassButton icon={<Upload size={15} />} onClick={triggerImportPicker}>
-                  <span>{L('Import file', '导入工作流文件')}</span>
-                </GlassButton>
-              </div>
+            <div className="wf-directory-empty" role="status">
+              <GitFork size={30} aria-hidden="true" />
+              <span>{L('No workflows yet', '还没有工作流')}</span>
             </div>
           ) : (
             <div className="wf-grid">
@@ -1270,23 +1247,6 @@ function NLBuildDialog({
   onSubmit: () => void
   L: Labels
 }) {
-  const presets = [
-    {
-      label: L('Extract from prior work', '参考之前的工作模式'),
-      text: L(
-        'Review how we solved recent tasks in this workspace and build a reusable workflow following that pattern.',
-        '参考我之前工作时的步骤和习惯模式，整理并构建一个可重复执行的工作流：',
-      ),
-    },
-    {
-      label: L('Summarize & approve send', '汇总并人工确认发送'),
-      text: L(
-        'Read input JSON rows, summarize anomalies with AI, pause for human approval, then output the report.',
-        '读取输入的结构化数据，统计关键指标并生成摘要，经过人工确认后再输出最终结果。',
-      ),
-    },
-  ]
-
   return (
     <GlassModal
       open={open}
@@ -1296,22 +1256,6 @@ function NLBuildDialog({
       width="md"
     >
       <div className="wf-dialog-stack">
-        <p className="wf-muted-text">
-          {L(
-            'Describe what you want automated, or ask Roppo to turn an earlier conversation/task pattern into a reusable workflow.',
-            '直接用自然语言描述目标流程；也可以选择让 Roppo 参考之前的工作模式整理生成工作流。',
-          )}
-        </p>
-
-        <div className="wf-btn-row">
-          {presets.map((p) => (
-            <button key={p.label} type="button" className="lg-pill-btn" onClick={() => onNlChange(p.text)}>
-              <Sparkles size={11} />
-              <span>{p.label}</span>
-            </button>
-          ))}
-        </div>
-
         <label className="wf-field">
           <span>{L('Requirements', '需求描述')}</span>
           <TextAreaField
@@ -1336,7 +1280,7 @@ function NLBuildDialog({
           <GlassButton tone="secondary" onClick={onClose} disabled={busy}>
             {L('Cancel', '取消')}
           </GlassButton>
-          <GlassButton tone="primary" disabled={!nlDescription.trim()} busy={busy} icon={<Sparkles size={14} />} onClick={onSubmit}>
+          <GlassButton tone="primary" disabled={!nlDescription.trim()} busy={busy} onClick={onSubmit}>
             <span>{L('Build in conversation', '在对话中构建')}</span>
           </GlassButton>
         </div>

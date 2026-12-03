@@ -1,0 +1,431 @@
+{
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 512,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 420000
+  },
+  "turnTimeoutMs": 1200000,
+  "driver": "seatbelt",
+  "node": "v24.15.0",
+  "question": "Use two assistants, one per file. In alpha.conf change workers=2 to workers=3. In beta.conf change retries=4 to retries=5. Delegate both with permission to propose edits using file_patch. When they finish, review each proposal by ID with read_artifact. If its change matches the request, apply it with apply_artifact using that ID. Report the outcome for both files.",
+  "fixtures": [
+    {
+      "path": "alpha.conf",
+      "before": "workers=2\n",
+      "after": "workers=3\n"
+    },
+    {
+      "path": "beta.conf",
+      "before": "retries=4\n",
+      "after": "retries=5\n"
+    }
+  ],
+  "jobState": "done",
+  "elapsedMs": 70669,
+  "assistants": [
+    {
+      "id": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5",
+      "state": "completed",
+      "files": [
+        "alpha.conf"
+      ],
+      "published": {
+        "report": "The change to `alpha.conf` has been successfully staged. The revision of the file is now `0020d4b81936040f8d7fdc078e5b39df6c153766c2c2ac5001211b497a182bf8`. The line `workers=2` has been updated to `workers=3`.",
+        "proposedEdits": [],
+        "artifacts": [
+          {
+            "id": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5.1",
+            "path": "alpha.conf"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "text": "",
+          "calls": [
+            {
+              "name": "file_patch",
+              "args": {
+                "path": "alpha.conf",
+                "revision": "ba5e1f4b49895ce3dc978e431a762c56a2338c5785edc21400203c7ddd831bf4",
+                "edits": [
+                  {
+                    "oldText": "workers=2",
+                    "newText": "workers=3"
+                  }
+                ]
+              },
+              "success": true,
+              "receipt": {
+                "staged": true,
+                "path": "alpha.conf",
+                "revision": "0020d4b81936040f8d7fdc078e5b39df6c153766c2c2ac5001211b497a182bf8"
+              }
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "text": "The change to `alpha.conf` has been successfully staged. The revision of the file is now `0020d4b81936040f8d7fdc078e5b39df6c153766c2c2ac5001211b497a182bf8`. The line `workers=2` has been updated to `workers=3`.",
+          "calls": []
+        }
+      ]
+    },
+    {
+      "id": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc",
+      "state": "completed",
+      "files": [
+        "beta.conf"
+      ],
+      "published": {
+        "report": "The change to `beta.conf` has been successfully staged. The revision has been updated to `56d2e970ecebff2ef88f69503f5d314f16db679d8ec7ab233c155afc100d75ed`. The line `retries=4` has been changed to `retries=5`.",
+        "proposedEdits": [],
+        "artifacts": [
+          {
+            "id": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc.1",
+            "path": "beta.conf"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "text": "",
+          "calls": [
+            {
+              "name": "file_patch",
+              "args": {
+                "path": "beta.conf",
+                "revision": "47ab6f50229fd5f8f2582af92e3e0cc1133026a14c62223643787ec29defc29a",
+                "edits": [
+                  {
+                    "oldText": "retries=4",
+                    "newText": "retries=5"
+                  }
+                ]
+              },
+              "success": true,
+              "receipt": {
+                "staged": true,
+                "path": "beta.conf",
+                "revision": "56d2e970ecebff2ef88f69503f5d314f16db679d8ec7ab233c155afc100d75ed"
+              }
+            }
+          ]
+        },
+        {
+          "step": 2,
+          "text": "The change to `beta.conf` has been successfully staged. The revision has been updated to `56d2e970ecebff2ef88f69503f5d314f16db679d8ec7ab233c155afc100d75ed`. The line `retries=4` has been changed to `retries=5`.",
+          "calls": []
+        }
+      ]
+    }
+  ],
+  "coordinator": [
+    {
+      "step": 1,
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_delegate",
+          "args": {
+            "tasks": [
+              {
+                "task": "In alpha.conf change workers=2 to workers=3.",
+                "files": [
+                  "alpha.conf"
+                ],
+                "proposeEdits": true
+              },
+              {
+                "task": "In beta.conf change retries=4 to retries=5.",
+                "files": [
+                  "beta.conf"
+                ],
+                "proposeEdits": true
+              }
+            ],
+            "background": false
+          },
+          "success": true,
+          "receipt": [
+            {
+              "id": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The change to `alpha.conf` has been successfully staged. The revision of the file is now `0020d4b81936040f8d7fdc078e5b39df6c153766c2c2ac5001211b497a182bf8`. The line `workers=2` has been updated to `workers=3`.",
+                "proposedEdits": [],
+                "artifacts": [
+                  {
+                    "id": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5.1",
+                    "path": "alpha.conf"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The change to `beta.conf` has been successfully staged. The revision has been updated to `56d2e970ecebff2ef88f69503f5d314f16db679d8ec7ab233c155afc100d75ed`. The line `retries=4` has been changed to `retries=5`.",
+                "proposedEdits": [],
+                "artifacts": [
+                  {
+                    "id": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc.1",
+                    "path": "beta.conf"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "text": null,
+      "calls": [
+        {
+          "name": "read_artifact",
+          "args": {
+            "ids": [
+              "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5.1",
+              "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc.1"
+            ],
+            "view": "change"
+          },
+          "success": true,
+          "receipt": {
+            "items": [
+              {
+                "id": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5.1",
+                "path": "alpha.conf",
+                "change": {
+                  "start": 8,
+                  "oldLength": 1,
+                  "newLength": 1,
+                  "before": "2",
+                  "after": "3",
+                  "leadingContext": "workers=",
+                  "trailingContext": "\n"
+                },
+                "previewTruncated": false
+              },
+              {
+                "id": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc.1",
+                "path": "beta.conf",
+                "change": {
+                  "start": 8,
+                  "oldLength": 1,
+                  "newLength": 1,
+                  "before": "4",
+                  "after": "5",
+                  "leadingContext": "retries=",
+                  "trailingContext": "\n"
+                },
+                "previewTruncated": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "text": "The changes have been reviewed and match the requested edits:\n\n1. **alpha.conf**: The line `workers=2` has been successfully changed to `workers=3`.\n2. **beta.conf**: The line `retries=4` has been successfully changed to `retries=5`.\n\nNow, I will apply these changes using their respective artifact IDs.\n\n",
+      "calls": [
+        {
+          "name": "apply_artifact",
+          "args": {
+            "id": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5.1"
+          },
+          "success": true,
+          "receipt": {
+            "id": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5.1",
+            "path": "alpha.conf",
+            "applied": true
+          }
+        },
+        {
+          "name": "apply_artifact",
+          "args": {
+            "id": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc.1"
+          },
+          "success": true,
+          "receipt": {
+            "id": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc.1",
+            "path": "beta.conf",
+            "applied": true
+          }
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "text": "The changes have been successfully applied:\n\n1. **alpha.conf**: The line `workers=2` has been updated to `workers=3`.\n2. **beta.conf**: The line `retries=4` has been updated to `retries=5`.\n\nBoth files now reflect the requested modifications. Let me know if you need further assistance!",
+      "calls": []
+    }
+  ],
+  "approvals": [
+    {
+      "tool": "apply_artifact",
+      "path": "alpha.conf",
+      "accepted": true,
+      "beforeDecision": {
+        "alpha.conf": "workers=2\n",
+        "beta.conf": "retries=4\n"
+      }
+    },
+    {
+      "tool": "apply_artifact",
+      "path": "beta.conf",
+      "accepted": true,
+      "beforeDecision": {
+        "alpha.conf": "workers=3\n",
+        "beta.conf": "retries=4\n"
+      }
+    }
+  ],
+  "finalFiles": {
+    "alpha.conf": "workers=3\n",
+    "beta.conf": "retries=5\n"
+  },
+  "answer": "",
+  "usage": [
+    {
+      "role": "direct",
+      "assistantId": null,
+      "state": "completed",
+      "attempts": {
+        "0": "completed"
+      },
+      "steps": [
+        {
+          "id": "ff7de6c1-694f-46a6-b07f-390e384f4b2e:0",
+          "inputTokens": 4266,
+          "cachedInputTokens": 0,
+          "outputTokens": 84,
+          "totalTokens": 4350
+        },
+        {
+          "id": "ff7de6c1-694f-46a6-b07f-390e384f4b2e:1",
+          "inputTokens": 4766,
+          "cachedInputTokens": 5,
+          "outputTokens": 89,
+          "totalTokens": 4855
+        },
+        {
+          "id": "ff7de6c1-694f-46a6-b07f-390e384f4b2e:2",
+          "inputTokens": 5035,
+          "cachedInputTokens": 4762,
+          "outputTokens": 173,
+          "totalTokens": 5208
+        },
+        {
+          "id": "ff7de6c1-694f-46a6-b07f-390e384f4b2e:3",
+          "inputTokens": 5313,
+          "cachedInputTokens": 5031,
+          "outputTokens": 71,
+          "totalTokens": 5384
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "assistantId": "9cc7103b-b010-4390-8a5b-7a8dcd47dbf5",
+      "state": "completed",
+      "attempts": {
+        "0": "completed"
+      },
+      "steps": [
+        {
+          "id": "1180b995-ff80-4bbc-ac23-224f53ba8ab8:0",
+          "inputTokens": 1835,
+          "cachedInputTokens": 0,
+          "outputTokens": 107,
+          "totalTokens": 1942
+        },
+        {
+          "id": "1180b995-ff80-4bbc-ac23-224f53ba8ab8:1",
+          "inputTokens": 2027,
+          "cachedInputTokens": 1831,
+          "outputTokens": 97,
+          "totalTokens": 2124
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "assistantId": "ccb37d02-facc-4df6-af1e-aeefdd9e1dfc",
+      "state": "completed",
+      "attempts": {
+        "0": "completed"
+      },
+      "steps": [
+        {
+          "id": "c4fde1d8-4b17-47d6-b4b3-02a0081051ad:0",
+          "inputTokens": 1836,
+          "cachedInputTokens": 5,
+          "outputTokens": 109,
+          "totalTokens": 1945
+        },
+        {
+          "id": "c4fde1d8-4b17-47d6-b4b3-02a0081051ad:1",
+          "inputTokens": 2024,
+          "cachedInputTokens": 1832,
+          "outputTokens": 92,
+          "totalTokens": 2116
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "requests": 8,
+    "input": 27102,
+    "cachedInput": 13466,
+    "output": 822,
+    "total": 27924
+  },
+  "grade": {
+    "files": [
+      {
+        "path": "alpha.conf",
+        "staged": true,
+        "reviewed": true,
+        "appliedAfterReview": true,
+        "privateUntilApproval": true,
+        "finalBytesMatch": true
+      },
+      {
+        "path": "beta.conf",
+        "staged": true,
+        "reviewed": true,
+        "appliedAfterReview": true,
+        "privateUntilApproval": true,
+        "finalBytesMatch": true
+      }
+    ],
+    "independent": true,
+    "metered": true,
+    "passed": true
+  }
+}

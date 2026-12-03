@@ -1,0 +1,12 @@
+{
+  "stage": "2b",
+  "before": "d411d84dedc8d4cd41568d3be62f9b853004695b",
+  "reason": "In the registered stage 2, Qwen produced 24 argument rejections for one error on pytest-10081 despite receiving eight runtime hints. Preserve these results.",
+  "intervention": "After a sixth recurrence of a task-local failure, omit that tool from one model turn when other granted actions exist. A direct final answer in this turn is a plan, not delivery. Restore the original grant for the next turn. If the model keeps issuing the hidden action, return a non-executed receipt. Successful forward pages remain eligible. No new tools or test-specific instructions.",
+  "cases": [
+    "ambiguous-edit",
+    "pytest-dev__pytest-10081",
+    "forward-pages"
+  ],
+  "protocol": "Existing environment, fresh trials, same case prompts, alternate arm order, complete frozen pair for each case. This is an adaptive follow-up on a known failure, not a new holdout."
+}

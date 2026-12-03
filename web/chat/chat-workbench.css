@@ -30,7 +30,7 @@
 .chat-workbench :is(button,input,select,[tabindex]):focus-visible{outline:2px solid var(--rp-focus,var(--c-muted));outline-offset:-2px}
 .bench-pane{min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;container:bench / inline-size}
 .bench-session-tool{flex:1;min-height:0;padding:14px;overflow:auto;overscroll-behavior:contain}
-.bench-session-tool .ah-ctx-card{max-width:none}
+.bench-session-tool .ah-ctx-card{margin-inline:auto}
 .bench-start{display:grid;place-items:center;flex:1;overflow:auto;padding:20px}
 .bench-start-content{width:min(100%,520px);margin:12px 0 8vh}
 .bench-search,.bench-searchline{display:flex;align-items:center;gap:9px;color:var(--c-muted)}

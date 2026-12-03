@@ -22,6 +22,7 @@ screenshots = Path(os.environ['CHAT_SCREENSHOTS']) if 'CHAT_SCREENSHOTS' in os.e
 
 def snapshot(page, name):
     if screenshots:
+        page.evaluate("() => Promise.allSettled(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))")
         page.screenshot(path=screenshots / (name + '.png'))
 
 with sync_playwright() as playwright:
@@ -82,7 +83,15 @@ with sync_playwright() as playwright:
         context_tab = workbench.get_by_role('tab',name='上下文用量',exact=True)
         expect(context_tab).to_be_focused()
         usage = workbench.get_by_role('tabpanel',name='上下文用量').get_by_role('region',name='上下文用量')
-        expect(usage.locator('.ah-ctx-cap')).to_have_text('3,072 / 8,192 tokens')
+        expect(usage.locator('.ah-ctx-cap')).to_have_text('3.1K / 8.2K')
+        expect(usage.locator('.ah-ctx-bar-track')).to_have_count(1)
+        expect(usage.locator('.ah-ctx-bar-track')).to_have_css('height','12px')
+        expect(usage.locator('.ah-ctx-row-card')).to_have_count(8)
+        expect(usage.locator('.ah-ctx-bar-track')).to_have_attribute('aria-label','对话输入构成')
+        expect(usage.locator('.ah-ctx-bar-parts')).to_have_attribute('style','width: 37.5%;')
+        assert usage.locator('.ah-ctx-body').evaluate("el=>[...el.children].map(child=>child.className)") == [
+            'ah-ctx-summary','ah-ctx-bar-wrap','ah-ctx-rows'
+        ]
         workbench.get_by_role('button',name='新标签页',exact=True).click()
         home.get_by_role('button',name='提交轨迹',exact=True).click()
         commit_tab = workbench.get_by_role('tab',name='提交轨迹',exact=True)
@@ -120,17 +129,17 @@ with sync_playwright() as playwright:
         while not (root/f'waiting-{suffix}').exists() and time.monotonic()<deadline:
             time.sleep(.05)
         assert (root/f'waiting-{suffix}').read_text()=='high'
-        expect(usage.locator('.ah-ctx-cap')).to_have_text('3,072 / 8,192 tokens')
+        expect(usage.locator('.ah-ctx-cap')).to_have_text('3.1K / 8.2K')
         live = ctx.request.get(base+'/api/chat/conversations/'+cid+'/context').json()
         assert live['inputTokens']==3072 and live['previous'] is True
         (root/f'report-{suffix}').touch()
-        expect(usage.locator('.ah-ctx-cap')).to_have_text('4,608 / 8,192 tokens',timeout=9000)
+        expect(usage.locator('.ah-ctx-cap')).to_have_text('4.6K / 8.2K',timeout=9000)
         expect(usage.locator('.ah-ctx-cache-pill')).to_contain_text('44.4%')
         if not mobile:
             readings = page.evaluate("() => {window.recordUsage=false; return window.readings}")
-            assert all(value is not None and re.fullmatch(r'[\d,]+ / 8,192 tokens',value) for value in readings)
-            numbers = [int(v.split(' / ')[0].replace(',','')) for v in readings]
-            assert numbers == sorted(numbers) and any(3072 < n < 4608 for n in numbers), numbers
+            assert all(value is not None and re.fullmatch(r'\d+\.\dK / 8\.2K',value) for value in readings)
+            numbers = [float(v.split('K',1)[0]) for v in readings]
+            assert numbers == sorted(numbers) and any(3.1 < n < 4.6 for n in numbers), numbers
         else:
             assert not usage.locator('.ah-ctx-growth').evaluate_all("els => els.some(el=>el.getAnimations().length)")
         workbench.get_by_role('button',name='关闭工作台').click()
@@ -171,7 +180,7 @@ with sync_playwright() as playwright:
         if mobile:
             page.set_viewport_size({'width':320,'height':730})
             page.get_by_role('button',name='工作区面板',exact=True).click()
-            expect(usage.locator('.ah-ctx-cap')).to_contain_text('4,608')
+            expect(usage.locator('.ah-ctx-cap')).to_contain_text('4.6K')
             expect(workbench.get_by_role('tab',name='提交轨迹')).to_have_count(1)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert not errors, errors

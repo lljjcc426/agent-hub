@@ -152,6 +152,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .ah-ctx-cache-pill {
@@ -201,6 +202,12 @@
 
 [data-theme='dark'] .ah-ctx-bar-track {
   background: rgba(255, 255, 255, 0.06);
+}
+
+.ah-ctx-bar-parts {
+  display: flex;
+  min-width: 0;
+  transition: width 620ms var(--lum-spring);
 }
 
 .ah-ctx-bar-seg {
@@ -317,11 +324,9 @@
 .ah-ctx-bar-seg:last-child .ah-ctx-segment-fill { inset-inline-end: 0; }
 .ah-ctx-growth { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: linear-gradient(90deg, transparent, currentColor, transparent); color: color-mix(in srgb, var(--lum-blue) 16%, transparent); }
 .ah-ctx-bar-seg .ah-ctx-growth { color: rgba(255, 255, 255, .45); }
-.ah-ctx-files { padding-inline-start: 16px; margin: 0; color: var(--lum-ink-secondary); font-size: 11px; overflow-wrap: anywhere; }
 .ah-ctx-card .usage-note { margin: 0; font-size: 11.5px; }
-.ah-ctx-model { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; color: var(--lum-ink-secondary); margin: 0; font-size: 11px; }
-.ah-ctx-model dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   .ah-ctx-card *, .ah-ctx-card::after { animation: none; transition: none; }
 }
 :root[data-appearance-motion='on'] .ah-ctx-card *, :root[data-appearance-motion='on'] .ah-ctx-card::after { animation: none; transition: none; }
+.ah-ctx-unknown { color: var(--lum-ink-tertiary); font-size: 10.5px; margin-inline-start: auto; }

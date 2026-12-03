@@ -9,7 +9,7 @@ import './context-usage.css'
 type Usage = ReturnType<ChatSessions['contextUsage']>
 type Team = ReturnType<ChatSessions['teamContext']>
 type Reading = Pick<Usage, 'model' | 'inputTokens' | 'cachedInputTokens' | 'capacity' | 'composition'>
-type Part = {id: string; label: string; value: number; color: string}
+type Part = {id: string; label: string; value?: number; color: string; details?: string; unit?: string}
 type Actor = {id: string; name: string; role: string}
 
 function AgentPicker({actors, selected, onChange, L}: {actors: Actor[]; selected: Actor; onChange: (id: string) => void; L: Localize}) {
@@ -59,8 +59,14 @@ function reducedMotion() {
   return document.documentElement.dataset.appearanceMotion === 'on' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+function compactNumber(value: number) {
+  if (value >= 100_000) return (value / 1000).toFixed(0) + 'K'
+  if (value >= 1000) return (value / 1000).toFixed(1) + 'K'
+  return String(value)
+}
+
 // Animate the difference between two published readings. The first reading is shown immediately.
-function UsageNumber({value, locale}: {value: number; locale: string}) {
+function UsageNumber({value, locale, compact}: {value: number; locale: string; compact?: boolean}) {
   const [shown, setShown] = useState(value)
   const last = useRef(value)
   useEffect(() => {
@@ -69,7 +75,7 @@ function UsageNumber({value, locale}: {value: number; locale: string}) {
     const at = performance.now()
     let frame = 0
     const tick = (now: number) => {
-      const t = Math.min(1,(now-at)/520)
+      const t = Math.max(0,Math.min(1,(now-at)/520))
       last.current = Math.round(value + (start-value) * (1-t) ** 3)
       setShown(last.current)
       if (t < 1) frame = requestAnimationFrame(tick)
@@ -77,7 +83,7 @@ function UsageNumber({value, locale}: {value: number; locale: string}) {
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [value])
-  return <>{shown.toLocaleString(locale)}</>
+  return <>{compact ? compactNumber(shown) : shown.toLocaleString(locale)}</>
 }
 
 function GrowthSweep({value}: {value: number}) {
@@ -95,73 +101,88 @@ function GrowthSweep({value}: {value: number}) {
   return <span className="ah-ctx-growth" ref={layer} aria-hidden="true"/>
 }
 
-function Segments({parts, total, label, value, unit, L}: {parts: Part[]; total: number; label: string; value?: number; unit: string; L: Localize}) {
+function Segments({parts, track = parts, total, label, value, unit, windowFill, compact, L}: {
+  parts: Part[]; track?: Part[]; total: number; label: string; value?: number; unit: string; windowFill?: number; compact?: boolean; L: Localize
+}) {
   const [hovered, setHovered] = useState<string>()
   const [focused, setFocused] = useState<string>()
   const active = hovered ?? focused
+  const highlighted = track.some(part => part.id === active && (part.value ?? 0) > 0)
   const locale = L('en','zh-CN')
-  const format = (amount: number) => amount.toLocaleString(locale) + ' ' + unit
+  const format = (part: Part) => part.value == null ? L('Not measured separately','未单独测量')
+    : part.value.toLocaleString(locale) + ' ' + (part.unit ?? unit)
   return <>
-    {total > 0 && <div className="ah-ctx-bar-wrap">
+    {total > 0 && <div className="ah-ctx-bar-wrap" title={windowFill==null ? label + ' · ' + unit : L(
+      'Filled width shows model token usage. Colors show the measured input byte proportions.',
+      '填充长度表示模型 token 占用，色段比例来自实测输入字节。')}>
       <div className="ah-ctx-bar-track" role={value == null ? 'img' : 'meter'} aria-label={label}
         aria-valuemin={value == null ? undefined : 0} aria-valuemax={value == null ? undefined : total}
         aria-valuenow={value == null ? undefined : Math.min(value, total)}
-        aria-valuetext={value == null ? undefined : (value * 100 / total).toLocaleString(L('en', 'zh-CN'), {maximumFractionDigits: 1}) + '%'}>
-        {parts.map(part => <span key={part.id} data-part={part.id}
-          className={'ah-ctx-bar-seg' + (active ? (active === part.id ? ' is-highlighted' : ' is-dimmed') : '')}
-          style={{flexGrow:part.value}} title={part.label + ' · ' + format(part.value)}><span className="ah-ctx-segment-fill" style={{background:part.color}}><GrowthSweep value={part.value}/></span></span>)}
+        aria-valuetext={value == null ? undefined : (value * 100 / total).toLocaleString(locale, {maximumFractionDigits: 1}) + '%'}>
+        <div className="ah-ctx-bar-parts" style={{width:(windowFill??1)*100+'%'}}>
+          {track.filter(part => part.value !== undefined).map(part => <span key={part.id} data-part={part.id}
+            className={'ah-ctx-bar-seg' + (highlighted ? (active === part.id ? ' is-highlighted' : ' is-dimmed') : '')}
+            style={{flexGrow:part.value}} title={part.label + ' · ' + format(part)}>
+            <span className="ah-ctx-segment-fill" style={{background:part.color}}><GrowthSweep value={part.value ?? 0}/></span>
+          </span>)}
+        </div>
       </div>
       <div className="ah-ctx-bar-ticks" aria-hidden="true">{[0,25,50,75,100].map(n => <span key={n}>{n}%</span>)}</div>
     </div>}
     <div className="ah-ctx-rows">{parts.map(part => <button key={part.id} type="button"
-      aria-label={L('Highlight ', '高亮') + part.label} aria-description={format(part.value)}
+      aria-label={L('Highlight ', '高亮') + part.label} aria-description={format(part)}
+      title={part.details ?? format(part)}
       className={'ah-ctx-row-card' + (part.id === 'free' ? ' is-free' : '') + (active === part.id ? ' is-hovered' : '')}
       onMouseEnter={() => setHovered(part.id)} onMouseLeave={() => setHovered(undefined)}
       onFocus={() => { setHovered(undefined); setFocused(part.id) }} onBlur={() => setFocused(undefined)} onClick={event => event.currentTarget.focus()}>
-      <GrowthSweep value={part.value}/>
-      <span className="ah-ctx-row-left"><span className="ah-ctx-swatch" style={{background: part.color}}/><span className="ah-ctx-row-label">{part.label}</span></span>
-      <span className="ah-ctx-tok"><UsageNumber value={part.value} locale={locale}/> {unit}</span>
+      <GrowthSweep value={part.value ?? 0}/>
+      <span className="ah-ctx-row-left"><span className="ah-ctx-swatch" style={{background:part.color}}/><span className="ah-ctx-row-label">{part.label}</span></span>
+      <span className="ah-ctx-tok">{part.value == null ? '—' : <>
+        <UsageNumber value={part.value} locale={locale} compact={compact}/>
+        {part.unit === 'B' && ' B'}
+      </>}</span>
     </button>)}</div>
   </>
 }
 
-function UsageReading({row, title, L}: {row: Reading; title: string; L: Localize}) {
+function UsageReading({row, title, compact, L}: {row: Reading; title: string; compact?: boolean; L: Localize}) {
   const {inputTokens: used, cachedInputTokens: cached, capacity, composition} = row
-  const number = (n: number | null) => n == null ? '—' : n.toLocaleString(L('en', 'zh-CN'))
-  const bytes = L('bytes','字节')
-  const breakdown = L('Chat input composition', '对话输入构成')
-  const cachedKnown = cached != null && used != null && cached <= used
-  const windowParts: Part[] = []
-  if (used != null) {
-    if (cachedKnown) windowParts.push({id:'cached',label:L('Cached input','缓存输入'),value:cached,color:'#3ea87b'})
-    windowParts.push({id:'input',label:cachedKnown ? L('Uncached input','未缓存输入') : L('Reported model input','模型上报的输入'),value:used - (cachedKnown ? cached : 0),color:'#4f83d1'})
-    if (capacity != null) windowParts.push({id:'free',label:L('Remaining window','剩余窗口'),value:Math.max(0,capacity-used),color:'var(--lum-rim-strong)'})
-  }
-  const parts: Part[] = composition ? [
-    {id:'system',label:L('System instructions','系统提示'),value:composition.system,color:'#4f83d1'},
-    {id:'tools',label:L('Tool definitions','工具定义'),value:composition.tools,color:'#7e6bd6'},
-    {id:'memory',label:L('Memory','记忆'),value:composition.memory,color:'#3aa7b0'},
-    {id:'conversation',label:L('Conversation & task data','对话与任务信息'),value:composition.conversation,color:'#3ea87b'},
-    {id:'attachments',label:L('Attachment references','附件引用'),value:composition.attachments,color:'#db943b'},
-  ] : []
+  const locale = L('en','zh-CN')
+  const number = (n: number | null) => n == null ? '—' : n.toLocaleString(locale)
+  const remaining = capacity != null && used != null ? Math.max(0,capacity-used) : undefined
+  const free = {id:'free',label:L('Remaining window','剩余窗口'),value:remaining,color:'var(--lum-rim-strong)',unit:'tokens'}
+  const cache = cached != null && used != null && used > 0 && cached <= used
+    ? (cached * 100 / used).toLocaleString(locale,{maximumFractionDigits:1}) : undefined
+  const files = composition?.files.map(file=>file.name + ' · ' + number(file.bytes) + ' B').join('\n')
+  // The provider reports the full window in tokens. These categories describe the host envelope in bytes.
+  const parts: Part[] = [
+    {id:'system',label:L('System instructions','系统提示词'),value:composition?.system,color:'#4f83d1'},
+    {id:'tools',label:L('Tool definitions','工具与 MCP'),value:composition?.tools,color:'#7e6bd6'},
+    {id:'memory',label:L('Memory','记忆'),value:composition?.memory,color:'#3aa7b0'},
+    {id:'conversation',label:L('Conversation & task data','对话历史'),value:composition?.conversation,color:'#3ea87b'},
+    {id:'attachments',label:L('Attachment references','附件引用'),value:composition?.attachments,color:'#db943b',details:files||undefined},
+    {id:'tool-output',label:L('Tool output','工具输出'),color:'#d46289'},
+    {id:'reasoning',label:L('Reasoning','推理'),color:'#6374d6'},
+  ].map(part=>({...part,unit:'B'}))
+  const input = {id:'input',label:L('Reported model input','模型上报的输入'),value:used??undefined,color:'#4f83d1',unit:'tokens'}
+  const track = composition ? parts : [input,{...free,color:'transparent'}]
+  const total = track.reduce((n,part)=>n+(part.value??0),0)
+  const percent = capacity && used != null ? (used * 100 / capacity).toLocaleString(locale, {maximumFractionDigits:1}) + '%' : undefined
+  const windowFill = composition && capacity && used != null ? Math.min(1,used/capacity) : undefined
   return <>
-    <section className="ah-ctx-section" aria-label={title}>
-      <div className="ah-ctx-summary">
-        {cachedKnown && used > 0 && <span className="ah-ctx-cache-pill" title={number(cached) + ' / ' + number(used)}>
-          {L('Cache hit ', 'Cache 命中 ')}{(cached * 100 / used).toLocaleString(L('en','zh-CN'), {maximumFractionDigits: 1})}%</span>}
-        {(used != null || capacity != null) && <span className="ah-ctx-cap">{used == null ? '—' : <UsageNumber value={used} locale={L('en','zh-CN')}/>} / {number(capacity)} tokens</span>}
-      </div>
-      {used != null && <Segments parts={windowParts} total={capacity ?? 0} value={used} label={title} unit="tokens" L={L}/>}
-      {used == null && <p className="usage-note">{L('Model token count not reported yet','模型尚未上报 token 数')}</p>}
-      {used != null && capacity == null && <p className="usage-note">{L('Window capacity not reported','模型未提供窗口容量')}</p>}
-      {row.model && <dl className="ah-ctx-model"><dt>{L('Model','模型')}</dt><dd>{row.model}</dd></dl>}
+    <section className="ah-ctx-summary" aria-label={title}>
+      {cache!=null&&<span className="ah-ctx-cache-pill" title={number(cached) + ' / ' + number(used)}>{L('Cache hit ', 'Cache 命中 ')}{cache}%</span>}
+      {(used!=null||capacity!=null)&&<span className="ah-ctx-cap" data-capacity={capacity??undefined}
+        role={percent ? 'meter' : undefined} aria-label={percent?title:undefined}
+        aria-valuemin={percent?0:undefined} aria-valuemax={percent?capacity??undefined:undefined}
+        aria-valuenow={percent?Math.min(used!,capacity!):undefined} aria-valuetext={percent} title={[row.model,number(used)+' / '+number(capacity)+' tokens'].filter(Boolean).join(' · ')}>
+        {used==null?'—':<UsageNumber value={used} locale={locale} compact={compact}/>} / {capacity!=null&&compact?compactNumber(capacity):number(capacity)}{!compact&&' tokens'}
+      </span>}
+      {used!=null&&capacity==null&&<span className="ah-ctx-unknown">{L('Window capacity not reported','模型未提供窗口容量')}</span>}
+      {used==null&&<span className="ah-ctx-unknown">{L('Model token count not reported yet','模型尚未上报 token 数')}</span>}
     </section>
-    {composition && <section className="ah-ctx-section" aria-label={breakdown}>
-      <h4>{breakdown} · {bytes}</h4>
-      <Segments parts={parts} total={parts.reduce((n,part) => n + part.value, 0)} label={breakdown} unit={bytes} L={L}/>
-      {!!composition.files.length && <ul className="ah-ctx-files">{composition.files.map(file => <li key={file.id}>{file.name} · {number(file.bytes)} {bytes}</li>)}</ul>}
-    </section>}
-    {used != null && !composition && <p className="usage-note">{L('This turn has no recorded input breakdown.', '这轮未记录分类明细。')}</p>}
+    <Segments parts={[...(composition ? parts : [input]),free]} track={track} total={total} compact={compact} windowFill={windowFill}
+      label={composition ? L('Chat input composition','对话输入构成') : title} unit={composition ? L('bytes','字节') : 'tokens'} L={L}/>
   </>
 }
 
@@ -188,7 +209,7 @@ export function ContextUsageInspector({current, L, direct, focusOnReveal, onClos
     }, () => { if (!controller.signal.aborted) setTeamFailed(true) })
     return () => controller.abort()
   }, [loadTeam,teamRevision])
-  const primary: Actor = {id:'', name:direct ? 'Roppo' : 'Router',role:L('Primary','主智能体')}
+  const primary: Actor = {id:'', name:direct ? L('Main · Roppo','主会话 · Roppo') : 'Router',role:L('Primary','主智能体')}
   const actors: Actor[] = [primary]
   const rowsByActor = new Map<string, Team>()
   for (const row of team) {
@@ -218,13 +239,13 @@ export function ContextUsageInspector({current, L, direct, focusOnReveal, onClos
       {teamFailed && <p role="status" className="usage-note">{L('Could not refresh agent usage.', '暂时无法刷新智能体用量。')}</p>}
       {selected.id ? rowsByActor.get(selected.id)?.map(row => <div className="ah-ctx-section" key={row.activity}>
         {row.ticketId && taskLabel?.(row.ticketId) && <h4>{taskLabel(row.ticketId)}</h4>}
-        <UsageReading row={row} title={windowLabel} L={L}/>
+        <UsageReading row={row} title={windowLabel} compact={direct} L={L}/>
       </div>) : <>
         {usage?.previous && !direct && <p className="usage-note">{L('Showing the last recorded usage','显示上次用量记录')}</p>}
         {current.failed && <p className="usage-note" role="status">{usage ? L('Couldn’t refresh usage','暂时无法刷新用量') : L('Usage unavailable','暂时无法读取用量')}</p>}
         {!current.failed && !reported && !budget && <p className="usage-note" role="status">{current.empty || usage
           ? L('No usage reported yet','暂无用量记录') : L('Loading…','读取中…')}</p>}
-        {reported && <UsageReading row={usage} title={windowLabel} L={L}/>}
+        {reported && <UsageReading row={usage} title={windowLabel} compact={direct} L={L}/>}
         {budget && <section className="ah-ctx-section" aria-label={budgetLabel}><h4>{budgetLabel}</h4>
           <span className="ah-ctx-cap">{(budget.bytes + budget.reservedBytes).toLocaleString(L('en','zh-CN'))} / {budget.maxBytes.toLocaleString(L('en','zh-CN'))} {L('bytes','字节')}</span>
           <Segments label={budgetLabel} total={budget.maxBytes} value={budget.bytes + budget.reservedBytes} unit={L('bytes','字节')} L={L}

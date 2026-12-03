@@ -1,8 +1,11 @@
+import {transforms, transformKind, type StepKind,type Transform} from './transforms.ts'
+import {CanvasNote} from './CanvasNote.tsx'
 import {TextField} from '../../ui/controls.tsx'
 import {useCallback, useMemo, useState, type DragEvent} from 'react'
 import {
   Background,
   BackgroundVariant,
+  ViewportPortal,
   BaseEdge,
   Controls,
   EdgeLabelRenderer,
@@ -31,6 +34,7 @@ import {
   GitBranch,
   Layers,
   LayoutGrid,
+  MousePointer2, Hand, StickyNote,
   Map as MapIcon,
   Maximize2,
   Play,
@@ -59,12 +63,13 @@ export type Labels = (en: string, zh: string) => string
 
 export const STEP_CATALOG: {
   group: 'action' | 'control'
-  type: FlowBlock['type']
+  type: StepKind
   enTitle: string
   zhTitle: string
   enDesc: string
   zhDesc: string
 }[] = [
+  ...(Object.keys(transforms) as Transform[]).map(type=>({type,group:'action' as const,enTitle:transforms[type].en,zhTitle:transforms[type].zh,enDesc:'',zhDesc:''})),
   {
     group: 'action',
     type: 'llm',
@@ -131,7 +136,7 @@ export const STEP_CATALOG: {
   },
 ]
 
-export function friendlyKindName(type: FlowBlock['type'], L: Labels): string {
+export function friendlyKindName(type: StepKind, L: Labels): string {
   const item = STEP_CATALOG.find((x) => x.type === type)
   if (item) return L(item.enTitle, item.zhTitle)
   return type === 'sequence' ? L('Subflow', '顺序流程') : type
@@ -168,7 +173,7 @@ type FlowEdgeData = {
 }
 type VisualEdge = Edge<FlowEdgeData, 'flow'>
 
-function kindIcon(type?: FlowBlock['type']) {
+function kindIcon(type?: StepKind) {
   switch (type) {
     case 'code':
       return Code2
@@ -200,6 +205,8 @@ function summarizeBlockHuman(block: FlowBlock, L: Labels): string {
       return text.length > 56 ? `${text.slice(0, 56)}…` : text || L('Configured model step', '模型推理节点')
     }
     case 'code': {
+      const preset=transformKind(block)
+      if(preset) return String(block.inputBindings[transforms[preset].field] ?? '')
       const compact = block.source
         .split('\n')
         .map((s) => s.trim())
@@ -288,9 +295,9 @@ function StartNodeCard({data}: NodeProps<VisualNode>) {
             key={port.id}
             id={port.id}
             type="source"
-            position={Position.Bottom}
+            position={Position.Right}
             className="wf-handle wf-handle-source"
-            style={{left}}
+            style={{top:left}}
           />
         )
       })}
@@ -302,7 +309,7 @@ function EndNodeCard({data}: NodeProps<VisualNode>) {
   const keys = data.ioKeys ?? []
   return (
     <div className={`lg-glass wf-terminal-node wf-end-node ${data.selectedNode ? 'wf-node-selected' : ''}`} data-kind="end">
-      <Handle className="wf-handle wf-handle-target" type="target" position={Position.Top} />
+      <Handle className="wf-handle wf-handle-target" type="target" position={Position.Left} />
       <div className="wf-terminal-icon wf-terminal-icon-end">
         <Flag size={13} />
       </div>
@@ -317,9 +324,9 @@ function EndNodeCard({data}: NodeProps<VisualNode>) {
 function MergeNodeCard({data}: NodeProps<VisualNode>) {
   return (
     <div className="wf-merge-pill" title={data.label}>
-      <Handle className="wf-handle wf-handle-target" type="target" position={Position.Top} />
+      <Handle className="wf-handle wf-handle-target" type="target" position={Position.Left} />
       <span>{data.L('Merge', '分支汇合')}</span>
-      <Handle id="next" className="wf-handle wf-handle-source" type="source" position={Position.Bottom} />
+      <Handle id="next" className="wf-handle wf-handle-source" type="source" position={Position.Right} />
     </div>
   )
 }
@@ -355,13 +362,13 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
       onPointerLeave={spotlight.onPointerLeave}
     >
       {isRunning && <span className="km-sheen-beam" aria-hidden="true" />}
-      <Handle className="wf-handle wf-handle-target" type="target" position={Position.Top} />
+      <Handle className="wf-handle wf-handle-target" type="target" position={Position.Left} />
 
       <div className="wf-node-head">
         <span className="wf-node-icon" data-kind={block.type} aria-hidden="true">
           <Icon size={13} />
         </span>
-        <span className="wf-node-kind">{friendlyKindName(block.type, data.L)}</span>
+        <span className="wf-node-kind">{friendlyKindName(transformKind(block) ?? block.type, data.L)}</span>
         {data.invalid ? (
           <span className="gate-risk-badge is-denied" title={data.diagnostic}>
             <X size={11} aria-hidden="true" />
@@ -476,16 +483,16 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
         return (
           <div key={port.id}>
             {ports.length > 1 && port.label && (
-              <span className="wf-port-tag-tb" style={{left}}>
+              <span className="wf-port-tag-tb" style={{top:left}}>
                 {friendlyEdgeLabel(port.label, data.L) ?? port.label}
               </span>
             )}
             <Handle
               id={port.id}
               type="source"
-              position={Position.Bottom}
+              position={Position.Right}
               className="wf-handle wf-handle-source"
-              style={{left}}
+              style={{top:left}}
             />
           </div>
         )
@@ -500,8 +507,8 @@ function FlowEdgeLine({id, sourceX, sourceY, targetX, targetY, sourcePosition, t
     sourceY,
     targetX,
     targetY,
-    sourcePosition: sourcePosition ?? Position.Bottom,
-    targetPosition: targetPosition ?? Position.Top,
+    sourcePosition: sourcePosition ?? Position.Right,
+    targetPosition: targetPosition ?? Position.Left,
     borderRadius: 14,
   })
   const invalid = !!data?.invalid
@@ -572,9 +579,10 @@ interface InnerCanvasProps {
   onNodesEdgesChange: (nodes: CanvasNode[], edges: CanvasEdge[]) => void
   onSelectNode: (id: string) => void
   onSelectEdge: (id: string) => void
-  onInsertStepType: (type: FlowBlock['type'], options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}}) => void
+  onInsertStepType: (type: StepKind, options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}}) => void
   onDeleteNode: (id: string) => void
   onMoveStep: (id: string, dir: 'up' | 'down') => void
+  onNotesChange: (notes: NonNullable<NonNullable<FlowDocument['meta']>['notes']>) => void
   onAutoLayout: () => void
   L: Labels
 }
@@ -593,6 +601,7 @@ function FlowCanvasInner({
   onInsertStepType,
   onDeleteNode,
   onMoveStep,
+  onNotesChange,
   onAutoLayout,
   L,
 }: InnerCanvasProps) {
@@ -600,7 +609,10 @@ function FlowCanvasInner({
   const [measuredMap, setMeasuredMap] = useState<Record<string, {width?: number; height?: number}>>({})
   const [stepQuery, setStepQuery] = useState('')
   const [pickerTarget, setPickerTarget] = useState<{edgeId?: string; afterNodeId?: string} | null>(null)
-  const [showMiniMap, setShowMiniMap] = useState(false)
+  const [mode, setMode] = useState<'pointer'|'hand'>('pointer')
+  const [issuesOpen, setIssuesOpen] = useState(false)
+  const notes = document.meta?.notes ?? {}
+  const [showMiniMap, setShowMiniMap] = useState(true)
 
   const matchingSteps = STEP_CATALOG.filter(item =>
     [item.type, item.enTitle, item.zhTitle].some(text => text.toLowerCase().includes(stepQuery.trim().toLowerCase()))
@@ -729,17 +741,22 @@ function FlowCanvasInner({
           <button
             type="button"
             className="lg-pill-btn wf-diag-pill"
-            onClick={() => {
-              const first = diagnostics[0]
-              if (first?.nodeId) onSelectNode(first.nodeId)
-              else if (first?.edgeId) onSelectEdge(first.edgeId)
-            }}
+            aria-expanded={issuesOpen}
+            onClick={() => setIssuesOpen(!issuesOpen)}
           >
             <ShieldAlert size={13} />
             <span>
               {diagnostics.length} {L('flow issues need attention', '处步骤配置待完善')}
             </span>
           </button>
+          {issuesOpen && <div className="wf-checklist">{diagnostics.map((issue,index) =>
+            <button key={index} className="wf-diag-item" onClick={() => {
+              if (issue.edgeId) onSelectEdge(issue.edgeId)
+              else if (issue.nodeId) onSelectNode(issue.nodeId)
+              const target = nodes.find(n => n.id === issue.nodeId)
+              if (target) void fitView({nodes:[target], maxZoom:1, duration:180})
+            }}>{issue.nodeId ?? issue.field} {issue.message}</button>
+          )}</div>}
         </div>
       )}
 
@@ -796,7 +813,19 @@ function FlowCanvasInner({
         edgeTypes={edgeTypes}
         fitView
         fitViewOptions={{padding: 0.22}}
-        deleteKeyCode={['Backspace', 'Delete']}
+        panOnScroll={mode === 'pointer'}
+        zoomOnScroll={mode === 'hand'}
+        panOnDrag={mode === 'hand' ? true : [1,2]}
+        selectionOnDrag={mode === 'pointer'}
+        nodesDraggable={mode === 'pointer'}
+        nodesConnectable={mode === 'pointer'}
+        elementsSelectable={mode === 'pointer'}
+        deleteKeyCode={mode === 'pointer' ? ['Backspace', 'Delete'] : null}
+        onReconnect={(old, connection) => {
+          const handle = connection.sourceHandle ?? 'next'
+          const rest = edges.filter(e => e.id !== old.id && !(e.source === connection.source && (e.sourceHandle ?? 'next') === handle))
+          onNodesEdgesChange(nodes,[...rest,{id:[connection.source,handle,connection.target].join(':'),source:connection.source,target:connection.target,sourceHandle:handle}])
+        }}
         onPaneClick={() => {
           onSelectNode('')
           onSelectEdge('')
@@ -879,6 +908,12 @@ function FlowCanvasInner({
         }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--lum-rim-strong)" />
+        <ViewportPortal>
+          {Object.entries(notes).map(([id,note]) => <CanvasNote key={id} note={note} L={L} editing={mode === 'pointer'}
+            patch={patch => onNotesChange({...notes,[id]:{...note,...patch}})}
+            remove={() => {const remaining = {...notes}; delete remaining[id]; onNotesChange(remaining)}}
+            duplicate={() => onNotesChange({...notes,['note_'+crypto.randomUUID()]:{...note,x:note.x+32,y:note.y+32}})} />)}
+        </ViewportPortal>
         <Controls showInteractive={false} showFitView={false} />
         {showMiniMap && (
           <MiniMap
@@ -895,7 +930,15 @@ function FlowCanvasInner({
         )}
       </ReactFlow>
 
-      <div className="wf-bottom-dock lg-glass">
+      <div className="wf-bottom-dock wf-tool-rail lg-glass">
+        <button className="lg-pill-btn" title={L('Pointer','指针模式')} aria-label={L('Pointer','指针模式')} aria-pressed={mode === 'pointer'} onClick={() => setMode('pointer')}><MousePointer2 size={15}/></button>
+        <button className="lg-pill-btn" title={L('Pan','手形模式')} aria-label={L('Pan','手形模式')} aria-pressed={mode === 'hand'} onClick={() => setMode('hand')}><Hand size={15}/></button>
+        <button className="lg-pill-btn" title={L('Add note','添加注释')} aria-label={L('Add note','添加注释')} onClick={e => {
+          const rect = e.currentTarget.closest('.wf-canvas-shell')!.getBoundingClientRect()
+          const point = screenToFlowPosition({x:rect.left+rect.width/3,y:rect.top+rect.height/3})
+          setMode('pointer')
+          onNotesChange({...notes,['note_'+crypto.randomUUID()]:{...point,text:''}})
+        }}><StickyNote size={15}/></button>
         <button
           type="button"
           className="lg-pill-btn"

@@ -310,3 +310,30 @@ it('completes the full Flows UI HTTP lifecycle: save, export, import unbound, fi
   expect((await req<{id:string}[]>('')).data.some(item=>item.id==='ui-e2e')).toBe(false)
 
 })
+
+it('preserves canvas notes without changing execution identity', () => {
+  const doc = sealFlowDocument(createBlankWorkflow(), true)
+  const note = {x:120, y:80, text:'Confirm the input first'}
+  const annotated = readFlowDocument(JSON.stringify({...doc, meta:{notes:{note_a:note}}}))
+  expect(annotated.meta?.notes?.note_a).toEqual(note)
+  expect(annotated.executionDigest).toBe(doc.executionDigest)
+})
+
+it('executes canvas transformation presets in the workflow sandbox', async () => {
+  const {runFlowCodeNode} = await import('../src/code-mode.ts')
+  const doc = createBlankWorkflow()
+  const cases = [
+    {kind: 'template', inputs: {value: 'A', template: '{{input}}/{{input}}'}, expected: 'A/A'},
+    {kind: 'text', inputs: {value: ' a ', operation: 'trim'}, expected: 'a'},
+    {kind: 'extract', inputs: {value: {rows: [{count: 3}]}, path: 'rows.0.count'}, expected: 3},
+  ] as const
+  for (const item of cases) {
+    const block = newBlock(item.kind, doc)
+    if (block.type !== 'code') throw Error('Expected a sandboxed step')
+    const result = await runFlowCodeNode({
+      source: block.source, inputs: item.inputs, tools: [], invoke: async () => { throw Error('Unexpected tool call') },
+      maxToolCalls: 0, timeoutMs: 1000, maxOutputBytes: 1024,
+    })
+    expect(result.output).toEqual(item.expected)
+  }
+})

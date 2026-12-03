@@ -1,3 +1,4 @@
+import type {StepKind} from './transforms.ts'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   AlertTriangle,
@@ -118,6 +119,7 @@ export default function FlowsWorkspace({
   const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'draft'>('all')
 
   const [doc, setDoc] = useState<FlowDocument>()
+  const [savedNotes, setSavedNotes] = useState('{}')
   const [baselineSemantics, setBaselineSemantics] = useState<string>('')
   const [graph, setGraph] = useState<{nodes: CanvasNode[]; edges: CanvasEdge[]}>({nodes: [], edges: []})
   const {nodes, edges} = graph
@@ -170,6 +172,7 @@ export default function FlowsWorkspace({
   }, [request])
 
   const loadDocumentIntoEditor = useCallback((nextDoc: FlowDocument) => {
+    setSavedNotes(JSON.stringify(nextDoc.meta?.notes ?? {}))
     const g = initialGraph(nextDoc)
     const positions = Object.fromEntries(g.nodes.filter(node => node.data.block).map(node => [node.id, node.position]))
     setDoc({...nextDoc, meta: {...nextDoc.meta, layout: {...nextDoc.meta?.layout, nodes: positions}}})
@@ -260,7 +263,7 @@ export default function FlowsWorkspace({
 
   const currentDoc = graphState?.draftDocument ?? doc
   const selectedBlock = nodes.find((n) => n.id === pickedNode)?.data.block
-  const hasUnsavedChanges = !!(graphState?.semanticChanged || graphState?.layoutChanged)
+  const hasUnsavedChanges = !!(graphState?.semanticChanged || graphState?.layoutChanged || savedNotes !== JSON.stringify(doc?.meta?.notes ?? {}))
 
   const runStates = useMemo(
     () => Object.fromEntries((run?.steps ?? []).map((s) => [s.nodeId, s.state])),
@@ -384,6 +387,7 @@ export default function FlowsWorkspace({
       }
       await refreshList()
       if (res.verified) {
+        setSavedNotes(JSON.stringify(res.document.meta?.notes ?? {}))
         setDoc(res.document)
         setNotice(L('Workflow verification passed.', '效果验证通过，流程可正常跑通。'))
       }
@@ -433,11 +437,14 @@ export default function FlowsWorkspace({
   }
 
   const handleInsertStep = (
-    type: FlowBlock['type'],
+    type: StepKind,
     options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}},
   ) => {
     if (!currentDoc) return
     const block = newBlock(type, currentDoc, nodes)
+    if (block.type === 'llm' && !currentDoc.requirements.modelSlots[block.modelSlot]) {
+      setDoc(prev=>prev && ({...prev,requirements:{...prev.requirements,modelSlots:{...prev.requirements.modelSlots,[block.modelSlot]:{tier:'general',capabilities:[]}}}}))
+    }
     const inserted = insertBlockIntoGraph(nodes, edges, block, {
       edgeId: options.edgeId,
       afterNodeId: options.afterNodeId,
@@ -889,7 +896,7 @@ export default function FlowsWorkspace({
                 icon={<Play size={14} />}
                 onClick={() => void handleVerifyRun()}
               >
-                <span>{L('Verify flow', '验证效果')}</span>
+                <span>{L('Test run', '测试运行')}</span>
               </GlassButton>
               <GlassTooltip text={L('Export', '导出')} pos="bottom">
                 <GlassIconButton
@@ -945,7 +952,8 @@ export default function FlowsWorkspace({
               diagnostics={graphState?.diagnostics ?? []}
               states={runStates}
               onNodesEdgesChange={(n, e) => setGraph({nodes: n, edges: e})}
-              onSelectNode={setPickedNode}
+              onNotesChange={notes => setDoc(prev => prev && ({...prev, meta:{...prev.meta,notes}}))}
+              onSelectNode={id => { setPickedNode(id); if (id) setRightTab('inspect') }}
               onSelectEdge={setPickedEdge}
               onInsertStepType={handleInsertStep}
               onDeleteNode={handleDeleteNode}
@@ -965,7 +973,7 @@ export default function FlowsWorkspace({
               {(
                 [
                   ['inspect', L('Steps & Config', '步骤配置')],
-                  ['verify', L('Verify & Run', '效果验证')],
+                  ['verify', L('Test run', '测试运行')],
                   ['fixtures', L('Source JSON', '源文件')],
                 ] as const
               ).map(([tabId, label]) => (
@@ -1011,13 +1019,20 @@ export default function FlowsWorkspace({
                   block={selectedBlock}
                   document={currentDoc}
                   validateSource={validateSource}
-                  apply={async (value) => {
+                  apply={async (value, toolRequirement) => {
                     if (!selectedBlock) return
                     const validated = await request<FlowBlock>('/validate/node', {
                       nodeId: selectedBlock.id,
                       nodeType: selectedBlock.type,
                       value,
                     })
+                    if (validated.type === 'tool' && toolRequirement) {
+                      setDoc(curr => {
+                        if (!curr || curr.requirements.toolSlots[validated.toolSlot]) return curr
+                        const toolSlots = {...curr.requirements.toolSlots, [validated.toolSlot]: toolRequirement}
+                        return {...curr, requirements: {...curr.requirements, toolSlots}, status: 'draft'}
+                      })
+                    }
                     setGraph((prev) => ({...prev, nodes: replaceBlockInGraph(prev.nodes, validated)}))
                     setNotice(L('Step updated. Click Save to persist.', '步骤已更新，记得点击保存使其生效。'))
                   }}

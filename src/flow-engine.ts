@@ -22,7 +22,7 @@ export interface FlowBindings {
 interface Options {mode?:RunMode;owner?:WorkOwner;sampleId?:string;stopAfterNodeId?:string}
 export interface FlowRun {
   runId:string;flowId:string;doc:FlowDocument;inputs:unknown;options:Options;state:RunState
-  started:number;toolCalls:number;approvalId?:string;output?:unknown;error?:string
+  started:number;ended?:number;toolCalls:number;approvalId?:string;output?:unknown;error?:string
 }
 interface Step {runId:string;nodeId:string;state:string;output?:unknown;inputs?:unknown}
 interface Approval {id:string;runId:string;state:'waiting'|'approved'|'declined';summary:string}
@@ -141,6 +141,7 @@ export class FlowEngine {
       if(this.getRun(runId).state==='cancelled')throw new Pause('cancelled')
       const key=stableDigest([runId,path,b.id]),saved=store.get<Step>('flow-step',key)
       if(saved?.state==='passed'){steps[b.id]={outputs:saved.output};return saved.output}
+      const started=Date.now()
       let output:unknown=null
       switch(b.type){
         case 'sequence':
@@ -230,7 +231,7 @@ export class FlowEngine {
             store.put('flow-command',callId,{...record,state:'confirmed',output:result})
             return result
           }
-          store.put('flow-step',key,{runId,nodeId:b.id,state:'running',inputs})
+          store.put('flow-step',key,{runId,nodeId:b.id,state:'running',started,inputs})
           for(let attempt=1;;attempt++){
           const activity=this.host.activity?.begin(b.type==='llm'?'subagent':'tool',b.id,{agentId:'flow:'+runId})
           try{
@@ -279,12 +280,12 @@ export class FlowEngine {
             break
           }catch(e){
             if(activity)this.host.activity!.finish(activity,'failed')
-            store.put('flow-step',key,{runId,nodeId:b.id,inputs,state:e instanceof Pause?e.state:'failed',error:String(e)})
+            store.put('flow-step',key,{runId,nodeId:b.id,inputs,started,ended:Date.now(),state:e instanceof Pause?e.state:'failed',error:String(e)})
             if(store.get<{state:string}>('flow-command',key)?.state==='unknown')throw new Pause('uncertain')
             if(!(e instanceof Pause)&&!signal.aborted && b.type!=='llm'){
               if(attempt<(b.retry?.maxAttempts??1))continue
               if(b.onError==='skip'){
-                store.put('flow-step',key,{runId,nodeId:b.id,state:'skipped'})
+                store.put('flow-step',key,{runId,nodeId:b.id,state:'skipped',inputs,started,ended:Date.now(),error:String(e)})
                 return null
               }
             }
@@ -295,7 +296,7 @@ export class FlowEngine {
         }
       }
       steps[b.id]={outputs:output}
-      store.put('flow-step',key,{...store.get<Step>('flow-step',key),runId,nodeId:b.id,state:'passed',output})
+      store.put('flow-step',key,{...store.get<Step>('flow-step',key),runId,nodeId:b.id,state:'passed',output,started,ended:Date.now()})
       if(options.mode==='debug_step'||options.stopAfterNodeId===b.id)throw new Pause('paused')
       return output
     }
@@ -304,10 +305,10 @@ export class FlowEngine {
     try{
       const output=await visit(doc.execution.root,'root',context)
       check(doc.outputs,output)
-      return this.saveRun({...run,state:'passed',output})
+      return this.saveRun({...run,state:'passed',ended:Date.now(),output})
     }catch(e){
       if(e instanceof Pause)return this.saveRun({...run,state:e.state,approvalId:e.approvalId})
-      return this.saveRun({...run,state:'failed',error:String(e)})
+      return this.saveRun({...run,state:'failed',ended:Date.now(),error:String(e)})
     }
   }
 }

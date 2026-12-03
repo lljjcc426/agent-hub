@@ -1,3 +1,4 @@
+import {isTransform, transforms, type StepKind} from './transforms.ts'
 import dagre from '@dagrejs/dagre'
 import type {FlowBlock, FlowDocument} from '../../../src/flow-contract.ts'
 import {
@@ -52,7 +53,7 @@ function collectBlockIds(root: FlowBlock | undefined, nodes: CanvasNode[]): Set<
   return taken
 }
 
-export function newBlock(type: FlowBlock['type'], doc: FlowDocument, nodes: CanvasNode[] = []): FlowBlock {
+export function newBlock(type: StepKind, doc: FlowDocument, nodes: CanvasNode[] = []): FlowBlock {
   const taken = collectBlockIds(doc.execution.root, nodes)
   const suffix = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID().slice(0, 6)
@@ -64,6 +65,11 @@ export function newBlock(type: FlowBlock['type'], doc: FlowDocument, nodes: Canv
     steps: [],
   })
   const leafBase = {id, inputBindings: {}, outputSchema: {type: 'object'}}
+  if (isTransform(type)) {
+    const preset = transforms[type]
+    return {id,type:'code',source:preset.source,usesTools:[],outputSchema:type==='extract'?{}:{type:'string'},
+      inputBindings:{value:{$ref:'$.inputs'},[preset.field]:preset.initial,...(type==='text'?{operation:'prefix'}:{})}}
+  }
   switch (type) {
     case 'code':
       return {...leafBase, type, source: 'return inputs', usesTools: []}
@@ -175,7 +181,7 @@ export function layoutGraphWithDagre(
   const targets = new Set(edges.map((e) => e.target))
   const effectiveRootId = rootId ?? nodes.find((n) => n.data.block && !targets.has(n.id))?.id
   const g = new dagre.graphlib.Graph()
-    .setGraph({rankdir: 'TB', nodesep: 52, ranksep: 68, marginx: 32, marginy: 28})
+    .setGraph({rankdir: 'LR', nodesep: 52, ranksep: 68, marginx: 32, marginy: 28})
     .setDefaultEdgeLabel(() => ({}))
 
   for (const n of nodes) {

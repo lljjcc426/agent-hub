@@ -651,6 +651,25 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       const operation = task.tools.get(call.name)?.fileOperation
       let hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
       let content = receipt.content
+      if (task.canPageReports && receipt.outcome === 'tool.completed' && (call.name === 'delegate' || call.name === 'wait_tasks'))
+        progress.observeReportPreviews(content)
+      if (task.canPageReports && operation === 'file-patch' && receipt.outcome === 'tool.rejected') {
+        const response = JSON.parse(content)
+        const diagnostic = response.diagnostic
+        const path = diagnostic?.candidateRanges && parseArgs(call).path
+        if (typeof path === 'string') {
+          const report = progress.relatedReview(id => {
+            if ((log.read('task/' + id)?.plan as JsonObject | undefined)?.parentId !== task.id) return false
+            const files = log.read('inputs/' + id)?.files as WorkspaceFiles | undefined
+            return files && Object.hasOwn(files,path) ? files[path]?.revision === diagnostic.revision : false
+          })
+          if (report) {
+            response.relatedReview = { tool: reportReader.name, arguments: report,
+              description: 'This assistant received the same file revision. Continue its report if needed to choose the intended occurrence.' }
+            content = JSON.stringify(response)
+          }
+        }
+      }
       if (operation === 'content-search' && receipt.outcome === 'tool.completed') {
         const page = JSON.parse(content) as JsonObject
         hint = progress.observeSearch(call, page)

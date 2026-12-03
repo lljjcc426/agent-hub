@@ -1,5 +1,6 @@
 import type { JsonObject } from '../contracts/index.js'
 import { ToolNotExecutedError } from '../contracts/errors.js'
+import { lineSpan } from './text-location.js'
 
 // KMP counts overlapping occurrences in linear time even in highly repetitive files.
 // The longest observed prefix also locates the divergence when the full anchor is absent.
@@ -56,12 +57,29 @@ export function patchMismatch(source: string, oldText: string, index: number, re
       locations = [candidate ?? 0]
     }
   }
+  const excerpts = locations.map(at => excerptAt(source, left + at))
+  const candidateRanges: JsonObject[] = []
+  if (reason === 'match-count' && match.count > 1) {
+    // Newlines belong to their preceding line in the patch tool's inclusive line range.
+    const lineCount = oldText.slice(0, -1).split('\n').length
+    for (const [i, location] of locations.entries()) {
+      const startLine = Number(excerpts[i]!.focusLine)
+      const span = lineSpan(source, startLine, lineCount)
+      const at = source.indexOf(oldText, span.start)
+      const next = source.indexOf(oldText, at + 1)
+      if (at === left + location && at + oldText.length <= span.end && (next < 0 || next + oldText.length > span.end))
+        candidateRanges.push({ startLine, endLine: startLine + lineCount - 1 })
+    }
+  }
   const hint = reason === 'overlap' ? 'Replacements overlap. Combine them into one edit.'
     : reason === 'revision-conflict' ? 'Revision conflict. Read the current version before retrying.'
+    : candidateRanges.length ? 'No edits in this batch were applied. Compare the excerpts. Copy the intended candidateRanges entry into edits[' + index + '] and resend the batch.'
     : 'Exactly one match is required; set startLine/endLine to select an occurrence.'
   return new ToolNotExecutedError(
     hint + ' Edit ' + (index + 1) + ': oldText matched ' + match.count + ' times. ' +
-    'Copy a short unique span from the current source into oldText and build newText from that span.',
-    { reason, editIndex: index, matchCount: match.count, revision, basis, excerpts: locations.map(at => excerptAt(source, left + at)) },
+    (candidateRanges.length ? 'The other batch entries still use the original revision.'
+      : 'Copy a short unique span from the current source into oldText and build newText from that span.'),
+    { reason, editIndex: index, matchCount: match.count, revision, basis, excerpts,
+      ...(candidateRanges.length ? { candidateRanges } : {}) },
   )
 }

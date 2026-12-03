@@ -10,7 +10,23 @@ interface Failure { count: number; name: string; path?: string }
 export class TaskProgress {
   private failures = new Map<string, Failure>()
   private searches = new Map<string, { revision: string; count: number }>()
+  private previews = new Map<string, number>()
   private pending?: string
+
+  observeReportPreviews(content: string) {
+    const reports = JSON.parse(content)
+    if (!Array.isArray(reports)) return
+    for (const report of reports) {
+      if (report?.status !== 'completed' || report.truncated !== true || typeof report.taskId !== 'string' ||
+          !Number.isSafeInteger(report.nextOffset)) continue
+      this.previews.set(report.taskId, report.nextOffset)
+      if (this.previews.size > 32) this.previews.delete(this.previews.keys().next().value!)
+    }
+  }
+
+  relatedReview(matches: (id: string) => boolean) {
+    for (const [id, offset] of this.previews) if (matches(id)) return { id, offset }
+  }
 
   observeSearch(call: ToolCall, page: JsonObject) {
     const args = parseArgs(call)
@@ -54,10 +70,12 @@ export class TaskProgress {
     let path: string | undefined, key: string
     if (editsFiles && typeof diagnostic?.revision === 'string') {
       const args = parseArgs(call), edits = args.edits as JsonObject[] | undefined
-      const anchor = edits?.[Number(diagnostic.editIndex)]?.oldText
+      const edit = edits?.[Number(diagnostic.editIndex)]
+      const anchor = edit?.oldText
       if (typeof args.path !== 'string' || typeof anchor !== 'string') return
       path = args.path
-      key = stableId(call.name, path, diagnostic.revision, String(diagnostic.reason), anchor)
+      key = stableId(call.name, path, diagnostic.revision, String(diagnostic.reason), anchor,
+        JSON.stringify([edit?.startLine ?? null, edit?.endLine ?? null]))
     } else {
       key = stableId(call.name, error.error)
     }
@@ -66,10 +84,12 @@ export class TaskProgress {
     this.failures.delete(key)
     this.failures.set(key, failure)
     if (this.failures.size > 32) this.failures.delete(this.failures.keys().next().value!)
-    if (failure.count % 6 === 0) this.pending = key
+    const hasRanges = Array.isArray(diagnostic?.candidateRanges) && diagnostic.candidateRanges.length > 0
+    if (failure.count % 6 === 0 && !hasRanges) this.pending = key
     if (failure.count % 3) return
     const strategy = path === undefined
       ? 'Compare the arguments with the tool schema and the error. Change the conflicting fields or use a different granted tool.'
+      : hasRanges ? 'On the same file revision, select the intended candidate range for the failed edit or expand its anchor. The batch is still unapplied.'
       : 'This anchor keeps failing on the same file revision. Read the surrounding lines and include a distinguishing line, or choose another granted edit method.'
     return { count: failure.count, reason: path === undefined ? 'repeated-tool-error' : 'repeated-edit',
       message: 'The same failure has occurred ' + failure.count + ' times. ' + strategy }

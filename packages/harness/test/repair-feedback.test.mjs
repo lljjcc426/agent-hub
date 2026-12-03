@@ -7,6 +7,86 @@ import { applyTextReplacements, planTextReplacements, createWorkspace, createPub
 
 const call = (id, name, args = {}) => ({ text: '', calls: [{ id, name, arguments: JSON.stringify(args) }] })
 const finish = { text: 'ready', calls: [] }
+
+test('suggested patch selectors identify one actual occurrence on the same revision', () => {
+  const check = (source, oldText, expected) => {
+    const edit = {oldText, newText:'fixed'}
+    let details
+    assert.throws(() => planTextReplacements(source,[edit],'pinned'), e => { details = e.details; return true })
+    assert.deepEqual(details.candidateRanges ?? [],expected)
+    for (const range of expected) {
+      const ranges = planTextReplacements(source,[{...edit,...range}],'pinned')
+      assert.equal(ranges.length,1)
+      assert.equal(source.slice(ranges[0].at,ranges[0].end),oldText)
+    }
+  }
+  check('🍊 x\r\ny\r\n🍊 x\r\ny\r\n','x\r\ny\r\n', [{startLine:1,endLine:2},{startLine:3,endLine:4}])
+  check('target target\nother','target',[])
+  check('aaa\n','aa',[])
+})
+
+test('an ambiguous retry leaves the scoped correction available even after six rejected batches', async () => {
+  const { TaskProgress } = await import('../dist/runtime/progress.js')
+  const progress = new TaskProgress()
+  const content = JSON.stringify({error:'Ambiguous', diagnostic:{reason:'match-count', revision:'pinned', editIndex:0,
+    candidateRanges:[{startLine:1,endLine:1},{startLine:3,endLine:3}]}})
+  const observe = range => progress.observe(call('p','file_patch',{path:'file',edits:[{oldText:'v',newText:'w',...range}]}).calls[0],
+    {outcome:'tool.rejected',checkFailure:true,content},true)
+  for (let repeat=0;repeat<6;repeat++) observe({})
+  assert.equal(progress.takeAlternative(),undefined)
+  assert.equal(observe({startLine:1,endLine:1}),undefined)
+})
+
+for (const changed of [false,true]) test('parent can resolve an ambiguous edit with a child review only for its file revision; changed='+changed, async t => {
+  const { dir, store, workspace } = await setup(t)
+  await writeFile(join(dir,'settings'),'[archive]\nlimit=8\n[active]\nlimit=8\n')
+  const events = []
+  let version, reportId
+  const provider = {id:'team-delivery',async step({messages}) {
+    const prompt = messages.find(m=>m.role==='user').content
+    const last = messages.at(-1)
+    if (prompt==='inspect') {
+      if (last.role==='user') return call('cr','file_read',{path:'settings'})
+      return {text:'Existing settings. '.repeat(35)+'Choose the active section.'+' Review notes.'.repeat(215),calls:[]}
+    }
+    if (last.role==='user') return call('d','delegate',{tasks:[{prompt:'inspect',files:['settings']}]})
+    const value=JSON.parse(last.content)
+    if (last.callId==='d') {
+      reportId=value[0].taskId
+      assert.equal(value[0].truncated,true)
+      if (changed) await writeFile(join(dir,'settings'),'[stored]\nlimit=8\n[active]\nlimit=8\n')
+      return {text:'',calls:[{id:'malformed',name:'file_patch',arguments:'{'}]}
+    }
+    if (last.callId==='malformed') {
+      assert.ok(value.error)
+      return call('rr','file_read',{path:'settings'})
+    }
+    const edit={oldText:'limit=8',newText:'limit=12'}
+    if (last.callId==='rr') {
+      version=value.revision
+      return call('bad','file_patch',{path:'settings',revision:version,edits:[edit]})
+    }
+    if (last.callId==='bad') {
+      assert.equal(value.executed,false)
+      assert.deepEqual(value.diagnostic.candidateRanges,[{startLine:2,endLine:2},{startLine:4,endLine:4}])
+      events.push(...value.diagnostic.candidateRanges)
+      if (changed) {
+        assert.equal(value.relatedReview,undefined)
+        return call('choose','file_patch',{path:'settings',revision:version,edits:[{...edit,...events[1]}]})
+      }
+      assert.equal(value.relatedReview.arguments.id,reportId)
+      return call('review','task_result',value.relatedReview.arguments)
+    }
+    if (last.callId==='review') {
+      assert.match(value.output,/Choose the active section/)
+      return call('choose','file_patch',{path:'settings',revision:version,edits:[{...edit,...events[1]}]})
+    }
+    return finish
+  }}
+  const result=await runHarness({...workspace,store,provider,principal:'p',requestId:'team-edit',prompt:'update',allowDelegation:true})
+  assert.equal(result.status,'completed',result.output)
+  assert.equal(await readFile(join(dir,'settings'),'utf8'),(changed?'[stored]':'[archive]')+'\nlimit=8\n[active]\nlimit=12\n')
+})
 async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'public-check-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

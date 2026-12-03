@@ -53,3 +53,4 @@ export { createGitWorkspace } from './environments/git-files.js'
 export { runMetrics } from './runtime/metrics.js'
 
 export { createPublicTestCommand } from './executors/public-test-command.js'
+export { createWorkingTreeSnapshot } from './environments/working-tree.js'

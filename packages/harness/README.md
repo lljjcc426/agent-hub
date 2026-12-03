@@ -145,3 +145,11 @@ roppo-harness run --workspace ./project --write --extended-files \
 宿主通过 SDK 的 `publicTests: { id, run(context) }` 也可接入已有的测试环境。根 Agent 用无参数的 `run_public_tests` 运行获准套件，读到失败结果后可以继续修改。最后一次可能的写入（包括应用助手提案）会使旧的通过回执失效；成功交卷需要当前运行上的新通过回执。工具遵循现有的预算、授权、审批与写入中断恢复规则。测试回执证明该次公开测试结果，独立的交付校验仍可用 `acceptOutput` 配置。宿主应为并发运行分配独立工作区，并随测试配置的变更更新绑定 ID。
 
 CLI 的测试命令在指定工作区直接执行固定 argv，默认限时 60 秒，通过 `--public-test-timeout-ms` 调整。模型无法传入命令或参数。测试可能执行项目中的代码；对外部项目可指定宿主控制的容器执行器。命令只接收 PATH、语言、临时目录和 Windows 系统目录，输出保留末尾的失败信息。SDK 可使用 `createPublicTestCommand` 构造相同的本地适配器。
+
+### 仓库修复验收
+
+当宿主有可以重复执行的 issue 复现程序时，可以给根任务设置 `repositoryRepair`。宿主提供策略版本 `id`、返回工作树内容标识的 `snapshot(context)`，以及返回 `{ passed, output }` 的 `verify(context)`。首次推理前保存初始树和行为，每次交卷时再验证当前树。起初失败、发生改动且复现通过，记录为 `repository.repaired`。起初已通过、树内容一致且复验通过，记录为 `repository.already-satisfied`。未通过的观察会反馈给模型，沿用现有输出修正预算。策略能与公开测试、指定交付文件和 `acceptOutput` 一起使用。
+
+本地 Git 根目录可用 `--repair-check-command '["/path/to/host-issue-check"]'` 设置固定命令。探针由宿主管理，应位于工作区之外，以只读方式验证用户报告的具体行为。退出 0 表示通过，1 表示复现问题，其他退出状态表示无法验证。使用受信任的检出目录或连接已有隔离执行环境的宿主命令。CLI 对 Git 跟踪文件和未忽略的新文件计算内容、路径、可执行位和符号链接目标的摘要。包含子模块或独立文件系统时，SDK 宿主可提供与实际交付范围相符的 `snapshot`。
+
+同步和异步委派均在创建任何子任务前检查整批角色。省略角色会使用默认助手，未注册的名称会随可用角色提示返回。运行指标的 `children.created`、`children.withInference`、`children.completed` 按子任务去重。某一任务在同一文件版本上重复提交相同失败锚点，或重复同类参数错误时，每三次失败在工具回执中附上调整建议，并记录 `task.progress_hint`。成功分页不计入失败。

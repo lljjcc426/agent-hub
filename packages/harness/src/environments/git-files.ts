@@ -29,7 +29,7 @@ const environment = {
 }
 const objectId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u
 
-async function git(cwd: string, args: string[], signal?: AbortSignal, maxBuffer = 16384): Promise<Buffer> {
+export async function readLocalGit(cwd: string, args: string[], signal?: AbortSignal, maxBuffer = 16384): Promise<Buffer> {
   signal?.throwIfAborted()
   try {
     const { stdout } = await exec('git', [...options, ...args], {
@@ -115,13 +115,13 @@ export async function createGitWorkspace(repository: string, ref = 'HEAD') {
     throw new Error('Choose a local Git commit, tree or ref')
   const root = await realpath(repository)
   const rev = async (...args: string[]) =>
-    (await git(root, ['rev-parse', ...args])).toString('utf8').replace(/\n$/u, '')
+    (await readLocalGit(root, ['rev-parse', ...args])).toString('utf8').replace(/\n$/u, '')
   const gitDir = await realpath(await rev('--absolute-git-dir'))
   const bare = await rev('--is-bare-repository')
   if ((bare === 'true' ? gitDir : await realpath(await rev('--show-toplevel'))) !== root)
     throw new Error('Choose the repository root or a bare repository')
   const tree = (
-    await git(root, ['--git-dir', gitDir, 'rev-parse', '--verify', '--end-of-options', ref + '^{tree}'])
+    await readLocalGit(root, ['--git-dir', gitDir, 'rev-parse', '--verify', '--end-of-options', ref + '^{tree}'])
   )
     .toString('ascii')
     .trim()
@@ -131,7 +131,7 @@ export async function createGitWorkspace(repository: string, ref = 'HEAD') {
     let oid = tree
     const segments = pathValue(path).split('/')
     for (const [index, name] of segments.entries()) {
-      const raw = await git(root, ['--git-dir', gitDir, 'ls-tree', '-z', oid, '--', name], signal)
+      const raw = await readLocalGit(root, ['--git-dir', gitDir, 'ls-tree', '-z', oid, '--', name], signal)
       if (!raw.length) return null
       if (raw.indexOf(0) !== raw.length - 1) throw new Error('Unexpected Git path match')
       const item = entry(raw.subarray(0, -1))
@@ -164,7 +164,7 @@ export async function createGitWorkspace(repository: string, ref = 'HEAD') {
           }
           if (item.kind !== 'file') throw new Error('Choose a regular Git blob')
           const size = Number(
-            (await git(root, ['--git-dir', gitDir, 'cat-file', '-s', item.oid], signal)).toString('ascii'),
+            (await readLocalGit(root, ['--git-dir', gitDir, 'cat-file', '-s', item.oid], signal)).toString('ascii'),
           )
           if (
             !Number.isSafeInteger(size) ||
@@ -173,7 +173,7 @@ export async function createGitWorkspace(repository: string, ref = 'HEAD') {
             (bytes += size) > maxSnapshotBytes
           )
             throw new Error('Git snapshot exceeds its file or byte limit')
-          const body = await git(
+          const body = await readLocalGit(
             root,
             ['--git-dir', gitDir, 'cat-file', 'blob', item.oid],
             signal,

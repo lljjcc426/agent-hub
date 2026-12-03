@@ -150,7 +150,16 @@ export interface PublicTestSuite {
   run(context: ToolContext): Promise<{ passed: boolean; output: string }>
 }
 
+/** A host-owned, repeatable, read-only check of the requested behavior on one repository. */
+export interface RepositoryRepairPolicy {
+  readonly id: string
+  snapshot(context: ToolContext): Promise<string>
+  /** Return false for a reproduced issue. Throw when the check could not run. */
+  verify(context: ToolContext): Promise<{ passed: boolean; output: string }>
+}
+
 export interface RunOptions {
+  repositoryRepair?: RepositoryRepairPolicy
   publicTests?: PublicTestSuite
   /** Take over a local journal only after its prior writer has exited. */
   resume?: boolean

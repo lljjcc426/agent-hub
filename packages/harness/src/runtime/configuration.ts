@@ -100,6 +100,10 @@ export function configure(options: RunOptions) {
     extra.maxWallMs = integer('maxWallMs', options.limits.maxWallMs, 1, 2_147_483_647)
   if (options.outputSchema) extra.outputSchema = options.outputSchema
   if (options.acceptOutput) extra.accept = true
+  if (options.repositoryRepair) {
+    requiredText('repository repair policy identity', options.repositoryRepair.id, 1024)
+    extra.repositoryRepair = options.repositoryRepair.id
+  }
   if (options.publicTests) extra.publicTests = options.publicTests.id
   if (maxRepairs !== 2) extra.maxRepairs = maxRepairs
   const fingerprint = createHash('sha256')

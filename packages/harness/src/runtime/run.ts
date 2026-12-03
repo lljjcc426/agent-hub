@@ -102,6 +102,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   options = {
     ...options,
     limits: options.limits && { ...options.limits },
+    repositoryRepair: options.repositoryRepair && {
+      id: options.repositoryRepair.id,
+      snapshot: options.repositoryRepair.snapshot.bind(options.repositoryRepair),
+      verify: options.repositoryRepair.verify.bind(options.repositoryRepair),
+    },
     publicTests: options.publicTests && { id: options.publicTests.id, run: options.publicTests.run.bind(options.publicTests) },
     approvals: options.approvals && {
       tools: [...options.approvals.tools],
@@ -754,6 +759,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
                 }),
               ]
             : []),
+          ...(options.repositoryRepair ? ['repository-repair', options.repositoryRepair.id] : []),
           ...(options.publicTests ? [publicTestName, options.publicTests.id] : []),
           ...(options.approvals ? [canonical([...new Set(options.approvals.tools)].sort())] : []),
         ),

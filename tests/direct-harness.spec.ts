@@ -123,6 +123,24 @@ it('keeps the user in control of assistant access and permits a single answer on
   expect(f.calls).toHaveLength(2)
 })
 
+it('explains how to delegate without files in the tool description and missing-file response', async () => {
+  const f = fixture(async request => {
+    if (request.role === 'subagent') return 'Ready'
+    const tool = request.tools?.find(tool => tool.name === 'direct_delegate')
+    expect(tool?.description).toContain('"files": []')
+    const args = (files: string[]) => ({ tasks: [{ task: 'Confirm readiness', files }] })
+    const rejected = await request.onTool!('direct_delegate', args(['missing.txt']), randomUUID())
+    expect(rejected.success).toBe(false)
+    expect(rejected.contentItems[0]?.text).toMatch(/This workspace file is unavailable\..*"files": \[\]/)
+    const [assistant] = await use(request, 'direct_delegate', args([]))
+    expect(assistant.result.report).toBe('Ready')
+    return 'Done'
+  })
+  const run = f.send('Start an assistant', true)
+  await f.settle(run)
+  expect(f.h.work.list('direct:' + run)).toHaveLength(1)
+})
+
 it('delivers ordinary siblings once, and certifies exact quotes against their granted original snapshots', async () => {
   const gate = gateForSibling()
   const contents = 'Signed: Inez approved 12 percent.'

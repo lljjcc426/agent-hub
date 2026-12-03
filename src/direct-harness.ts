@@ -17,6 +17,7 @@ import { assistantReport, dispatchGuidance, needsParent, reportGuidance, type As
 import { ownedCommandReceipt, commandOutputMode, type CommandOutputMode } from './command-receipt.ts'
 import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
+import { ChatError } from './chat-errors.ts'
 import { abortable } from './abortable.ts'
 import { textPage } from './context-budget.ts'
 import { searchText } from './workspace-text.ts'
@@ -214,14 +215,15 @@ const attachmentTool = spec(
   'Read a file attached to this conversation. Text results can be paged.',
   attachmentInput
 )
+const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 function delegateTool(templates: readonly { id: string }[], connectors=false) {
   const task = connectors ? delegateInput.shape.tasks.element : delegateInput.shape.tasks.element.omit({connectorReads:true})
   const selected = templates.length
     ? task.extend({ template: z.enum(templates.map(role => role.id)).optional() })
     : task.omit({ template: true })
   return spec('direct_delegate',
-    'Start one assistant per tasks entry, up to four.' +
-    (connectors ? ' For N independent readers of the same app data, supply one task with connectorReads, files:[], and set top-level readers:N.' : '') +
+    `Start one assistant per tasks entry, up to four. ${delegateFilesHint}` +
+    (connectors ? ' For N independent readers of the same app data, supply one task with connectorReads and set top-level readers:N.' : '') +
     ' For new proposals use createFiles with proposeEdits. Collect background jobs with superagent_job.',
     (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
 }
@@ -1270,6 +1272,8 @@ export class DirectHarness {
       }
     } catch (error) {
       signal.throwIfAborted()
+      if (name === 'direct_delegate' && error instanceof ChatError && error.code === 'workbench_file_missing')
+        return response(`${error.message} ${delegateFilesHint}`, false)
       return response(error instanceof ToolNotExecutedError && error.details ? { error: error.message, ...error.details } : report(error), false)
     }
   }

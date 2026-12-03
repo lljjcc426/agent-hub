@@ -1,3 +1,4 @@
+import {TextField} from '../../ui/controls.tsx'
 import {useCallback, useMemo, useState, type DragEvent} from 'react'
 import {
   Background,
@@ -597,9 +598,13 @@ function FlowCanvasInner({
 }: InnerCanvasProps) {
   const {screenToFlowPosition, fitView} = useReactFlow()
   const [measuredMap, setMeasuredMap] = useState<Record<string, {width?: number; height?: number}>>({})
+  const [stepQuery, setStepQuery] = useState('')
   const [pickerTarget, setPickerTarget] = useState<{edgeId?: string; afterNodeId?: string} | null>(null)
   const [showMiniMap, setShowMiniMap] = useState(false)
 
+  const matchingSteps = STEP_CATALOG.filter(item =>
+    [item.type, item.enTitle, item.zhTitle].some(text => text.toLowerCase().includes(stepQuery.trim().toLowerCase()))
+  )
   const targets = useMemo(() => new Set(edges.map((e) => e.target)), [edges])
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes])
   const rootId = document.execution.root.id
@@ -613,10 +618,12 @@ function FlowCanvasInner({
   )
 
   const openAddOnEdge = useCallback((edgeId: string) => {
+    setStepQuery('')
     setPickerTarget({edgeId})
   }, [])
 
   const openAddAfterNode = useCallback((anchor: {afterNodeId: string}) => {
+    setStepQuery('')
     setPickerTarget({afterNodeId: anchor.afterNodeId})
   }, [])
 
@@ -745,13 +752,15 @@ function FlowCanvasInner({
                 <X size={13} />
               </button>
             </div>
-            {(['action', 'control'] as const).map((groupKey) => (
+            <TextField type="search" autoFocus label={L('Search steps', '搜索步骤')} placeholder={L('Search steps', '搜索步骤')} value={stepQuery} onChange={e => setStepQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setPickerTarget(null) }} />
+            {!matchingSteps.length && <span role="status">{L('No matching steps', '没有匹配的步骤')}</span>}
+            {(['action', 'control'] as const).filter(group => matchingSteps.some(item => item.group === group)).map((groupKey) => (
               <div key={groupKey} className="wf-picker-group">
                 <div className="wf-kicker">
                   {groupKey === 'action' ? L('Actions', '执行动作') : L('Flow Control', '流程控制')}
                 </div>
                 <div className="wf-picker-grid">
-                  {STEP_CATALOG.filter((s) => s.group === groupKey).map((item) => {
+                  {matchingSteps.filter((s) => s.group === groupKey).map((item) => {
                     const Icon = kindIcon(item.type)
                     return (
                       <button
@@ -870,7 +879,7 @@ function FlowCanvasInner({
         }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--lum-rim-strong)" />
-        <Controls showInteractive={false} />
+        <Controls showInteractive={false} showFitView={false} />
         {showMiniMap && (
           <MiniMap
             pannable
@@ -890,7 +899,7 @@ function FlowCanvasInner({
         <button
           type="button"
           className="lg-pill-btn"
-          onClick={() => setPickerTarget(selectedNodeId ? {afterNodeId: selectedNodeId} : {})}
+          onClick={() => { setStepQuery(''); setPickerTarget(selectedNodeId ? {afterNodeId: selectedNodeId} : {}) }}
         >
           <Plus size={13} />
           <span>{L('Add step', '添加步骤')}</span>

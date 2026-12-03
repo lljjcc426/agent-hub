@@ -815,18 +815,20 @@ function NodeBlockEditor({
           )}
           <div className="wf-ref-bar">
             <InputControl
-              placeholder={L('Local var name…', '本步骤变量名…')}
+              placeholder={L('Variable alias (optional)', '变量别名（可选）')}
               value={bindKey}
               onChange={(e) => setBindKey(e.target.value)}
             />
             <SelectField
-              disabled={!bindKey.trim()}
               aria-label={L('Output reference', '输出引用')}
               value=""
               onChange={(e) => {
-                if (!e.target.value || !bindKey.trim()) return
+                const ref = e.target.value
+                if (!ref) return
                 if (!parsedBindings.ok) return setError(parsedBindings.error)
-                setBindingsText(JSON.stringify({...parsedBindings.value, [bindKey.trim()]: {$ref: e.target.value}}, null, 2))
+                const name = bindKey.trim() || ref.split('.').at(-1)!
+                if (Object.hasOwn(parsedBindings.value, name)) return setError(L('Variable name in use. Enter another alias.', '变量名已使用，请填写其他别名。'))
+                setBindingsText(JSON.stringify({...parsedBindings.value, [name]: {$ref: ref}}, null, 2))
                 setBindKey('')
                 setError('')
               }}

@@ -118,46 +118,17 @@ export function createBlankWorkflow(id = 'custom-workflow', name = 'Custom workf
     id,
     version: '1.0.0',
     name,
-    description: 'Editable deterministic workflow.',
+    description: '',
     status: 'draft',
     executionDigest: '0'.repeat(64),
     requirements: {modelSlots: {}, toolSlots: {}, connectorSlots: {}},
-    inputs: {type: 'object', properties: {value: {type: 'number'}}, required: ['value'], additionalProperties: false},
-    outputs: {type: 'object', properties: {result: {type: 'number'}}, required: ['result'], additionalProperties: false},
+    inputs: {type:'object', properties:{}},
+    outputs: {},
     execution: {
-      limits: {maxWallMs: 30_000, maxTotalIterations: 50, maxToolCalls: 20},
-      root: {
-        id: 'main',
-        type: 'sequence',
-        steps: [
-          {
-            id: 'compute',
-            type: 'code',
-            source: 'return { result: Number(inputs.value ?? 0) * 2 }',
-            usesTools: [],
-            inputBindings: {value: {$ref: '$.inputs.value'}},
-            outputSchema: {
-              type: 'object',
-              properties: {result: {type: 'number'}},
-              required: ['result'],
-              additionalProperties: false,
-            },
-          },
-        ],
-      },
+      limits: {maxWallMs:30_000, maxTotalIterations:50, maxToolCalls:20},
+      root: {id:'main', type:'sequence', steps:[]},
     },
-    fixtures: {
-      samples: [
-        {
-          id: 'sample_1',
-          name: 'Default double sample',
-          inputs: {value: 7},
-          mockWriteReceipts: {},
-          expectedOutputs: {result: 14},
-          expectedAssertionsPass: true,
-        },
-      ],
-    },
+    fixtures: {samples:[]},
     provenance: {distilledFrom: 'manual'},
     meta: {},
   }

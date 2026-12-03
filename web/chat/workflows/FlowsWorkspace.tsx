@@ -16,13 +16,12 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react'
 import type {FlowBlock, FlowDocument} from '../../../src/flow-contract.ts'
 import type {CanvasEdge, CanvasNode} from '../../../src/flow-graph-shared.ts'
-import {SelectField, TextAreaField} from '../../ui/controls.tsx'
+import {SelectField, TextField, TextAreaField} from '../../ui/controls.tsx'
 import {
   GlassButton,
   GlassIconButton,
@@ -148,6 +147,7 @@ export default function FlowsWorkspace({
   const [preview, setPreview] = useState<ImportPreviewPayload>()
   const [bindings, setBindings] = useState<BindingChoices>(emptyBindings)
 
+  const [blankName, setBlankName] = useState<string | null>(null)
   const [buildOpen, setBuildOpen] = useState(false)
   const [nlDescription, setNlDescription] = useState('')
   const [copiedRaw, setCopiedRaw] = useState(false)
@@ -171,7 +171,8 @@ export default function FlowsWorkspace({
 
   const loadDocumentIntoEditor = useCallback((nextDoc: FlowDocument) => {
     const g = initialGraph(nextDoc)
-    setDoc(nextDoc)
+    const positions = Object.fromEntries(g.nodes.filter(node => node.data.block).map(node => [node.id, node.position]))
+    setDoc({...nextDoc, meta: {...nextDoc.meta, layout: {...nextDoc.meta?.layout, nodes: positions}}})
     setBaselineSemantics(
       JSON.stringify({
         apiVersion: nextDoc.apiVersion,
@@ -501,7 +502,7 @@ export default function FlowsWorkspace({
     />
   )
 
-  const modalOpen = importDialogOpen || buildOpen || !!deleteTarget
+  const modalOpen = blankName !== null || importDialogOpen || buildOpen || !!deleteTarget
 
   // ==================== DIRECTORY VIEW ====================
   if (!selected && !doc) {
@@ -534,16 +535,7 @@ export default function FlowsWorkspace({
               </GlassButton>
               <GlassButton
                 icon={<Plus size={15} />}
-                onClick={() =>
-                  void runAction(async () => {
-                    const id = 'workflow-' + crypto.randomUUID().slice(0, 6)
-                    const blank = createBlankWorkflow(id, L('Custom workflow', '新建工作流'))
-                    const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(blank)})
-                    await tryAutoActivate(saved)
-                    await refreshList()
-                    location.hash = 'workflows/' + saved.id
-                  })
-                }
+                onClick={() => { setError(''); setBlankName('') }}
               >
                 <span>{L('Blank flow', '空白创建')}</span>
               </GlassButton>
@@ -700,6 +692,29 @@ export default function FlowsWorkspace({
           )}
         </div>
 
+        <GlassModal open={blankName !== null} title={L('Create blank workflow', '空白创建')} closeLabel={L('Close', '关闭')} width="md" onClose={() => { if (!busy) setBlankName(null) }}>
+          <form className="wf-dialog-stack" onSubmit={event => {
+            event.preventDefault()
+            const name = blankName?.trim()
+            if (!name || busy) return
+            void runAction(async () => {
+              const blank = createBlankWorkflow('workflow-' + crypto.randomUUID(), name)
+              const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(blank)})
+              setBlankName(null)
+              location.hash = 'workflows/' + saved.id
+            })
+          }}>
+            <div className="wf-field">
+              <label htmlFor="blank-workflow-name">{L('Workflow name', '工作流名称')}</label>
+              <TextField id="blank-workflow-name" label={L('Workflow name', '工作流名称')} autoFocus required value={blankName ?? ''} onChange={event => setBlankName(event.target.value)} />
+            </div>
+            {error && <div className="wf-alert-banner" role="alert">{error}</div>}
+            <div className="wf-btn-row wf-btn-row-end">
+              <GlassButton disabled={busy} onClick={() => setBlankName(null)}>{L('Cancel', '取消')}</GlassButton>
+              <GlassButton type="submit" tone="primary" busy={busy} disabled={!blankName?.trim()}>{L('Create', '创建')}</GlassButton>
+            </div>
+          </form>
+        </GlassModal>
         <FlowImportDialog
           open={importDialogOpen}
           onClose={() => setImportDialogOpen(false)}
@@ -852,8 +867,8 @@ export default function FlowsWorkspace({
         </div>
 
         <div className="wf-bar-actions">
-          <GlassButton size="sm" icon={<Sparkles size={14} />} onClick={() => setBuildOpen(true)}>
-            <span>{L('AI Build', 'AI 构建')}</span>
+          <GlassButton size="sm" onClick={() => setBuildOpen(true)}>
+            <span>{L('Build from requirements', '需求构建')}</span>
           </GlassButton>
           {currentDoc && (
             <>

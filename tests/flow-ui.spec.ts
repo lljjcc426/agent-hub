@@ -75,8 +75,70 @@ it('keeps layout changes verified, excludes :exit keys from schema layout, downg
   expect(editedFlow(doc, nodes, [{id: 'cycle', source: 'leaf', target: 'leaf'}]).diagnostics[0]?.edgeId).toBe('cycle')
 })
 
+it('opens a blank workflow with no example steps or fixtures and accepts the first step', () => {
+  const doc = createBlankWorkflow('blank', '日报')
+  expect(doc.execution.root).toEqual({type:'sequence', id:'main', steps:[]})
+  expect(doc.fixtures.samples).toEqual([])
+  const graph = initialGraph(doc)
+  const added = newBlock('code', doc, graph.nodes)
+  const next = insertBlockIntoGraph(graph.nodes, graph.edges, added, {})
+  expect(editedFlow(doc, next.nodes, next.edges).document?.execution.root).toMatchObject({steps:[{id:added.id}]})
+})
+
+function doubleExample(id = 'custom-workflow', name = 'Custom workflow'): ReturnType<typeof createBlankWorkflow> {
+  return {
+    apiVersion: 1,
+    format: 'roppo-workflow',
+    id,
+    version: '1.0.0',
+    name,
+    description: 'Editable deterministic workflow.',
+    status: 'draft',
+    executionDigest: '0'.repeat(64),
+    requirements: {modelSlots: {}, toolSlots: {}, connectorSlots: {}},
+    inputs: {type: 'object', properties: {value: {type: 'number'}}, required: ['value'], additionalProperties: false},
+    outputs: {type: 'object', properties: {result: {type: 'number'}}, required: ['result'], additionalProperties: false},
+    execution: {
+      limits: {maxWallMs: 30_000, maxTotalIterations: 50, maxToolCalls: 20},
+      root: {
+        id: 'main',
+        type: 'sequence',
+        steps: [
+          {
+            id: 'compute',
+            type: 'code',
+            source: 'return { result: Number(inputs.value ?? 0) * 2 }',
+            usesTools: [],
+            inputBindings: {value: {$ref: '$.inputs.value'}},
+            outputSchema: {
+              type: 'object',
+              properties: {result: {type: 'number'}},
+              required: ['result'],
+              additionalProperties: false,
+            },
+          },
+        ],
+      },
+    },
+    fixtures: {
+      samples: [
+        {
+          id: 'sample_1',
+          name: 'Default double sample',
+          inputs: {value: 7},
+          mockWriteReceipts: {},
+          expectedOutputs: {result: 14},
+          expectedAssertionsPass: true,
+        },
+      ],
+    },
+    provenance: {distilledFrom: 'manual'},
+    meta: {},
+  }
+}
+
 it('splices and removes blocks cleanly while bridging sequential chains and protecting the root node', () => {
-  const doc = createBlankWorkflow('sample-flow', 'Sample Flow')
+  const doc = doubleExample('sample-flow', 'Sample Flow')
   const graph = initialGraph(doc)
   expect(graph.nodes.every((n) => typeof n.position.x === 'number' && typeof n.position.y === 'number')).toBe(true)
 
@@ -127,7 +189,7 @@ it('splices and removes blocks cleanly while bridging sequential chains and prot
 })
 
 it('provides human-readable port labels, auto-layout, safe JSON parsing, and rejects malformed node edits', () => {
-  const doc = createBlankWorkflow()
+  const doc = doubleExample()
   expect(getHandleLabels(newBlock('tryCatch', doc))).toEqual(['Try', 'Catch'])
   expect(getHandleLabels(newBlock('branch', doc))).toEqual(['Case 1', 'Default'])
   expect(getHandleLabels(newBlock('forEach', doc))).toEqual(['Body'])
@@ -177,7 +239,7 @@ it('completes the full Flows UI HTTP lifecycle: save, export, import unbound, fi
     return {status: res.status, data: (await res.json()) as T}
   }
 
-  const blank = createBlankWorkflow('ui-e2e', 'UI E2E Flow')
+  const blank = doubleExample('ui-e2e', 'UI E2E Flow')
   const saved = await req<typeof blank>('/save', {raw: JSON.stringify(blank)})
   expect(saved.status).toBe(200)
   expect(saved.data.status).toBe('draft')

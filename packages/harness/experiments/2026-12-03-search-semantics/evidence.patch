@@ -1,0 +1,35 @@
+--- a/packages/harness/src/environments/text-operations.ts
++++ b/packages/harness/src/environments/text-operations.ts
+@@ -143,6 +143,9 @@
+       const offset = integer(args.offset, 0, 0, Number.MAX_SAFE_INTEGER),
+         limit = integer(args.limit, 25, 1, 100)
+       const matches: JsonObject[] = []
++      const checkName = args.regex !== true && offset === 0 && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/u.test(query)
++      const namedPaths: string[] = []
++      let sameName = 0
+       let found = 0, emitted = 0, bytes = 0, exactBytes = 0, skipped = 0
+       const skippedPaths: string[] = []
+       // Reserve even a maximal cursor and skipped count so diagnostics discovered late
+@@ -157,6 +160,11 @@
+           page.unreadableExamples = skippedPaths
+           while (skippedPaths.length && Buffer.byteLength(JSON.stringify(page)) > maxResultBytes) skippedPaths.pop()
+           if (!skippedPaths.length) delete page.unreadableExamples
++        }
++        if (checkName && found === 0 && nextOffset === null) {
++          const evidence = { exactCount: sameName, paths: namedPaths, scope: 'successfully read files in this search' }
++          if (Buffer.byteLength(JSON.stringify({ ...page, filenameEvidence: evidence })) <= maxResultBytes)
++            page.filenameEvidence = evidence
+         }
+         return page
+       }
+@@ -175,6 +183,10 @@
+           continue
+         }
+         signal.throwIfAborted()
++        if (checkName && path.slice(path.lastIndexOf('/') + 1) === query) {
++          sameName++
++          if (namedPaths.length < 3) namedPaths.push(path)
++        }
+         const size = Buffer.byteLength(file.text)
+         bytes += size
+         if (exact && (exactBytes += size) > maxSnapshotBytes) throw new Error('Select at most 1 MiB of files per search')

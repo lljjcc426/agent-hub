@@ -1,0 +1,86 @@
+[
+  {
+    "id": "actual-complete-evidence",
+    "result": "certified"
+  },
+  {
+    "id": "unfinished-child",
+    "result": "fallback"
+  },
+  {
+    "id": "duplicate-reported-child",
+    "result": "fallback"
+  },
+  {
+    "id": "different-run",
+    "result": "fallback"
+  },
+  {
+    "id": "wrong-role",
+    "result": "fallback"
+  },
+  {
+    "id": "missing-granted-file",
+    "result": "fallback"
+  },
+  {
+    "id": "nonexistent-granted-file",
+    "result": "fallback"
+  },
+  {
+    "id": "different-snapshot-with-no-matching-content",
+    "result": "fallback"
+  },
+  {
+    "id": "missing-query",
+    "result": "fallback"
+  },
+  {
+    "id": "wrong-revision-in-result",
+    "result": "fallback"
+  },
+  {
+    "id": "out-of-scope-hit",
+    "result": "fallback"
+  },
+  {
+    "id": "partial-page",
+    "result": "fallback"
+  },
+  {
+    "id": "skipped-file",
+    "result": "fallback"
+  },
+  {
+    "id": "duplicate-hit",
+    "result": "fallback"
+  },
+  {
+    "id": "invalid-line",
+    "result": "fallback"
+  },
+  {
+    "id": "invalid-snippet",
+    "result": "fallback"
+  },
+  {
+    "id": "regex-instead-of-literal",
+    "result": "fallback"
+  },
+  {
+    "id": "narrower-paths",
+    "result": "fallback"
+  },
+  {
+    "id": "narrower-directory",
+    "result": "fallback"
+  },
+  {
+    "id": "continuation-page",
+    "result": "fallback"
+  },
+  {
+    "id": "wrong-attempt",
+    "result": "fallback"
+  }
+]

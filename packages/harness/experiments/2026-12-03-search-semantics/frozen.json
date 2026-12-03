@@ -1,0 +1,32 @@
+{
+  "runtimeBase": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "runtimeRepeat": "f7fb31e3bcee08eea9446831dcee52e0fc6d692f",
+  "model": "Qwen3-8B-Q4_K_M.gguf",
+  "weightSha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "llamaServerCommit": "c1a4feb",
+  "llamaServerExecutableSha256": "4cb97b60a12a14310035bc2f5066347b9f059872346ecc1145003f19492762e5",
+  "node": "24.15.0",
+  "compiler": "6.0.3",
+  "lockSha256": "4f8102a7b04342cbf8a0f94b47f411c8c6fbb026a827a06cf6cd0a7de8c44120",
+  "arms": {
+    "base": "1f1b940c8cf665b92e5f247688b8211e495eb1829512c13b785fff1a81db3720",
+    "repeat": "19eee1212aefc82a4c178161d1b3bdff7ae2811be46c73b5af74ba27a5ef4995",
+    "evidence": "4b7b3154210c3333864f187919c4915b8db23af37f0fa8f163487ed463708d59"
+  },
+  "cases": [
+    {
+      "repo": "pallets/flask",
+      "instance_id": "pallets__flask-5014",
+      "base_commit": "7ee9ceb71e868944a46e1ff00b506772a53a4f1d",
+      "archiveSha256": "b1a4c83b7d12981b81e5f8d2028a73eacfbd153f4e425504c254a6f177b99997",
+      "problemSha256": "f77d8eab7dd608172aa78b3b50dfa7e0e9b3a6a1c52d14a1cb02417eb5a0ab00"
+    },
+    {
+      "repo": "pytest-dev/pytest",
+      "instance_id": "pytest-dev__pytest-10081",
+      "base_commit": "da9a2b584eb7a6c7e924b2621ed0ddaeca0a7bea",
+      "archiveSha256": "e65773d2b2377dc6c53a265de1795cb630af778b06121354f0036204add83bb3",
+      "problemSha256": "591d6bb69d71666bdd35a3144c95f3d689544055966393676fd23f260f707571"
+    }
+  ]
+}

@@ -1,0 +1,244 @@
+{
+  "calls": [
+    {
+      "seq": 1,
+      "role": "signals",
+      "http": 200,
+      "input": 720,
+      "output": 113,
+      "cachedInput": 0,
+      "ms": 8420,
+      "sources": [
+        "dc7d8346b8f90feea7dd7df75befdc0da3d362d9b195f3d71213f5de24fc6711",
+        "5117df8d77cd44a09e14591643b9f4710efc2176d7a11f5612f1cf248b02cbc7",
+        "93445d20c0388a1fd1ca2e655dd507a359e1205355c23d1c704495afabef5a06"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "signals.py",
+          "paths": [
+            "src/flask/signals.py",
+            "src/flask/logging.py",
+            "src/flask/cli.py",
+            "src/flask/__init__.py"
+          ]
+        },
+        {
+          "name": "file_search",
+          "query": "flask.log",
+          "paths": [
+            "src/flask/signals.py",
+            "src/flask/logging.py",
+            "src/flask/cli.py",
+            "src/flask/__init__.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "role": "package",
+      "http": 200,
+      "input": 722,
+      "output": 151,
+      "cachedInput": 0,
+      "ms": 11013,
+      "sources": [
+        "76749cc68c536a766e6d57854f4ad1874cfe421cb18bf4aca9e919b49d9aa1bc",
+        "6c6e487d50a612d2e8318d295d60a342be21cd321c1d224f012b7dabcc7c043d",
+        "5e6bb51a6627e5ca22facafe49cbd1354d13fb48ec808770ba3bf42f2725122c"
+      ],
+      "actions": [
+        {
+          "name": "file_search",
+          "query": "__init__.py",
+          "regex": false,
+          "paths": [
+            "src/flask/signals.py",
+            "src/flask/logging.py",
+            "src/flask/cli.py",
+            "src/flask/__init__.py"
+          ]
+        },
+        {
+          "name": "file_search",
+          "query": "routes.py",
+          "regex": false,
+          "paths": [
+            "src/flask/signals.py",
+            "src/flask/logging.py",
+            "src/flask/cli.py",
+            "src/flask/__init__.py"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "role": "signals",
+      "http": 200,
+      "input": 996,
+      "output": 114,
+      "cachedInput": 716,
+      "ms": 7174,
+      "sources": [
+        "dc7d8346b8f90feea7dd7df75befdc0da3d362d9b195f3d71213f5de24fc6711",
+        "5117df8d77cd44a09e14591643b9f4710efc2176d7a11f5612f1cf248b02cbc7",
+        "93445d20c0388a1fd1ca2e655dd507a359e1205355c23d1c704495afabef5a06",
+        "7bc0854c50ef10ab9cdd1834dc4583b850597781b7b3f3ad59e884d527b22a10",
+        "42ff0df94feb0c48971c6af2f40a02693a117d9cbb0fbfd58a9a159d1e1e645c",
+        "5d2f90cf2c8c1677ef84e2b7a1daa7d99441c4404ad1e33c025d638754e54167"
+      ],
+      "actions": []
+    },
+    {
+      "seq": 4,
+      "role": "package",
+      "http": 200,
+      "input": 1011,
+      "output": 56,
+      "cachedInput": 718,
+      "ms": 3564,
+      "sources": [
+        "76749cc68c536a766e6d57854f4ad1874cfe421cb18bf4aca9e919b49d9aa1bc",
+        "6c6e487d50a612d2e8318d295d60a342be21cd321c1d224f012b7dabcc7c043d",
+        "5e6bb51a6627e5ca22facafe49cbd1354d13fb48ec808770ba3bf42f2725122c",
+        "f0b544119ad166b1199f70d3568a4bf00202779d4d3fbcffef10f34064984114",
+        "2f9c344a2c759dc5769e683ea75247cf7a912f678974a8bd4a67a60a2ae3a2f1",
+        "a76c9a7616c91c26c687311c203715de7fd684dabbaa891dd5ebabb1f59baf22"
+      ],
+      "actions": []
+    },
+    {
+      "seq": 5,
+      "role": "parent",
+      "http": 200,
+      "input": 1894,
+      "output": 178,
+      "cachedInput": 3,
+      "ms": 11919,
+      "sources": [
+        "fbebdaf543259dc74b5ff77d76d37de2eacf398ee921b8662f4eacf4df7c012b",
+        "fafd3a9975bd6648900ae74d6269ca1ebf7dc71b5f795e6620d1f6bba33e6ea3",
+        "c0149332722e9e65397de94aac5f5c1d72045c736fdab57f7970e407c5bf13ae",
+        "c9ba45aba1a66347259d9c407dfb8a1c92f888a0004f6065ba74e77beb503db4"
+      ],
+      "actions": []
+    }
+  ],
+  "sourceCatalog": {
+    "dc7d8346b8f90feea7dd7df75befdc0da3d362d9b195f3d71213f5de24fc6711": {
+      "role": "signals",
+      "source": "schemas",
+      "payloadSha256": "71ee0a83bdae8e2c42d764f59441e18e3cd4dde4373c5712cb26d571636b9847",
+      "tokens": 353,
+      "exposures": 2
+    },
+    "5117df8d77cd44a09e14591643b9f4710efc2176d7a11f5612f1cf248b02cbc7": {
+      "role": "signals",
+      "source": "system",
+      "payloadSha256": "dcf5204751306997f1afe7f9c7f0d0824e762114a514519712bca6c7207bdb24",
+      "tokens": 49,
+      "exposures": 2
+    },
+    "93445d20c0388a1fd1ca2e655dd507a359e1205355c23d1c704495afabef5a06": {
+      "role": "signals",
+      "source": "user",
+      "payloadSha256": "dcac2b9c0991fb93e5b61d54a03413fbef4091f2f36fae40d7d70e263c01ab93",
+      "tokens": 118,
+      "exposures": 2
+    },
+    "76749cc68c536a766e6d57854f4ad1874cfe421cb18bf4aca9e919b49d9aa1bc": {
+      "role": "package",
+      "source": "schemas",
+      "payloadSha256": "71ee0a83bdae8e2c42d764f59441e18e3cd4dde4373c5712cb26d571636b9847",
+      "tokens": 353,
+      "exposures": 2
+    },
+    "6c6e487d50a612d2e8318d295d60a342be21cd321c1d224f012b7dabcc7c043d": {
+      "role": "package",
+      "source": "system",
+      "payloadSha256": "dcf5204751306997f1afe7f9c7f0d0824e762114a514519712bca6c7207bdb24",
+      "tokens": 49,
+      "exposures": 2
+    },
+    "5e6bb51a6627e5ca22facafe49cbd1354d13fb48ec808770ba3bf42f2725122c": {
+      "role": "package",
+      "source": "user",
+      "payloadSha256": "df1515c40fbaaa84eeabeb7d7491d5c06a46afa58965d43caf7177f0309e78d9",
+      "tokens": 120,
+      "exposures": 2
+    },
+    "7bc0854c50ef10ab9cdd1834dc4583b850597781b7b3f3ad59e884d527b22a10": {
+      "role": "signals",
+      "source": "assistant/calls",
+      "payloadSha256": "9deb2d06fd54c6ff8498d3aed5de2e51df8dff840413f025ab92268a9fa04698",
+      "tokens": 172,
+      "exposures": 1
+    },
+    "42ff0df94feb0c48971c6af2f40a02693a117d9cbb0fbfd58a9a159d1e1e645c": {
+      "role": "signals",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 1
+    },
+    "5d2f90cf2c8c1677ef84e2b7a1daa7d99441c4404ad1e33c025d638754e54167": {
+      "role": "signals",
+      "source": "tool/file_search",
+      "payloadSha256": "fedd4244544ca923fa3392ef6f0f659dc4a53ed9b412b5600bf16fb1fa5cc609",
+      "tokens": 138,
+      "exposures": 1
+    },
+    "f0b544119ad166b1199f70d3568a4bf00202779d4d3fbcffef10f34064984114": {
+      "role": "package",
+      "source": "assistant/calls",
+      "payloadSha256": "f79fbc1c33831ab32047ecdb58904c9bdd5eda472d839ba2e216482d3b4e78df",
+      "tokens": 212,
+      "exposures": 1
+    },
+    "2f9c344a2c759dc5769e683ea75247cf7a912f678974a8bd4a67a60a2ae3a2f1": {
+      "role": "package",
+      "source": "tool/file_search",
+      "payloadSha256": "f5c16e723fcf9011f1a85c6b962efe788867b7d444b9879c84c980a603f3b091",
+      "tokens": 113,
+      "exposures": 1
+    },
+    "a76c9a7616c91c26c687311c203715de7fd684dabbaa891dd5ebabb1f59baf22": {
+      "role": "package",
+      "source": "tool/file_search",
+      "payloadSha256": "a6bac5d822b239d17d0824e01368bc91b258c4ec418a098583c1a0cccdaa5963",
+      "tokens": 9,
+      "exposures": 1
+    },
+    "fbebdaf543259dc74b5ff77d76d37de2eacf398ee921b8662f4eacf4df7c012b": {
+      "role": "parent",
+      "source": "schemas",
+      "payloadSha256": "0cfbf9c45bfd32543b0ed37e66de18b33b95a7c46fa87e390701d37650d4e2e8",
+      "tokens": 742,
+      "exposures": 1
+    },
+    "fafd3a9975bd6648900ae74d6269ca1ebf7dc71b5f795e6620d1f6bba33e6ea3": {
+      "role": "parent",
+      "source": "user",
+      "payloadSha256": "a85adeb26a70a57fa4dba8cdab159fabfc537af42856461a6f42460a425f11ae",
+      "tokens": 132,
+      "exposures": 1
+    },
+    "c0149332722e9e65397de94aac5f5c1d72045c736fdab57f7970e407c5bf13ae": {
+      "role": "parent",
+      "source": "assistant/calls",
+      "payloadSha256": "1eb3529239090599106cf2ab998c3f092e9c3e7853ca70f2cd63972d38293568",
+      "tokens": 353,
+      "exposures": 1
+    },
+    "c9ba45aba1a66347259d9c407dfb8a1c92f888a0004f6065ba74e77beb503db4": {
+      "role": "parent",
+      "source": "tool/delegate",
+      "payloadSha256": "b561616f36dda1ce5453edef09130079a79efda686c261136ec4144bc38676fd",
+      "tokens": 337,
+      "exposures": 1
+    }
+  }
+}

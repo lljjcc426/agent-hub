@@ -1,0 +1,130 @@
+[
+  {
+    "id": "positive-literal-even-with-same-name",
+    "baselineReceiptSha256": "a6aefad3176577b763c2e6918967e76a76b115e56018ccf0aae4242f9b8cbeae",
+    "evidence": null
+  },
+  {
+    "id": "positive-content-only",
+    "baselineReceiptSha256": "4e4ab5c3880818a49c7077d80476b9aaa0d8a2f248f753e8c8520dd1a81ec27e",
+    "evidence": null
+  },
+  {
+    "id": "path-only",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": {
+      "exactCount": 1,
+      "paths": [
+        "b/config.ini"
+      ],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "literal-absent",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": {
+      "exactCount": 0,
+      "paths": [],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "case-sensitive",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": {
+      "exactCount": 0,
+      "paths": [],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "literal-without-suffix",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": null
+  },
+  {
+    "id": "regex",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": null
+  },
+  {
+    "id": "out-of-range-page",
+    "baselineReceiptSha256": "024b10fe238ff89c8fabb68b9fcbfeb984817bdddf5e43c64c35901027a8a87a",
+    "evidence": null
+  },
+  {
+    "id": "positive-first-page",
+    "baselineReceiptSha256": "b106bafed02da9634171dcbe86695b7def3069c9bd8d9d4f30b154490f17999e",
+    "evidence": null
+  },
+  {
+    "id": "disjoint-path-scope",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": {
+      "exactCount": 0,
+      "paths": [],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "skipped-binary",
+    "baselineReceiptSha256": "024b10fe238ff89c8fabb68b9fcbfeb984817bdddf5e43c64c35901027a8a87a",
+    "evidence": {
+      "exactCount": 0,
+      "paths": [],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "explicit-unreadable",
+    "baselineReceiptSha256": "af3520f6cb593958a6895a1baef82447a85d45e41a71501fb558c4e9f1581339",
+    "evidence": null
+  },
+  {
+    "id": "capped-paths",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": {
+      "exactCount": 4,
+      "paths": [
+        "a/config.ini",
+        "b/config.ini",
+        "c/config.ini"
+      ],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "snapshot-excludes-other-files",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": {
+      "exactCount": 2,
+      "paths": [
+        "a/config.ini",
+        "d/config.ini"
+      ],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "snapshot-denies-outside-path",
+    "baselineReceiptSha256": "0911c675a77c55910d5ab1063d237d09f836a030437975bacfacb7a1b7848a73",
+    "evidence": null
+  },
+  {
+    "id": "pytest-real-correct-file",
+    "baselineReceiptSha256": "f85c917b15fd3a6bd42aa1e33f8506afeb7687404d7e6e69f8de6178ae7bfffa",
+    "evidence": {
+      "exactCount": 1,
+      "paths": [
+        "src/_pytest/config/argparsing.py"
+      ],
+      "scope": "successfully read files in this search"
+    }
+  },
+  {
+    "id": "pytest-real-body-reference",
+    "baselineReceiptSha256": "27bb0f5b8735a729a9042e9aa5829802961a8f12cf2da24cf53949da1116df0e",
+    "evidence": null
+  }
+]

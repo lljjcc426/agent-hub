@@ -1,0 +1,194 @@
+{
+  "baseline": {
+    "hints": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "filenameExactCounts": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "pages": [
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 83,
+            "snippet": "pytestdebug.log\","
+          },
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 88,
+            "snippet": "pytestdebug.log.\","
+          }
+        ],
+        "nextOffset": null
+      },
+      {
+        "matches": [
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 83,
+            "snippet": "pytestdebug.log\","
+          },
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 88,
+            "snippet": "pytestdebug.log.\","
+          }
+        ],
+        "nextOffset": null
+      }
+    ]
+  },
+  "repeated": {
+    "hints": [
+      false,
+      true,
+      false,
+      false,
+      false
+    ],
+    "filenameExactCounts": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "pages": [
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 83,
+            "snippet": "pytestdebug.log\","
+          },
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 88,
+            "snippet": "pytestdebug.log.\","
+          }
+        ],
+        "nextOffset": null
+      },
+      {
+        "matches": [
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 83,
+            "snippet": "pytestdebug.log\","
+          },
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 88,
+            "snippet": "pytestdebug.log.\","
+          }
+        ],
+        "nextOffset": null
+      }
+    ]
+  },
+  "evidence": {
+    "hints": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "filenameExactCounts": [
+      1,
+      1,
+      0,
+      null,
+      null
+    ],
+    "pages": [
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [],
+        "nextOffset": null
+      },
+      {
+        "matches": [
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 83,
+            "snippet": "pytestdebug.log\","
+          },
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 88,
+            "snippet": "pytestdebug.log.\","
+          }
+        ],
+        "nextOffset": null
+      },
+      {
+        "matches": [
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 83,
+            "snippet": "pytestdebug.log\","
+          },
+          {
+            "path": "src/_pytest/helpconfig.py",
+            "revision": "ea68cc445dd2a8f8ad4834cc69046ef22cc4419e90d3eece6f64ea3d69027d35",
+            "line": 88,
+            "snippet": "pytestdebug.log.\","
+          }
+        ],
+        "nextOffset": null
+      }
+    ]
+  }
+}

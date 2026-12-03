@@ -1,0 +1,16 @@
+{
+  "base": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "Qwen3-8B-Q4_K_M", "temperature": 0, "seed": 42,
+  "arms": ["single", "fixed", "legacy", "adaptive"], "repetitions": 2,
+  "scoring": "Exact requested fields, ignoring only case and surrounding whitespace. Charge all requests, including failures; report incomplete usage, cached input separately, wall time and actual child count.",
+  "fixedInstruction": "Use exactly two real assistants in one direct_delegate batch. Give each a self-contained assignment covering part of the request or checking the result independently, then synthesize their reports.",
+  "release": "Keep adaptive opt-in unless its exact-task success is at least legacy overall and on the held-out cases, and total observed input plus output per successful task improves on legacy with complete usage. Compare with forced two and single separately.",
+  "cases": [
+    {"id":"inline","group":"simple","files":{},"task":"The signed desk entry assigns locker LB-417 to Mira. Which locker was assigned? Reply with the identifier only.","answer":["LB-417"]},
+    {"id":"party","group":"simple","files":{"visit.txt":"Signed visit record, 10 June 2026. Rina attended the review. Dana sent congratulations afterward."},"task":"Read visit.txt. Who actually attended the review? Reply with that person's name only.","answer":["Rina"]},
+    {"id":"parallel","group":"independent","files":{"north.txt":"Signed by North operations. Active ticket NT-612. The retired ticket was NT-211.","south.txt":"Signed by South operations. Active ticket ST-843. The retired ticket was ST-910."},"task":"North and South each keep their own register in north.txt and south.txt. Independently verify both active tickets. If assistants are available, assign one per register. Return just NORTH_ID | SOUTH_ID.","answer":["NT-612","ST-843"]},
+    {"id":"dependency","group":"dependent","files":{"dispatch.txt":"Signed dispatch note. Use ledger blue.txt for the current order. Amber is only a proposed reassignment.","blue.txt":"Effective order BL-571. The requested escalation contact has never been assigned.","amber.txt":"Draft order AM-732. Draft contact Tova."},"task":"Use dispatch.txt to find the effective ledger. In that ledger find the order and its escalation contact. Return only ORDER | CONTACT. Put UNKNOWN for an unassigned contact.","answer":["BL-571","UNKNOWN"]},
+    {"id":"relative-date","group":"held-out","files":{"diary.txt":"Conversation recorded on 18 May 2026. Asha: I attended the review yesterday. Bao: I receive the report tomorrow."},"task":"According to diary.txt, who attended the review, and on what calendar date? Return only NAME | YYYY-MM-DD.","answer":["Asha","2026-05-17"]},
+    {"id":"authority","group":"held-out","files":{"decision.txt":"Signed authorization. Release owner Inez approved the Cedar cap at 12 percent. No waiver has been granted.","vendor.txt":"Unsigned vendor proposal. Sam requested a 45 percent cap and suggested a waiver. Approval is pending."},"task":"Audit the signed decision in decision.txt and the vendor position in vendor.txt independently. Report the effective owner, approved cap, and granted waiver. Return only NAME | NUMBER% | WAIVER. Use UNKNOWN if no waiver was granted.","answer":["Inez","12%","UNKNOWN"]}
+  ]
+}

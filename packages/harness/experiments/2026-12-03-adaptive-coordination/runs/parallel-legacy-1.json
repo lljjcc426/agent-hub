@@ -1,0 +1,226 @@
+{
+  "case": "parallel",
+  "group": "independent",
+  "arm": "legacy",
+  "repetition": 1,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 28147,
+  "state": "done",
+  "error": null,
+  "answer": "The provided file paths are not relative to the workspace. Please provide the correct relative paths to the files `north.txt` and `south.txt` within the workspace.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "north.txt",
+            "glob": "north.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "north.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        },
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "south.txt",
+            "glob": "south.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "south.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/north.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        },
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/south.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "The provided file paths are not relative to the workspace. Please provide the correct relative paths to the files `north.txt` and `south.txt` within the workspace.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "a814b5bc-25d2-447b-87a5-99a271e89d62:0",
+          "inputTokens": 3085,
+          "cachedInputTokens": 0,
+          "outputTokens": 150,
+          "totalTokens": 3235
+        },
+        {
+          "id": "a814b5bc-25d2-447b-87a5-99a271e89d62:1",
+          "inputTokens": 3283,
+          "cachedInputTokens": 3081,
+          "outputTokens": 162,
+          "totalTokens": 3445
+        },
+        {
+          "id": "a814b5bc-25d2-447b-87a5-99a271e89d62:2",
+          "inputTokens": 3537,
+          "cachedInputTokens": 3279,
+          "outputTokens": 34,
+          "totalTokens": 3571
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 150,
+        "prompt_tokens": 3085,
+        "total_tokens": 3235,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3085,
+        "prompt_ms": 7117.123,
+        "prompt_per_token_ms": 2.3070090761750404,
+        "prompt_per_second": 433.46166702472334,
+        "predicted_n": 150,
+        "predicted_ms": 8386.825,
+        "predicted_per_token_ms": 56.287416107382555,
+        "predicted_per_second": 17.765960300828976
+      },
+      "elapsedMs": 15531
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 162,
+        "prompt_tokens": 3283,
+        "total_tokens": 3445,
+        "prompt_tokens_details": {
+          "cached_tokens": 3081
+        }
+      },
+      "timings": {
+        "cache_n": 3081,
+        "prompt_n": 202,
+        "prompt_ms": 452.118,
+        "prompt_per_token_ms": 2.238207920792079,
+        "prompt_per_second": 446.78601604006036,
+        "predicted_n": 162,
+        "predicted_ms": 9221.725,
+        "predicted_per_token_ms": 57.2777950310559,
+        "predicted_per_second": 17.458772626596435
+      },
+      "elapsedMs": 9729
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 34,
+        "prompt_tokens": 3537,
+        "total_tokens": 3571,
+        "prompt_tokens_details": {
+          "cached_tokens": 3279
+        }
+      },
+      "timings": {
+        "cache_n": 3279,
+        "prompt_n": 258,
+        "prompt_ms": 804.833,
+        "prompt_per_token_ms": 3.1195077519379844,
+        "prompt_per_second": 320.5633963816096,
+        "predicted_n": 34,
+        "predicted_ms": 1735.072,
+        "predicted_per_token_ms": 52.57793939393939,
+        "predicted_per_second": 19.019383633647482
+      },
+      "elapsedMs": 2569
+    }
+  ]
+}

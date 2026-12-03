@@ -1,0 +1,383 @@
+{
+  "case": "dependency",
+  "group": "dependent",
+  "arm": "adaptive",
+  "repetition": 1,
+  "revision": "fcc0139a77ed15c033ea81fa9a9c576d52e6c001",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 23991,
+  "state": "done",
+  "error": null,
+  "answer": "The path provided is not relative to the workspace. Please provide a relative path within the workspace.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/dispatch.txt"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "project/dispatch.txt"
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "project",
+            "pattern": "dispatch.txt"
+          },
+          "ok": false,
+          "receipt": "This workspace file is unavailable."
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "/",
+            "pattern": "dispatch.txt"
+          },
+          "ok": false,
+          "receipt": "Choose a directory inside this workspace. Omit directory to use its root."
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "dispatch.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "dispatch.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/dispatch.txt"
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "The path provided is not relative to the workspace. Please provide a relative path within the workspace.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "4590e0a0-70f6-4684-a33c-e577319fabe3:0",
+          "inputTokens": 3116,
+          "cachedInputTokens": 0,
+          "outputTokens": 64,
+          "totalTokens": 3180
+        },
+        {
+          "id": "4590e0a0-70f6-4684-a33c-e577319fabe3:1",
+          "inputTokens": 3230,
+          "cachedInputTokens": 3112,
+          "outputTokens": 23,
+          "totalTokens": 3253
+        },
+        {
+          "id": "4590e0a0-70f6-4684-a33c-e577319fabe3:2",
+          "inputTokens": 3274,
+          "cachedInputTokens": 3226,
+          "outputTokens": 27,
+          "totalTokens": 3301
+        },
+        {
+          "id": "4590e0a0-70f6-4684-a33c-e577319fabe3:3",
+          "inputTokens": 3322,
+          "cachedInputTokens": 3270,
+          "outputTokens": 25,
+          "totalTokens": 3347
+        },
+        {
+          "id": "4590e0a0-70f6-4684-a33c-e577319fabe3:4",
+          "inputTokens": 3377,
+          "cachedInputTokens": 3318,
+          "outputTokens": 68,
+          "totalTokens": 3445
+        },
+        {
+          "id": "4590e0a0-70f6-4684-a33c-e577319fabe3:5",
+          "inputTokens": 3473,
+          "cachedInputTokens": 3373,
+          "outputTokens": 64,
+          "totalTokens": 3537
+        },
+        {
+          "id": "4590e0a0-70f6-4684-a33c-e577319fabe3:6",
+          "inputTokens": 3587,
+          "cachedInputTokens": 3469,
+          "outputTokens": 20,
+          "totalTokens": 3607
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 64,
+        "prompt_tokens": 3116,
+        "total_tokens": 3180,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3116,
+        "prompt_ms": 5436.811,
+        "prompt_per_token_ms": 1.7448045571245185,
+        "prompt_per_second": 573.130094093762,
+        "predicted_n": 64,
+        "predicted_ms": 3712.404,
+        "predicted_per_token_ms": 58.92704761904762,
+        "predicted_per_second": 16.970135793410417
+      },
+      "elapsedMs": 9158
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 23,
+        "prompt_tokens": 3230,
+        "total_tokens": 3253,
+        "prompt_tokens_details": {
+          "cached_tokens": 3112
+        }
+      },
+      "timings": {
+        "cache_n": 3112,
+        "prompt_n": 118,
+        "prompt_ms": 535.137,
+        "prompt_per_token_ms": 4.535059322033898,
+        "prompt_per_second": 220.50428208103722,
+        "predicted_n": 23,
+        "predicted_ms": 1424.563,
+        "predicted_per_token_ms": 64.75286363636364,
+        "predicted_per_second": 15.443332446511667
+      },
+      "elapsedMs": 1967
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 27,
+        "prompt_tokens": 3274,
+        "total_tokens": 3301,
+        "prompt_tokens_details": {
+          "cached_tokens": 3226
+        }
+      },
+      "timings": {
+        "cache_n": 3226,
+        "prompt_n": 48,
+        "prompt_ms": 137.269,
+        "prompt_per_token_ms": 2.8597708333333336,
+        "prompt_per_second": 349.6783687504098,
+        "predicted_n": 27,
+        "predicted_ms": 1001.153,
+        "predicted_per_token_ms": 38.505884615384616,
+        "predicted_per_second": 25.970056524826877
+      },
+      "elapsedMs": 1147
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 25,
+        "prompt_tokens": 3322,
+        "total_tokens": 3347,
+        "prompt_tokens_details": {
+          "cached_tokens": 3270
+        }
+      },
+      "timings": {
+        "cache_n": 3270,
+        "prompt_n": 52,
+        "prompt_ms": 247.446,
+        "prompt_per_token_ms": 4.758576923076923,
+        "prompt_per_second": 210.14686032508104,
+        "predicted_n": 25,
+        "predicted_ms": 2897.651,
+        "predicted_per_token_ms": 120.73545833333333,
+        "predicted_per_second": 8.282570951436181
+      },
+      "elapsedMs": 3156
+    },
+    {
+      "number": 5,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 68,
+        "prompt_tokens": 3377,
+        "total_tokens": 3445,
+        "prompt_tokens_details": {
+          "cached_tokens": 3318
+        }
+      },
+      "timings": {
+        "cache_n": 3318,
+        "prompt_n": 59,
+        "prompt_ms": 199.214,
+        "prompt_per_token_ms": 3.376508474576271,
+        "prompt_per_second": 296.1639242221932,
+        "predicted_n": 68,
+        "predicted_ms": 4057.066,
+        "predicted_per_token_ms": 60.55322388059701,
+        "predicted_per_second": 16.514397350203325
+      },
+      "elapsedMs": 4266
+    },
+    {
+      "number": 6,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 64,
+        "prompt_tokens": 3473,
+        "total_tokens": 3537,
+        "prompt_tokens_details": {
+          "cached_tokens": 3373
+        }
+      },
+      "timings": {
+        "cache_n": 3373,
+        "prompt_n": 100,
+        "prompt_ms": 181.868,
+        "prompt_per_token_ms": 1.8186799999999999,
+        "prompt_per_second": 549.8493412804892,
+        "predicted_n": 64,
+        "predicted_ms": 2005.395,
+        "predicted_per_token_ms": 31.831666666666667,
+        "predicted_per_second": 31.415257343316405
+      },
+      "elapsedMs": 2197
+    },
+    {
+      "number": 7,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 20,
+        "prompt_tokens": 3587,
+        "total_tokens": 3607,
+        "prompt_tokens_details": {
+          "cached_tokens": 3469
+        }
+      },
+      "timings": {
+        "cache_n": 3469,
+        "prompt_n": 118,
+        "prompt_ms": 411.32,
+        "prompt_per_token_ms": 3.485762711864407,
+        "prompt_per_second": 286.8812603325878,
+        "predicted_n": 20,
+        "predicted_ms": 1518.01,
+        "predicted_per_token_ms": 79.89526315789473,
+        "predicted_per_second": 12.51638658506861
+      },
+      "elapsedMs": 1942
+    }
+  ]
+}

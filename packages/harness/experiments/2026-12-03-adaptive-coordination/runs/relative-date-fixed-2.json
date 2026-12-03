@@ -1,0 +1,568 @@
+{
+  "case": "relative-date",
+  "group": "held-out",
+  "arm": "fixed",
+  "repetition": 2,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 27885,
+  "state": "done",
+  "error": null,
+  "answer": "Asha | 2026-05-18",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "diary.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [
+              "diary.txt"
+            ],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "<fixture>/project/diary.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": false,
+          "receipt": [
+            {
+              "code": "custom",
+              "path": [
+                "path"
+              ],
+              "message": "Choose a relative workspace file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "diary.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": true,
+          "receipt": {
+            "path": "diary.txt",
+            "revision": "0c8e0dd6d1f4fc9d25269ac1ff570e8ae2350ab2eeb840c484d35acd5aa6f390",
+            "size": 112,
+            "text": "Conversation recorded on 18 May 2026. Asha: I attended the review yesterday. Bao: I receive the report tomorrow.",
+            "startLine": 1,
+            "nextLine": null,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_delegate",
+          "args": {
+            "tasks": [
+              {
+                "task": "Extract the names of attendees from diary.txt.",
+                "files": [
+                  "diary.txt"
+                ],
+                "proposeEdits": false
+              },
+              {
+                "task": "Identify the calendar date from diary.txt.",
+                "files": [
+                  "diary.txt"
+                ],
+                "proposeEdits": false
+              }
+            ],
+            "background": false
+          },
+          "ok": true,
+          "receipt": [
+            {
+              "id": "8b22ec9f-fa07-458a-a7da-e25931af8ee2",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The names of the attendees mentioned in the diary.txt are:\n\n- Asha\n- Bao",
+                "proposedEdits": []
+              }
+            },
+            {
+              "id": "aa835039-3753-4fa3-94a3-75caac57a8fa",
+              "state": "completed",
+              "output": "",
+              "nextOffset": null,
+              "outputOffset": 0,
+              "outputCharacters": 0,
+              "result": {
+                "report": "The calendar date mentioned in the diary.txt file is **18 May 2026**.",
+                "proposedEdits": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "Asha | 2026-05-18",
+      "calls": []
+    }
+  ],
+  "assistants": [
+    {
+      "id": "8b22ec9f-fa07-458a-a7da-e25931af8ee2",
+      "state": "completed",
+      "files": [
+        "diary.txt"
+      ],
+      "result": {
+        "report": "The names of the attendees mentioned in the diary.txt are:\n\n- Asha\n- Bao",
+        "proposedEdits": []
+      },
+      "steps": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_read",
+              "args": {
+                "path": "diary.txt",
+                "revision": "0c8e0dd6d1f4fc9d25269ac1ff570e8ae2350ab2eeb840c484d35acd5aa6f390",
+                "lineCount": 1000
+              },
+              "ok": true,
+              "receipt": {
+                "path": "diary.txt",
+                "revision": "0c8e0dd6d1f4fc9d25269ac1ff570e8ae2350ab2eeb840c484d35acd5aa6f390",
+                "size": 112,
+                "text": "Conversation recorded on 18 May 2026. Asha: I attended the review yesterday. Bao: I receive the report tomorrow.",
+                "startLine": 1,
+                "nextLine": null,
+                "nextOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "The names of the attendees mentioned in the diary.txt are:\n\n- Asha\n- Bao",
+          "calls": []
+        }
+      ]
+    },
+    {
+      "id": "aa835039-3753-4fa3-94a3-75caac57a8fa",
+      "state": "completed",
+      "files": [
+        "diary.txt"
+      ],
+      "result": {
+        "report": "The calendar date mentioned in the diary.txt file is **18 May 2026**.",
+        "proposedEdits": []
+      },
+      "steps": [
+        {
+          "text": "",
+          "calls": [
+            {
+              "name": "direct_read",
+              "args": {
+                "path": "diary.txt",
+                "revision": "0c8e0dd6d1f4fc9d25269ac1ff570e8ae2350ab2eeb840c484d35acd5aa6f390",
+                "startLine": 1,
+                "lineCount": 100
+              },
+              "ok": true,
+              "receipt": {
+                "path": "diary.txt",
+                "revision": "0c8e0dd6d1f4fc9d25269ac1ff570e8ae2350ab2eeb840c484d35acd5aa6f390",
+                "size": 112,
+                "text": "Conversation recorded on 18 May 2026. Asha: I attended the review yesterday. Bao: I receive the report tomorrow.",
+                "startLine": 1,
+                "nextLine": null,
+                "nextOffset": null
+              }
+            }
+          ]
+        },
+        {
+          "text": "The calendar date mentioned in the diary.txt file is **18 May 2026**.",
+          "calls": []
+        }
+      ]
+    }
+  ],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "6afcc5ed-9f4b-44f0-967f-cf4296f71a32:0",
+          "inputTokens": 3102,
+          "cachedInputTokens": 0,
+          "outputTokens": 67,
+          "totalTokens": 3169
+        },
+        {
+          "id": "6afcc5ed-9f4b-44f0-967f-cf4296f71a32:1",
+          "inputTokens": 3198,
+          "cachedInputTokens": 3098,
+          "outputTokens": 80,
+          "totalTokens": 3278
+        },
+        {
+          "id": "6afcc5ed-9f4b-44f0-967f-cf4296f71a32:2",
+          "inputTokens": 3328,
+          "cachedInputTokens": 3194,
+          "outputTokens": 39,
+          "totalTokens": 3367
+        },
+        {
+          "id": "6afcc5ed-9f4b-44f0-967f-cf4296f71a32:3",
+          "inputTokens": 3497,
+          "cachedInputTokens": 3324,
+          "outputTokens": 80,
+          "totalTokens": 3577
+        },
+        {
+          "id": "6afcc5ed-9f4b-44f0-967f-cf4296f71a32:4",
+          "inputTokens": 3765,
+          "cachedInputTokens": 5,
+          "outputTokens": 15,
+          "totalTokens": 3780
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "agent": "8b22ec9f-fa07-458a-a7da-e25931af8ee2",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "a3be34b3-a1f3-437a-8091-8043454c4ad1:0",
+          "inputTokens": 1176,
+          "cachedInputTokens": 0,
+          "outputTokens": 91,
+          "totalTokens": 1267
+        },
+        {
+          "id": "a3be34b3-a1f3-437a-8091-8043454c4ad1:1",
+          "inputTokens": 1397,
+          "cachedInputTokens": 1172,
+          "outputTokens": 20,
+          "totalTokens": 1417
+        }
+      ]
+    },
+    {
+      "role": "subagent",
+      "agent": "aa835039-3753-4fa3-94a3-75caac57a8fa",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "09055777-3e3f-4724-b27f-3c45e80f6860:0",
+          "inputTokens": 1176,
+          "cachedInputTokens": 5,
+          "outputTokens": 97,
+          "totalTokens": 1273
+        },
+        {
+          "id": "09055777-3e3f-4724-b27f-3c45e80f6860:1",
+          "inputTokens": 1403,
+          "cachedInputTokens": 1172,
+          "outputTokens": 22,
+          "totalTokens": 1425
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 67,
+        "prompt_tokens": 3102,
+        "total_tokens": 3169,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3102,
+        "prompt_ms": 3148.817,
+        "prompt_per_token_ms": 1.015092520954223,
+        "prompt_per_second": 985.1318765110833,
+        "predicted_n": 67,
+        "predicted_ms": 2523.924,
+        "predicted_per_token_ms": 38.24127272727273,
+        "predicted_per_second": 26.1497572827074
+      },
+      "elapsedMs": 5680
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 80,
+        "prompt_tokens": 3198,
+        "total_tokens": 3278,
+        "prompt_tokens_details": {
+          "cached_tokens": 3098
+        }
+      },
+      "timings": {
+        "cache_n": 3098,
+        "prompt_n": 100,
+        "prompt_ms": 154.153,
+        "prompt_per_token_ms": 1.5415299999999998,
+        "prompt_per_second": 648.7061555727103,
+        "predicted_n": 80,
+        "predicted_ms": 3036.295,
+        "predicted_per_token_ms": 38.434113924050635,
+        "predicted_per_second": 26.018552215776133
+      },
+      "elapsedMs": 3199
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 39,
+        "prompt_tokens": 3328,
+        "total_tokens": 3367,
+        "prompt_tokens_details": {
+          "cached_tokens": 3194
+        }
+      },
+      "timings": {
+        "cache_n": 3194,
+        "prompt_n": 134,
+        "prompt_ms": 339.9,
+        "prompt_per_token_ms": 2.5365671641791043,
+        "prompt_per_second": 394.23359811709327,
+        "predicted_n": 39,
+        "predicted_ms": 1608.407,
+        "predicted_per_token_ms": 42.326499999999996,
+        "predicted_per_second": 23.625860867305356
+      },
+      "elapsedMs": 1956
+    },
+    {
+      "number": 4,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 80,
+        "prompt_tokens": 3497,
+        "total_tokens": 3577,
+        "prompt_tokens_details": {
+          "cached_tokens": 3324
+        }
+      },
+      "timings": {
+        "cache_n": 3324,
+        "prompt_n": 173,
+        "prompt_ms": 275.781,
+        "prompt_per_token_ms": 1.5941098265895954,
+        "prompt_per_second": 627.3093505353886,
+        "predicted_n": 80,
+        "predicted_ms": 3187.356,
+        "predicted_per_token_ms": 40.34627848101266,
+        "predicted_per_second": 24.78543344389519
+      },
+      "elapsedMs": 3472
+    },
+    {
+      "number": 5,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 91,
+        "prompt_tokens": 1176,
+        "total_tokens": 1267,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 1176,
+        "prompt_ms": 2440.208,
+        "prompt_per_token_ms": 2.0750068027210884,
+        "prompt_per_second": 481.92613088720304,
+        "predicted_n": 91,
+        "predicted_ms": 4747.844,
+        "predicted_per_token_ms": 52.753822222222226,
+        "predicted_per_second": 18.95597243717359
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 7195
+    },
+    {
+      "number": 6,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 97,
+        "prompt_tokens": 1176,
+        "total_tokens": 1273,
+        "prompt_tokens_details": {
+          "cached_tokens": 5
+        }
+      },
+      "timings": {
+        "cache_n": 5,
+        "prompt_n": 1171,
+        "prompt_ms": 2031.274,
+        "prompt_per_token_ms": 1.7346490179333902,
+        "prompt_per_second": 576.4854962944438,
+        "predicted_n": 97,
+        "predicted_ms": 5639.843,
+        "predicted_per_token_ms": 58.748364583333334,
+        "predicted_per_second": 17.02175042815908
+      },
+      "finish": "tool_calls",
+      "elapsedMs": 7677
+    },
+    {
+      "number": 7,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 20,
+        "prompt_tokens": 1397,
+        "total_tokens": 1417,
+        "prompt_tokens_details": {
+          "cached_tokens": 1172
+        }
+      },
+      "timings": {
+        "cache_n": 1172,
+        "prompt_n": 225,
+        "prompt_ms": 301.299,
+        "prompt_per_token_ms": 1.3391066666666667,
+        "prompt_per_second": 746.7665010504516,
+        "predicted_n": 20,
+        "predicted_ms": 1165.266,
+        "predicted_per_token_ms": 61.329789473684215,
+        "predicted_per_second": 16.305289950963985
+      },
+      "finish": "stop",
+      "elapsedMs": 1498
+    },
+    {
+      "number": 8,
+      "role": "assistant",
+      "status": 200,
+      "usage": {
+        "completion_tokens": 22,
+        "prompt_tokens": 1403,
+        "total_tokens": 1425,
+        "prompt_tokens_details": {
+          "cached_tokens": 1172
+        }
+      },
+      "timings": {
+        "cache_n": 1172,
+        "prompt_n": 231,
+        "prompt_ms": 307.067,
+        "prompt_per_token_ms": 1.3292943722943724,
+        "prompt_per_second": 752.278818629159,
+        "predicted_n": 22,
+        "predicted_ms": 939.392,
+        "predicted_per_token_ms": 44.73295238095238,
+        "predicted_per_second": 22.354884861697776
+      },
+      "finish": "stop",
+      "elapsedMs": 1277
+    },
+    {
+      "number": 9,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 15,
+        "prompt_tokens": 3765,
+        "total_tokens": 3780,
+        "prompt_tokens_details": {
+          "cached_tokens": 5
+        }
+      },
+      "timings": {
+        "cache_n": 5,
+        "prompt_n": 3760,
+        "prompt_ms": 3868.401,
+        "prompt_per_token_ms": 1.0288300531914893,
+        "prompt_per_second": 971.9778275313237,
+        "predicted_n": 15,
+        "predicted_ms": 557.429,
+        "predicted_per_token_ms": 39.81635714285714,
+        "predicted_per_second": 25.1153061645519
+      },
+      "elapsedMs": 4435
+    }
+  ]
+}

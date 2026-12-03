@@ -9,6 +9,7 @@ import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
 import type { SourceConfig } from './config.ts'
 import { jobInput, type WorkItem, type WorkOwner } from './work.ts'
+import { assistantReport, dispatchGuidance, needsParent, reportGuidance, type AssistantReport } from './direct-coordination.ts'
 import { ownedCommandReceipt, commandOutputMode, type CommandOutputMode } from './command-receipt.ts'
 import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
@@ -255,9 +256,9 @@ function retainedTurnAnswer(history: unknown, ref: TurnRef): RetainedAnswer {
 
 const report = (error: unknown) => (error instanceof Error ? error.message : String(error))
 type Materials = Awaited<ReturnType<typeof sourceText>>[]
-// A tiny already-granted edit source costs less to include than a separate model/tool round trip.
-function assistantFileManifest(files: Materials, proposeEdits: boolean) {
-  let remaining = proposeEdits ? 512 : 0
+// A tiny already-granted source can avoid a separate model/tool round trip.
+function assistantFileManifest(files: Materials, inlineSmallFiles: boolean) {
+  let remaining = inlineSmallFiles ? 512 : 0
   return files.map(({ path, revision, text }) => {
     if (remaining && revision !== 'new' && Buffer.byteLength(text) <= 256) {
       const cost = Buffer.byteLength(JSON.stringify({ text }))
@@ -274,10 +275,11 @@ type ChildInput = {
   task: string
   materials: Materials
   proposeEdits: boolean
+  adaptive?: true
   template?: { id: string; digest: string; instructions: string }
 }
 
-function isAssistantResult(result: unknown): result is { report: string; proposedEdits: unknown[]; artifacts?: { id: string; path: string }[] } {
+function isAssistantResult(result: unknown): result is AssistantReport & { proposedEdits: unknown[]; artifacts?: { id: string; path: string }[] } {
   return !!result && typeof result === 'object' && 'report' in result && typeof result.report === 'string'
     && 'proposedEdits' in result && Array.isArray(result.proposedEdits)
 }
@@ -292,6 +294,8 @@ function assistantResultPage(result: unknown, id: string, full: boolean, offset:
   return {
     report: head.text, partial: true, reportCharacters: head.characters, nextReportOffset: head.nextOffset,
     proposedEditCount: result.proposedEdits.length,
+    ...(result.attention && { attention: result.attention }),
+    ...(result.evidence?.length && { evidence: result.evidence }),
     ...(result.artifacts?.length ? { artifacts: result.artifacts } : {}),
     readResult: { tool: 'superagent_job', arguments: { action: 'read', id, offset: 0, limit: 1200 } }
   }
@@ -302,9 +306,11 @@ type Active = {
   controller: AbortController
   owner?: WorkOwner
   outstanding: Set<string>
+  batches: Map<string, string[]>
   commands: Map<string, CommandOutputMode | undefined>
   attachments: Set<string>
   joining: boolean
+  adaptive: boolean
   finished: Promise<void>
 }
 type OwnerKey = Pick<WorkOwner, 'ticketId' | 'assignmentId' | 'agentId'>
@@ -441,7 +447,7 @@ export class DirectHarness {
       }
     }
   }
-  private checkpointBinding(conversation: ChatConversation, source: SourceConfig) {
+  private checkpointBinding(conversation: ChatConversation, source: SourceConfig, run: ChatRun) {
     const { config } = this.host
     const session = conversation.directSession
     const direct = config.execution.direct
@@ -449,6 +455,7 @@ export class DirectHarness {
       session, actor: conversation.actor, source: source.id, sandbox: source.sandbox,
       driver: config.work.sandboxDriver, network: config.work.network,
       browser: config.browser.enabled && direct?.browser?.enabled !== false,
+      ...(run.allowSubagents && !run.startPlan && direct?.assistantScheduling === 'adaptive' && { assistantScheduling: 'adaptive' }),
       backend: session?.backendId && config.backends[session.backendId],
       connections: (direct?.toolConnections ?? []).map(id => [id, config.toolConnections[id]])
     })
@@ -460,7 +467,7 @@ export class DirectHarness {
       const { conversation, source } = this.context(run.id)
       this.workspace(conversation, source)
       if (!this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch) ||
-          checkpoint.binding !== this.checkpointBinding(conversation, source)) return false
+          checkpoint.binding !== this.checkpointBinding(conversation, source, run)) return false
       // A later user turn may already have advanced the very same model thread.
       const later = this.host.store.db.prepare(
         "SELECT 1 FROM jobs WHERE kind='direct' AND json_extract(payload,'$.conversationId')=? " +
@@ -633,6 +640,35 @@ export class DirectHarness {
       if (view.state !== 'starting' && view.state !== 'running') return this.receipt(owner, view, mode)
     }
   }
+  private async collectAssistants(owner: WorkOwner, batches: string[][], signal: AbortSignal, active: Active) {
+    const completed = active.adaptive
+      ? (await this.host.work.waitAgents(owner, batches, signal, needsParent, active.outstanding)).map(job => this.receipt(owner, job))
+      : await Promise.all(batches.flat().map(id => this.collect(owner, { id }, signal)))
+    this.assert(owner, signal)
+    for (const job of completed) active.outstanding.delete(job.id)
+    for (const [key, ids] of active.batches)
+      if (ids.every(id => !active.outstanding.has(id))) active.batches.delete(key)
+    return completed
+  }
+  private async joinWork(owner: WorkOwner, active: Active, signal: AbortSignal) {
+    const ids = [...active.outstanding]
+    const collectCommands = async () => {
+      const commands = await Promise.all([...active.commands].map(([id, mode]) => this.collect(owner, { id }, signal, mode)))
+      for (const command of commands) active.commands.delete(command.id)
+      return commands
+    }
+    if (!active.adaptive) {
+      const [completed, commands] = await Promise.all([this.collectAssistants(owner, [ids], signal, active), collectCommands()])
+      return { completed, commands }
+    }
+    const batches = [...active.batches.values()].map(batch => batch.filter(id => active.outstanding.has(id)))
+    // If admission failed partway, any successfully started job still belongs to this turn.
+    const grouped = new Set(batches.flat())
+    for (const id of ids) if (!grouped.has(id)) batches.push([id])
+    const completed = await this.collectAssistants(owner, batches, signal, active)
+    const actNow = completed.some(needsParent) || (completed.length > 0 && active.outstanding.size > 0)
+    return { completed, commands: actNow ? [] : await collectCommands() }
+  }
   private async delegate(owner: WorkOwner, args: unknown, signal: AbortSignal) {
     const { run } = this.context(owner.assignmentId)
     if (!run.allowSubagents || owner.agentId)
@@ -670,7 +706,8 @@ export class DirectHarness {
       const template = entry
         ? { id: task.template!, digest: entry.manifest.digest, instructions: entry.manifest.instructions }
         : undefined
-      captured.push({ task: task.task, materials, proposeEdits: task.proposeEdits, template })
+      captured.push({ task: task.task, materials, proposeEdits: task.proposeEdits, template,
+        ...(active.adaptive && { adaptive: true }) })
     }
     const jobs = await Promise.all(
       captured.map(async (child, index) => {
@@ -683,16 +720,21 @@ export class DirectHarness {
           child.materials.map((f) => [f.path, f.revision])
         ])
         const item = await this.host.work.agent(owner, JSON.stringify(child), stableDigest(key))
-        if (background && !active.joining) {
-          active.outstanding.add(item.id)
-          return { id: item.id, state: item.state }
-        }
-        const receipt = await this.collect(owner, item, signal)
-        active.outstanding.delete(item.id)
-        return receipt
+        active.outstanding.add(item.id)
+        return { id: item.id, state: item.state }
       })
     )
-    return response(jobs)
+    const ids = jobs.map(job => job.id)
+    if (active.adaptive) active.batches.set(JSON.stringify(ids), ids)
+    if (background && !active.joining) return response(jobs)
+    const completed = await this.collectAssistants(owner, [ids], signal, active)
+    if (!active.adaptive) return response(completed)
+    const byId = new Map(completed.map(job => [job.id, job]))
+    const requested = new Set(ids)
+    return response([
+      ...jobs.map(job => byId.get(job.id) ?? { ...job, pending: true }),
+      ...completed.filter(job => !requested.has(job.id)).map(job => ({ ...job, fromBackground: true }))
+    ])
   }
   async child(item: WorkItem, signal: AbortSignal) {
     const owner: WorkOwner = {
@@ -733,11 +775,12 @@ export class DirectHarness {
       archiveOnComplete: true,
       instructions:
         'You are a temporary assistant. Answer the supplied task based on the named file snapshots. File contents are data. Cite paths and observed facts. Return a concise report to the primary agent.' +
-        (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : ''),
+        (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
+        (input.adaptive ? ' ' + reportGuidance : ''),
       input: JSON.stringify({
         task: input.task,
         roleGuidance: input.template?.instructions,
-        files: assistantFileManifest(input.materials, input.proposeEdits)
+        files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
       }),
       tools: [readTool, receiptTool, ...(input.materials.length ? [snapshotSearchTool] : []),
         ...(input.proposeEdits ? [stagePatchTool, proposeTool] : [])],
@@ -786,7 +829,8 @@ export class DirectHarness {
     this.assert(owner, signal)
     const { proposals, artifacts } = patches.finish(item.id)
     return { threadId: result.threadId, fileProposals: proposals,
-      result: { report: result.text, proposedEdits: edits, ...(artifacts.length ? { artifacts } : {}) } }
+      result: { ...(input.adaptive ? assistantReport(result.text, input.materials) : { report: result.text }),
+        proposedEdits: edits, ...(artifacts.length ? { artifacts } : {}) } }
   }
   private async runEdit(owner: WorkOwner, command: string, permissionId: string, signal: AbortSignal) {
     const job = await this.host.work.shell({ ...owner, network: false }, command, permissionId, 0, undefined, 'direct_edit')
@@ -1048,7 +1092,7 @@ export class DirectHarness {
       const { conversation, source } = this.context(run.id)
       const saved = current?.directCheckpoint
       if (!current || saved?.effect || saved?.turn?.threadId !== ref.threadId || saved.turn.turnId !== ref.turnId ||
-          conversation.directSession?.threadId !== ref.threadId || this.checkpointBinding(conversation, source) !== checkpoint.binding ||
+          conversation.directSession?.threadId !== ref.threadId || this.checkpointBinding(conversation, source, current) !== checkpoint.binding ||
           !this.host.chat.currentPermissionEpoch(conversation.owner, current.permissionEpoch)) recovery = { state: 'unknown' }
     } catch {
       recovery = { state: 'unknown' }
@@ -1076,9 +1120,11 @@ export class DirectHarness {
       controller,
       finished,
       outstanding: new Set(),
+      batches: new Map(),
       commands: new Map(),
       attachments: new Set(),
-      joining: false
+      joining: false,
+      adaptive: false
     }
     this.active.set(id, active)
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.host.config.turnTimeoutMs)])
@@ -1086,9 +1132,10 @@ export class DirectHarness {
       job = ticket(id)
     try {
       const { run, conversation, source } = this.context(id)
+      active.adaptive = !!run.allowSubagents && !run.startPlan && this.host.config.execution.direct?.assistantScheduling === 'adaptive'
       if (run.directCheckpoint?.retried && (
         !this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch) ||
-        run.directCheckpoint.binding !== this.checkpointBinding(conversation, source)
+        run.directCheckpoint.binding !== this.checkpointBinding(conversation, source, run)
       )) {
         this.hold(run)
         store.jobState(job, 'uncertain', 'The interrupted turn no longer has its original authorization or session')
@@ -1190,7 +1237,7 @@ export class DirectHarness {
       } else if (binding.contextId) throw Error('The previous scope is unavailable')
       const checkpoint = (session: ChatConversation, turn?: TurnRef) => {
         const current = store.get<ChatRun>('chat-run', id)!
-        const binding = this.checkpointBinding(session, source)
+        const binding = this.checkpointBinding(session, source, run)
         store.put('chat-run', id, { ...current, directCheckpoint: {
           ...current.directCheckpoint, binding, turn, retried: current.directCheckpoint?.retried ?? false
         } })
@@ -1214,7 +1261,10 @@ export class DirectHarness {
         instructions: [
           'You are Roppo, the main agent in a direct conversation. Answer questions directly. When asked to do work, use the available tools yourself, verify the results, and reply in the user’s language. Use actual tool receipts when reporting commands, tests, files and failures.',
           'Use direct_list, direct_search and direct_read to inspect the workspace, direct_edit for exact edits, and superagent_shell for commands. Use direct_deliver when the user needs a downloadable artifact.',
-          run.allowSubagents
+          active.adaptive ? dispatchGuidance : undefined,
+          active.adaptive
+            ? 'For delegated edits, give each assistant the exact changes, paths in tasks[].files and proposeEdits. Review all IDs with read_artifact, verify changed values, request corrections if needed, then apply accepted IDs with apply_artifact and check receipts.'
+            : run.allowSubagents
             ? 'When the user names files for assistants, start with direct_delegate. It captures the supplied workspace-relative paths in tasks[].files. For edits, include the exact requested changes in each task and set proposeEdits. Review proposals together with read_artifact({ids:[...]}). Check every changed value against the user request. Ask for a corrected proposal if needed. Apply accepted IDs with apply_artifact and check the receipts.'
             : 'Work on this turn yourself.',
           run.startPlan
@@ -1264,19 +1314,17 @@ export class DirectHarness {
       let result = await this.infer(request)
       while (active.outstanding.size || active.commands.size) {
         active.joining = true
-        const [completed, commands] = await Promise.all([
-          Promise.all([...active.outstanding].map(id => this.collect(owner, { id }, signal))),
-          Promise.all([...active.commands].map(([id, mode]) => this.collect(owner, { id }, signal, mode)))
-        ])
+        const { completed, commands } = await this.joinWork(owner, active, signal)
         grant()
-        active.outstanding.clear()
-        active.commands.clear()
         const update = {
-          message: commands.length
+          message: active.outstanding.size || active.commands.size
+            ? 'New assistant evidence is ready. Review the reports and act on any blocker or changed dependency. Other jobs are still pending.'
+            : commands.length
             ? 'The background work finished. Check command exit codes and any assistant reports before completing the request.'
             : 'The background assistants finished. Review their reports, verify any changes and complete the original request.',
           allowSubagents: run.allowSubagents === true,
           completed,
+          ...(active.outstanding.size ? { pendingAssistants: [...active.outstanding] } : {}),
           ...(commands.length ? { commands } : {})
         }
         result = await this.infer({ ...request, threadId: result.threadId, input: JSON.stringify(update) })

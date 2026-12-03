@@ -1,0 +1,189 @@
+{
+  "case": "inline",
+  "group": "simple",
+  "arm": "adaptive",
+  "repetition": 2,
+  "revision": "fcc0139a77ed15c033ea81fa9a9c576d52e6c001",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 9323,
+  "state": "done",
+  "error": null,
+  "answer": "The locker assigned to Mira is LB-417.",
+  "exact": false,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_search",
+          "args": {
+            "query": "locker LB-417",
+            "directory": "<fixture>/project",
+            "glob": "*.txt"
+          },
+          "ok": true,
+          "receipt": {
+            "matches": [],
+            "revisions": {},
+            "scanned": 0,
+            "unreadable": 0,
+            "truncated": false,
+            "nextOffset": null,
+            "nextLineOffset": 0
+          }
+        }
+      ]
+    },
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_list",
+          "args": {
+            "directory": "<fixture>/project",
+            "pattern": "locker"
+          },
+          "ok": true,
+          "receipt": {
+            "files": [],
+            "truncated": false,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": "The locker assigned to Mira is LB-417.",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "ba75f7f7-b14d-4c56-9d2c-cf9a29fc80eb:0",
+          "inputTokens": 3108,
+          "cachedInputTokens": 0,
+          "outputTokens": 78,
+          "totalTokens": 3186
+        },
+        {
+          "id": "ba75f7f7-b14d-4c56-9d2c-cf9a29fc80eb:1",
+          "inputTokens": 3233,
+          "cachedInputTokens": 3104,
+          "outputTokens": 67,
+          "totalTokens": 3300
+        },
+        {
+          "id": "ba75f7f7-b14d-4c56-9d2c-cf9a29fc80eb:2",
+          "inputTokens": 3326,
+          "cachedInputTokens": 3229,
+          "outputTokens": 14,
+          "totalTokens": 3340
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 78,
+        "prompt_tokens": 3108,
+        "total_tokens": 3186,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3108,
+        "prompt_ms": 3438.12,
+        "prompt_per_token_ms": 1.1062162162162161,
+        "prompt_per_second": 903.9824089909602,
+        "predicted_n": 78,
+        "predicted_ms": 2672.004,
+        "predicted_per_token_ms": 34.70135064935065,
+        "predicted_per_second": 28.81732212975729
+      },
+      "elapsedMs": 6118
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 67,
+        "prompt_tokens": 3233,
+        "total_tokens": 3300,
+        "prompt_tokens_details": {
+          "cached_tokens": 3104
+        }
+      },
+      "timings": {
+        "cache_n": 3104,
+        "prompt_n": 129,
+        "prompt_ms": 259.155,
+        "prompt_per_token_ms": 2.008953488372093,
+        "prompt_per_second": 497.7716038664121,
+        "predicted_n": 67,
+        "predicted_ms": 2282.04,
+        "predicted_per_token_ms": 34.57636363636364,
+        "predicted_per_second": 28.921491297260346
+      },
+      "elapsedMs": 2549
+    },
+    {
+      "number": 3,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 14,
+        "prompt_tokens": 3326,
+        "total_tokens": 3340,
+        "prompt_tokens_details": {
+          "cached_tokens": 3229
+        }
+      },
+      "timings": {
+        "cache_n": 3229,
+        "prompt_n": 97,
+        "prompt_ms": 164.283,
+        "prompt_per_token_ms": 1.6936391752577318,
+        "prompt_per_second": 590.4445377793198,
+        "predicted_n": 14,
+        "predicted_ms": 433.149,
+        "predicted_per_token_ms": 33.319153846153846,
+        "predicted_per_second": 30.012766969333878
+      },
+      "elapsedMs": 606
+    }
+  ]
+}

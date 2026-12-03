@@ -1,0 +1,138 @@
+{
+  "case": "party",
+  "group": "simple",
+  "arm": "legacy",
+  "repetition": 1,
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "elapsedMs": 9779,
+  "state": "done",
+  "error": null,
+  "answer": "Rina",
+  "exact": true,
+  "coordinator": [
+    {
+      "text": null,
+      "calls": [
+        {
+          "name": "direct_read",
+          "args": {
+            "path": "visit.txt",
+            "startLine": 1,
+            "lineCount": 1000
+          },
+          "ok": true,
+          "receipt": {
+            "path": "visit.txt",
+            "revision": "1360fb48ce5eaae6c9559c3fd876e83d63bb4c64442348a6a3a5aa5c8c743bef",
+            "size": 97,
+            "text": "Signed visit record, 10 June 2026. Rina attended the review. Dana sent congratulations afterward.",
+            "startLine": 1,
+            "nextLine": null,
+            "nextOffset": null
+          }
+        }
+      ]
+    },
+    {
+      "text": "Rina",
+      "calls": []
+    }
+  ],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "completed"
+      },
+      "state": "completed",
+      "steps": [
+        {
+          "id": "4464a299-d6f7-499f-a4a6-899aa6601f16:0",
+          "inputTokens": 3063,
+          "cachedInputTokens": 0,
+          "outputTokens": 38,
+          "totalTokens": 3101
+        },
+        {
+          "id": "4464a299-d6f7-499f-a4a6-899aa6601f16:1",
+          "inputTokens": 3225,
+          "cachedInputTokens": 3059,
+          "outputTokens": 3,
+          "totalTokens": 3228
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": 200,
+      "finish": "tool_calls",
+      "usage": {
+        "completion_tokens": 38,
+        "prompt_tokens": 3063,
+        "total_tokens": 3101,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 3063,
+        "prompt_ms": 6551.768,
+        "prompt_per_token_ms": 2.139003591250408,
+        "prompt_per_second": 467.5073964767983,
+        "predicted_n": 38,
+        "predicted_ms": 2155.63,
+        "predicted_per_token_ms": 58.260270270270276,
+        "predicted_per_second": 17.164355664005416
+      },
+      "elapsedMs": 8741
+    },
+    {
+      "number": 2,
+      "role": "main",
+      "status": 200,
+      "finish": "stop",
+      "usage": {
+        "completion_tokens": 3,
+        "prompt_tokens": 3225,
+        "total_tokens": 3228,
+        "prompt_tokens_details": {
+          "cached_tokens": 3059
+        }
+      },
+      "timings": {
+        "cache_n": 3059,
+        "prompt_n": 166,
+        "prompt_ms": 507.271,
+        "prompt_per_token_ms": 3.0558493975903613,
+        "prompt_per_second": 327.2412576315224,
+        "predicted_n": 3,
+        "predicted_ms": 90.445,
+        "predicted_per_token_ms": 45.2225,
+        "predicted_per_second": 22.112886284482283
+      },
+      "elapsedMs": 638
+    }
+  ]
+}

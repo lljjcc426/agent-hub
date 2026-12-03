@@ -1,0 +1,12 @@
+{
+  "model": {
+    "file": "Qwen3-8B-Q4_K_M.gguf",
+    "bytes": 5027783488,
+    "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+  },
+  "binary": {
+    "file": "llama-server",
+    "bytes": 20147984,
+    "sha256": "4cb97b60a12a14310035bc2f5066347b9f059872346ecc1145003f19492762e5"
+  }
+}

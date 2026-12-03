@@ -24,6 +24,7 @@ import { planChatHistory } from '../src/history-cleanup.ts'
 import { fileDigest, listPage, listInput, searchFiles, searchInput } from '../src/direct-files.ts'
 import { parseArgs } from '../src/terminal/main.ts'
 import { AssistantPatches } from '../src/direct-proposals.ts'
+import { assistantReport, needsParent } from '../src/direct-coordination.ts'
 
 const cleanup: (() => void | Promise<void>)[] = []
 afterEach(async () => {
@@ -96,6 +97,166 @@ async function use(r: ModelRequest, name: string, args: unknown) {
   if (!result.success) throw Error(result.contentItems[0]?.text)
   return JSON.parse(result.contentItems[0]!.text!)
 }
+const adaptive = { execution: { direct: { assistantScheduling: 'adaptive' }, workers: [] } }
+function gateForSibling() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+it('keeps the user in control of assistant access and permits a single answer on adaptive turns', async () => {
+  const f = fixture(async request => {
+    const {allowSubagents} = JSON.parse(request.input)
+    expect(request.tools?.some(tool => tool.name === 'direct_delegate')).toBe(allowSubagents)
+    expect(request.instructions.includes('independently verifiable')).toBe(allowSubagents)
+    return 'LB-417'
+  }, adaptive)
+  for (const allow of [undefined, true] as const) {
+    const run = f.send('Locker LB-417 was assigned. Which locker?', allow)
+    await f.settle(run)
+    expect(f.h.work.list('direct:'+run)).toHaveLength(0)
+  }
+  expect(f.calls).toHaveLength(2)
+})
+
+it('delivers ordinary siblings once, and certifies exact quotes against their granted original snapshots', async () => {
+  const gate = gateForSibling()
+  const contents = 'Signed: Inez approved 12 percent.'
+  let delivered = false
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const input = JSON.parse(r.input)
+      if (input.task === 'second') { await gate.promise; return 'second normal result' }
+      expect(input.files).toEqual([{path:'signed.txt',revision:fileDigest(contents),text:contents}])
+      return JSON.stringify({report:'12 percent',evidence:[
+        {path:'signed.txt',quote:'Inez approved 12 percent.'}, {path:'signed.txt',quote:'45 percent'},
+        {path:'different.txt',quote:'Inez approved 12 percent.'}]})
+    }
+    const [first, second] = await use(r,'direct_delegate',{tasks:[{task:'first',files:['signed.txt']},{task:'second',files:[]}]})
+    delivered = true
+    expect(first.result.evidence).toEqual([{path:'signed.txt',revision:fileDigest(contents),quote:'Inez approved 12 percent.'}])
+    expect(second.result.report).toBe('second normal result')
+    return 'final'
+  }, adaptive)
+  writeFileSync(join(f.cwd,'signed.txt'),contents)
+  const run = f.send('Check the sources', true)
+  try {
+    await f.wait(() => f.h.work.list('direct:'+run).some(j => j.state === 'completed'))
+    expect(delivered).toBe(false)
+    writeFileSync(join(f.cwd,'signed.txt'),'Changed after capture')
+  } finally { gate.resolve() }
+  await f.settle(run)
+  expect(f.calls.filter(r => r.role !== 'subagent')).toHaveLength(1)
+})
+
+it.each(['conflict','blocked','dependency','failure'])('returns %s before a slow sibling and publishes only the final answer', async reason => {
+  const gate = gateForSibling()
+  let firstDelivery = false, slowId = ''
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (r.role === 'subagent') {
+      if (input.task === 'slow') { await gate.promise; return 'late evidence' }
+      if (reason === 'failure') throw Error('source offline')
+      return JSON.stringify({report:'parent action needed',attention:reason})
+    }
+    if (!input.completed) {
+      const [fast,slow] = await use(r,'direct_delegate',{tasks:[{task:'fast',files:[]},{task:'slow',files:[]}]})
+      if (reason === 'failure') expect(fast).toMatchObject({state:'failed',error:expect.stringContaining('source offline')})
+      else expect(fast.result.attention).toBe(reason)
+      expect(slow).toMatchObject({pending:true,state:'running'})
+      slowId = slow.id
+      firstDelivery = true
+      return 'interim only'
+    }
+    expect(input.completed).toHaveLength(1)
+    expect(input.completed[0]).toMatchObject({id:slowId,result:{report:'late evidence'}})
+    return 'final with late evidence'
+  }, adaptive)
+  const run = f.send('Check both assignments', true)
+  try {
+    await f.wait(() => firstDelivery)
+    expect(f.h.chat.view(f.c.id,'owner').messages.filter(m => m.role === 'assistant')).toHaveLength(0)
+    expect(f.h.store.get<any>('chat-run',run).directCheckpoint.effect).toBe('direct_delegate')
+  } finally { gate.resolve() }
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id,'owner').messages.filter(m => m.role === 'assistant').map(m => m.text)).toEqual(['final with late evidence'])
+  expect(f.calls.filter(r => r.role !== 'subagent')).toHaveLength(2)
+})
+
+it('delivers a complete background group while an unrelated group is pending', async () => {
+  const gate = gateForSibling()
+  let notified = false, slowId = ''
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (r.role === 'subagent') {
+      if (input.task === 'slow') await gate.promise
+      return input.task
+    }
+    if (!input.completed) {
+      const [slow] = await use(r,'direct_delegate',{tasks:[{task:'slow',files:[]}],background:true})
+      slowId = slow.id
+      await use(r,'direct_delegate',{tasks:[{task:'A',files:[]},{task:'B',files:[]}],background:true})
+      return 'waiting'
+    }
+    if (input.pendingAssistants) {
+      expect(input.pendingAssistants).toEqual([slowId])
+      expect(input.completed.map((j: {result:{report:string}}) => j.result.report)).toEqual(['A','B'])
+      notified = true
+      return 'interim'
+    }
+    expect(input.completed.map((j: {id:string}) => j.id)).toEqual([slowId])
+    return 'done'
+  }, adaptive)
+  const run = f.send('Independent batches', true)
+  try { await f.wait(() => notified) } finally { gate.resolve() }
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('done')
+})
+
+it('preserves unstructured reports and rejects quotes from proposed or unassigned versions', () => {
+  const files = [{path:'draft',revision:'new',text:'hello'}]
+  expect(assistantReport('normal report',files)).toEqual({report:'normal report'})
+  expect(assistantReport('{"unexpected":1}',files)).toEqual({report:'{"unexpected":1}'})
+  expect(assistantReport('{"report":"one","evidence":[{"path":"draft","quote":"hello"}]}',files)).toEqual({report:'one'})
+  expect(needsParent({state:'completed',result:{report:'contains the word conflict'}})).toBe(false)
+})
+
+it('forwards an older background conflict while the parent is waiting on a different batch', async () => {
+  const startConflict = gateForSibling(), finishSlow = gateForSibling()
+  let parentSawConflict = false, conflictId = '', slowId = ''
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (r.role === 'subagent') {
+      if (input.task === 'earlier') {
+        await startConflict.promise
+        return JSON.stringify({report:'source has conflicting versions',attention:'conflict'})
+      }
+      startConflict.resolve()
+      await finishSlow.promise
+      return 'later job completed'
+    }
+    if (input.completed) {
+      expect(input.completed.map((j: {id:string}) => j.id)).toEqual([slowId])
+      return 'final'
+    }
+    const [earlier] = await use(r,'direct_delegate',{background:true,tasks:[{task:'earlier',files:[]}]})
+    conflictId = earlier.id
+    const [slow, conflict] = await use(r,'direct_delegate',{tasks:[{task:'later',files:[]}]})
+    expect(slow.pending).toBe(true)
+    slowId = slow.id
+    expect(conflict).toMatchObject({id:conflictId,fromBackground:true,result:{attention:'conflict'}})
+    parentSawConflict = true
+    return 'await remaining work'
+  }, adaptive)
+  const run=f.send('Two overlapping batches',true)
+  try {
+    await f.wait(() => f.h.work.list('direct:'+run).some(j => j.id===conflictId && j.state==='completed'))
+    await new Promise(resolve => setImmediate(resolve))
+    expect(parentSawConflict).toBe(true)
+  } finally { startConflict.resolve(); finishSlow.resolve() }
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('final')
+})
 it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
   const f = fixture(async (r) => {
     expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(false)

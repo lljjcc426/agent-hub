@@ -1,0 +1,54 @@
+{
+  "case": "dependency",
+  "group": "dependent",
+  "arm": "fixed",
+  "revision": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "model": "qwen3-8b",
+  "settings": {
+    "kind": "openai-chat",
+    "model": "qwen3-8b",
+    "maxSteps": 10,
+    "maxToolCalls": 20,
+    "maxOutputTokens": 384,
+    "chatTokenField": "max_tokens",
+    "parameters": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "requestTimeoutMs": 140000
+  },
+  "turnTimeoutMs": 240000,
+  "slots": 2,
+  "node": "v24.15.0",
+  "repetition": 2,
+  "elapsedMs": null,
+  "state": "interrupted",
+  "error": "Host exited with SQLite error 13 (database or disk is full).",
+  "answer": "",
+  "exact": false,
+  "coordinator": [],
+  "assistants": [],
+  "ledger": [
+    {
+      "role": "direct",
+      "attempts": {
+        "0": "running"
+      },
+      "state": "running",
+      "steps": [
+        {
+          "id": "bcd42a79-da62-4d8a-b08b-d3e39d964bc0:0"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "number": 1,
+      "role": "main",
+      "status": null,
+      "error": "Active provider call was cancelled on host exit. No token counts were retained."
+    }
+  ],
+  "recordSource": "Recovered from the original SQLite WAL and the private llama.cpp log after host exit. Timing and HTTP usage are unavailable."
+}

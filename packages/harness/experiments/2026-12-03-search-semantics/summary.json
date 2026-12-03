@@ -1,0 +1,1206 @@
+{
+  "flask-model-1": {
+    "arm": "model",
+    "topology": "flask",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 19.338,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5336,
+    "output": 612,
+    "cachedInput": 1437,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 196,
+      "user": 608,
+      "assistant/calls": 743,
+      "tool/file_search": 269,
+      "tool/delegate": 330
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 5948,
+    "templateAndBoundariesResidual": 1036,
+    "status": "completed",
+    "answer": "{\n  \"signals.py\": {\n    \"names\": [\"src/flask/signals.py\"],\n    \"refs\": [\"src/flask/signals.py:21\", \"src/flask/signals.py:45\", \"src/flask/signals.py:64\"]\n  },\n  \"flask.log\": {\n    \"names\": [\"src/flask/logging.py\"],\n    \"refs\": [\"src/flask/logging.py:21\", \"src/flask/logging.py:45\", \"src/flask/logging.py:64\"]\n  },\n  \"__init__.py\": {\n    \"names\": [\"src/flask/cli.py\"],\n    \"refs\": [\"src/flask/cli.py:202\", \"src/flask/cli.py:207\"]\n  },\n  \"routes.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    },
+    "parentDecisions": [
+      "model"
+    ]
+  },
+  "flask-model-2": {
+    "arm": "model",
+    "topology": "flask",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 23.88,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5340,
+    "output": 612,
+    "cachedInput": 1437,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 196,
+      "user": 608,
+      "assistant/calls": 748,
+      "tool/file_search": 269,
+      "tool/delegate": 334
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 5952,
+    "templateAndBoundariesResidual": 1031,
+    "status": "completed",
+    "answer": "{\n  \"signals.py\": {\n    \"names\": [\"src/flask/signals.py\"],\n    \"refs\": [\"src/flask/signals.py:21\", \"src/flask/signals.py:45\", \"src/flask/signals.py:64\"]\n  },\n  \"flask.log\": {\n    \"names\": [\"src/flask/logging.py\"],\n    \"refs\": [\"src/flask/logging.py:21\", \"src/flask/logging.py:45\", \"src/flask/logging.py:64\"]\n  },\n  \"__init__.py\": {\n    \"names\": [\"src/flask/cli.py\"],\n    \"refs\": [\"src/flask/cli.py:202\", \"src/flask/cli.py:207\"]\n  },\n  \"routes.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    },
+    "parentDecisions": [
+      "model"
+    ]
+  },
+  "flask-receipts-1": {
+    "arm": "receipts",
+    "topology": "flask",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 13.973,
+    "requests": 4,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 3449,
+    "output": 434,
+    "cachedInput": 1434,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 1412,
+      "system": 196,
+      "user": 476,
+      "assistant/calls": 380,
+      "tool/file_search": 269
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 3883,
+    "templateAndBoundariesResidual": 716,
+    "status": "completed",
+    "answer": "{\"signals.py\":{\"names\":[\"src/flask/signals.py\"],\"refs\":[]},\"flask.log\":{\"names\":[],\"refs\":[\"src/flask/logging.py:21\",\"src/flask/logging.py:45\",\"src/flask/logging.py:64\"]},\"__init__.py\":{\"names\":[\"src/flask/__init__.py\"],\"refs\":[\"src/flask/cli.py:202\",\"src/flask/cli.py:207\"]},\"routes.py\":{\"names\":[],\"refs\":[]}}",
+    "grade": {
+      "strict": true,
+      "pathLineFacts": true
+    },
+    "parentDecisions": [
+      "certified"
+    ]
+  },
+  "flask-receipts-2": {
+    "arm": "receipts",
+    "topology": "flask",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 14.326,
+    "requests": 4,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 3449,
+    "output": 434,
+    "cachedInput": 1434,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 1412,
+      "system": 196,
+      "user": 476,
+      "assistant/calls": 385,
+      "tool/file_search": 269
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 3883,
+    "templateAndBoundariesResidual": 711,
+    "status": "completed",
+    "answer": "{\"signals.py\":{\"names\":[\"src/flask/signals.py\"],\"refs\":[]},\"flask.log\":{\"names\":[],\"refs\":[\"src/flask/logging.py:21\",\"src/flask/logging.py:45\",\"src/flask/logging.py:64\"]},\"__init__.py\":{\"names\":[\"src/flask/__init__.py\"],\"refs\":[\"src/flask/cli.py:202\",\"src/flask/cli.py:207\"]},\"routes.py\":{\"names\":[],\"refs\":[]}}",
+    "grade": {
+      "strict": true,
+      "pathLineFacts": true
+    },
+    "parentDecisions": [
+      "certified"
+    ]
+  },
+  "flask-withhold-1": {
+    "arm": "withhold",
+    "topology": "flask",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 27.835,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5343,
+    "output": 612,
+    "cachedInput": 1437,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 196,
+      "user": 608,
+      "assistant/calls": 737,
+      "tool/file_search": 269,
+      "tool/delegate": 337
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 5955,
+    "templateAndBoundariesResidual": 1042,
+    "status": "completed",
+    "answer": "{\n  \"signals.py\": {\n    \"names\": [\"src/flask/signals.py\"],\n    \"refs\": [\"src/flask/signals.py:21\", \"src/flask/signals.py:45\", \"src/flask/signals.py:64\"]\n  },\n  \"flask.log\": {\n    \"names\": [\"src/flask/logging.py\"],\n    \"refs\": [\"src/flask/logging.py:21\", \"src/flask/logging.py:45\", \"src/flask/logging.py:64\"]\n  },\n  \"__init__.py\": {\n    \"names\": [\"src/flask/cli.py\"],\n    \"refs\": [\"src/flask/cli.py:202\", \"src/flask/cli.py:207\"]\n  },\n  \"routes.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    },
+    "parentDecisions": [
+      "fallback"
+    ]
+  },
+  "issue-base-1": {
+    "arm": "base",
+    "topology": "issue",
+    "round": 1,
+    "exit": 1,
+    "timeout": false,
+    "wallSeconds": 43.31,
+    "requests": 15,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 49369,
+    "output": 590,
+    "cachedInput": 45148,
+    "stepsWithProvider": {
+      "parent": 15
+    },
+    "emptySearches": 8,
+    "toolOutcomes": {
+      "tool.failed/file_search": 3,
+      "tool.completed/file_list": 3,
+      "tool.completed/file_search": 8,
+      "tool.completed/file_read": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 13245,
+      "system": 2190,
+      "user": 11310,
+      "assistant/calls": 7304,
+      "tool/file_search": 2137,
+      "tool/file_list": 8736,
+      "tool/file_read": 1064
+    },
+    "replayedPayloadBySource": {
+      "schemas": 12362,
+      "system": 2044,
+      "user": 10556,
+      "assistant/calls": 6314,
+      "tool/file_search": 1901,
+      "tool/file_list": 7800,
+      "tool/file_read": 931
+    },
+    "total": 49959,
+    "templateAndBoundariesResidual": 3383,
+    "patchBytes": 0,
+    "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "status": "failed",
+    "resolved": false
+  },
+  "issue-evidence-1": {
+    "arm": "evidence",
+    "topology": "issue",
+    "round": 1,
+    "exit": 1,
+    "timeout": false,
+    "wallSeconds": 38.678,
+    "requests": 15,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 47773,
+    "output": 644,
+    "cachedInput": 43772,
+    "stepsWithProvider": {
+      "parent": 15
+    },
+    "emptySearches": 11,
+    "toolOutcomes": {
+      "tool.failed/file_search": 2,
+      "tool.completed/file_list": 2,
+      "tool.completed/file_search": 11
+    },
+    "distinctToolResultsShownWith": {
+      "filenameEvidence": 10
+    },
+    "payloadBySource": {
+      "schemas": 13245,
+      "system": 2190,
+      "user": 11310,
+      "assistant/calls": 7791,
+      "tool/file_search": 3131,
+      "tool/file_list": 6864
+    },
+    "replayedPayloadBySource": {
+      "schemas": 12362,
+      "system": 2044,
+      "user": 10556,
+      "assistant/calls": 6728,
+      "tool/file_search": 2723,
+      "tool/file_list": 6240
+    },
+    "total": 48417,
+    "templateAndBoundariesResidual": 3242,
+    "patchBytes": 0,
+    "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "status": "failed",
+    "resolved": false
+  },
+  "issue-repeat-1": {
+    "arm": "repeat",
+    "topology": "issue",
+    "round": 1,
+    "exit": 1,
+    "timeout": false,
+    "wallSeconds": 38.088,
+    "requests": 15,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 47841,
+    "output": 669,
+    "cachedInput": 43899,
+    "stepsWithProvider": {
+      "parent": 15
+    },
+    "emptySearches": 10,
+    "toolOutcomes": {
+      "tool.failed/file_search": 2,
+      "tool.completed/file_list": 2,
+      "tool.completed/file_search": 10,
+      "tool.completed/file_read": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 13245,
+      "system": 2190,
+      "user": 11310,
+      "assistant/calls": 7593,
+      "tool/file_search": 1894,
+      "tool/file_list": 7176,
+      "tool/file_read": 1064
+    },
+    "replayedPayloadBySource": {
+      "schemas": 12362,
+      "system": 2044,
+      "user": 10556,
+      "assistant/calls": 6527,
+      "tool/file_search": 1697,
+      "tool/file_list": 6552,
+      "tool/file_read": 931
+    },
+    "total": 48510,
+    "templateAndBoundariesResidual": 3369,
+    "patchBytes": 0,
+    "patchSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "status": "failed",
+    "resolved": false
+  },
+  "solo-base-1": {
+    "arm": "base",
+    "topology": "solo",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 8.294,
+    "requests": 2,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 1958,
+    "output": 218,
+    "cachedInput": 849,
+    "stepsWithProvider": {
+      "parent": 2
+    },
+    "emptySearches": 0,
+    "toolOutcomes": {
+      "tool.failed/file_search": 4
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 934,
+      "user": 304,
+      "assistant/calls": 313,
+      "tool/file_search": 40
+    },
+    "replayedPayloadBySource": {
+      "schemas": 467,
+      "user": 152,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 2176,
+    "templateAndBoundariesResidual": 367,
+    "status": "completed",
+    "answer": "The provided paths are not visible in the current workspace. Please ensure that the specified files and directories are accessible within the workspace before attempting the audit.",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    }
+  },
+  "solo-base-2": {
+    "arm": "base",
+    "topology": "solo",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 5.942,
+    "requests": 2,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 1958,
+    "output": 218,
+    "cachedInput": 849,
+    "stepsWithProvider": {
+      "parent": 2
+    },
+    "emptySearches": 0,
+    "toolOutcomes": {
+      "tool.failed/file_search": 4
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 934,
+      "user": 304,
+      "assistant/calls": 317,
+      "tool/file_search": 40
+    },
+    "replayedPayloadBySource": {
+      "schemas": 467,
+      "user": 152,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 2176,
+    "templateAndBoundariesResidual": 363,
+    "status": "completed",
+    "answer": "The provided paths are not visible in the current workspace. Please ensure that the specified files and directories are accessible within the workspace before attempting the audit.",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    }
+  },
+  "solo-evidence-1": {
+    "arm": "evidence",
+    "topology": "solo",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 5.92,
+    "requests": 2,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 1958,
+    "output": 218,
+    "cachedInput": 849,
+    "stepsWithProvider": {
+      "parent": 2
+    },
+    "emptySearches": 0,
+    "toolOutcomes": {
+      "tool.failed/file_search": 4
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 934,
+      "user": 304,
+      "assistant/calls": 315,
+      "tool/file_search": 40
+    },
+    "replayedPayloadBySource": {
+      "schemas": 467,
+      "user": 152,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 2176,
+    "templateAndBoundariesResidual": 365,
+    "status": "completed",
+    "answer": "The provided paths are not visible in the current workspace. Please ensure that the specified files and directories are accessible within the workspace before attempting the audit.",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    }
+  },
+  "solo-evidence-2": {
+    "arm": "evidence",
+    "topology": "solo",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 5.97,
+    "requests": 2,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 1958,
+    "output": 218,
+    "cachedInput": 849,
+    "stepsWithProvider": {
+      "parent": 2
+    },
+    "emptySearches": 0,
+    "toolOutcomes": {
+      "tool.failed/file_search": 4
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 934,
+      "user": 304,
+      "assistant/calls": 311,
+      "tool/file_search": 40
+    },
+    "replayedPayloadBySource": {
+      "schemas": 467,
+      "user": 152,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 2176,
+    "templateAndBoundariesResidual": 369,
+    "status": "completed",
+    "answer": "The provided paths are not visible in the current workspace. Please ensure that the specified files and directories are accessible within the workspace before attempting the audit.",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    }
+  },
+  "solo-repeat-1": {
+    "arm": "repeat",
+    "topology": "solo",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 5.931,
+    "requests": 2,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 1958,
+    "output": 218,
+    "cachedInput": 849,
+    "stepsWithProvider": {
+      "parent": 2
+    },
+    "emptySearches": 0,
+    "toolOutcomes": {
+      "tool.failed/file_search": 4
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 934,
+      "user": 304,
+      "assistant/calls": 321,
+      "tool/file_search": 40
+    },
+    "replayedPayloadBySource": {
+      "schemas": 467,
+      "user": 152,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 2176,
+    "templateAndBoundariesResidual": 359,
+    "status": "completed",
+    "answer": "The provided paths are not visible in the current workspace. Please ensure that the specified files and directories are accessible within the workspace before attempting the audit.",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    }
+  },
+  "solo-repeat-2": {
+    "arm": "repeat",
+    "topology": "solo",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 5.998,
+    "requests": 2,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 1958,
+    "output": 218,
+    "cachedInput": 849,
+    "stepsWithProvider": {
+      "parent": 2
+    },
+    "emptySearches": 0,
+    "toolOutcomes": {
+      "tool.failed/file_search": 4
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 934,
+      "user": 304,
+      "assistant/calls": 310,
+      "tool/file_search": 40
+    },
+    "replayedPayloadBySource": {
+      "schemas": 467,
+      "user": 152,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 2176,
+    "templateAndBoundariesResidual": 370,
+    "status": "completed",
+    "answer": "The provided paths are not visible in the current workspace. Please ensure that the specified files and directories are accessible within the workspace before attempting the audit.",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    }
+  },
+  "team-base-1": {
+    "arm": "base",
+    "topology": "team",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 14.613,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5624,
+    "output": 675,
+    "cachedInput": 1503,
+    "stepsWithProvider": {
+      "config": 2,
+      "io": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 236,
+      "user": 734,
+      "assistant/calls": 913,
+      "tool/file_search": 221,
+      "tool/delegate": 326
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 118,
+      "user": 284,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 6299,
+    "templateAndBoundariesResidual": 1040,
+    "status": "completed",
+    "answer": "{\n  \"argparsing.py\": {\n    \"names\": [\"src/_pytest/config/argparsing.py\"],\n    \"refs\": []\n  },\n  \"pytestdebug.log\": {\n    \"names\": [],\n    \"refs\": [\n      \"src/_pytest/helpconfig.py:83:pytestdebug.log\",\n      \"src/_pytest/helpconfig.py:88:pytestdebug.log.\"\n    ]\n  },\n  \"terminalwriter.py\": {\n    \"names\": [\"src/_pytest/_io/terminalwriter.py\"],\n    \"refs\": [\"src/_pytest/_io/terminalwriter.py:13\"]\n  },\n  \"test_repro_skip_class.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": true
+    }
+  },
+  "team-base-2": {
+    "arm": "base",
+    "topology": "team",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 14.729,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5624,
+    "output": 675,
+    "cachedInput": 1503,
+    "stepsWithProvider": {
+      "config": 2,
+      "io": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 236,
+      "user": 734,
+      "assistant/calls": 917,
+      "tool/file_search": 221,
+      "tool/delegate": 326
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 118,
+      "user": 284,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 6299,
+    "templateAndBoundariesResidual": 1036,
+    "status": "completed",
+    "answer": "{\n  \"argparsing.py\": {\n    \"names\": [\"src/_pytest/config/argparsing.py\"],\n    \"refs\": []\n  },\n  \"pytestdebug.log\": {\n    \"names\": [],\n    \"refs\": [\n      \"src/_pytest/helpconfig.py:83:pytestdebug.log\",\n      \"src/_pytest/helpconfig.py:88:pytestdebug.log.\"\n    ]\n  },\n  \"terminalwriter.py\": {\n    \"names\": [\"src/_pytest/_io/terminalwriter.py\"],\n    \"refs\": [\"src/_pytest/_io/terminalwriter.py:13\"]\n  },\n  \"test_repro_skip_class.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": true
+    }
+  },
+  "team-evidence-1": {
+    "arm": "evidence",
+    "topology": "team",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 14.618,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5670,
+    "output": 675,
+    "cachedInput": 1503,
+    "stepsWithProvider": {
+      "config": 2,
+      "io": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {
+      "filenameEvidence": 2
+    },
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 236,
+      "user": 734,
+      "assistant/calls": 915,
+      "tool/file_search": 270,
+      "tool/delegate": 323
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 118,
+      "user": 284,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 6345,
+    "templateAndBoundariesResidual": 1038,
+    "status": "completed",
+    "answer": "{\n  \"argparsing.py\": {\n    \"names\": [\"src/_pytest/config/argparsing.py\"],\n    \"refs\": []\n  },\n  \"pytestdebug.log\": {\n    \"names\": [],\n    \"refs\": [\n      \"src/_pytest/helpconfig.py:83:pytestdebug.log\",\n      \"src/_pytest/helpconfig.py:88:pytestdebug.log.\"\n    ]\n  },\n  \"terminalwriter.py\": {\n    \"names\": [\"src/_pytest/_io/terminalwriter.py\"],\n    \"refs\": [\"src/_pytest/_io/terminalwriter.py:13\"]\n  },\n  \"test_repro_skip_class.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": true
+    }
+  },
+  "team-evidence-2": {
+    "arm": "evidence",
+    "topology": "team",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 14.59,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5670,
+    "output": 675,
+    "cachedInput": 1503,
+    "stepsWithProvider": {
+      "config": 2,
+      "io": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {
+      "filenameEvidence": 2
+    },
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 236,
+      "user": 734,
+      "assistant/calls": 915,
+      "tool/file_search": 270,
+      "tool/delegate": 323
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 118,
+      "user": 284,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 6345,
+    "templateAndBoundariesResidual": 1038,
+    "status": "completed",
+    "answer": "{\n  \"argparsing.py\": {\n    \"names\": [\"src/_pytest/config/argparsing.py\"],\n    \"refs\": []\n  },\n  \"pytestdebug.log\": {\n    \"names\": [],\n    \"refs\": [\n      \"src/_pytest/helpconfig.py:83:pytestdebug.log\",\n      \"src/_pytest/helpconfig.py:88:pytestdebug.log.\"\n    ]\n  },\n  \"terminalwriter.py\": {\n    \"names\": [\"src/_pytest/_io/terminalwriter.py\"],\n    \"refs\": [\"src/_pytest/_io/terminalwriter.py:13\"]\n  },\n  \"test_repro_skip_class.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": true
+    }
+  },
+  "team-repeat-1": {
+    "arm": "repeat",
+    "topology": "team",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 14.585,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5619,
+    "output": 675,
+    "cachedInput": 1503,
+    "stepsWithProvider": {
+      "config": 2,
+      "io": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 236,
+      "user": 734,
+      "assistant/calls": 913,
+      "tool/file_search": 221,
+      "tool/delegate": 321
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 118,
+      "user": 284,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 6294,
+    "templateAndBoundariesResidual": 1040,
+    "status": "completed",
+    "answer": "{\n  \"argparsing.py\": {\n    \"names\": [\"src/_pytest/config/argparsing.py\"],\n    \"refs\": []\n  },\n  \"pytestdebug.log\": {\n    \"names\": [],\n    \"refs\": [\n      \"src/_pytest/helpconfig.py:83:pytestdebug.log\",\n      \"src/_pytest/helpconfig.py:88:pytestdebug.log.\"\n    ]\n  },\n  \"terminalwriter.py\": {\n    \"names\": [\"src/_pytest/_io/terminalwriter.py\"],\n    \"refs\": [\"src/_pytest/_io/terminalwriter.py:13\"]\n  },\n  \"test_repro_skip_class.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": true
+    }
+  },
+  "team-repeat-2": {
+    "arm": "repeat",
+    "topology": "team",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 14.554,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5616,
+    "output": 675,
+    "cachedInput": 1503,
+    "stepsWithProvider": {
+      "config": 2,
+      "io": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 236,
+      "user": 734,
+      "assistant/calls": 913,
+      "tool/file_search": 221,
+      "tool/delegate": 318
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 118,
+      "user": 284,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 6291,
+    "templateAndBoundariesResidual": 1040,
+    "status": "completed",
+    "answer": "{\n  \"argparsing.py\": {\n    \"names\": [\"src/_pytest/config/argparsing.py\"],\n    \"refs\": []\n  },\n  \"pytestdebug.log\": {\n    \"names\": [],\n    \"refs\": [\n      \"src/_pytest/helpconfig.py:83:pytestdebug.log\",\n      \"src/_pytest/helpconfig.py:88:pytestdebug.log.\"\n    ]\n  },\n  \"terminalwriter.py\": {\n    \"names\": [\"src/_pytest/_io/terminalwriter.py\"],\n    \"refs\": [\"src/_pytest/_io/terminalwriter.py:13\"]\n  },\n  \"test_repro_skip_class.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": true
+    }
+  },
+  "reviewed-flask-model-1": {
+    "arm": "model",
+    "topology": "flask",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 22.247,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5337,
+    "output": 612,
+    "cachedInput": 1437,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 196,
+      "user": 608,
+      "assistant/calls": 743,
+      "tool/file_search": 269,
+      "tool/delegate": 331
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 5949,
+    "templateAndBoundariesResidual": 1036,
+    "status": "completed",
+    "answer": "{\n  \"signals.py\": {\n    \"names\": [\"src/flask/signals.py\"],\n    \"refs\": [\"src/flask/signals.py:21\", \"src/flask/signals.py:45\", \"src/flask/signals.py:64\"]\n  },\n  \"flask.log\": {\n    \"names\": [\"src/flask/logging.py\"],\n    \"refs\": [\"src/flask/logging.py:21\", \"src/flask/logging.py:45\", \"src/flask/logging.py:64\"]\n  },\n  \"__init__.py\": {\n    \"names\": [\"src/flask/cli.py\"],\n    \"refs\": [\"src/flask/cli.py:202\", \"src/flask/cli.py:207\"]\n  },\n  \"routes.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    },
+    "parentDecisions": [
+      "model"
+    ]
+  },
+  "reviewed-flask-model-2": {
+    "arm": "model",
+    "topology": "flask",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 24.245,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5335,
+    "output": 612,
+    "cachedInput": 1437,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 196,
+      "user": 608,
+      "assistant/calls": 744,
+      "tool/file_search": 269,
+      "tool/delegate": 329
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 5947,
+    "templateAndBoundariesResidual": 1035,
+    "status": "completed",
+    "answer": "{\n  \"signals.py\": {\n    \"names\": [\"src/flask/signals.py\"],\n    \"refs\": [\"src/flask/signals.py:21\", \"src/flask/signals.py:45\", \"src/flask/signals.py:64\"]\n  },\n  \"flask.log\": {\n    \"names\": [\"src/flask/logging.py\"],\n    \"refs\": [\"src/flask/logging.py:21\", \"src/flask/logging.py:45\", \"src/flask/logging.py:64\"]\n  },\n  \"__init__.py\": {\n    \"names\": [\"src/flask/cli.py\"],\n    \"refs\": [\"src/flask/cli.py:202\", \"src/flask/cli.py:207\"]\n  },\n  \"routes.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    },
+    "parentDecisions": [
+      "model"
+    ]
+  },
+  "reviewed-flask-receipts-1": {
+    "arm": "receipts",
+    "topology": "flask",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 13.221,
+    "requests": 4,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 3449,
+    "output": 434,
+    "cachedInput": 1434,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 1412,
+      "system": 196,
+      "user": 476,
+      "assistant/calls": 386,
+      "tool/file_search": 269
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 3883,
+    "templateAndBoundariesResidual": 710,
+    "status": "completed",
+    "answer": "{\"signals.py\":{\"names\":[\"src/flask/signals.py\"],\"refs\":[]},\"flask.log\":{\"names\":[],\"refs\":[\"src/flask/logging.py:21\",\"src/flask/logging.py:45\",\"src/flask/logging.py:64\"]},\"__init__.py\":{\"names\":[\"src/flask/__init__.py\"],\"refs\":[\"src/flask/cli.py:202\",\"src/flask/cli.py:207\"]},\"routes.py\":{\"names\":[],\"refs\":[]}}",
+    "grade": {
+      "strict": true,
+      "pathLineFacts": true
+    },
+    "parentDecisions": [
+      "certified"
+    ]
+  },
+  "reviewed-flask-receipts-2": {
+    "arm": "receipts",
+    "topology": "flask",
+    "round": 2,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 15.273,
+    "requests": 4,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 3449,
+    "output": 434,
+    "cachedInput": 1434,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 1412,
+      "system": 196,
+      "user": 476,
+      "assistant/calls": 384,
+      "tool/file_search": 269
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0
+    },
+    "total": 3883,
+    "templateAndBoundariesResidual": 712,
+    "status": "completed",
+    "answer": "{\"signals.py\":{\"names\":[\"src/flask/signals.py\"],\"refs\":[]},\"flask.log\":{\"names\":[],\"refs\":[\"src/flask/logging.py:21\",\"src/flask/logging.py:45\",\"src/flask/logging.py:64\"]},\"__init__.py\":{\"names\":[\"src/flask/__init__.py\"],\"refs\":[\"src/flask/cli.py:202\",\"src/flask/cli.py:207\"]},\"routes.py\":{\"names\":[],\"refs\":[]}}",
+    "grade": {
+      "strict": true,
+      "pathLineFacts": true
+    },
+    "parentDecisions": [
+      "certified"
+    ]
+  },
+  "reviewed-flask-withhold-1": {
+    "arm": "withhold",
+    "topology": "flask",
+    "round": 1,
+    "exit": 0,
+    "timeout": false,
+    "wallSeconds": 24.554,
+    "requests": 5,
+    "missingUsage": 0,
+    "providerJournalAgrees": true,
+    "input": 5332,
+    "output": 612,
+    "cachedInput": 1437,
+    "stepsWithProvider": {
+      "signals": 2,
+      "package": 2,
+      "parent": 1
+    },
+    "emptySearches": 2,
+    "toolOutcomes": {
+      "tool.completed/file_search": 4,
+      "tool.completed/delegate": 1
+    },
+    "distinctToolResultsShownWith": {},
+    "payloadBySource": {
+      "schemas": 2154,
+      "system": 196,
+      "user": 608,
+      "assistant/calls": 737,
+      "tool/file_search": 269,
+      "tool/delegate": 326
+    },
+    "replayedPayloadBySource": {
+      "schemas": 706,
+      "system": 98,
+      "user": 238,
+      "assistant/calls": 0,
+      "tool/file_search": 0,
+      "tool/delegate": 0
+    },
+    "total": 5944,
+    "templateAndBoundariesResidual": 1042,
+    "status": "completed",
+    "answer": "{\n  \"signals.py\": {\n    \"names\": [\"src/flask/signals.py\"],\n    \"refs\": [\"src/flask/signals.py:21\", \"src/flask/signals.py:45\", \"src/flask/signals.py:64\"]\n  },\n  \"flask.log\": {\n    \"names\": [\"src/flask/logging.py\"],\n    \"refs\": [\"src/flask/logging.py:21\", \"src/flask/logging.py:45\", \"src/flask/logging.py:64\"]\n  },\n  \"__init__.py\": {\n    \"names\": [\"src/flask/cli.py\"],\n    \"refs\": [\"src/flask/cli.py:202\", \"src/flask/cli.py:207\"]\n  },\n  \"routes.py\": {\n    \"names\": [],\n    \"refs\": []\n  }\n}",
+    "grade": {
+      "strict": false,
+      "pathLineFacts": false
+    },
+    "parentDecisions": [
+      "fallback"
+    ]
+  }
+}

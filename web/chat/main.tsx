@@ -35,8 +35,7 @@ import {
   ListChecks,
   UsersRound,
   FileText,
-  List,
-  SquarePen,
+  PanelLeftOpen,
   PanelRight,
   Inbox,
   GitCommitHorizontal,
@@ -82,10 +81,8 @@ import '../ui/transitions.css';
 import './workflow.css';
 import { StudioRail, General } from "./studio-navigation.tsx";
 import { ChatFloatEndToolbar, ChatFloatStartToolbar } from "./chat-float-toolbar.tsx";
-import { WorkspaceRail, WorkspaceThreads, type WorkspaceThreadItem } from "./workspace-rail.tsx";
+import { WorkspaceRail, type WorkspaceThreadItem } from "./workspace-rail.tsx";
 import { DirectModelPicker } from "./direct-model.tsx";
-import { CommitTrailCard, DirectSidebar, type DirectSidebarTab } from "./direct-sidebar.tsx";
-import "./direct-sidebar.css";
 import "./lumina/lumina-kit.css";
 import { ThinkingActivityCard } from "./lumina/ThinkingActivityCard.tsx";
 import { WorkerFileDiffCard } from "./lumina/WorkerFileDiffCard.tsx";
@@ -944,8 +941,8 @@ function Chat(p: ChatProps) {
   const benchSerial=useRef(0),benchOrigin=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(configuring){setTeamPanelOpen(false);setContextCard('hidden');setBench(null);setBenchExpanded(false)}},[configuring]);
   const [teamTab,setTeamTab]=useConversationState<TeamTab>(id, () => initialPanel().tab),[file,setFile]=useConversationState<DeliveryFile|null>(id, () => null);
-  function openBench(kind:BenchRequest['kind']='resume',target?:DiffTarget,browser?:BrowserOpenRequest){
-    if(!bench)benchOrigin.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  function openBench(kind:BenchRequest['kind']='resume',target?:DiffTarget,browser?:BrowserOpenRequest,opener?:HTMLElement|null){
+    if(opener||!bench)benchOrigin.current=opener??(document.activeElement instanceof HTMLElement?document.activeElement:null);
     setTeamPanelOpen(false);setContextCard('hidden');setBench({serial:++benchSerial.current,kind,target,browser});
     if(trayOpen)changeTray(false);if(commitTrailOpen)closeCommitTrail(false);
   }
@@ -974,10 +971,8 @@ function Chat(p: ChatProps) {
       setBench({serial:++benchSerial.current,kind:'browser'});
     }
   },[route,id]);
-  const [directTab,setDirectTab]=useConversationState<DirectSidebarTab>(id, () => 'tools');
-  const [inlineCommits,setInlineCommits]=useConversationState(id, () => false);
-  const sessionView = useMemo(() => panel && !configuring ? {tab:teamTab,task:selectedTask,contextCard,directTab,inlineCommits} : null,
-    [panel,configuring,teamTab,selectedTask,contextCard,directTab,inlineCommits]);
+  const sessionView = useMemo(() => panel && !configuring ? {tab:teamTab,task:selectedTask,contextCard} : null,
+    [panel,configuring,teamTab,selectedTask,contextCard]);
   const sessionPresence = usePanelPresence(sessionView);
   const displayedSession = sessionPresence.view;
   const shownTask = displayedSession?.task ?? null;
@@ -1085,12 +1080,9 @@ function Chat(p: ChatProps) {
     [narrow, setNarrow] = useState(
       () => matchMedia("(max-width:800px)").matches,
     );
-  const isDirect = snapshot?.conversation.executionMode
-    ? snapshot.conversation.executionMode === 'direct'
-    : surface === 'direct';
   const [desktopRailOpen, setDesktopRailOpen] = useState(() => read('roppo.workspace.railOpen') !== 'false');
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
-  const railOpen = !isDirect && (narrow ? mobileRailOpen : desktopRailOpen);
+  const railOpen = narrow ? mobileRailOpen : desktopRailOpen;
   const setRailOpen = useCallback((next: boolean) => {
     if (narrow) setMobileRailOpen(next);
     else {
@@ -1246,13 +1238,13 @@ function Chat(p: ChatProps) {
   const firstChat=welcome&&p.offerPersonalization&&route==='/chat';
   const preferenceStarter=welcome&&p.preferences?.purpose&&p.preferences.purpose!=='general'
     ?chatPersonalizationCopy(L).purposes[p.preferences.purpose]:undefined;
-  const rootCall = snapshot?.calls.findLast(call => isDirect
+  const rootCall = snapshot?.calls.findLast(call => surface === 'direct'
     ? call.kind === 'direct' && (call.usageRevision !== undefined || call.state !== 'running')
     : call.runId === run?.id && call.kind === 'router');
   const teamUsageRevision=snapshot?.calls.filter(call=>call.kind==='worker'||call.kind==='subagent').map(call=>[call.id,call.usageRevision,call.state].join(':')).join('|');
   const [usageRefresh, setUsageRefresh] = useState(0);
-  const usage = useCurrentContext(configuring || readonly ? null : id, isDirect ? rootCall?.runId : run?.id, ready?.model, ready?.backend,
-    rootCall?.id, rootCall?.usageRevision, !isDirect && (running || (panel && contextCard!=='hidden')), loadContext, usageRefresh, isDirect);
+  const usage = useCurrentContext(configuring || readonly ? null : id, surface === 'direct' ? rootCall?.runId : run?.id, ready?.model, ready?.backend,
+    rootCall?.id, rootCall?.usageRevision, surface !== 'direct' && (running || (panel && contextCard!=='hidden')), loadContext, usageRefresh, surface === 'direct');
   const arrivals = p.arrivals;
   if (snapshot && arrivals.current.conversationId !== snapshot.conversation.id) arrivals.current = {
     conversationId:snapshot.conversation.id, since:Date.now(), seen:new Set(snapshot.messages.map(m=>m.id)),
@@ -1704,18 +1696,9 @@ function Chat(p: ChatProps) {
     if(!trayVisible)requestAnimationFrame(()=>document.getElementById('pending-tray')?.focus({preventScroll:true}));
   };
   const selectAgent=(agentId:string)=>{locateRequest.current++;locateAfterLoad.current=null;setAround(undefined);setSelectedAgent(agentId);setContextCard('hidden')};
-  function openDirectSidebar(tab:DirectSidebarTab) {
-    if(panel&&directTab===tab) { closePanel(); return }
-    showPanel(true);
-    setDirectTab(tab);
-  }
-  function revealContext(origin?:HTMLElement|null) {
-    if(isDirect){
-      showPanel(true);
-      if(!panel&&origin)panelOpener.current=origin;
-      setDirectTab('tools');
-      setContextCard('revealed');
-      requestAnimationFrame(()=>bodyRef.current?.querySelector('.direct-sidebar-content')?.scrollTo({top:0,behavior:'instant'}));
+  function revealContext(opener?:HTMLElement|null) {
+    if(surface==='direct'){
+      openBench('context',undefined,undefined,opener);
       return;
     }
     if(panelOverlay&&trayOpen)changeTray(false);
@@ -1732,7 +1715,6 @@ function Chat(p: ChatProps) {
     requestAnimationFrame(()=>bodyRef.current?.querySelector('.team-tab-content')?.scrollTo({top:0,behavior:'instant'}));
   }
   function dismissContext() {
-    if(isDirect){closePanel();return}
     setContextCard('hidden');
     restorePanelFocus(()=>panelOverlay
       ? bodyRef.current?.querySelector<HTMLElement>('#session-panel [role=tab][aria-selected=true]')
@@ -1799,6 +1781,9 @@ function Chat(p: ChatProps) {
     try{await api('/conversations/'+id+'/schedules',{id:planId,expectedRevision,operationId:crypto.randomUUID(),...patch},'PATCH')}finally{await refresh()}
   };
   const latestMessages=()=>{locateRequest.current++;locateAfterLoad.current=null;if(around)setAround(undefined);motion.latest()};
+  const isDirect = snapshot?.conversation.executionMode
+    ? snapshot.conversation.executionMode === 'direct'
+    : surface === 'direct';
   const startNewDirectThread = async () => {
     if (switchingMode || sending) return;
     setSwitchingMode(true);
@@ -1924,13 +1909,13 @@ function Chat(p: ChatProps) {
               ? L("Skip to content", "跳转到内容")
               : L("Skip to conversation", "跳转到对话")}
           </a>
-          {!configuring && !isDirect && (
+          {!configuring && (
             <WorkspaceRail
               L={L}
               open={railOpen}
               mobile={narrow}
               onCollapse={() => setRailOpen(false)}
-              activeMode='team'
+              activeMode={isDirect ? 'direct' : 'team'}
               activeId={id}
               threads={threads}
               switching={switchingMode}
@@ -2019,6 +2004,19 @@ function Chat(p: ChatProps) {
                 {isDirect ? (
                   <header className="dh-topbar">
                     <div className="dh-topbar-start">
+                      {!railOpen && (
+                        <button
+                          type="button"
+                          className="icon-button ah-chat-float-btn"
+                          aria-controls="workspace-rail"
+                          aria-expanded={railOpen}
+                          aria-label={L('Open workspace sidebar', '展开工作台边栏')}
+                          title={L('Open workspace sidebar', '展开工作台边栏')}
+                          onClick={() => setRailOpen(true)}
+                        >
+                          <PanelLeftOpen size={18} />
+                        </button>
+                      )}
                       <strong className="dh-topbar-title">
                         {snapshot?.conversation.title?.trim() || threads.find(t=>t.id===id)?.title || L('New thread', '新线程')}
                       </strong>
@@ -2042,14 +2040,7 @@ function Chat(p: ChatProps) {
                       onToggleTray={toggleTray}
                       onToggleCommits={() => (commitTrailVisible ? closeCommitTrail() : openCommitTrail(commitButton.current))}
                       onToggleWorkbench={() => (bench ? closeBench() : openBench())}
-                      sessionTools={{open:panel&&directTab==='tools',toggle:()=>openDirectSidebar('tools')}}
-                    >
-                      <button type="button" className="icon-button" onClick={()=>void startNewDirectThread()} disabled={switchingMode||sending}
-                        aria-label={L('New thread','新线程')} title={L('New thread','新线程')}><SquarePen size={18}/></button>
-                      <button type="button" className="icon-button" onClick={()=>openDirectSidebar('threads')}
-                        aria-controls="session-panel" aria-expanded={panel&&directTab==='threads'}
-                        aria-label={L('Threads','线程')} title={L('Threads','线程')}><List size={19}/></button>
-                    </ChatFloatEndToolbar>
+                    />
                   </header>
                 ) : (
                   <>
@@ -2224,7 +2215,7 @@ function Chat(p: ChatProps) {
                         onDraftCleared={clearDraftBinding}
                         uploadDisabled={sending || loadingAttachments || !ready?.ready}
                         onContext={revealContext}
-                        onUsageOpen={() => setUsageRefresh(value => value + 1)} contextInSidebar={isDirect}
+                        onUsageOpen={() => setUsageRefresh(value => value + 1)}
                         onCommitTrail={openCommitTrail} onCheckpoints={()=>openBench('checkpoints')} onOpenDiff={() => openBench('diff')} saveMode={p.saveApprovalMode}
                         onModelSaved={id ? refresh : p.refreshReady}
                         onEnter={text => {
@@ -2256,32 +2247,17 @@ function Chat(p: ChatProps) {
                   requestAnimationFrame(()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus());
                 }}
                 checkpoints={{load:loadCheckpoints, fork:forkCheckpoint, open:openConversation, revision:snapshot, lang}}
+                sessionTools={isDirect ? {
+                  context:active=><ContextUsageInspector current={usage} L={L} direct focusOnReveal={false}
+                    loadTeam={id&&active?loadTeamContext:undefined} teamRevision={teamUsageRevision}/>,
+                  commits:active=><CommitTrailPanel load={loadCommitHistory} active={active} L={L} locale={lang}/>,
+                }:undefined}
                 expanded={benchExpanded} setExpanded={setBenchExpanded} close={closeBench} createConversation={openFirstBrowser} L={L}/>}
               {displayedSession && <aside ref={sessionPresence.ref} id="session-panel" aria-label={L('Session panel', '会话面板')}
                 data-closing={sessionPresence.closing||undefined} inert={sessionPresence.closing} aria-hidden={sessionPresence.closing||undefined}
-                className={'session-panel chat-inspector team-drawer'+(isDirect?' direct-sidebar':' task-drawer')}>
+                className="session-panel chat-inspector team-drawer task-drawer">
                 <SidebarSeparator pane="panel" controls="session-panel" label={L("Session panel","会话面板")}/>
-                {isDirect ? <DirectSidebar active={!sessionPresence.closing} tab={displayedSession.directTab} setTab={tab=>{
-                  setContextCard('shown');
-                  setDirectTab(tab);
-                }} close={closePanel} focusOnOpen={displayedSession.contextCard!=='revealed'} L={L}
-                  tools={<>
-                    <ContextUsageInspector key={id??'new'} current={usage} L={L} direct
-                      focusOnReveal={displayedSession.contextCard==='revealed'}
-                      loadTeam={id?loadTeamContext:undefined} teamRevision={teamUsageRevision}/>
-                    <CommitTrailCard key={id} load={loadCommitHistory} active={!sessionPresence.closing}
-                      expanded={displayedSession.inlineCommits} onToggle={()=>setInlineCommits(value=>!value)} L={L} locale={lang}/>
-                  </>}
-                  threads={<WorkspaceThreads L={L} activeId={id} threads={threads} switching={switchingMode}
-                    onNewDirectThread={()=>void startNewDirectThread()} onSelectThread={selectThread}/>}
-                  links={<>
-                    <button type="button" className="ws-quick-link" onClick={()=>void openRoppoHub()} disabled={switchingMode||sending}>{L('Personal assistant','个人助理')}</button>
-                    <a className="ws-quick-link" href="/chat#schedules">{L('Scheduled tasks','定时任务')}</a>
-                    <a className="ws-quick-link" href="/configure#worker-templates">{L('Templates & skills','技能与模板')}</a>
-                    <a className="ws-quick-link" href="/configure#connectors">{L('Connectors','连接与工具')}</a>
-                    <a className="ws-quick-link" href="/configure#general">{L('Settings','设置')}</a>
-                  </>}/>
-                : <div className="task-drawer-stack">
+                <div className="task-drawer-stack">
                   <div className="task-drawer-layer task-overview-layer" data-inactive={!!shownTask||undefined} inert={!!shownTask} aria-hidden={!!shownTask||undefined}>
                   <TeamOverview active={!sessionPresence.closing} snapshot={snapshot} participants={participants} routerLabel={currentRouter.label} lang={lang} L={L}
                   heartbeat={<HeartbeatCard lang={lang} L={L} read={readHeartbeat} change={changeHeartbeat}/>}
@@ -2301,7 +2277,7 @@ function Chat(p: ChatProps) {
                   } : undefined}
                   cards={!readonly&&displayedSession.contextCard!=='hidden'&&<ContextUsageInspector key={id??'new'}
                     current={usage} L={L} focusOnReveal={panelOverlay&&displayedSession.contextCard==='revealed'}
-                    loadTeam={id?loadTeamContext:undefined} teamRevision={teamUsageRevision}
+                    loadTeam={id?loadTeamContext:undefined} teamRevision={teamUsageRevision} direct={surface === 'direct'}
                     workerLabel={workerId=>workers.find(worker=>worker.id===workerId)?.label} taskLabel={ticketId=>snapshot?.tasks.find(task=>task.id===ticketId)?.title}
                     onClose={dismissContext}/>}
                   locateMessage={messageId=>{if(panelOverlay)showPanel(false);requestAnimationFrame(()=>void locateMessage(messageId))}}
@@ -2314,7 +2290,7 @@ function Chat(p: ChatProps) {
                     layerRef={taskPresence.ref} back={backToTasks} close={closePanel} locale={lang} L={L} selectAgent={readAgent}
                     agentName={id=>id ? participants.find(agent=>agent.id===id)?.label??id : teamName(currentRouter.label)}/>
                   </Suspense>}
-                </div>}
+                </div>
               </aside>}
             </div>
             </div></SwitchView>

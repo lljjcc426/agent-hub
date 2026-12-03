@@ -1,4 +1,4 @@
-"""Exercise the Direct tools sidebar with the real chat API and a gated model fixture."""
+"""Exercise Direct workbench tabs with the real chat API and a gated model fixture."""
 import json
 import os
 import re
@@ -42,7 +42,10 @@ with sync_playwright() as playwright:
         page.goto(base+'/chat#conversation/'+cid)
         editor = page.locator('.composer-input')
         expect(editor).to_be_visible()
-        expect(page.locator('#workspace-rail')).to_have_count(0)
+        rail = page.locator('#workspace-rail')
+        expect(rail).to_have_count(1)
+        assert rail.evaluate('el=>el.inert')==mobile
+        expect(page.locator('.dh-topbar-actions button')).to_have_count(3)
 
         # Restore the original dial with real catalog capabilities and persist the selection on this thread.
         page.get_by_role('button',name=re.compile('模型连接 ·')).click()
@@ -67,28 +70,40 @@ with sync_playwright() as playwright:
         editor.press('Enter')
         expect(page.locator('.assistant-message').last).to_contain_text('普通模式已列出目录。',timeout=20000)
 
-        # Both header action and slash/ring lead to the same sidebar.
-        page.get_by_role('button',name='会话工具',exact=True).click()
-        side = page.get_by_role('complementary',name='会话面板')
-        usage = side.get_by_role('region',name='上下文用量')
+        # Add the tools to the existing launcher and keep each as its own workbench tab.
+        page.get_by_role('button',name='工作区面板',exact=True).click()
+        workbench = page.locator('#chat-workbench')
+        home = workbench.get_by_role('tabpanel',name='新标签页')
+        launchers = home.locator('.ah-launcher-tile')
+        expect(launchers).to_have_text(['文件管理器','终端','文件改动','内置浏览器','检查点','上下文用量','提交轨迹'])
+        workbench.evaluate("el => Promise.allSettled(el.getAnimations().map(a=>a.finished))")
+        snapshot(page, f'direct-workbench-{width}')
+        home.get_by_role('button',name='上下文用量',exact=True).click()
+        context_tab = workbench.get_by_role('tab',name='上下文用量',exact=True)
+        expect(context_tab).to_be_focused()
+        usage = workbench.get_by_role('tabpanel',name='上下文用量').get_by_role('region',name='上下文用量')
         expect(usage.locator('.ah-ctx-cap')).to_have_text('3,072 / 8,192 tokens')
-        expect(side.get_by_role('tab',name='工具')).to_have_attribute('aria-selected','true')
-        sidebar_commit = side.locator('.direct-commit-card')
-        sidebar_commit.get_by_role('button',name='提交轨迹').click()
-        expect(sidebar_commit.get_by_text(commit,exact=True).first).to_be_visible()
-        page.wait_for_function("() => document.getElementById('session-panel').getBoundingClientRect().right <= innerWidth")
-        sidebar_commit.evaluate("el => Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished))")
-        snapshot(page, f'direct-tools-{width}')
-        sidebar_commit.get_by_role('button',name='提交轨迹').click()
+        workbench.get_by_role('button',name='新标签页',exact=True).click()
+        home.get_by_role('button',name='提交轨迹',exact=True).click()
+        commit_tab = workbench.get_by_role('tab',name='提交轨迹',exact=True)
+        expect(commit_tab).to_be_focused()
+        commit_pane=workbench.get_by_role('tabpanel',name='提交轨迹')
+        expect(commit_pane.get_by_text(commit,exact=True).first).to_be_visible()
+        snapshot(page, f'commit-tab-{width}')
+        context_tab.click()
+        expect(usage).to_be_visible()
+        snapshot(page, f'context-tab-{width}')
         if mobile:
-            side.get_by_role('button',name='收起面板').click()
+            workbench.get_by_role('button',name='关闭工作台').click()
 
         suffix=f'{width}-{cid[-8:]}'
         editor.fill(f'检查用量增长 {suffix}')
         if mobile:
             editor.press('Enter')
-            # The mobile panel overlays the editor, so reopen it while the provider is gated.
-            page.get_by_role('button',name=re.compile('上下文用量')).click()
+            # The mobile workbench overlays the editor. The existing usage ring leads back to the tab.
+            page.locator('.composer-context').click()
+            page.get_by_role('button',name='查看用量明细').click()
+            expect(context_tab).to_be_focused()
         else:
             # Keep the already visible inspector mounted across the entire turn.
             page.evaluate("""() => {
@@ -118,8 +133,8 @@ with sync_playwright() as playwright:
             assert numbers == sorted(numbers) and any(3072 < n < 4608 for n in numbers), numbers
         else:
             assert not usage.locator('.ah-ctx-growth').evaluate_all("els => els.some(el=>el.getAnimations().length)")
-        side.get_by_role('button',name='收起面板').click()
-        expect(side).to_be_hidden()
+        workbench.get_by_role('button',name='关闭工作台').click()
+        expect(workbench).to_be_hidden()
 
         last_trace = page.locator('.ah-thinking-compact').last
         expect(last_trace).to_be_visible()
@@ -155,11 +170,12 @@ with sync_playwright() as playwright:
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if mobile:
             page.set_viewport_size({'width':320,'height':730})
-            page.get_by_role('button',name='会话工具',exact=True).click()
+            page.get_by_role('button',name='工作区面板',exact=True).click()
             expect(usage.locator('.ah-ctx-cap')).to_contain_text('4,608')
+            expect(workbench.get_by_role('tab',name='提交轨迹')).to_have_count(1)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert not errors, errors
         ctx.close()
     browser.close()
 
-print('PASS: stable usage before provider reports, incremental animation, Direct tools, effort dial, adaptive trays and trace width')
+print('PASS: stable usage before provider reports, incremental animation, existing right workbench tabs, effort dial, adaptive trays and trace width')

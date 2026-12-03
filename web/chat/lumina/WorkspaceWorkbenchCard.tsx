@@ -1,8 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronRight,
+  CircleGauge,
   FileCode2,
   FolderOpen,
+  GitCommitHorizontal,
   GitCompareArrows,
   GitFork,
   Globe,
@@ -33,6 +35,8 @@ const ICONS = {
   diff: GitCompareArrows,
   browser: Globe,
   checkpoints: GitFork,
+  context: CircleGauge,
+  commits: GitCommitHorizontal,
 };
 type Tab = keyof typeof ICONS;
 type WebEntry = 'browser' | `web:${string}`;
@@ -44,7 +48,7 @@ const TOOLS: Exclude<Tab, 'home'>[] = ['files', 'terminal', 'diff', 'browser', '
 
 export type BenchRequest = {
   serial: number;
-  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal';
+  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal' | 'context';
   target?: DiffTarget;
   browser?: BrowserOpenRequest;
 };
@@ -54,6 +58,7 @@ export function WorkspaceWorkbenchCard({
   conversation,
   reports,
   checkpoints,
+  sessionTools,
   overlay,
   expanded,
   setExpanded,
@@ -66,6 +71,7 @@ export function WorkspaceWorkbenchCard({
   conversation?: string;
   reports: WorkerReports;
   checkpoints: CheckpointPanelProps;
+  sessionTools?: Record<'context'|'commits', (active: boolean) => ReactNode>;
   overlay: boolean;
   expanded: boolean;
   setExpanded: (value: boolean) => void;
@@ -100,6 +106,8 @@ export function WorkspaceWorkbenchCard({
     diff: L('Changes', '文件改动'),
     browser: L('Browser', '内置浏览器'),
     checkpoints: L('Checkpoints', '检查点'),
+    context: L('Context usage', '上下文用量'),
+    commits: L('Commit trail', '提交轨迹'),
   };
 
   const files = useMemo(() => {
@@ -114,6 +122,7 @@ export function WorkspaceWorkbenchCard({
     return [...indexed.values()];
   }, [sourceFiles, reports]);
 
+  const tools = sessionTools ? [...TOOLS, 'context', 'commits'] as const : TOOLS;
   const hasBrowser = tabs.some(isWeb);
   const pages = new Map(browser?.pages.map((page) => [webKey(browser.id, page.id), page]));
   const currentPage = browser?.pages.find((page) => page.active) ?? browser?.pages[0];
@@ -196,7 +205,7 @@ export function WorkspaceWorkbenchCard({
 
   useLayoutEffect(() => {
     if (!request) return;
-    if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal') {
+    if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal' || request.kind === 'context' && sessionTools) {
       activate(request.kind, active === 'home');
     } else if (request.kind === 'browser') {
       browse(undefined, request.browser);
@@ -458,7 +467,7 @@ export function WorkspaceWorkbenchCard({
                     ) : (
                       <>
                         <div className="ah-bench-launchers">
-                          {TOOLS.map((t) => {
+                          {tools.map((t) => {
                             const Icon = ICONS[t];
                             return (
                               <button
@@ -533,6 +542,10 @@ export function WorkspaceWorkbenchCard({
                 ? <AgentCheckpoints key={conversation} {...checkpoints} L={L} active={open && active === tab} />
                 : <div className="bench-reader-idle"><GitFork size={25} aria-hidden="true" />
                     <span>{L('Start a conversation to see its checkpoints.', '开始对话后即可查看检查点。')}</span></div>
+              )}
+
+              {sessionTools && (tab === 'context' || tab === 'commits') && (
+                <div className="bench-session-tool">{sessionTools[tab](open && active === tab)}</div>
               )}
 
               {tab === 'browser' && open && (

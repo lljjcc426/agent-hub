@@ -49,7 +49,7 @@ export type ComposerActionsProps = {
   L: Localize; visible: boolean; sending: boolean; mode?: Mode; usage: CurrentContext
   router: string; model?: string; modelBackend?: string; directModelPicker?: (actions: {close: () => void; back?: () => void; saving: (active: boolean) => void}) => ReactNode
   extraActions?: ComposerMenuAction[]; uploadDisabled: boolean
-  onContext?: (origin?: HTMLElement | null) => void; contextInSidebar?: boolean; saveMode: (next: Mode) => Promise<void>; onModelSaved: () => Promise<void>
+  onContext?: (origin?: HTMLElement | null) => void; saveMode: (next: Mode) => Promise<void>; onModelSaved: () => Promise<void>
   onUsageOpen?: () => void
   onCommitTrail?: (opener: HTMLElement | null) => void
   onCheckpoints?: () => void
@@ -69,7 +69,7 @@ export type ComposerActionsProps = {
 export type TextInputProps = Omit<ComponentPropsWithRef<'textarea'>, 'style'>
 
 export function ChatComposer({ L, visible, sending, mode, usage, router, model, modelBackend, directModelPicker, extraActions, uploadDisabled,
-  onContext, contextInSidebar, onUsageOpen, saveMode, onModelSaved, onCommitTrail, onCheckpoints, onOpenDiff, onEnter, loadSkills, skill, onSkillChange,
+  onContext, onUsageOpen, saveMode, onModelSaved, onCommitTrail, onCheckpoints, onOpenDiff, onEnter, loadSkills, skill, onSkillChange,
   loadReferences, onReference, planDraft, onPlanDraft, planning, onDraftCleared,
   sendShortcut = 'enter', Input = 'textarea', value, setText, onSend, canSend, onAttach, modelStore }: ComposerActionsProps & {
   Input?: ComponentType<TextInputProps> | 'textarea'; value?: string; canSend: boolean
@@ -159,9 +159,6 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
     } else if (command === 'commits') {
       close(false)
       onCommitTrail?.(opener.current)
-    } else if (command === 'context' && contextInSidebar) {
-      close(false)
-      onContext?.(opener.current)
     } else if (command === 'checkpoints') {
       close(false)
       onCheckpoints?.()
@@ -400,9 +397,8 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
       <div className="send-actions">
         {showContext && <button type="button" data-menu-trigger className="icon-button composer-context" aria-label={contextTitle}
           title={[contextTitle, readout.tokens].filter(Boolean).join(' · ')}
-          aria-haspopup={contextInSidebar ? undefined : "dialog"} aria-expanded={contextInSidebar ? undefined : !closing && source === 'context'}
-          aria-controls={contextInSidebar ? "session-panel" : source === 'context' ? paletteId : undefined}
-          onClick={e => contextInSidebar ? onContext?.(e.currentTarget) : shortcut('context', e.currentTarget)}><UsageRing fraction={readout.fraction}/></button>}
+          aria-haspopup="dialog" aria-expanded={!closing && source === 'context'} aria-controls={source === 'context' ? paletteId : undefined}
+          onClick={e => shortcut('context', e.currentTarget)}><UsageRing fraction={readout.fraction}/></button>}
         <SendMessage canSend={canSend && !modelWrites} sending={sending} shortcut={sendShortcut} L={L} onClick={() => {
           if (chooseDirectDiff() || chooseActive()) return
           if (slash) close()
@@ -426,7 +422,7 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
           {page === 'permissions' && <ApprovalOptions mode={mode} L={L} onSave={saveMode} onClose={finish}/>}
           {page === 'model' && (directModelPicker ? directModelPicker({close:finish,back:nested ? back : undefined,saving:modelSaving}) : <RouterModelOptions store={modelStore} L={L} model={model} backend={modelBackend} onSaved={onModelSaved}
             onSaving={modelSaving} onClose={finish} onBack={nested ? back : undefined}/>)}
-          {page === 'context' && onContext && <ContextOverview readout={readout} L={L} onDetails={() => { close(false); onContext() }}/>}
+          {page === 'context' && onContext && <ContextOverview readout={readout} L={L} onDetails={() => { close(false); onContext(opener.current) }}/>}
           {page === 'ref' && loadReferences && <ReferencePicker load={loadReferences} L={L} choose={reference => {
             close()
             onReference?.(reference)

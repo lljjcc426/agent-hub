@@ -25,8 +25,7 @@ with sync_playwright() as playwright:
         page.goto(fixture['url'])
         rail = page.locator('#workspace-rail')
         expect(page.locator('.dh-topbar')).to_be_visible()
-        expect(rail).to_have_count(0)
-        panel = page.get_by_role('complementary',name='会话面板')
+        assert rail.evaluate('el => el.inert') == mobile
 
         def activate(element):
             if mobile:
@@ -39,16 +38,10 @@ with sync_playwright() as playwright:
                 activate(page.locator('[aria-controls="workspace-rail"]'))
             expect(rail).to_be_visible()
 
-        def open_threads():
-            if not panel.is_visible():
-                activate(page.get_by_role('button',name='线程',exact=True))
-            else:
-                activate(panel.get_by_role('tab',name='线程'))
-            expect(panel).to_be_visible()
-
         def new_thread():
+            open_rail()
             old = page.url
-            activate(page.locator('.dh-topbar').get_by_role('button', name='新线程', exact=True))
+            activate(rail.get_by_role('button', name='新线程', exact=True).first)
             page.wait_for_function("old => location.href !== old && location.hash.startsWith('#conversation/')", arg=old)
             return page.url
 
@@ -57,8 +50,8 @@ with sync_playwright() as playwright:
         editor = page.locator('.composer-input')
         editor.fill('second thread draft')
         shell = page.locator('.chat-shell').element_handle()
-        open_threads()
-        activate(panel.locator('.ws-thread-row').nth(1))
+        open_rail()
+        activate(rail.locator('.ws-thread-row').nth(1))
         page.wait_for_url(first)
         expect(editor).to_have_value('')
         editor.fill('first thread draft')
@@ -91,23 +84,21 @@ with sync_playwright() as playwright:
         expect(workbench.get_by_role('tab', name='新标签页', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
         expect(workbench).to_be_hidden()
-        open_threads()
-        activate(panel.get_by_role('link', name='定时任务'))
+        open_rail()
+        activate(rail.get_by_role('link', name='定时任务'))
         schedules = page.get_by_role('dialog', name='定时任务')
         expect(schedules).to_be_visible()
         schedules.get_by_role('button', name='关闭', exact=True).click()
         page.wait_for_url(first)
-        open_threads()
-        activate(panel.get_by_role('button', name='个人助理'))
+        open_rail()
+        activate(rail.get_by_role('button', name='个人助理'))
         expect(page.locator('.dh-topbar')).to_have_count(0)
         open_rail()
         activate(rail.locator('.ws-thread-row').first)
         expect(page.locator('.dh-topbar')).to_be_visible()
-        open_threads()
-        activate(panel.get_by_role('link', name='设置', exact=True))
+        open_rail()
+        activate(rail.get_by_role('link', name='设置', exact=True))
         page.wait_for_url('**/configure#general')
         assert not errors, errors
         context.close()
     browser.close()
-
-print("PASS: Direct uses a right sidebar and preserves thread history, drafts, checkpoints, schedules and the Roppo entry")

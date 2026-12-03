@@ -250,3 +250,55 @@ test('a changed revision, a distinct path, and successful forward reads do not i
       {outcome:'tool.completed',content:'{}'},false), undefined)
   assert.equal(fail('a','old').count, 3)
 })
+
+for (const action of ['plan','hidden-call']) {
+  test('repeated input failures switch tools for one turn and restore the grant after '+action, async t => {
+    const {store,workspace} = await setup(t)
+    let attempts=0, interrupted=true
+    const provider={id:'alternate',step({messages,tools}) {
+      const last=messages.at(-1)
+      if (last.content.includes('paused for this turn after repeated failures') && last.role==='user') {
+        assert.ok(!tools.some(tool=>tool.name==='file_search'))
+        if (interrupted) throw new Error('connection lost')
+        return action==='plan' ? {text:'I will read the directory',calls:[]}
+          : call('unoffered','file_search',{paths:['file'],query:'x'})
+      }
+      assert.ok(tools.some(tool=>tool.name==='file_search'))
+      if (last.callId==='unoffered') {
+        assert.equal(JSON.parse(last.content).executed,false)
+        return finish
+      }
+      if (last.content.includes('original tools are available')) return finish
+      attempts++
+      return call('bad'+attempts,'file_search',{paths:['file'],query:'x',directory:''})
+    }}
+    const opts={...workspace,provider,store,principal:'p',requestId:'id',prompt:'fix'}
+    const first=await runHarness(opts)
+    assert.equal(first.status,'failed')
+    assert.equal(attempts,6)
+    interrupted=false
+    store.retryTask('p',first.runId,first.runId,'resume')
+    const result=await runHarness({...opts,resume:true})
+    assert.equal(result.output,'ready')
+    const events=store.events('p',result.runId)
+    assert.equal(events.filter(e=>e.type==='task.strategy_changed').length,1)
+    assert.equal(events.filter(e=>e.type==='tool.started' && e.data.callId==='unoffered').length,0)
+  })
+}
+
+test('the only granted action remains available after six repeatable errors', async t => {
+  const {dir,store,workspace}=await setup(t)
+  await writeFile(join(dir,'file'),'x')
+  let n=0
+  const provider={id:'only',step({messages,tools}) {
+    assert.deepEqual(tools.map(t=>t.name),['file_search'])
+    if (n++ < 6) return call('bad'+n,'file_search',{paths:['file'],query:'x',directory:''})
+    if (n===7) return call('corrected','file_search',{paths:['file'],query:'x'})
+    assert.equal(JSON.parse(messages.at(-1).content).matches[0].path,'file')
+    return finish
+  }}
+  const result=await runHarness({scopeKey:workspace.scopeKey,tools:workspace.tools.filter(t=>t.name==='file_search'),
+    store,principal:'p',requestId:'id',provider,prompt:'find'})
+  assert.equal(result.output,'ready')
+  assert.equal(store.events('p',result.runId).some(e=>e.type==='task.strategy_changed'),false)
+})

@@ -357,7 +357,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return reports
   }
 
-  async function callTool(task: Task, call: ToolCall): Promise<ToolReceipt> {
+  async function callTool(task: Task, call: ToolCall, withheld?: string): Promise<ToolReceipt> {
     const op = stableId(runId, task.id, call.id),
       key = 'tool/' + op
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
@@ -443,6 +443,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     }
     if (previous && effect === 'write' && !task.workspace)
       return unknown('Recovered a write intent without a result')
+    if (withheld === call.name) {
+      const error = 'This tool is paused for this turn after repeated failures. Choose another offered action.'
+      return done(JSON.stringify({ error, executed: false }), 'tool.rejected', { error })
+    }
     let args: JsonObject
     let readRequest: ArtifactRead | undefined
     let proposedFile: JsonObject | undefined
@@ -605,7 +609,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return delegating || coordination ? execute() : io.run(effect === 'read', execute)
   }
 
-  async function appendResults(task: Task, calls: ToolCall[], messages: Message[], progress: TaskProgress) {
+  async function appendResults(task: Task, calls: ToolCall[], messages: Message[], progress: TaskProgress, withheld?: string) {
     function append(call: ToolCall, receipt: ToolReceipt) {
       const operation = task.tools.get(call.name)?.fileOperation
       const hint = progress.observe(call, receipt, operation === 'file-patch' || operation === 'whole-file-edit')
@@ -625,14 +629,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       while (index < calls.length && task.tools.get(calls[index]!.name)?.effect === 'read') index++
       if (index > first) {
         const reads = calls.slice(first, index)
-        const results = await Promise.allSettled(reads.map((call) => callTool(task, call)))
+        const results = await Promise.allSettled(reads.map((call) => callTool(task, call, withheld)))
         for (const [i, r] of results.entries()) {
           if (r.status === 'rejected') throw r.reason
           append(reads[i]!, r.value)
         }
       } else {
         const call = calls[index++]!
-        append(call, await callTool(task, call))
+        append(call, await callTool(task, call, withheld))
       }
     }
   }
@@ -667,6 +671,17 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         ? [...tools.filter(t => t.name !== reportReader.name), reportReader]
         : tools
       const visibleTools = hasProposals && !task.depth ? [...roundTools, ...proposalTools(task)] : roundTools
+      const suggested = progress.takeAlternative()
+      const strategyKey = 'strategy/' + task.id + '/' + turn
+      let withheld = (suggested || options.resume ? log.read(strategyKey)?.name : undefined) as string | undefined
+      if (!withheld && !saved?.reply && suggested && turn + 1 < task.maxSteps &&
+          visibleTools.some(tool => tool.name === suggested) && visibleTools.some(tool => tool.name !== suggested)) {
+        withheld = suggested
+        log.commit(strategyKey, { name: withheld }, { taskId: task.id, type: 'task.strategy_changed',
+          data: { name: withheld, turn, reason: 'repeated tool failure' } })
+      }
+      if (withheld) messages.push({ role: 'user', content: withheld +
+        ' is paused for this turn after repeated failures. Use a different offered action to make progress, or give a short revised plan. The tool returns on the following turn.' })
       const reply = await infer({
         taskId: task.id,
         turn,
@@ -674,7 +689,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         signal: task.signal,
         reserveParent: task.depth > 0,
         taskLimit: task.roleLimit,
-        tools: visibleTools,
+        tools: withheld ? visibleTools.filter(tool => tool.name !== withheld) : visibleTools,
         messages,
         notes,
         seen,
@@ -688,7 +703,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         ...(reply.providerState && { providerState: reply.providerState }),
       })
       if (reply.calls.length) {
-        await appendResults(task, reply.calls, messages, progress)
+        await appendResults(task, reply.calls, messages, progress, withheld)
+        continue
+      }
+      if (withheld) {
+        messages.push({ role: 'user', content: 'Continue the task with your revised plan. Your original tools are available again.' })
         continue
       }
       const joinKey = 'join/' + task.id + '/' + turn

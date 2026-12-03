@@ -1,0 +1,201 @@
+{
+  "runtime_source": "b39d0d905a107651901c4713a9d49f0b14f4463a",
+  "deadline_test_revision_from_vitest_entry_5": "668a14da035ff24a6778601cc76eb8af3fea292f",
+  "platform": "darwin-arm64",
+  "typecheck": {
+    "command": "npm run typecheck",
+    "exit_code": 0,
+    "node": "24.15.0"
+  },
+  "harness": {
+    "command": "npm --prefix packages/harness test",
+    "tests": {
+      "passed": 176,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "installed_cli": {
+    "command": "npm --prefix packages/harness run test:packed",
+    "tests": {
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0
+    },
+    "node": "22.19.0"
+  },
+  "vitest": [
+    {
+      "command": "npm test",
+      "tests": {
+        "failed": 1,
+        "passed": 3182,
+        "skipped": 4
+      },
+      "reported_failed_test_names": [
+        "captures Worker downloads beyond the upload limit with their exact version 10951ms"
+      ],
+      "observed_diagnostics": [
+        "Test timed out in 5000ms"
+      ]
+    },
+    {
+      "command": "vitest run tests/chat-retained-artifacts.spec.ts",
+      "tests": {
+        "passed": 16
+      },
+      "reported_failed_test_names": [],
+      "observed_diagnostics": []
+    },
+    {
+      "command": "vitest run --maxWorkers=4",
+      "tests": {
+        "failed": 1,
+        "passed": 3182,
+        "skipped": 4
+      },
+      "reported_failed_test_names": [
+        "enforces the background deadline and wakes with the retained cancellation result 202ms"
+      ],
+      "observed_diagnostics": []
+    },
+    {
+      "command": "vitest run tests/work.spec.ts",
+      "tests": {
+        "passed": 20
+      },
+      "reported_failed_test_names": [],
+      "observed_diagnostics": []
+    },
+    {
+      "command": "vitest run --maxWorkers=2 tests/work.spec.ts tests/chat-retained-artifacts.spec.ts",
+      "tests": {
+        "passed": 36
+      },
+      "reported_failed_test_names": [],
+      "observed_diagnostics": []
+    },
+    {
+      "command": "vitest run --maxWorkers=4",
+      "tests": {
+        "failed": 39,
+        "passed": 3144,
+        "skipped": 4
+      },
+      "reported_failed_test_names": [
+        "captures Worker downloads beyond the upload limit with their exact version 11916ms",
+        "rolls trace events back atomically with failed authoritative transactions and deduplicates unchanged state 474ms",
+        "withdraws a queued Router reply if its authority is revoked before delivery 480ms",
+        "releases the conversation after an orphaned Worker-result job fails 1ms",
+        "rechecks a report read through inspect before returning it under a different admitted input 1ms",
+        "does not strand an admission when a changed policy is later restored 1ms",
+        "restores a pre-admission explicit delegation on restart without repeating its Router turn 1ms",
+        "holds unowned legacy tasks and deliveries on host-mode upgrade and ignores their source replay 1ms",
+        "blocks managed Worker tools if the rule authority is withdrawn during execution 1ms",
+        "rejects a bot attachment to human-owned work in auto mode 0ms",
+        "rejects a bot attachment to human-owned work in observe mode 0ms",
+        "accepts a real HTTP bot event, runs four Workers under one Router, and sends only the Router summary to the callback 6ms",
+        "keeps the configured Router in control of an ongoing Chat and gives each profiled reader its own original records 2434ms",
+        "C03 rebuild keeps task and effects, requires fresh authority and quarantines all old model bodies 2890ms",
+        "R11 links only two native account proofs and never rewrites source authority 25ms",
+        "C02 in-flight Router output loses its publication capability when a fact is forgotten 5ms",
+        "R07/R10 ambiguity and ordinary-member management cannot change owner or stop another requester work 6ms",
+        "F11/F19 preserves same-keyword subjects and exposes an unavailable original as a versioned snapshot 5ms",
+        "stops legacy ambiguous history cleanup before modifying unrelated records 21ms",
+        "O25 keeps explicit memory classification descriptive and preserves it across legacy edits 20ms",
+        "O25 projects only independently authorized current task state, never copied memory status 4ms",
+        "loads an adapter from config alone, resolves file paths and exposes inventory 288ms",
+        "starts and stops the actual CLI with an external adapter and releases its lock 5007ms",
+        "batches queued candidates in a persistent Router and fast-ignores without fetching context 78ms",
+        "evaluates and delegates in the same Router turn, then resumes that Router for Worker results 15ms",
+        "observe never delegates or replies to unmentioned chatter 23ms",
+        "off never delegates or replies to unmentioned chatter 11ms",
+        "keeps unsettled intent quiet: {\"implementation_requested\":false} 11ms",
+        "keeps unsettled intent quiet: {\"target_basis\":\"undetermined\"} 5ms",
+        "keeps unsettled intent quiet: {\"requires_design_decision\":true} 3ms",
+        "fails closed on missing direction evidence or incomplete rule coverage 10ms",
+        "retains multiple participants as bounded evidence without mixing their invocation identities 6ms",
+        "pages full evidence and sends actual source images, with one read per resource 4ms",
+        "cannot turn failed evidence into an ignore decision or read outside the discussion 6ms",
+        "does not promote later unmentioned chatter to explicit authority merely because a Router session exists 7ms",
+        "serves workspace metadata only to the operator, resolves real content and keeps role restrictions on harness bridges 5088ms",
+        "the public CLI entry reads host settings and launches the selected native CLI without editing config files 5019ms",
+        "serves authenticated APIs and connects a real stdio MCP client to the same host 6207ms",
+        "requires operator authentication for both statistics formats on the real host 5107ms"
+      ],
+      "observed_diagnostics": [
+        "Test timed out in 5000ms",
+        "database or disk is full",
+        "ENOSPC",
+        "disk I/O error"
+      ]
+    },
+    {
+      "command": "vitest run --maxWorkers=4 --testTimeout=20000 (RAM temporary directory)",
+      "tests": {
+        "failed": 12,
+        "passed": 3171,
+        "skipped": 4
+      },
+      "reported_failed_test_names": [
+        "starts and stops the actual CLI with an external adapter and releases its lock 5040ms",
+        "reads an applied, previously oversized Worker handback without changing the original ticket 588ms",
+        "streams the inclusive 512 MiB download boundary and excludes larger files while uploads retain their own limit 20076ms",
+        "prefers the captured original and preserves the published download if that original is replaced 511ms",
+        "the public CLI entry reads host settings and launches the selected native CLI without editing config files 15094ms",
+        "supervises separate host/watchdog processes, repairs a live but frozen host, and respects supervisor shutdown 20347ms",
+        "cannot export host identity even when a broad source directory contains the private state 3849ms",
+        "rechecks changed and deleted upstream files at the final commit and repairs the integration worker 56281ms",
+        "hands off actual commits, repairs a merge and failed clean test, and releases only the reviewed revision 73676ms",
+        "recovers sending delivery across real host SIGKILL without blind replay 20096ms",
+        "recovers and answers in a separate OS process after a simulated two-hour delay 10405ms",
+        "streams live repaints at a stable density across viewport and tab changes (managed) 25005ms"
+      ],
+      "observed_diagnostics": [
+        "Test timed out in 20000ms"
+      ]
+    },
+    {
+      "command": "vitest run --maxWorkers=1 tests/direct-harness.spec.ts tests/work.spec.ts",
+      "tests": {
+        "failed": 1,
+        "passed": 58
+      },
+      "reported_failed_test_names": [
+        "grants a new assistant file, reviews by ID and version-checks move and delete through Direct 5430ms"
+      ],
+      "observed_diagnostics": [
+        "Test timed out in 5000ms"
+      ]
+    },
+    {
+      "command": "vitest run --maxWorkers=1 --testTimeout=20000 tests/direct-harness.spec.ts tests/work.spec.ts",
+      "tests": {
+        "passed": 59
+      },
+      "reported_failed_test_names": [],
+      "observed_diagnostics": []
+    },
+    {
+      "command": "vitest run tests/chat-retained-artifacts.spec.ts -t \"reads an applied, previously oversized|prefers the captured original and preserves\" (system APFS)",
+      "tests": {
+        "passed": 2,
+        "skipped": 14
+      },
+      "reported_failed_test_names": [],
+      "observed_diagnostics": []
+    },
+    {
+      "command": "vitest run tests/chat-retained-artifacts.spec.ts -t \"reads an applied, previously oversized|prefers the captured original and preserves\" (temporary HFS Plus)",
+      "tests": {
+        "failed": 2,
+        "skipped": 14
+      },
+      "reported_failed_test_names": [
+        "reads an applied, previously oversized Worker handback without changing the original ticket 426ms",
+        "prefers the captured original and preserves the published download if that original is replaced 159ms"
+      ],
+      "observed_diagnostics": []
+    }
+  ]
+}

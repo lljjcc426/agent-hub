@@ -715,7 +715,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const project=runtime.chat.skillProject(owner,conversation===null?undefined:z.string().uuid().parse(conversation))
         send(res,200,library.chatSkills(runtime,endpoint,project));return
       }
-      if(path==='/api/chat/readiness'&&req.method==='GET'){send(res,200,{...runtime.chat.readiness(),...(options.configurationPreview?{ready:false,code:'preview_restricted'}:{}),user:account.status(req).user??null});return}
+      if(path==='/api/chat/readiness'&&req.method==='GET'){
+        const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined)
+        send(res,200,{...runtime.chat.readiness(mode),...(options.configurationPreview?{ready:false,code:'preview_restricted'}:{}),user:account.status(req).user??null});return
+      }
       if(path==='/api/chat/personalization'&&req.method==='POST'){
         const input=chatPersonalizationChange.parse(await operatorBody(req))
         send(res,200,changeChatPersonalization(runtime.store,owner,input));return

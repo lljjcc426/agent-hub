@@ -1678,6 +1678,18 @@ it.each(['client','assessment'] as const)('does not silently replace %s Router m
   expect(()=>h.chat.create('owner')).toThrow('host Router')
   expect(config.execution.router!.mode).toBe(mode)
 })
+it('reports new-thread readiness for the selected surface before a conversation exists',async()=>{
+  const {h,config}=fixture()
+  config.execution.router!.mode='assessment'
+  const host=await serve(h);servers.push(host.server)
+  const endpoint=host.url+'/api/chat/readiness',headers={authorization:'Bearer '+readFileSync(host.tokenPath,'utf8').trim()}
+  const readiness=(query:string)=>fetch(endpoint+query,{headers})
+  expect(await (await readiness('?mode=direct')).json()).toMatchObject({ready:true,routerLabel:'Roppo',workers:[]})
+  for(const query of ['', '?mode=team']){
+    expect(await (await readiness(query)).json()).toMatchObject({ready:false,code:'host_router_required'})
+  }
+  expect((await readiness('?mode=unknown')).status).toBe(400)
+})
 it('blocks paused/unavailable ingress and rolls back messages rejected by policy',()=>{
   const {h,config}=fixture(),c=h.chat.create('owner');h.pause(true)
   expect(()=>send(h,c.id)).toThrow('not ready');h.pause(false)

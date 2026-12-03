@@ -523,7 +523,8 @@ function App() {
     [detailMode, setDetailMode] = useState<ChatSpace["detailMode"]>("detailed"),
     [progressMode, setProgressMode] = useState<ChatSpace["progressMode"]>("completion"),
     [approvalMode,setApprovalMode] = useState<ChatSpace["approvalMode"]>(),
-    [ready, setReady] = useState<Ready | null>(null);
+    [readiness, setReadiness] = useState<{surface: typeof surface; value: Ready}>();
+  const ready = readiness?.surface === surface ? readiness.value : null;
   const surfaceRef = useRef(surface);
   surfaceRef.current = surface;
   const setSurface = useCallback((next: 'direct' | 'team') => {
@@ -746,16 +747,19 @@ function App() {
   const readinessVersion = useRef(0);
   const refreshReady = useCallback(async () => {
     const version = ++readinessVersion.current;
-    const next = await api<Ready>("/readiness");
-    if (version === readinessVersion.current) setReady(next);
+    const mode = surfaceRef.current;
+    const next = await api<Ready>("/readiness?mode=" + mode);
+    if (version === readinessVersion.current) setReadiness({surface: mode, value: next});
   }, []);
   useEffect(() => {
-    const read = () => {
+    refreshReady().catch(() => {});
+  }, [surface, refreshReady]);
+  useEffect(() => {
+    refreshList().catch(() => {});
+    const timer = setInterval(() => {
       refreshReady().catch(() => {});
       refreshList().catch(() => {});
-    };
-    read();
-    const timer = setInterval(read, 10000);
+    }, 10000);
     return () => {
       readinessVersion.current++;
       clearInterval(timer);

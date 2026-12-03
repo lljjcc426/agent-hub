@@ -17,9 +17,20 @@ const run = await runHarness({
 })
 ```
 
-只运行一个 Agent 时可以省略角色和委派选项。小目录直接提供动作。大目录默认提供搜索，明确匹配任务时直接展示一个动作，搜索后激活最多三个匹配项。`tool_describe` 能分页读取完整定义。`toolExposure.inline` 可指定常用工具，`rootActions: []` 可让协调者只看到协作工具。每个角色的实际授权由宿主传入的 grants 决定。
+单 Agent 可以省略角色和委派配置。启用渐进暴露后，大目录每次搜索最多展示三个匹配。下一轮携带最新匹配和 `toolExposure.inline` 指定工具的 schema。本任务先前发现的工具仍可直接调用，也能在同一段 Code Mode 程序里组合。每个任务默认记住 32 个激活动作，宿主可设 `toolExposure.maxActive`。超过上限时按最近一次发现的顺序淘汰最早项，重新搜索即可恢复。`tool_describe` 分页提供完整定义。`rootActions: []` 可让协调者只看到协作工具。每次执行仍检查当前任务授权。
 
-`code_mode` 接收异步 JavaScript，例如 `return (await tools.github__issue_get({number:42})).state`。每次子调用独立计入预算，沿用普通工具的审批与回执。较大的结果返回摘要、SHA-256 和 `ref`，可用 `tool_result({ref, offset, limit})` 按 Unicode 字符读取原始 JSON。SQLite 保存运行内原件，其他进程恢复时使用同一运行账本和授权版本。
+普通 `runHarness({ tools, ... })` 默认会完整保存超过 32 KiB 的工具结果。渐进暴露和连接器默认内联 3 KiB。模型先看到预览、摘要哈希、`ref` 和保存范围，需要细节时用 `tool_result({ref, offset, limit})` 读取原始 JSON。偏移按 Unicode 码点计算。读取入口随首个引用出现。宿主工具占用同名时，回执中的 `reader` 给出实际入口。
+
+`code_mode` 里的普通调用，如 `await tools.github__issue_get({number:42})`，可直接处理不超过 128 KiB 的已保存数据。更大的原件以引用交付。使用 `await tools.github__issue_get({number:42}, {receipt:true})` 可以直接取得该次子调用的回执，在代理之间传递小引用。每个子调用独立计入工具调用预算并执行适用的审批。其他任务读取连接器数据还须满足交接关系和当前资源授权。
+
+| 原件策略 | 效果 |
+| --- | --- |
+| `resultRetention.inlineBytes` | 控制普通执行结果完整内联的字节数，最高 32 KiB。 |
+| `resultRetention.maxBytes` | 限制单个留存原件的大小。超过显式上限的成功操作返回 `retained:false`、大小、原因和预览。 |
+| `resultRetention.store` | 宿主可提供按主体、运行和引用寻址的 `OriginalBodyStore`，用稳定的 `id` 绑定存储位置。 |
+| `resultRetention.ttlMs` | 到期即停止原件分页。SQLite 在打开数据库和写入新原件时清理到期载荷。其他存储负责物理清理。运行事件中的历史预览另按宿主审计策略保留。 |
+
+文件型 SQLite 回执标记 `durable`，同一运行恢复后可以继续分页。SQLite 内存数据库标记 `process`，关闭该实例后数据消失。缺少执行账本时，回执标记 `invocation`，有效期到本次 `runHarness` 调用结束。自定义账本可用 `durability` 声明保证范围，未声明时显示 `unspecified`。
 
 CLI 的 `--connector-profile FILE` 读取宿主配置，`--code-mode` 开启脚本，`--delegate` 开启助手。下面的配置把官方 GitHub MCP 服务绑定到指定账号和仓库。进程环境为源，配置中的环境变量名用于解析凭据。使用可写工作区时，将配置放在工作区之外。
 
@@ -84,6 +95,29 @@ HARNESS_PROTOCOL=gemini HARNESS_MODEL="$MY_GEMINI_MODEL" HARNESS_API_KEY="$GEMIN
 ```
 
 Gemini 保留模型返回的签名历史。Roppo 的同一对话可切换 SSE、JSON 输出约束和每轮输出上限。续接会核对原模型、端点、项目请求头和凭据指纹。更换凭据，或旧记录缺少该绑定时，需要新开对话。
+
+### 模型容量、费用和重试
+
+宿主用 `contextWindowTokens` 指定输入与输出共享的窗口，`maxInputTokens` 指定独立的输入上限，`maxOutputTokens` 是本轮输出预留。Harness 按最终请求计算工具 schema、协议字段和要回放的模型状态。超过窗口时先重新选择历史并复算。必须保留的指令、任务和工具协议仍放不下时，记录 `model.admission_rejected`，本次生成请求数为零。
+
+```ts
+const provider = createModelProvider({
+  protocol: 'responses',
+  model: deployment.model,
+  baseUrl: deployment.baseUrl,
+  apiKey: deployment.apiKey,
+  contextWindowTokens: deployment.contextWindowTokens,
+  maxOutputTokens: 1024,
+})
+```
+
+该配置会调用 Responses 的 `/responses/input_tokens`。计数服务需要支持当前模型和请求格式。其他部署可传 `tokenCounter: { id, count(wireBody, signal) }`，返回 `{tokens, kind: 'exact' | 'upper-bound'}`。已验证分词器每个请求字节至多产生一个 token、且模板额外开销有已知上限时，可用 `utf8TokenUpperBound(overhead)`。普通兼容端点若没有声明窗口，仍执行协议字节限制，并处理服务端报告的上下文超限。CLI 的 `HARNESS_CONTEXT_WINDOW_TOKENS` 设置共享窗口，`HARNESS_TEMPLATE_OVERHEAD_TOKENS` 启用上述字节上界。[Responses 输入计数规范](https://developers.openai.com/api/docs/guides/token-counting)
+
+严格运行预算用 `limits.maxTokens` 和 `limits.maxCostMicros`。有计量时，`meteredProvider` 按本次输入与输出预留报价。只有部署额度的旧适配器继续按固定上界预留。子任务默认给根任务保留其最近一次调用的整笔报价和一个模型步骤。宿主可以用 `parentReserveTokens` 和 `parentReserveCostMicros` 指定保留额。未上报用量的已发送请求消耗全部预留额。
+
+内置适配器默认每轮最多尝试三次（含首次），支持 `modelRetry: {maxAttempts, baseDelayMs, maxDelayMs}`。限流、暂时性服务故障和中断的流使用带抖动的限次退避。`Retry-After` 同时支持秒数和 HTTP 日期，等待超过宿主上限即结束尝试。上下文超限须缩小请求再发送，鉴权及参数错误立即反馈。每次生成独立准入、计量并受原运行截止时间约束。宿主从 `model.failed` 事件读取分类、HTTP 状态、请求 ID、部分输出和用量状态。[HTTP Retry-After 规范](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)
+
+流式 UI 可用 `onText(delta, taskId, step)` 标记增量来源，收到 `onTextReset(taskId, step)` 后删除该次尝试的临时文本。账本同步记录 `model.output_discarded`。只实现旧版追加回调的宿主，在已显示部分文本后结束该次失败请求。外部写操作仍依据工具回执恢复，结果未明时须先核对。
 
 ## 嵌入宿主
 

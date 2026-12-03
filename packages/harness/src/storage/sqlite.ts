@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { originalSchema, sqliteOriginals } from './original-bodies.js'
 import { evidenceSchema, indexSession, openSessionEvidence } from './session-evidence.js'
 import { recordDecision } from './approvals.js'
 import type { ApprovalDecision } from '../contracts/index.js'
@@ -20,7 +21,7 @@ import type {
 } from '../contracts/index.js'
 
 const applicationId = 0x52484152 // RHAR
-const schemaVersion = 5
+const schemaVersion = 6
 const terminalStatuses = new Set<RunStatus>(['completed', 'failed', 'cancelled'])
 type RunRow = Omit<RunRecord, 'output'> & { terminal: string | null }
 // The terminal event is JSON-escaped. node:sqlite on Node 22 truncates raw TEXT at an
@@ -60,6 +61,7 @@ function encodeData(data: JsonObject): string {
 
 /** Each open handle may write only the runs that it freshly claimed. */
 export class SqliteRunStore implements RunStore {
+  readonly originalBodies: ReturnType<typeof sqliteOriginals>
   private readonly db: DatabaseSync
   private readonly writer = writerIdentity()
 
@@ -76,13 +78,14 @@ export class SqliteRunStore implements RunStore {
         const id = this.db.prepare('PRAGMA application_id').get()!.application_id
         const version = this.db.prepare('PRAGMA user_version').get()!.user_version
         if (id === applicationId && version === schemaVersion) return
-        if (id === applicationId && (version === 1 || version === 2 || version === 3 || version === 4)) {
+        if (id === applicationId && (version === 1 || version === 2 || version === 3 || version === 4 || version === 5)) {
           if (version === 1) this.db.exec(journalSchema)
           if (version < 3) this.db.exec(sessionSchema)
           // Keep this conversion inside SQLite: node:sqlite's TEXT accessor truncates old bodies at NUL.
           if (version < 4) this.db.exec('UPDATE commands SET body = json_quote(body)')
           this.db.exec(evidenceSchema)
-          this.db.exec('PRAGMA user_version = 5')
+          this.db.exec(originalSchema)
+          this.db.exec('PRAGMA user_version = 6')
           return
         }
         const existing = this.db
@@ -106,11 +109,18 @@ export class SqliteRunStore implements RunStore {
           ${journalSchema}
           ${sessionSchema}
           ${evidenceSchema};
+          ${originalSchema}
           PRAGMA application_id = ${applicationId};
           PRAGMA user_version = ${schemaVersion};
         `)
       })
       this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL')
+      this.originalBodies = sqliteOriginals(this.db, filename === ':memory:', (principal, id, write) =>
+        this.transaction(() => {
+          this.requireWriter(principal, id)
+          write()
+        }),
+      )
     } catch (error) {
       this.db.close()
       throw error
@@ -194,6 +204,7 @@ export class SqliteRunStore implements RunStore {
       'SELECT id,task_id AS taskId,action,body AS text FROM commands WHERE run_id=? ORDER BY seq',
     )
     return {
+      durability: this.originalBodies.durability,
       read(key) {
         const data = read.get(runId, key)
         return data ? (JSON.parse(String(data.value)) as JsonObject) : undefined

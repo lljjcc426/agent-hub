@@ -1,4 +1,4 @@
-import { programResult } from './result-store.js'
+import type { RunOriginals } from './result-store.js'
 import type { ConnectorScope } from '../connectors/manager.js'
 import type { Json, JsonObject, ToolCall, ToolContext } from '../contracts/index.js'
 import { runToolProgram } from '../tools/code-mode.js'
@@ -6,6 +6,7 @@ import { stableId, type ExecutionLog } from './journal.js'
 
 interface ProgramHost {
   log: ExecutionLog
+  originals: RunOriginals
   names: string[]
   isWrite(name: string): boolean
   connected(name: string): boolean
@@ -58,7 +59,8 @@ export async function runJournaledProgram(
       names: host.names,
       signal: ctx.signal,
       outputBytes: 128 * 1024,
-      invoke: async (name, args, index, signal) => {
+      receipts: true,
+      invoke: async (name, args, index, signal, wantReceipt) => {
         const child = stableId('program', ctx.operationId, index)
         host.charge(child)
         const call = { id: ctx.callId + ':code:' + index, name, arguments: JSON.stringify(args) }
@@ -75,7 +77,7 @@ export async function runJournaledProgram(
           throw error
         })
         host.observe(name, receipt.content)
-        return programResult(log, child, receipt.content, 128 * 1024)
+        return wantReceipt ? JSON.parse(receipt.content) : host.originals.programResult(child, receipt.content, 128 * 1024)
       },
     })
   } catch (error) {

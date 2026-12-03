@@ -38,14 +38,39 @@ export interface ModelStepResult {
   usage?: ModelUsage
 }
 
+export interface ModelInput {
+  messages: readonly Message[]
+  tools: readonly ToolDefinition[]
+}
+
+export interface InputTokenCount {
+  tokens: number
+  kind: 'exact' | 'upper-bound'
+}
+
+export interface ModelMeasurement {
+  input?: InputTokenCount
+  wireBytes?: number
+}
+
+export interface ModelCapacity {
+  /** Shared input + reserved output window; some deployments also impose a separate input limit. */
+  contextWindowTokens?: number
+  maxInputTokens?: number
+  maxOutputTokens: number
+  maxRequestBytes?: number
+}
+
 export interface ModelProvider {
   /** Non-secret binding identity used when checking repeated requests. */
   readonly id: string
+  readonly capacity?: Readonly<ModelCapacity>
+  measure?(request: ModelInput, signal: AbortSignal): ModelMeasurement | Promise<ModelMeasurement>
   /** Provider-guaranteed upper bound for an inference with these messages and tools. */
-  quote?(request: { messages: readonly Message[]; tools: readonly ToolDefinition[] }): {
+  quote?(request: ModelInput & { measurement?: ModelMeasurement }): {
     tokens: number
     costMicros?: number
-  }
+  } | undefined
   step(request: {
     messages: readonly Message[]
     tools: readonly ToolDefinition[]
@@ -117,7 +142,19 @@ export interface ApprovalDecision {
   decision: 'allow' | 'deny'
 }
 
+export type ResultDurability = 'invocation' | 'process' | 'durable' | 'unspecified'
+
+/** Payload access is host scoped. The run journal retains ownership and enforces grants on every read. */
+export interface OriginalBodyStore {
+  readonly id: string
+  readonly durability: ResultDurability
+  put(principal: string, runId: string, ref: string, raw: string, expiresAt?: number): void | Promise<void>
+  /** Offsets and lengths are Unicode code points in serialized JSON. */
+  page(principal: string, runId: string, ref: string, offset: number, length: number): string | undefined | Promise<string | undefined>
+}
+
 export interface ExecutionJournal {
+  readonly durability?: ResultDurability
   read(key: string): JsonObject | undefined
   put(key: string, value: JsonObject, event?: EventInput): void
   commands(): RunCommand[]
@@ -125,6 +162,8 @@ export interface ExecutionJournal {
 }
 
 export interface RunStore {
+  /** Optional backing for retained original payloads (e.g. a SQLite file). */
+  readonly originalBodies?: OriginalBodyStore
   decideApproval?(principal: string, runId: string, decision: ApprovalDecision): void
   command?(principal: string, runId: string, command: RunCommand): void
   attachSession?(principal: string, runId: string, sessionId: string, binding: string, recentTurns?: number, historyBytes?: number): Message[]
@@ -180,7 +219,9 @@ export interface RepositoryRepairPolicy {
 
 export interface RunOptions {
   connectors?: ConnectorScope
-  toolExposure?: { rootActions?: readonly string[]; inline?: readonly string[]; threshold?: number }
+  toolExposure?: { rootActions?: readonly string[]; inline?: readonly string[]; threshold?: number; maxActive?: number }
+  resultRetention?: { inlineBytes?: number; maxBytes?: number; ttlMs?: number; store?: OriginalBodyStore }
+  modelRetry?: { maxAttempts?: number; baseDelayMs?: number; maxDelayMs?: number }
   codeMode?: boolean
   repositoryRepair?: RepositoryRepairPolicy
   /** Serialized message and tool budget. Zero retains full history. */
@@ -209,8 +250,9 @@ export interface RunOptions {
   /** Bind requests to the host's workspace, grant and configuration revision. */
   scopeKey: string
   signal?: AbortSignal
-  /** Reports admission (including duplicate requests) before inference starts. */
-  onText?: (delta: string, taskId: string) => void
+  /** Invalidate all streamed deltas from this inference attempt before a replacement can publish text. */
+  onTextReset?: (taskId: string, step: number) => void
+  onText?: (delta: string, taskId: string, step: number) => void
   /** Required root outputs. Re-read these from the host before accepting the run. */
   deliverables?: readonly { path: string; revision?: string; changed?: boolean }[]
   outputSchema?: JsonObject
@@ -231,6 +273,9 @@ export interface RunOptions {
     maxTokens?: number
     maxCostMicros?: number
     maxWallMs?: number
+    /** Held back from child attempts for root synthesis. By default use the latest root reservation. */
+    parentReserveTokens?: number
+    parentReserveCostMicros?: number
   }
   /** Return read tools restricted to the requested immutable material. */
   childTools?: WorkspaceBinding['childTools']

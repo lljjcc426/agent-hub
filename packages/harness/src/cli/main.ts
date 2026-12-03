@@ -1,3 +1,4 @@
+import { utf8TokenUpperBound } from '../providers/capacity.js'
 import { loadConnectorProfile } from './connector-profile.js'
 import { randomUUID } from 'node:crypto'
 import { lstat, realpath, readFile } from 'node:fs/promises'
@@ -297,12 +298,17 @@ export async function main(args: string[]): Promise<number> {
     const connection = { protocol, baseUrl, stream, apiKey: process.env.HARNESS_API_KEY }
     const maxOutputTokens = Number(process.env.HARNESS_MAX_OUTPUT_TOKENS ?? 4096)
     const modelFor = (name: string) => {
-      const bound = createModelProvider({ ...connection, model: name, maxOutputTokens })
       const cap = process.env.HARNESS_CONTEXT_TOKENS
-      if (!cap) return bound
+      const window = process.env.HARNESS_CONTEXT_WINDOW_TOKENS
+      const overhead = process.env.HARNESS_TEMPLATE_OVERHEAD_TOKENS
+      const bound = createModelProvider({ ...connection, model: name, maxOutputTokens,
+        ...(window && { contextWindowTokens: Number(window) }),
+        ...(overhead !== undefined && { tokenCounter: utf8TokenUpperBound(Number(overhead)) }),
+      })
+      if (!cap && !window) return bound
       const rate = (key: string) => (process.env[key] === undefined ? undefined : Number(process.env[key]))
       return meteredProvider(bound, {
-        contextTokens: Number(cap),
+        contextTokens: Number(cap ?? window),
         maxOutputTokens,
         inputMicrosPerMillion: rate('HARNESS_INPUT_MICROS_PER_MILLION'),
         outputMicrosPerMillion: rate('HARNESS_OUTPUT_MICROS_PER_MILLION'),
@@ -391,8 +397,9 @@ export async function main(args: string[]): Promise<number> {
           delegate || values['require-file'] || values['require-change']
             ? workspace?.captureFiles
             : undefined,
+        onTextReset: values.stream ? (taskId, step) => console.error(JSON.stringify({ taskId, step, reset: true })) : undefined,
         onText: values.stream
-          ? (text, taskId) => console.error(JSON.stringify({ taskId, delta: text }))
+          ? (text, taskId, step) => console.error(JSON.stringify({ taskId, step, delta: text }))
           : undefined,
         requestId: values['request-id'] ?? randomUUID(),
         prompt: argument,

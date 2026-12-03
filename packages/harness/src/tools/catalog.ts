@@ -2,7 +2,7 @@ import type { JsonObject, ToolDefinition } from '../contracts/index.js'
 
 export const searchTools: ToolDefinition = {
   name: 'tool_search',
-  description: 'Find allowed actions by name or purpose. Matching actions become available on the next turn.',
+  description: 'Find allowed actions by name or purpose. Matches show their schemas next turn. Earlier discoveries remain callable until evicted.',
   inputSchema: {
     type: 'object',
     additionalProperties: false,

@@ -3,7 +3,7 @@ import type { ConnectorScope } from '../connectors/manager.js'
 import { TaskToolSurface } from './tool-surface.js'
 import { runJournaledProgram, checkProgramGrants } from './tool-program.js'
 import { codeTool } from '../tools/code-mode.js'
-import {retainOriginal} from './result-store.js'
+import { RunOriginals } from './result-store.js'
 import { serializeResult } from '../tools/results.js'
 import { contextRecall, projectContext } from '../context/projection.js'
 import type { EvidencePassage, SessionEvidence } from '../context/evidence.js'
@@ -42,6 +42,7 @@ import { executionLog, stableId } from './journal.js'
 import {
   canonical,
   errorMessage,
+  taskErrorMessage,
   schemaError,
   excerpt,
   maxResultBytes,
@@ -69,6 +70,7 @@ interface Task {
   connectors?: ConnectorScope
   surface?: TaskToolSurface
   offered?: Set<string>
+  callable?: ReadonlySet<string>
   evidenceChecks?: Map<string, () => Promise<void>>
   fileReads: FileReadCoverage
   id: string
@@ -106,6 +108,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     ...options,
     toolExposure: options.toolExposure && { ...options.toolExposure, rootActions:options.toolExposure.rootActions && [...options.toolExposure.rootActions], inline:[...(options.toolExposure.inline??[])] },
     limits: options.limits && { ...options.limits },
+    resultRetention: options.resultRetention && { ...options.resultRetention },
+    modelRetry: options.modelRetry && { ...options.modelRetry },
     repositoryRepair: options.repositoryRepair && {
       id: options.repositoryRepair.id,
       snapshot: options.repositoryRepair.snapshot.bind(options.repositoryRepair),
@@ -140,6 +144,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     concurrency,
     maxDepth,
     maxRepairs,
+    modelRetry,
     maxTokens,
     maxCostMicros,
     instructions,
@@ -191,6 +196,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   )
   const ledgerFailure = new AbortController()
   const log = executionLog(store, principal, runId, (error) => ledgerFailure.abort(error))
+  const originals = new RunOriginals(log, options, runId)
   const publishEvidence = options.connectors && publishedConnectorEvidence(log)
   const format = log.read('format')
   const compactReports = format?.compactReports === true || (!options.resume && options.reportDelivery !== 'inline')
@@ -236,7 +242,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   const rootSignal = controls.attach(rootTaskId, runSignal)
   const io = new ToolDispatch(runSignal, concurrency),
     inferenceSlots = new ToolDispatch(runSignal, concurrency)
-  const meter = budget(log, { maxSteps, maxToolCalls, maxChildren, maxTokens, maxCostMicros })
+  const meter = budget(log, { ...options.limits, maxSteps, maxToolCalls, maxChildren, maxTokens, maxCostMicros })
   function emit(taskId: string, type: string, data: JsonObject) {
     try {
       store.append(principal, runId, { taskId, type, data: { ...data, attemptId: attemptId(taskId) } })
@@ -246,7 +252,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       throw error
     }
   }
-  const infer = inferenceRunner(log, meter, inferenceSlots, maxInput, emit, attemptId, options.onText)
+  const infer = inferenceRunner(log, meter, inferenceSlots, maxInput, emit, attemptId, modelRetry, options)
   function canDelegate(task: Task) {
     return task.allowDelegation && task.depth < maxDepth
   }
@@ -400,7 +406,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         })
         report = { taskId: id, status: 'completed', output, ...(artifacts.length && { artifacts }) }
       } catch (error) {
-        report = { taskId: id, status: signal.aborted ? 'cancelled' : 'failed', error: errorMessage(error) }
+        report = { taskId: id, status: signal.aborted ? 'cancelled' : 'failed', error: taskErrorMessage(error) }
       } finally {
         controls.abort(id)
         await team.settle(id)
@@ -417,6 +423,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     return reports
   }
 
+  function trackConnectorEvidence(task: Task, name: string, args: JsonObject, ctx: ToolContext) {
+    const scope = task.connectors
+    if (!scope?.hasPolicy(name)) return
+    task.evidenceChecks ??= new Map()
+    task.evidenceChecks.set(canonical([name, args]), () => scope.check(name, args, { ...ctx, signal: task.signal }))
+    publishEvidence?.(name, args, ctx)
+  }
+
   class UnknownToolEffect extends Error {}
 
   async function callTool(task: Task, call: ToolCall, withheld?: string, programOperation?: string, signal=task.signal): Promise<ToolReceipt> {
@@ -427,6 +441,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       key = 'tool/' + op
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
     const tool = task.tools.get(call.name)
+    const program = options.codeMode === true && call.name === codeTool.name
     const recall = call.name === contextRecall.name ? task.recallContext : undefined
     const delegating = canDelegate(task) && call.name === 'delegate'
     const coordination = call.name === reportReader.name && task.canPageReports
@@ -456,14 +471,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const digest = createHash('sha256').update(call.arguments).digest('hex')
     const previous = log.read(key)
     const trackEvidence = () => {
-      if (!task.connectors?.hasPolicy(call.name)) return
-      const args = parseArgs(call),
-        scope = task.connectors
-      task.evidenceChecks ??= new Map()
-      task.evidenceChecks.set(canonical([call.name, args]), () =>
-        scope.check(call.name, args, { ...context, signal: task.signal }),
-      )
-      publishEvidence?.(call.name, args, context)
+      if (task.connectors?.hasPolicy(call.name)) trackConnectorEvidence(task, call.name, parseArgs(call), context)
     }
     if (previous && (previous.name !== call.name || previous.inputDigest !== digest))
       throw new Error('Recovered tool identity mismatch')
@@ -472,12 +480,12 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     }
     if (previous?.phase === 'done') {
       if (task.connectors?.has(call.name)) await task.connectors.check(call.name, parseArgs(call), context)
-      if (call.name === 'tool_result' && task.surface && previous.outcome === 'tool.completed') {
+      if (task.surface && call.name === task.surface.readerName && previous.outcome === 'tool.completed') {
         const page = await task.surface.reader().execute(parseArgs(call), context)
         return { content: JSON.stringify(page), outcome: 'tool.completed' }
       }
       if (previous.outcome === 'tool.completed') trackEvidence()
-      if (call.name === codeTool.name && task.surface) {
+      if (program && task.surface) {
         await checkProgramGrants(log, op, task.connectors, context)
         if (previous.hasOriginal === true) task.surface.hasOriginal = true
       }
@@ -506,7 +514,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         {
           ...intent,
           phase: 'done',
-          ...(call.name === codeTool.name && task.surface?.hasOriginal && { hasOriginal: true }),
+          ...(program && task.surface?.hasOriginal && { hasOriginal: true }),
           content,
           outcome: type,
           ...(checkFailure && { checkFailure }),
@@ -543,7 +551,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     let proposedFile: JsonObject | undefined
     let reviewedEdit: JsonObject | undefined
     try {
-      if (task.offered && !task.offered.has(call.name))
+      if (task.offered && !task.offered.has(call.name) && !task.callable?.has(call.name))
         throw new Error('Tool was not offered in this task turn')
       if (!tool && !delegating && !coordination && !artifact && !recall)
         throw new Error('Tool is not available to this task')
@@ -695,13 +703,13 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             })
           } else value = await rootTools.get('file_edit')!.execute(reviewedEdit!, context)
         } else value = await tool!.execute(args, context)
-        if (tool && task.surface && call.name !== 'tool_result') {
+        if (tool && call.name !== task.surface?.readerName &&
+            (program || !task.surface?.controls.some(control => control.name === call.name))) {
           const raw = serializeResult(value),
             bytes = Buffer.byteLength(raw)
-          const limit = options.toolExposure || options.connectors ? 3072 : maxResultBytes
+          const limit = options.resultRetention?.inlineBytes ?? (options.toolExposure || options.connectors ? 3072 : maxResultBytes)
           const output =
-            bytes > limit ? retainOriginal(log, op, { taskId: task.id, name: call.name, args }, raw) : raw
-          if (bytes > limit) task.surface.hasOriginal = true
+            bytes > limit ? await originals.retain(op, { taskId: task.id, name: call.name, args }, raw, task.surface!.readerName) : raw
           result = { output, bytes }
         } else result = boundedResult(value)
       } catch (error) {
@@ -720,7 +728,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       trackEvidence()
       return done(result.output, 'tool.completed', result, observed)
     }
-    return delegating || coordination || (call.name === codeTool.name && task.surface)
+    return delegating || coordination || program
       ? execute()
       : io.run(effect === 'read', execute)
   }
@@ -805,58 +813,59 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       .map((t) => t.spec)
       .filter((t) => !rootActions || rootActions.has(t.name))
     const exposure = options.toolExposure ?? (task.connectors ? {} : undefined)
-    if (exposure || options.codeMode) {
-      const sourceNames = new Set(definitions.map((tool) => tool.name))
-      const surface: TaskToolSurface = new TaskToolSurface(
-        definitions,
-        exposure,
-        !!options.codeMode,
-        log,
-        async (owner, name, args, context, ref) => {
-          if (owner === task.id && name === codeTool.name) {
-            await checkProgramGrants(log, ref, task.connectors, context)
-            return true
-          }
-          if (!sourceNames.has(name) && !(owner === task.id && surface.controls.some((t) => t.name === name)))
-            return false
-          const connected = task.connectors?.has(name)
-          if (
-            owner !== task.id &&
-            (!connected ||
-              (!task.dependencies?.has(owner) &&
-                (log.read('task/' + owner)?.plan as JsonObject | undefined)?.parentId !== task.id))
-          )
-            return false
-          if (connected) await task.connectors!.check(name, args, context)
+    const surface: TaskToolSurface = new TaskToolSurface(
+      definitions,
+      exposure,
+      !!options.codeMode,
+      originals,
+      async (owner, name, args, context, ref) => {
+        if (options.codeMode && owner === task.id && name === codeTool.name) {
+          await checkProgramGrants(log, ref, task.connectors, context)
           return true
-        },
-        async (args, ctx) => {
-          return runJournaledProgram(String(args.source), ctx, {
-            log,
-            names: [...sourceNames].filter((name) => task.offered?.has(name)),
-            isWrite: (name) => task.tools.get(name)?.effect === 'write',
-            connected: (name) => !!task.connectors?.has(name),
-            charge: (child) => meter.programCall(child),
-            call: (call, child, signal) => callTool(task, call, undefined, child, signal),
-            observe: (name, content) => surface.observe(name, content),
-          })
-        },
-      )
-      const discovery = surface.prime(task.prompt)
-      if (discovery) {
-        if (messages[0]?.role === 'system')
-          messages[0] = { ...messages[0], content: messages[0].content + '\n' + discovery }
-        else {
-          messages.unshift({ role: 'system', content: discovery })
-          historyStart++
         }
+        if (!surface.hasDefinition(name) && !(owner === task.id && surface.controls.some((t) => t.name === name)))
+          return false
+        const connected = task.connectors?.has(name)
+        if (
+          owner !== task.id &&
+          (!connected ||
+            (!task.dependencies?.has(owner) &&
+              (log.read('task/' + owner)?.plan as JsonObject | undefined)?.parentId !== task.id))
+        )
+          return false
+        if (connected) {
+          await task.connectors!.check(name, args, context)
+          trackConnectorEvidence(task, name, args, context)
+        }
+        return true
+      },
+      async (args, ctx) => {
+        return runJournaledProgram(String(args.source), ctx, {
+          log,
+          originals,
+          names: [...(task.callable ?? [])],
+          isWrite: (name) => task.tools.get(name)?.effect === 'write',
+          connected: (name) => !!task.connectors?.has(name),
+          charge: (child) => meter.programCall(child),
+          call: (call, child, signal) => callTool(task, call, undefined, child, signal),
+          observe: (name, content) => surface.observe(name, content),
+        })
+      },
+    )
+    const discovery = surface.prime(task.prompt)
+    if (discovery) {
+      if (messages[0]?.role === 'system')
+        messages[0] = { ...messages[0], content: messages[0].content + '\n' + discovery }
+      else {
+        messages.unshift({ role: 'system', content: discovery })
+        historyStart++
       }
-      task.surface = surface
-      surface.observeHandoff(task.instructions)
-      for (const [name, tool] of register([...surface.controls, surface.reader()], compile)) {
-        if (task.tools.has(name)) throw new Error('Tool name reserved by active tool surface: ' + name)
-        task.tools.set(name, tool)
-      }
+    }
+    task.surface = surface
+    surface.observeHandoff(task.instructions)
+    for (const [name, tool] of register([...surface.controls, surface.reader()], compile)) {
+      if (task.tools.has(name)) throw new Error('Tool name reserved by active tool surface: ' + name)
+      task.tools.set(name, tool)
     }
     const coordinationTools: ToolDefinition[] = canDelegate(task)
       ? [delegate, ...(options.asyncTeam ? teamTools : [])]
@@ -867,8 +876,6 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     let repairs = 0
     for (let turn = 0; turn < task.maxSteps; turn++) {
       task.signal.throwIfAborted()
-      task.connectors?.assertCurrent()
-      for (const check of task.evidenceChecks?.values() ?? []) await check()
       const key = 'model/' + task.id + '/' + turn
       const saved = log.read(key)
       const notes =
@@ -879,7 +886,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         consumed.add(note.id)
         messages.push({ role: 'user', content: note.text })
       }
-      const tools = [...(task.surface?.offered() ?? definitions), ...coordinationTools]
+      const tools = [...surface.offered(), ...coordinationTools]
       const roundTools = task.canPageReports
         ? [...tools.filter(t => t.name !== reportReader.name), reportReader]
         : tools
@@ -896,31 +903,32 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (withheld) messages.push({ role: 'user', content: withheld +
         ' is paused for this turn after repeated failures. Use a different offered action to make progress, or give a short revised plan. The tool returns on the following turn.' })
       const offeredTools = withheld ? visibleTools.filter(tool => tool.name !== withheld) : visibleTools
-      const view = projectContext(messages, offeredTools, historyStart, pins, task.contextBytes ?? contextBytes, task.depth ? undefined : sessionEvidence,
-        task.contextBytes === undefined && options.contextBytes === undefined)
-      for (const item of view.selected??[]) if(item.id.startsWith('m')) exposed.set(item.id,item)
-      const recall=view.recall
-      task.recallContext = recall && (args => {
-        const previous=typeof args.id==='string' ? exposed.get(args.id) : undefined
-        return previous ? {passages:[{...previous}]} : recall(args)
-      })
-      if (view.receipt && !saved?.reply && !log.read('context/' + task.id + '/' + turn))
-        log.commit('context/' + task.id + '/' + turn, view.receipt,
-          { taskId:task.id, type:'context.compacted', data:view.receipt })
-      if (task.surface) task.offered = new Set(view.tools.map((t) => t.name))
+      const byteWindow = task.contextBytes ?? contextBytes
       const reply = await infer({
-        taskId: task.id,
-        turn,
-        provider: task.provider,
-        signal: task.signal,
-        reserveParent: task.depth > 0,
-        taskLimit: task.roleLimit,
-        tools: view.tools,
-        messages: view.messages,
-        notes,
-        seen,
-        key,
-        saved,
+        taskId: task.id, turn, provider: task.provider, signal: task.signal,
+        reserveParent: task.depth > 0, taskLimit: task.roleLimit, notes, seen, key, saved,
+        async authorize() {
+          task.connectors?.assertCurrent()
+          for (const check of task.evidenceChecks?.values() ?? []) await check()
+        },
+        project(target) {
+          const bytes = target === undefined ? byteWindow : Math.min(byteWindow || target, target)
+          return projectContext(messages, offeredTools, historyStart, pins, bytes, task.depth ? undefined : sessionEvidence,
+            target !== undefined || (task.contextBytes === undefined && options.contextBytes === undefined))
+        },
+        expose(view) {
+          for (const item of view.selected ?? []) if (item.id.startsWith('m')) exposed.set(item.id, item)
+          const recall = view.recall
+          task.recallContext = recall && (args => {
+            const previous = typeof args.id === 'string' ? exposed.get(args.id) : undefined
+            return previous ? { passages: [{ ...previous }] } : recall(args)
+          })
+          if (view.receipt && !saved?.reply && !log.read('context/' + task.id + '/' + turn))
+            log.commit('context/' + task.id + '/' + turn, view.receipt,
+              {taskId: task.id, type: 'context.compacted', data: view.receipt})
+          task.offered = new Set(view.tools.map(t => t.name))
+          task.callable = surface.callableNames(withheld)
+        },
       })
       messages.push({
         role: 'assistant',
@@ -1086,7 +1094,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   } catch (error) {
     status =
       rootSignal.aborted && !ledgerFailure.signal.aborted && !deadline?.aborted ? 'cancelled' : 'failed'
-    output = errorMessage(error)
+    output = deadline?.aborted && !ledgerFailure.signal.aborted ? 'Run deadline expired' : taskErrorMessage(error)
   } finally {
     lifecycle.abort()
     await team.settle()

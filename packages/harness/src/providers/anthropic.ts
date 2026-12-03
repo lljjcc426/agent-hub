@@ -1,6 +1,9 @@
+import { incompleteStream } from './errors.js'
 import type { Json, JsonObject, Message, ModelProvider, ToolCall } from '../contracts/index.js'
 import { modelUsage } from '../contracts/usage.js'
 import {
+  wireProvider,
+  noteUsage,
   array,
   connection,
   eventObject,
@@ -44,6 +47,20 @@ function messagesForClaude(messages: readonly Message[], providerId: string) {
     }
   }
   return { messages: turns, ...(system.length ? { system } : {}) }
+}
+
+function claudeUsage(counts?: JsonObject) {
+  return (
+    counts &&
+    modelUsage({
+      inputTokens:
+        tokenCount(counts.input_tokens) +
+        tokenCount(counts.cache_creation_input_tokens ?? 0) +
+        tokenCount(counts.cache_read_input_tokens ?? 0),
+      outputTokens: counts.output_tokens,
+      cachedInputTokens: counts.cache_read_input_tokens,
+    })
+  )
 }
 
 async function readStream(response: Response, onText?: (delta: string) => void) {
@@ -91,13 +108,16 @@ async function readStream(response: Response, onText?: (delta: string) => void) 
       if (current) throw new Error('Incomplete Claude content block')
       if (value.usage != null) usage = { ...usage, ...object(value.usage) }
       const delta = object(value.delta)
-      if (delta.stop_reason != null) stop = text(delta.stop_reason)
+      if (delta.stop_reason != null) {
+        stop = text(delta.stop_reason)
+        if (usage.input_tokens != null && usage.output_tokens != null) noteUsage(response, claudeUsage(usage))
+      }
     } else if (value.type === 'message_stop') {
       if (!stop || current) throw new Error('Incomplete Claude message')
       return { ...message, stop_reason: stop, content: blocks, usage }
     }
   }
-  throw new Error('Claude stream ended before message_stop')
+  throw incompleteStream('Claude stream ended before message_stop')
 }
 
 function tokenCount(value: Json | undefined): number {
@@ -108,30 +128,28 @@ function tokenCount(value: Json | undefined): number {
 
 export function createAnthropicProvider(options: ConnectionOptions): ModelProvider {
   const api = connection('anthropic', 'messages', options)
-  return {
-    id: api.id,
-    async step({ messages, tools, signal, onText }) {
-      const response = await api.post(
-        {
-          ...messagesForClaude(messages, api.id),
-          model: api.model,
-          max_tokens: api.maxOutput,
-          stream: api.stream,
-          ...(tools.length
-            ? {
-                tools: tools.map((tool) => ({
-                  name: tool.name,
-                  description: tool.description,
-                  input_schema: tool.inputSchema,
-                })),
-              }
-            : {}),
-        },
-        signal,
-      )
+  return wireProvider(
+    api,
+    ({ messages, tools }) => ({
+      ...messagesForClaude(messages, api.id),
+      model: api.model,
+      max_tokens: api.maxOutput,
+      stream: api.stream,
+      ...(tools.length
+        ? {
+            tools: tools.map((tool) => ({
+              name: tool.name,
+              description: tool.description,
+              input_schema: tool.inputSchema,
+            })),
+          }
+        : {}),
+    }),
+    async (response, onText) => {
       const value: JsonObject = api.stream
         ? await readStream(response, onText)
         : object(await readJson(response))
+      const usage = noteUsage(response, claudeUsage(value.usage == null ? undefined : object(value.usage)))
       if (
         value.role !== 'assistant' ||
         !['tool_use', 'end_turn', 'stop_sequence'].includes(text(value.stop_reason))
@@ -155,17 +173,6 @@ export function createAnthropicProvider(options: ConnectionOptions): ModelProvid
       }
       if ((value.stop_reason === 'tool_use') !== calls.length > 0)
         throw new Error('Claude stop reason does not match tool calls')
-      const counts = value.usage == null ? undefined : object(value.usage)
-      const usage =
-        counts &&
-        modelUsage({
-          inputTokens:
-            tokenCount(counts.input_tokens) +
-            tokenCount(counts.cache_creation_input_tokens ?? 0) +
-            tokenCount(counts.cache_read_input_tokens ?? 0),
-          outputTokens: counts.output_tokens,
-          cachedInputTokens: counts.cache_read_input_tokens,
-        })
       if (!api.stream && answer) onText?.(answer)
       return {
         ...result(answer, calls),
@@ -175,5 +182,5 @@ export function createAnthropicProvider(options: ConnectionOptions): ModelProvid
           : {}),
       }
     },
-  }
+  )
 }

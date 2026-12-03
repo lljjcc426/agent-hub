@@ -29,6 +29,21 @@ export function configure(options: RunOptions) {
     maxCostMicros = options.limits?.maxCostMicros
   if (maxTokens !== undefined) integer('maxTokens', maxTokens, 0, Number.MAX_SAFE_INTEGER)
   if (maxCostMicros !== undefined) integer('maxCostMicros', maxCostMicros, 0, Number.MAX_SAFE_INTEGER)
+  for (const [name, value, ceiling] of [
+    ['parentReserveTokens', options.limits?.parentReserveTokens, maxTokens],
+    ['parentReserveCostMicros', options.limits?.parentReserveCostMicros, maxCostMicros],
+  ] as const) {
+    if (value !== undefined) {
+      if (ceiling === undefined) throw new Error(name + ' requires a run limit')
+      integer(name, value, 0, ceiling)
+    }
+  }
+  const modelRetry = {
+    maxAttempts: integer('model retry attempts', options.modelRetry?.maxAttempts ?? 3, 1, 10),
+    baseDelayMs: integer('model retry base delay', options.modelRetry?.baseDelayMs ?? 250, 0, 60000),
+    maxDelayMs: integer('model retry maximum delay', options.modelRetry?.maxDelayMs ?? 30000, 0, 3600000),
+  }
+  if (modelRetry.baseDelayMs > modelRetry.maxDelayMs) throw new Error('Model retry base delay exceeds maximum')
   const compile = schemaCompiler()
   const validateOutput = options.outputSchema && compile(options.outputSchema)
 
@@ -42,6 +57,12 @@ export function configure(options: RunOptions) {
     throw new Error('Connector principal mismatch')
   if (options.toolExposure?.threshold !== undefined)
     integer('tool threshold', options.toolExposure.threshold, 0, 256)
+  if (options.toolExposure?.maxActive !== undefined) integer('maxActive', options.toolExposure.maxActive, 1, 1024)
+  const retention = options.resultRetention
+  if (retention?.inlineBytes !== undefined) integer('inlineBytes', retention.inlineBytes, 1, 32768)
+  if (retention?.maxBytes !== undefined) integer('maxBytes', retention.maxBytes, 1, Number.MAX_SAFE_INTEGER)
+  if (retention?.ttlMs !== undefined) integer('ttlMs', retention.ttlMs, 1, Number.MAX_SAFE_INTEGER - Date.now())
+  if (retention?.store) requiredText('Original body store ID', retention.store.id, 1024)
   const tools = [...(options.tools ?? []), ...(options.connectors?.tools ?? [])]
   const rootTools = register(options.publicTests ? [...tools, publicTestTool(options.publicTests)] : tools, compile)
   if (options.toolExposure?.rootActions?.some((name) => !rootTools.has(name)))
@@ -101,10 +122,18 @@ export function configure(options: RunOptions) {
       inline: [...(options.toolExposure.inline ?? [])],
       threshold: options.toolExposure.threshold ?? 8,
     }
+  if (options.toolExposure?.maxActive !== undefined) (extra.toolExposure as JsonObject).maxActive = options.toolExposure.maxActive
+  if (retention) extra.resultRetention = {
+    ...(retention.store && { storeId: retention.store.id }), ...(retention.maxBytes !== undefined && { maxBytes: retention.maxBytes }),
+    ...(retention.inlineBytes !== undefined && { inlineBytes: retention.inlineBytes }), ...(retention.ttlMs !== undefined && { ttlMs: retention.ttlMs }),
+  }
   if (options.codeMode) extra.codeMode = true
   if (options.contextBytes !== undefined) extra.contextBytes = integer('contextBytes', options.contextBytes, 0, 64 * 1024 * 1024)
   if (maxDepth !== 1) extra.maxDepth = maxDepth
   if (maxInput !== 128 * 1024) extra.maxInputBytes = maxInput
+  if (options.modelRetry) extra.modelRetry = modelRetry
+  if (options.limits?.parentReserveTokens !== undefined) extra.parentReserveTokens = options.limits.parentReserveTokens
+  if (options.limits?.parentReserveCostMicros !== undefined) extra.parentReserveCostMicros = options.limits.parentReserveCostMicros
   if (maxTokens !== undefined) extra.maxTokens = maxTokens
   if (maxCostMicros !== undefined) extra.maxCostMicros = maxCostMicros
   if (roles.size) extra.roles = roleBindings
@@ -152,6 +181,7 @@ export function configure(options: RunOptions) {
     )
     .digest('hex')
   return {
+    modelRetry,
     maxInput,
     maxSteps,
     maxToolCalls,

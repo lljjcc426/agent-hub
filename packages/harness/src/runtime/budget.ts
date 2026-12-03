@@ -1,4 +1,4 @@
-import type { Message, ModelProvider, ModelUsage, ToolDefinition } from '../contracts/index.js'
+import type { Message, ModelMeasurement, ModelProvider, ModelUsage, ToolDefinition } from '../contracts/index.js'
 import type { ExecutionLog } from './journal.js'
 
 export function integer(name: string, value: number, min: number, max: number) {
@@ -7,10 +7,18 @@ export function integer(name: string, value: number, min: number, max: number) {
   return value
 }
 
+export class ModelBudgetError extends Error {
+  constructor(readonly reason: 'run_step_limit' | 'role_step_limit' | 'token_budget' | 'cost_budget' | 'quote_unavailable', message: string) {
+    super(message)
+  }
+}
+
 export interface RunCaps {
   maxSteps: number
   maxToolCalls: number
   maxChildren: number
+  parentReserveTokens?: number
+  parentReserveCostMicros?: number
   maxTokens?: number
   maxCostMicros?: number
 }
@@ -28,25 +36,29 @@ export function budget(log: ExecutionLog, caps: RunCaps) {
       reserveParent: boolean,
       taskId: string,
       taskLimit?: number,
+      measurement?: ModelMeasurement,
     ) {
       if (get('steps') >= caps.maxSteps - Number(reserveParent))
-        throw new Error('Run model step budget exhausted')
+        throw new ModelBudgetError('run_step_limit', 'Run model step budget exhausted')
       const taskKey = 'roleSteps/' + taskId
       if (taskLimit !== undefined && get(taskKey) >= taskLimit)
-        throw new Error('Task role model step budget exhausted')
+        throw new ModelBudgetError('role_step_limit', 'Task role model step budget exhausted')
       const limited = caps.maxTokens !== undefined || caps.maxCostMicros !== undefined
-      const quote = limited ? provider.quote?.({ messages, tools }) : undefined
-      if (limited && !quote) throw new Error('Provider has no guaranteed inference budget estimate')
+      const quote = limited ? provider.quote?.({ messages, tools, measurement }) : undefined
+      if (limited && !quote) throw new ModelBudgetError('quote_unavailable', 'Provider has no guaranteed inference budget estimate')
       const tokens = quote ? integer('token reservation', quote.tokens, 0, Number.MAX_SAFE_INTEGER) : 0
       const cost =
         caps.maxCostMicros === undefined
           ? 0
           : integer('cost reservation', quote?.costMicros ?? NaN, 0, Number.MAX_SAFE_INTEGER)
-      if (caps.maxTokens !== undefined && tokens > caps.maxTokens - get('tokens'))
-        throw new Error('Run token budget exhausted')
-      if (caps.maxCostMicros !== undefined && cost > caps.maxCostMicros - get('cost'))
-        throw new Error('Run cost budget exhausted')
+      const parentTokens = reserveParent ? caps.parentReserveTokens ?? get('rootTokens') : 0
+      const parentCost = reserveParent ? caps.parentReserveCostMicros ?? get('rootCost') : 0
+      if (caps.maxTokens !== undefined && tokens > caps.maxTokens - get('tokens') - parentTokens)
+        throw new ModelBudgetError('token_budget', 'Run token budget exhausted')
+      if (caps.maxCostMicros !== undefined && cost > caps.maxCostMicros - get('cost') - parentCost)
+        throw new ModelBudgetError('cost_budget', 'Run cost budget exhausted')
       const step = get('steps') + 1
+      if (!reserveParent && limited) Object.assign(state, { rootTokens: tokens, rootCost: cost })
       if (taskLimit !== undefined) state[taskKey] = get(taskKey) + 1
       Object.assign(state, { steps: step, tokens: get('tokens') + tokens, cost: get('cost') + cost })
       save()

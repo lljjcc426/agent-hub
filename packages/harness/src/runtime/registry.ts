@@ -1,3 +1,4 @@
+import { ModelProviderError } from '../providers/errors.js'
 import { fileOperation, type FileOperation } from '../contracts/file-operation.js'
 import { Ajv, type ValidateFunction } from 'ajv'
 import { Ajv2020 } from 'ajv/dist/2020.js'
@@ -21,6 +22,12 @@ export function excerpt(text: string, limit = maxResultBytes): string {
 
 export function errorMessage(error: unknown): string {
   return excerpt(error instanceof Error ? error.message : String(error), 2048)
+}
+
+export function taskErrorMessage(error: unknown): string {
+  if (!(error instanceof ModelProviderError)) return errorMessage(error)
+  return excerpt(error.message + ' [' + error.category +
+    (error.details.requestId ? ', request ' + error.details.requestId : '') + ']', 2048)
 }
 
 export function canonical(value: Json): string {

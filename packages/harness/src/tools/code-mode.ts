@@ -17,7 +17,9 @@ export interface ProgramOptions {
   aliases?: Readonly<Record<string, string>>
   signal?: AbortSignal
   outputBytes: number
-  invoke(name: string, args: JsonObject, index: number, signal: AbortSignal): Promise<Json>
+  /** Expose per-child execution receipts for runtimes that retain original results. */
+  receipts?: boolean
+  invoke(name: string, args: JsonObject, index: number, signal: AbortSignal, receipt?: boolean): Promise<Json>
 }
 
 /** QuickJS exposes only this closure's selected actions. The caller owns admission, grants and receipts. */
@@ -49,7 +51,7 @@ export async function runToolProgram(source: string, options: ProgramOptions): P
   options.signal?.addEventListener('abort', stop, { once: true })
   runtime.setInterruptHandler(() => !open || performance.now() >= until)
   try {
-    const invoke = vm.newFunction('invoke', (nameValue, argsValue) => {
+    const invoke = vm.newFunction('invoke', (nameValue, argsValue, receiptValue) => {
       const name = vm.getString(nameValue),
         encoded = vm.getString(argsValue)
       if (!open || !names.has(name) || ++count > 128 || Buffer.byteLength(encoded) > 128 * 1024)
@@ -57,6 +59,7 @@ export async function runToolProgram(source: string, options: ProgramOptions): P
       const args = JSON.parse(encoded)
       if (args === null || typeof args !== 'object' || Array.isArray(args))
         throw new Error('Expected JSON object arguments')
+      const receipt = options.receipts === true && vm.getNumber(receiptValue!) === 1
       const index = count,
         promise = vm.newPromise()
       pending.push(promise)
@@ -65,7 +68,7 @@ export async function runToolProgram(source: string, options: ProgramOptions): P
         Promise.resolve().then(async () => {
           try {
             if (!open) return
-            const value = await options.invoke(name, args, index, controller.signal)
+            const value = await options.invoke(name, args, index, controller.signal, receipt)
             if (!open) return
             const raw = JSON.stringify(value)
             if (Buffer.byteLength(raw) > options.outputBytes)
@@ -93,7 +96,7 @@ export async function runToolProgram(source: string, options: ProgramOptions): P
       '(async(invoke)=>{ delete globalThis.__invoke; const tools=Object.create(null);',
       'for(const name of ' +
         JSON.stringify([...names]) +
-        ') tools[name]=async(args={})=>JSON.parse(await invoke(name,JSON.stringify(args)));',
+        ') tools[name]=async(args={},options={})=>JSON.parse(await invoke(name,JSON.stringify(args),options?.receipt===true?1:0));',
       'for(const [alias,name] of ' +
         JSON.stringify(Object.entries(options.aliases ?? {})) +
         ') if(!Object.hasOwn(tools,alias)) Object.defineProperty(tools,alias,{value:tools[name]});',

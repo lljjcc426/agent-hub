@@ -1,6 +1,9 @@
+import { incompleteStream, providerError } from './errors.js'
 import type { Json, JsonObject, Message, ModelProvider, ToolCall } from '../contracts/index.js'
 import { modelUsage } from '../contracts/usage.js'
 import {
+  wireProvider,
+  noteUsage,
   array,
   connection,
   eventObject,
@@ -33,48 +36,83 @@ function input(messages: readonly Message[], providerId: string): Json[] {
   return items
 }
 
+function responsesUsage(rawUsage?: JsonObject) {
+  const detail = rawUsage?.input_tokens_details == null ? undefined : object(rawUsage.input_tokens_details)
+  return (
+    rawUsage &&
+    modelUsage({
+      inputTokens: rawUsage.input_tokens,
+      outputTokens: rawUsage.output_tokens,
+      cachedInputTokens: detail?.cached_tokens,
+      totalTokens: rawUsage.total_tokens,
+    })
+  )
+}
+
 async function readStream(response: Response, onText?: (delta: string) => void): Promise<JsonObject> {
   for await (const data of events(response)) {
     if (data === '[DONE]') break
     const value = eventObject(data)
-    if (value.type === 'response.failed' || value.type === 'response.incomplete')
+    if (['response.completed', 'response.failed', 'response.incomplete'].includes(String(value.type))) {
+      const usage = object(value.response).usage
+      if (usage != null) noteUsage(response, responsesUsage(object(usage)))
+    }
+    if (value.type === 'response.failed') throw providerError(undefined, object(value.response).error)
+    if (value.type === 'response.incomplete')
       throw new Error('Responses stream returned an incomplete response')
     if (value.type === 'response.output_text.delta') onText?.(text(value.delta))
     if (value.type === 'response.completed') return object(value.response)
   }
-  throw new Error('Responses stream ended before response.completed')
+  throw incompleteStream('Responses stream ended before response.completed')
 }
 
 export function createResponsesProvider(options: ConnectionOptions): ModelProvider {
-  const api = connection('responses', 'responses', options)
-  return {
-    id: api.id,
-    async step({ messages, tools, signal, onText }) {
-      const response = await api.post(
-        {
-          model: api.model,
-          input: input(messages, api.id),
-          stream: api.stream,
-          store: false,
-          max_output_tokens: api.maxOutput,
-          include: ['reasoning.encrypted_content'],
-          ...(tools.length
-            ? {
-                tools: tools.map((tool) => ({
-                  type: 'function',
-                  name: tool.name,
-                  description: tool.description,
-                  parameters: tool.inputSchema,
-                  strict: false,
-                })),
-              }
-            : {}),
-        },
-        signal,
-      )
+  let counter = options.tokenCounter
+  if (!counter && (options.contextWindowTokens !== undefined || options.maxInputTokens !== undefined)) {
+    const counts = connection('responses', 'responses/input_tokens', {
+      ...options,
+      stream: false,
+      contextWindowTokens: undefined,
+      maxInputTokens: undefined,
+    })
+    counter = {
+      id: 'responses/input_tokens/v1',
+      async count({ model, input, tools }, signal) {
+        const response = await counts.post({ model, input, ...(tools && { tools }) }, signal)
+        const value = object(await readJson(response))
+        if (value.object !== 'response.input_tokens' || typeof value.input_tokens !== 'number')
+          throw new Error('Invalid Responses input token count')
+        return { tokens: value.input_tokens, kind: 'exact' }
+      },
+    }
+  }
+  const api = connection('responses', 'responses', { ...options, tokenCounter: counter })
+  return wireProvider(
+    api,
+    ({ messages, tools }) => ({
+      model: api.model,
+      input: input(messages, api.id),
+      stream: api.stream,
+      store: false,
+      max_output_tokens: api.maxOutput,
+      include: ['reasoning.encrypted_content'],
+      ...(tools.length
+        ? {
+            tools: tools.map((tool) => ({
+              type: 'function',
+              name: tool.name,
+              description: tool.description,
+              parameters: tool.inputSchema,
+              strict: false,
+            })),
+          }
+        : {}),
+    }),
+    async (response, onText) => {
       const value = api.stream ? await readStream(response, onText) : object(await readJson(response))
-      if (value.status !== 'completed' || value.error)
-        throw new Error('Responses API returned an incomplete response')
+      const usage = noteUsage(response, responsesUsage(value.usage == null ? undefined : object(value.usage)))
+      if (value.error) throw providerError(undefined, value.error)
+      if (value.status !== 'completed') throw new Error('Responses API returned an incomplete response')
       const output = array(value.output)
       const calls: ToolCall[] = []
       const items: Json[] = []
@@ -109,17 +147,6 @@ export function createResponsesProvider(options: ConnectionOptions): ModelProvid
         } else if (item.type === 'reasoning') items.push(item)
         else throw new Error('Unsupported Responses output item')
       }
-      const rawUsage = value.usage == null ? undefined : object(value.usage)
-      const detail =
-        rawUsage?.input_tokens_details == null ? undefined : object(rawUsage.input_tokens_details)
-      const usage =
-        rawUsage &&
-        modelUsage({
-          inputTokens: rawUsage.input_tokens,
-          outputTokens: rawUsage.output_tokens,
-          cachedInputTokens: detail?.cached_tokens,
-          totalTokens: rawUsage.total_tokens,
-        })
       if (!api.stream && answer) onText?.(answer)
       return {
         ...result(answer, calls),
@@ -129,5 +156,5 @@ export function createResponsesProvider(options: ConnectionOptions): ModelProvid
           : {}),
       }
     },
-  }
+  )
 }

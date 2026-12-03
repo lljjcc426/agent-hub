@@ -279,7 +279,9 @@ for (const protocol of ['gemini', 'responses', 'anthropic', 'chat-completions'])
               .writeHead(200, { 'content-type': 'application/json' })
               .end(JSON.stringify(jsonOutput(protocol, count === 1)))
         })
+        const counted = []
         const provider = createModelProvider({
+          tokenCounter: { id: 'wire-fixture', count(body) { counted.push(body); return {tokens:12, kind:'exact'} } },
           protocol,
           baseUrl,
           model: 'fixture',
@@ -290,7 +292,7 @@ for (const protocol of ['gemini', 'responses', 'anthropic', 'chat-completions'])
         t.after(() => store.close())
         const deltas = []
         const observed = {
-          id: provider.id,
+          ...provider,
           step: (request) =>
             provider.step({
               ...request,
@@ -314,6 +316,7 @@ for (const protocol of ['gemini', 'responses', 'anthropic', 'chat-completions'])
         assert.equal(run.output, '已完成')
         assert.equal(deltas.join(''), '已完成')
         assert.equal(requests.length, 2)
+        assert.deepEqual(counted, requests.map(r => r.body))
         const [first, second] = requests,
           body = second.body
         assert.equal(store.events('user', run.runId).filter((e) => e.type === 'tool.completed').length, 2)

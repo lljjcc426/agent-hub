@@ -186,7 +186,7 @@ export function planRetry(
         prefix === 'citations' ||
         prefix === 'task' ||
         (prefix === 'inputs' && dropInputs) ||
-        (['model', 'context', 'accept', 'join'].includes(prefix!) && Number(round) >= turn)
+        (['model', 'model-attempt', 'context', 'accept', 'join'].includes(prefix!) && Number(round) >= turn)
       )
         remove.add(key)
     } else if (prefix === 'deliveries' && Number(id) >= cuts.get(runId)!.turn) remove.add(key)

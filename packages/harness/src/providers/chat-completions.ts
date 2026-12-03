@@ -1,6 +1,9 @@
+import { incompleteStream } from './errors.js'
 import type { JsonObject, Message, ModelProvider, ModelStepResult, ToolCall } from '../contracts/index.js'
 import { modelUsage } from '../contracts/usage.js'
 import {
+  wireProvider,
+  noteUsage,
   array,
   connection,
   eventObject,
@@ -18,7 +21,7 @@ export type ChatCompletionsOptions = ConnectionOptions & {
   store?: false
 }
 
-function wireMessage(message: Message, id: string) {
+function wireMessage(message: Message, id: string): JsonObject {
   if (message.role === 'tool') return { role: 'tool', tool_call_id: message.callId, content: message.content }
   if (message.role === 'assistant' && message.calls.length) {
     const native = replay(message, id)
@@ -37,7 +40,21 @@ function wireMessage(message: Message, id: string) {
   return { role: message.role, content: message.content }
 }
 
-function parseCompletion(value: JsonObject, id: string): ModelStepResult {
+function chatUsage(counts?: JsonObject) {
+  const detail = counts?.prompt_tokens_details == null ? undefined : object(counts.prompt_tokens_details)
+  return (
+    counts &&
+    modelUsage({
+      inputTokens: counts.prompt_tokens,
+      outputTokens: counts.completion_tokens,
+      cachedInputTokens: detail?.cached_tokens,
+      totalTokens: counts.total_tokens,
+    })
+  )
+}
+
+function parseCompletion(value: JsonObject, id: string, response: Response): ModelStepResult {
+  const usage = noteUsage(response, chatUsage(value.usage == null ? undefined : object(value.usage)))
   const choice = object(array(value.choices)[0])
   const finish = choice.finish_reason
   if (finish !== 'stop' && finish !== 'tool_calls') throw new Error('Provider response was incomplete')
@@ -53,16 +70,6 @@ function parseCompletion(value: JsonObject, id: string): ModelStepResult {
   })
   if ((finish === 'tool_calls') !== calls.length > 0)
     throw new Error('Provider finish reason does not match its tool calls')
-  const counts = value.usage == null ? undefined : object(value.usage)
-  const detail = counts?.prompt_tokens_details == null ? undefined : object(counts.prompt_tokens_details)
-  const usage =
-    counts &&
-    modelUsage({
-      inputTokens: counts.prompt_tokens,
-      outputTokens: counts.completion_tokens,
-      cachedInputTokens: detail?.cached_tokens,
-      totalTokens: counts.total_tokens,
-    })
   return {
     ...result(output, calls),
     ...(usage && { usage }),
@@ -98,7 +105,10 @@ async function readStream(response: Response, onText?: (delta: string) => void):
       }
     }
     const value = eventObject(data)
-    if (value.usage != null) usage = object(value.usage)
+    if (value.usage != null) {
+      usage = object(value.usage)
+      noteUsage(response, chatUsage(usage))
+    }
     const choices = array(value.choices)
     if (!choices.length) continue
     if (choices.length !== 1 || finish) throw new Error('Unexpected Chat Completions stream choice')
@@ -130,39 +140,36 @@ async function readStream(response: Response, onText?: (delta: string) => void):
     }
     if (choice.finish_reason != null) finish = text(choice.finish_reason)
   }
-  throw new Error('Chat Completions stream ended before a complete response and DONE')
+  throw incompleteStream('Chat Completions stream ended before a complete response and DONE')
 }
 
 /** One inference per step. Dispatch, retries and durable tool receipts belong to the runtime. */
 export function createChatCompletionsProvider(options: ChatCompletionsOptions): ModelProvider {
   const retention = options.store === false ? { store: false } : undefined
   const api = connection('chat-completions', 'chat/completions', options, retention)
-  return {
-    id: api.id,
-    async step({ messages, tools, signal, onText }) {
-      const response = await api.post(
-        {
-          model: api.model,
-          ...retention,
-          messages: messages.map((message) => wireMessage(message, api.id)),
-          ...(tools.length
-            ? {
-                tools: tools.map((tool) => ({
-                  type: 'function',
-                  function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
-                })),
-              }
-            : {}),
-          max_completion_tokens: api.maxOutput,
-          stream: api.stream,
-          ...(api.stream && { stream_options: { include_usage: true } }),
-        },
-        signal,
-      )
+  return wireProvider(
+    api,
+    ({ messages, tools }) => ({
+      model: api.model,
+      ...retention,
+      messages: messages.map((message) => wireMessage(message, api.id)),
+      ...(tools.length
+        ? {
+            tools: tools.map((tool) => ({
+              type: 'function',
+              function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+            })),
+          }
+        : {}),
+      max_completion_tokens: api.maxOutput,
+      stream: api.stream,
+      ...(api.stream && { stream_options: { include_usage: true } }),
+    }),
+    async (response, onText) => {
       const value = api.stream ? await readStream(response, onText) : object(await readJson(response))
-      const reply = parseCompletion(value, api.id)
+      const reply = parseCompletion(value, api.id, response)
       if (!api.stream && reply.text) onText?.(reply.text)
       return reply
     },
-  }
+  )
 }

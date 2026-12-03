@@ -36,7 +36,7 @@ test('control text including NUL and lone surrogates survives replay, with dupli
   assert.throws(() => reader.command('p', runId, makeCommand('a', 'head')), /conflict/)
 })
 
-for (const version of [1, 2, 3, 4]) {
+for (const version of [1, 2, 3, 4, 5]) {
   test('upgrades v' + version + ' atomically, preserving original persisted receipts and controls', (t) => {
     const filename = database(t)
     const old = new SqliteRunStore(filename)
@@ -46,13 +46,14 @@ for (const version of [1, 2, 3, 4]) {
     old.append('p', active, { taskId: 'child', type: 'task.started', data: {} })
     old.close()
     const raw = new DatabaseSync(filename)
-    raw.exec('DROP TABLE session_terms; DROP TABLE session_index')
+    raw.exec('DROP TABLE original_bodies')
+    if (version < 5) raw.exec('DROP TABLE session_terms; DROP TABLE session_index')
     if (version < 3) raw.exec('DROP TABLE session_turns; DROP TABLE sessions')
     if (version < 2) raw.exec('DROP TABLE commands; DROP TABLE checkpoints')
     else {
       raw
         .prepare('INSERT INTO commands(run_id,id,task_id,action,body) VALUES(?,?,?,?,?)')
-        .run(active, 'legacy', 'child', 'message', version === 4 ? JSON.stringify('old\0text "quoted"') : 'old\0text "quoted"')
+        .run(active, 'legacy', 'child', 'message', version >= 4 ? JSON.stringify('old\0text "quoted"') : 'old\0text "quoted"')
       raw
         .prepare("INSERT INTO checkpoints(run_id,key,value) VALUES(?,'custom',?)")
         .run(active, '{"kept":true}')
@@ -74,7 +75,7 @@ for (const version of [1, 2, 3, 4]) {
     migrated.command('p', active, makeCommand('new', 'new\0text'))
     assert.deepEqual(migrated.journal('p', active).commands().at(-1), makeCommand('new', 'new\0text'))
     const probe = new DatabaseSync(filename)
-    assert.equal(probe.prepare('PRAGMA user_version').get().user_version, 5)
+    assert.equal(probe.prepare('PRAGMA user_version').get().user_version, 6)
     probe.close()
   })
 }

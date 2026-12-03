@@ -591,6 +591,8 @@ export class ApiModel implements Model {
       const run = await runHarness({
         // The API adapter owns provider-native history and compacts the actual wire body above.
         contextBytes: 0,
+        // This adapter publishes native stream events and owns retries over its mutable wire history.
+        modelRetry: { maxAttempts: 1 },
         provider,
         tools,
         store: ledger,

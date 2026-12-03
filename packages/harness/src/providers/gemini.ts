@@ -1,7 +1,10 @@
+import { incompleteStream } from './errors.js'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Json, JsonObject, Message, ModelProvider, ToolCall } from '../contracts/index.js'
 import { modelUsage } from '../contracts/usage.js'
 import {
+  wireProvider,
+  noteUsage,
   array,
   connection,
   eventObject,
@@ -119,35 +122,35 @@ export function createGeminiProvider(
   ]
   const historyBinding =
     'gemini-history/v1:' + createHash('sha256').update(JSON.stringify(scope)).digest('hex')
-  return {
-    id: api.id + '/' + historyBinding,
-    historyBinding,
-    async step({ messages, tools, signal, onText }) {
-      signal.throwIfAborted()
-      const wire: JsonObject = {
-        ...contents(messages, historyBinding),
-        generationConfig: { ...settings, maxOutputTokens: api.maxOutput, candidateCount: 1 },
-        ...(tools.length
-          ? {
-              tools: [
-                {
-                  functionDeclarations: tools.map((tool) => ({
-                    name: tool.name,
-                    description: tool.description,
-                    parametersJsonSchema: tool.inputSchema,
-                  })),
-                },
-              ],
-            }
-          : {}),
-      }
-      if (beforeRequest) await beforeRequest(structuredClone(wire))
-      const response = await api.post(wire, signal)
+  const provider = wireProvider(
+    api,
+    ({ messages, tools }) => ({
+      ...contents(messages, historyBinding),
+      generationConfig: { ...settings, maxOutputTokens: api.maxOutput, candidateCount: 1 },
+      ...(tools.length
+        ? {
+            tools: [
+              {
+                functionDeclarations: tools.map((tool) => ({
+                  name: tool.name,
+                  description: tool.description,
+                  parametersJsonSchema: tool.inputSchema,
+                })),
+              },
+            ],
+          }
+        : {}),
+    }),
+    async (response, onText) => {
       const parts: JsonObject[] = []
       let finished = false
       let metadata: JsonObject | undefined
       function accept(value: JsonObject) {
-        if (value.usageMetadata != null) metadata = object(value.usageMetadata)
+        if (value.usageMetadata != null) {
+          metadata = object(value.usageMetadata)
+          if (finished && metadata.promptTokenCount != null && metadata.candidatesTokenCount != null)
+            noteUsage(response, usage(metadata))
+        }
         if (value.promptFeedback && object(value.promptFeedback).blockReason)
           throw new Error('Gemini blocked the request')
         if (value.candidates == null) return
@@ -169,11 +172,16 @@ export function createGeminiProvider(
           }
         }
         finished = candidate.finishReason === 'STOP'
+        if (finished && metadata?.promptTokenCount != null && metadata.candidatesTokenCount != null)
+          noteUsage(response, usage(metadata))
       }
       if (api.stream) {
         for await (const data of events(response)) accept(eventObject(data))
       } else accept(object(await readJson(response)))
-      if (!finished) throw new Error('Gemini response ended before a STOP candidate')
+      if (!finished)
+        throw api.stream
+          ? incompleteStream('Gemini response ended before a STOP candidate')
+          : new Error('Gemini response ended before a STOP candidate')
       let output = ''
       const calls: ToolCall[] = []
       for (const part of parts) {
@@ -197,5 +205,7 @@ export function createGeminiProvider(
           : {}),
       }
     },
-  }
+    beforeRequest,
+  )
+  return { ...provider, id: api.id + '/' + historyBinding, historyBinding }
 }

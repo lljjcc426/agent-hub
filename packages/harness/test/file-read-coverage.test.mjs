@@ -113,7 +113,7 @@ test('oversize page previews and a read of an identical sibling path do not gran
       case 0:
         return batch(page('oversize', 0, 8000))
       case 1:
-        assert.equal(JSON.parse(last.content).truncated, true)
+        assert.equal(JSON.parse(last.content).retained, true)
         return batch(edit('invisible', rev, 'bad'))
       case 2:
         assert.match(last.content, /offset 0/)

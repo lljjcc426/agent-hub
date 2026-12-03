@@ -39,6 +39,8 @@ export {
   type ExternalResult,
 } from './executors/native-cli.js'
 export { createExternalExecutorTool } from './executors/tool.js'
+export { utf8TokenUpperBound } from './providers/capacity.js'
+export { ModelProviderError, type ModelErrorCategory, type ModelErrorDetails } from './providers/errors.js'
 export { meteredProvider, type ProviderTariff } from './providers/metered.js'
 export {
   capabilities,

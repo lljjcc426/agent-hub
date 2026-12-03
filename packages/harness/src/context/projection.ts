@@ -38,7 +38,7 @@ export function projectContext(
   adaptiveBudget = false,
 ) {
   const before = bytes(messages, tools)
-  if (!budget || (before <= budget && !archive?.through)) return { messages, tools }
+  if (!budget || (before <= budget && !archive?.through)) return { messages, tools, serializedBytes: before }
   // Allow a search and a follow-up page per uninterrupted recall sequence. Repeated
   // reads otherwise consume the whole turn on small models even after the answer is visible.
   let consecutiveReads = 0
@@ -70,12 +70,12 @@ export function projectContext(
     let inserted = false
     for (const [i, m] of messages.entries()) {
       if (!kept.has(i)) continue
-      if (!goalFirst && !inserted && m.role !== 'system') {
+      if (extra.length && !goalFirst && !inserted && m.role !== 'system') {
         result.push(evidence)
         inserted = true
       }
       result.push(omitted.get(i) ?? m)
-      if (goalFirst && i === goal) {
+      if (extra.length && goalFirst && i === goal) {
         result.push(evidence)
         inserted = true
       }
@@ -91,8 +91,18 @@ export function projectContext(
   if (bytes(rendered(), visible) > budget) {
     for (const i of [...last].sort((a, b) => messages[b]!.content.length - messages[a]!.content.length)) {
       if (bytes(rendered(), visible) <= budget) break
-      if (messages[i]?.role === 'tool')
-        omitted.set(i, { ...messages[i], content: 'Original tool output archived. Search context_recall.' })
+      const message = messages[i]
+      if (message?.role === 'tool') {
+        let content = 'Original tool output archived.'
+        if (message.content.startsWith('{"retained":true,')) {
+          try {
+            const { ref, reader } = JSON.parse(message.content)
+            if (typeof ref === 'string' && /^[a-f0-9]{64}$/.test(ref))
+              content = JSON.stringify({ retained: true, ref, ...(typeof reader === 'string' && { reader }) })
+          } catch { /* Foreign messages are not guaranteed to contain serialized JSON. */ }
+        }
+        omitted.set(i, { ...message, content })
+      }
     }
     if (canRead && bytes(rendered(), visible) > budget) {
       canRead = false

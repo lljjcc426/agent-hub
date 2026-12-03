@@ -26,15 +26,16 @@ type RunRow = Omit<RunRecord, 'output'> & { terminal: string | null }
 // The terminal event is JSON-escaped. node:sqlite on Node 22 truncates raw TEXT at an
 // embedded NUL and UTF-8 encoding replaces unpaired surrogates in a model response.
 const runFields = `id AS runId, principal, request_id AS requestId, status,
+  (SELECT json_extract(value,'$.id') FROM checkpoints WHERE run_id=runs.id AND key='session') AS sessionId,
   CASE WHEN status != 'running' THEN (
     SELECT data FROM events WHERE run_id = runs.id ORDER BY sequence DESC LIMIT 1
   ) END AS terminal`
 
-function decodeRun({ runId, principal, requestId, status, terminal }: RunRow): RunRecord {
-  if (status === 'running') return { runId, principal, requestId, status, output: null }
+function decodeRun({ runId, principal, requestId, status, terminal, sessionId }: RunRow): RunRecord {
+  if (status === 'running') return { runId, principal, requestId, status, output: null, ...(sessionId && {sessionId}) }
   const output: unknown = terminal && JSON.parse(terminal).output
   if (typeof output !== 'string') throw new Error('Terminal run receipt is missing')
-  return { runId, principal, requestId, status, output }
+  return { runId, principal, requestId, status, output, ...(sessionId && {sessionId}) }
 }
 
 function nonempty(value: string, field: string): void {
@@ -529,7 +530,7 @@ export class SqliteRunStore implements RunStore {
           .run(rev, principal, session.id!)
       }
       this.insertEvent(runId, { type: `run.${status}`, taskId: runId, data: { output } })
-      return { runId, principal, requestId: String(row.request_id), status, output }
+      return { runId, principal, requestId: String(row.request_id), status, output, ...(session && {sessionId:String(session.id)}) }
     })
   }
 

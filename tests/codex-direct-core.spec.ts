@@ -51,6 +51,12 @@ it('runs native Direct calls through SDK validation, preserves full tool results
     expect(store.get('backend-binding', first.threadId)).toMatchObject({id:'codex', harness:'builtin:roppo'})
     expect((await registry.run({...request, threadId:first.threadId})).threadId).toBe(first.threadId)
     expect(configurations.at(-1)?.harnessAudit?.runId).not.toBe(audit!.runId)
+    const hosted = {sessionId:'conversation',runId:'single-request',taskId:'assistant',parentTaskId:'single-request'}
+    await registry.run({...request,harnessTask:hosted})
+    const receipt = configurations.at(-1)!
+    expect(receipt.sent).toMatchObject({harnessMode:'native-codex',harnessRunId:hosted.runId})
+    expect(receipt.harnessAudit).toMatchObject({...hosted,status:'completed',scope:'model-turn'})
+    expect(receipt.harnessAudit!.events.every(event=>event.taskId===hosted.taskId)).toBe(true)
   } finally { transport.mockRestore(); store.close(); rmSync(cwd, {recursive:true, force:true}) }
 })
 

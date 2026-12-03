@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { EventInput, JsonObject, RunEvent, RunRecord, RunStatus, RunStore } from '#roppo-harness'
+import type { EventInput, HarnessTaskRef, JsonObject, RunEvent, RunRecord, RunStatus, RunStore } from '#roppo-harness'
 
 /** The host and SDK have separate proposal stores. Only translate names inside the SDK. */
 export function hostArtifactBindings(tools: readonly { name: string }[] = []) {
@@ -15,11 +15,25 @@ export function hostArtifactBindings(tools: readonly { name: string }[] = []) {
 }
 
 export interface HarnessTurnAudit {
+  /** For Direct, status and events describe this provider activation inside the named run. */
+  scope?: 'model-turn'
+  sessionId?: string
+  taskId?: string
+  parentTaskId?: string
+  activationId?: string
   runId: string
   status: RunStatus
   events: (RunEvent & { observedAt: number })[]
   /** A host restart found an open turn before the core had recorded a terminal event. */
   interruptedAt?: number
+}
+
+export interface HarnessActivation {
+  id: string
+  taskId: string
+  parentTaskId?: string
+  status: RunStatus | 'interrupted'
+  mode: 'model-api' | 'native-codex'
 }
 
 const stringFields = ['operationId', 'callId', 'name', 'effect', 'inputDigest', 'scopeDigest', 'parentId']
@@ -53,7 +67,12 @@ export class HarnessTurnStore implements RunStore {
   private record?: RunRecord
   private fingerprint?: string
   private audit?: HarnessTurnAudit
-  constructor(private readonly save: (audit: HarnessTurnAudit) => void) {}
+  constructor(private readonly save: (audit: HarnessTurnAudit) => void, private readonly task?: HarnessTaskRef,
+    private readonly lifecycle?: {mode: HarnessActivation['mode']; save?: (activation:HarnessActivation)=>void}) {}
+  private recordActivation(id: string, status: RunStatus) {
+    if (this.task && this.lifecycle) this.lifecycle.save?.({id, status, mode: this.lifecycle.mode,
+      taskId: this.task.taskId, ...(this.task.parentTaskId && {parentTaskId: this.task.parentTaskId})})
+  }
   claim(principal: string, requestId: string, fingerprint: string) {
     if (this.record) {
       if (
@@ -64,11 +83,15 @@ export class HarnessTurnStore implements RunStore {
         throw Error('Harness turn identity changed')
       return { fresh: false, run: { ...this.record } }
     }
-    const runId = randomUUID()
-    this.record = { runId, principal, requestId, status: 'running', output: null }
+    const runId = this.task?.runId ?? randomUUID()
+    this.record = { runId, principal, requestId, status: 'running', output: null,
+      ...(this.task && {taskId: this.task.taskId, sessionId: this.task.sessionId}) }
     this.fingerprint = fingerprint
-    this.audit = { runId, status: 'running', events: [] }
-    this.commit({ taskId: runId, type: 'run.started', data: {} })
+    this.audit = { runId, status: 'running', events: [],
+      ...(this.task && {...this.task, scope: 'model-turn', activationId: requestId}) }
+    this.commit({ taskId: this.task?.taskId ?? runId, type: this.task ? 'turn.started' : 'run.started',
+      data: this.task?.parentTaskId ? {parentId: this.task.parentTaskId} : {} })
+    this.recordActivation(requestId, 'running')
     return { fresh: true, run: { ...this.record } }
   }
   get(principal: string, runId: string) {
@@ -99,7 +122,8 @@ export class HarnessTurnStore implements RunStore {
     this.requireWriter(principal, runId)
     this.record = { ...this.record!, status, output }
     this.audit!.status = status
-    this.commit({ taskId: runId, type: 'run.' + status, data: {} })
+    this.commit({ taskId: this.task?.taskId ?? runId, type: (this.task ? 'turn.' : 'run.') + status, data: {} })
+    this.recordActivation(this.record.requestId, status)
     return { ...this.record }
   }
   events(principal: string, runId: string, after = 0, limit = 100) {

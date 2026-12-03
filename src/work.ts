@@ -33,6 +33,8 @@ export interface WorkItem extends WorkOwner {
   connectorReads?: PinnedRead[]
   fileProposals?: DirectFileProposal[]
   shellTool?: ShellTool
+  /** Explicitly started for this Direct conversation, within its original workspace grant. */
+  backgroundSession?: string
   inputMode?: InputMode
   modelCwd?: string
   patchRoots?: string[]
@@ -42,6 +44,8 @@ export interface WorkItem extends WorkOwner {
   pid?: number
   command?: string
   prompt?: string
+  /** Effective input of a dependent assistant, with its upstream candidate snapshots. */
+  executionPrompt?: string
   threadId?: string
   notify: 'auto' | 'held' | 'sent' | 'collected' | 'dropped'
   deadline?: number
@@ -186,7 +190,7 @@ export class WorkManager {
   }
   return jobs.filter(job=>job.shellTool==='superagent_shell'||commands.has(job.id))
  }
- private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode}){
+ private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
   if(previous){
@@ -197,6 +201,7 @@ export class WorkManager {
    if (
      item.kind !== kind ||
      item.inputMode !== body.inputMode ||
+     item.backgroundSession !== body.backgroundSession ||
      item.command !== body.command ||
      item.prompt !== body.prompt ||
      changedReads ||
@@ -210,12 +215,12 @@ export class WorkManager {
    this.put(item);this.store.put('work-request',key,item.id);return {item,fresh:true}
   })
  }
- async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='superagent_shell',inputMode?:InputMode){
+ async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='superagent_shell',inputMode?:InputMode,backgroundSession?:string){
   if(inputMode==='terminal'&&!hasSystemTerminal())throw Error('terminal_unavailable: Use inputMode=pipe on this host.')
   if(this.config.work.sandboxDriver==='disabled')throw Error('Managed shell is disabled; configure a sandbox driver before requesting commands')
   if(this.config.work.sandboxDriver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
   if(this.config.work.sandboxDriver==='bubblewrap'&&process.platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
-  const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool,inputMode})
+  const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool,inputMode,...(backgroundSession && {backgroundSession})})
   if(fresh){
    const allRoots=[...new Set([...(owner.sandbox==='workspace-write'?[owner.cwd]:[]),...(writablePaths??[])].map(p=>resolve(p)))]
    const roots=allRoots.filter(p=>!allRoots.some(parent=>parent!==p&&p.startsWith(parent+sep)))
@@ -255,8 +260,13 @@ export class WorkManager {
   return this.agentBatch(owner,[{prompt,requestId,connectorReads}])[0]!
  }
  agentBatch(owner:WorkOwner,requests:readonly {prompt:string;requestId:string;connectorReads?:PinnedRead[]}[]){
-  // Reserve the batch in one transaction before any child can call a model or a tool.
-  const reservations=this.store.atomic(()=>{
+  const entries=this.reserveAgents(owner, requests)
+  for (const {item,fresh} of entries) if (fresh) void this.runReservedAgent(item)
+  return entries.map(({item})=>this.view(this.store.get<WorkItem>('work',item.id)!))
+ }
+ /** No model or tool can run until every reservation in this batch has committed. */
+ reserveAgents(owner: WorkOwner, requests: readonly {prompt:string;requestId:string;connectorReads?:PinnedRead[]}[]) {
+  return this.store.atomic(()=>{
    const entries = requests.map(({ prompt, requestId, connectorReads }) =>
      this.create(owner, 'agent', requestId, { prompt, ...(connectorReads?.length && { connectorReads }) }),
    )
@@ -267,10 +277,25 @@ export class WorkManager {
    }
    return entries
   })
-  for(const {item,fresh} of reservations){
-   if(!fresh)continue
+ }
+ agentItem(owner:WorkOwner,id:string) {
+  const item=this.own(owner,id)
+  if(item.kind!=='agent')throw new WorkItemUnavailable()
+  return item
+ }
+ observeAgent(owner:WorkOwner,id:string) {
+  const item=this.agentItem(owner,id)
+  if(terminal(item)&&item.notify!=='collected')this.put({...item,notify:'collected'})
+ }
+ failReservedAgent(item:WorkItem,error:unknown) {
+  const current=this.store.get<WorkItem>('work',item.id)
+  if(current?.state==='starting')this.put({...current,state:'failed',endedAt:Date.now(),error:String(error).slice(0,1000)})
+ }
+ async runReservedAgent(item:WorkItem,executionPrompt?:string) {
+   const currentItem=this.store.get<WorkItem>('work',item.id)
+   if (currentItem?.state!=='starting') return this.agents.get(item.id)?.promise
    const controller=new AbortController()
-   const current=this.put({...item,state:'running'})
+   const current=this.put({...currentItem,state:'running',...(executionPrompt && {executionPrompt})})
    const promise=Promise.resolve().then(()=>{
     controller.signal.throwIfAborted()
     return this.hooks.agent(current,controller.signal)
@@ -286,8 +311,7 @@ export class WorkManager {
     this.agents.delete(item.id)
    })
    this.agents.set(item.id,{controller,promise})
-  }
-  return reservations.map(({item})=>this.view(this.store.get<WorkItem>('work',item.id)!))
+   return promise
  }
  /** Wait on actual agent transitions. Ordinary successes are delivered together. */
  async waitAgents(owner: WorkOwner, groups: readonly (readonly string[])[], signal: AbortSignal, urgent: (item: WorkItem) => boolean, watchUrgent: Iterable<string> = []) {
@@ -356,7 +380,7 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}
@@ -364,7 +388,7 @@ export class WorkManager {
   try {
    const job=this.own(owner,id)
    if(job.kind==='agent'&&job.state==='completed'&&job.fileProposals?.length)
-    return {prompt:job.prompt!,proposals:job.fileProposals}
+    return {prompt:job.executionPrompt ?? job.prompt!,proposals:job.fileProposals}
   } catch(error) { if(!(error instanceof WorkItemUnavailable))throw error }
   return undefined
  }
@@ -505,7 +529,15 @@ export class WorkManager {
  async cancelOwned(ticketId:string,assignmentId:string,agentId:string|undefined,reason:string){
   for(const item of this.assigned(ticketId,assignmentId).filter(w=>w.agentId===agentId))await this.cancel(item,reason,true)
  }
- async endAssignment(ticketId:string,assignmentId:string){await this.cancelOwned(ticketId,assignmentId,undefined,'Assignment ended')}
+ async endAssignment(ticketId:string,assignmentId:string,completedSession?:string) {
+  for (const item of this.assigned(ticketId,assignmentId).filter(w=>!w.agentId)) {
+   if (completedSession && item.kind==='shell' && item.backgroundSession===completedSession) {
+    // Cancelling an earlier entry may have yielded while this command was exiting.
+    const current = this.store.get<WorkItem>('work', item.id)!
+    if (!terminal(current)) this.put({...current, notify:'held', deadline:Date.now()+this.config.work.backgroundTimeoutMs})
+   } else await this.cancel(item,'Assignment ended',true)
+  }
+ }
  async close(){
   this.stopping=true
   for(const item of this.live())await this.cancel(item,'Host stopped',true)

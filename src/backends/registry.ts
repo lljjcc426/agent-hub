@@ -12,10 +12,9 @@ import {SubscriptionAccounts} from './subscription.ts'
 import {CodexModel,nativeContextProfile} from '../../plugins/backend-codex/model.ts'
 import type {BackendDescription,Model,ModelRequest,ModelResult} from '../model.ts'
 import {ApiModel,type ThreadStore} from './api.ts'
-import {runCodexDirect} from './codex-direct.ts'
 interface Binding {
  id:string;kind:string;endpoint?:string;identity?:string
- harness?:string;harnessIdentity?:string;harnessDigest?:string;harnessModel?:string;harnessAccount?:string
+ harnessMode?:'model-api'|'native-codex';harness?:string;harnessIdentity?:string;harnessDigest?:string;harnessModel?:string;harnessAccount?:string
 }
 /** New work follows role settings; existing conversations stay bound to their original backend. */
 export class BackendRegistry implements Model {
@@ -185,6 +184,7 @@ export class BackendRegistry implements Model {
           : undefined
       if (isApiBackend(definition) || (r.directTurn && definition.kind === 'codex')) {
         binding.harness = 'builtin:roppo'
+        binding.harnessMode = definition.kind === 'codex' ? 'native-codex' : 'model-api'
         if (authorization) binding.harnessAccount = authorization.account
       }
       const modelName =
@@ -249,7 +249,10 @@ export class BackendRegistry implements Model {
         },
       }
       onPrepared?.(prepared)
-      if (r.directTurn && definition.kind === 'codex') return await runCodexDirect(executor, prepared, id)
+      if (r.directTurn && definition.kind === 'codex') {
+        const {runCodexDirect} = await import('./codex-direct.ts')
+        return await runCodexDirect(executor, prepared, id)
+      }
       return await executor.run(prepared)
     } finally {
       if (locked) this.writers.delete(locked)

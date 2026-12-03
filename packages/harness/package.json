@@ -12,6 +12,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./native": {
+      "types": "./dist/executors/native.d.ts",
+      "import": "./dist/executors/native.js"
+    },
     "./connectors": {
       "types": "./dist/connectors/index.d.ts",
       "import": "./dist/connectors/index.js"

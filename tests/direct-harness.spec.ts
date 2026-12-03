@@ -1339,3 +1339,125 @@ it('exposes a single account-bound GitHub issue action to Direct and fails close
   expect(requests).toEqual(['https://api.github.com/repos/'+repo+'/issues/7'])
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified')
 })
+
+it('binds a real API session to consecutive chat runs and every assistant to its own task', async () => {
+  const server = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const {messages} = JSON.parse(raw)
+    const last = messages.at(-1)
+    const child = messages[0].content.includes('You are a temporary assistant')
+    let content = 'ordinary answer'
+    let call
+    if (child && last.role === 'user') call = {name:'direct_read', args:{path:'note.txt'}}
+    else if (child) content = 'saw the note'
+    else if (last.role === 'user' && last.content.includes('use both assistants'))
+      call = {name:'direct_delegate', args:{tasks:[{task:'left',files:['note.txt']},{task:'right',files:['note.txt']}]}}
+    else if (last.role === 'tool') content = 'received both reports'
+    res.setHeader('content-type','application/json')
+    res.end(JSON.stringify({choices:[{finish_reason:call?'tool_calls':'stop', message:call ? {
+      role:'assistant', content:null, tool_calls:[{id:'same-provider-call-id', type:'function',
+        function:{name:call.name,arguments:JSON.stringify(call.args)}}],
+    } : {role:'assistant',content}}]}))
+  })
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve))
+  cleanup.push(() => new Promise<void>(resolve => {server.closeAllConnections();server.close(()=>resolve())}))
+  const address = server.address() as {port:number}
+  const f = fixture(undefined,{codex:'/uninstalled/codex',backends:{api:{kind:'openai-chat',model:'fixture',
+    baseUrl:'http://127.0.0.1:'+address.port+'/v1'}},execution:{backend:'api',workers:[]}})
+  writeFileSync(join(f.cwd,'note.txt'),'fixture note')
+  const first = f.send('answer directly')
+  await f.settle(first)
+  const second = f.send('use both assistants',true)
+  await f.settle(second)
+  expect(second).not.toBe(first)
+  const view = f.h.chat.view(f.c.id,'owner')
+  expect(view.messages.at(-1)?.text).toBe('received both reports')
+  expect(view.run).toMatchObject({id:second, sessionId:f.c.id, taskId:second})
+  expect(view.assistants).toHaveLength(2)
+  const ids = [second,...view.assistants.map(x=>x.id)].sort()
+  const activations = view.run!.harnessTurns!
+  expect(activations.map(a=>a.taskId).sort()).toEqual(ids)
+  expect(activations.every(a=>a.status==='completed' && a.mode==='model-api')).toBe(true)
+  const turns = f.h.store.list<any>('backend-thread').flatMap(t=>t.turns).map(t=>t.harnessAudit)
+  expect(turns.filter(t=>t.runId===first)).toHaveLength(1)
+  const related = turns.filter(t=>t.runId===second)
+  expect(related.map(t=>t.taskId).sort()).toEqual(ids)
+  for (const audit of related) {
+    expect(audit.sessionId).toBe(f.c.id)
+    expect(audit.events.every((event: {taskId:string}) => event.taskId === audit.taskId)).toBe(true)
+    if (audit.taskId !== second) expect(audit.parentTaskId).toBe(second)
+  }
+})
+
+it('schedules an explicit review after a private proposal and reports failed branches without a business gate', async () => {
+  let sawReview = false
+  const f = fixture(async r => {
+    const input = JSON.parse(r.input)
+    if (input.task === 'edit') {
+      const file = await use(r,'direct_read',{path:'note.txt'})
+      await use(r,'file_patch',{path:'note.txt',revision:file.revision,edits:[{oldText:'before',newText:'candidate'}]})
+      return 'proposed a change'
+    }
+    if (input.task === 'review') {
+      const file = await use(r,'direct_read',{path:'note.txt'})
+      expect(file.text).toBe('candidate')
+      expect(readFileSync(join(f.cwd,'note.txt'),'utf8')).toBe('before')
+      expect(input.upstream[0].report).toBe('proposed a change')
+      sawReview = true
+      return 'saw the candidate'
+    }
+    if (input.task === 'unavailable') throw Error('reviewer offline')
+    if (input.task === 'blocked') throw Error('this task should never start')
+    const reports = await use(r,'direct_delegate',{tasks:[
+      {key:'edit',task:'edit',files:['note.txt'],proposeEdits:true},
+      {task:'review',after:['edit'],files:['note.txt']},
+      {key:'offline',task:'unavailable',files:[]},
+      {task:'blocked',after:['offline'],files:[]},
+    ]})
+    expect(reports.map((r:{state:string})=>r.state)).toEqual(['completed','completed','failed','failed'])
+    expect(reports[3].error).toContain('Upstream assistant did not complete')
+    return 'reviewed the candidate; another source was offline'
+  })
+  writeFileSync(join(f.cwd,'note.txt'),'before')
+  const run = f.send('review the change and report what happened',true)
+  await f.settle(run)
+  expect(sawReview).toBe(true)
+  expect(f.calls.some(r=>JSON.parse(r.input).task==='blocked')).toBe(false)
+  expect(f.h.chat.view(f.c.id,'owner').run?.state).toBe('completed')
+})
+
+it.runIf(process.platform==='darwin')('returns a background job ID and reads its actual exit in the same chat on a later run', async () => {
+  let jobId = ''
+  const f = fixture(async r => {
+    const {message} = JSON.parse(r.input)
+    if (message === 'start') {
+      const receipt = await use(r,'superagent_shell',{command:'while [ ! -f released ]; do sleep .05; done; echo finished; exit 7',background:true})
+      jobId = receipt.id
+      expect(receipt.state).toBe('running')
+      expect(receipt.exitCode ?? null).toBeNull()
+      return jobId
+    }
+    if (message === 'foreign') {
+      const receipt = await r.onTool!('superagent_job',{action:'read',id:jobId},randomUUID())
+      expect(receipt.success).toBe(false)
+      return 'unavailable'
+    }
+    const receipt = await use(r,'superagent_job',{action:'wait',id:jobId,yieldMs:3000})
+    expect(receipt).toMatchObject({id:jobId,state:'failed',exitCode:7})
+    expect(receipt.output).toContain('finished')
+    return 'exit 7'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const started = f.send('start')
+  try {
+    await f.settle(started)
+    expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe(jobId)
+    expect(f.h.store.get<{state:string}>('work',jobId)?.state).toBe('running')
+    const other = f.h.chat.create('owner',undefined,'direct')
+    const denied = f.h.chat.send(other.id,'owner',{clientMessageId:randomUUID(),text:'foreign'})
+    await f.settle(denied.runId)
+  } finally { writeFileSync(join(f.cwd,'released'),'go') }
+  await f.settle(f.send('read exit'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('exit 7')
+})

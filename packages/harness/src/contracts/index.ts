@@ -55,6 +55,9 @@ export interface ModelProvider {
 }
 
 export interface ToolContext {
+  /** Host-bound session and environment for actions explicitly authorized across turns. */
+  sessionId?: string
+  scopeKey?: string
   principal: string
   runId: string
   taskId: string
@@ -74,7 +77,18 @@ export interface HarnessTool extends ToolDefinition {
 }
 
 export type RunStatus = 'running' | 'completed' | 'failed' | 'cancelled'
+/** A host may execute several provider turns inside one run, or one of its child tasks. */
+export interface HarnessTaskRef {
+  sessionId: string
+  runId: string
+  taskId: string
+  parentTaskId?: string
+}
+
 export interface RunRecord {
+  /** Set by a host store that binds this provider turn to an existing task. */
+  taskId?: string
+  sessionId?: string
   runId: string
   principal: string
   requestId: string

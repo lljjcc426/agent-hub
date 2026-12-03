@@ -35,7 +35,7 @@ import { outputAcceptance } from './acceptance.js'
 import { awaitApproval } from './approval.js'
 import { budget } from './budget.js'
 import { handoffs, inlineDelegation, reportPage, reportReader } from './handoff.js'
-import { Team, teamDefinitions } from './team.js'
+import { TaskTeam, teamDefinitions } from './team.js'
 import { TaskControls } from './control.js'
 import { delegationSchema, parseDelegation, schedule, withDependencyProposals } from './delegate.js'
 import { executionLog, stableId } from './journal.js'
@@ -212,7 +212,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         : AbortSignal.timeout(remaining)
   if (deadline) signals.push(deadline)
   const runSignal = AbortSignal.any(signals)
-  const team = new Team(log)
+  const team = new TaskTeam({
+    report(id) {
+      const task = log.read('task/' + id)
+      return task?.phase === 'done' ? task.report as JsonObject : { taskId: id, status: task ? 'running' : 'queued' }
+    },
+    wasObserved: (owner, id) => !!log.read('observed/' + owner + '/' + id),
+    observe: (owner, id) => log.commit('observed/' + owner + '/' + id, { done: true }),
+  })
   // A recovered parent can already hold a proposal ID in its saved transcript.
   let hasProposals = options.resume === true
   const controls = new TaskControls(log.commands, (error) => ledgerFailure.abort(error))
@@ -224,7 +231,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   const sessionToolText = new Map<string, string>()
   const sessionJoinText = new WeakMap<Message, string>()
   const acceptance = outputAcceptance(options, log, runId)
-  const rootSignal = controls.attach(runId, runSignal)
+  const rootTaskId = claim.run.taskId ?? runId
+  const rootSignal = controls.attach(rootTaskId, runSignal)
   const io = new ToolDispatch(runSignal, concurrency),
     inferenceSlots = new ToolDispatch(runSignal, concurrency)
   const meter = budget(log, { maxSteps, maxToolCalls, maxChildren, maxTokens, maxCostMicros })
@@ -402,6 +410,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         { phase: 'done', report, plan: metadata },
         { taskId: id, type: 'task.' + report.status, data: report },
       )
+      team.changed()
       return report
     })
     return reports
@@ -410,7 +419,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   class UnknownToolEffect extends Error {}
 
   async function callTool(task: Task, call: ToolCall, withheld?: string, programOperation?: string, signal=task.signal): Promise<ToolReceipt> {
-    const op = programOperation ?? stableId(runId, task.id, call.id),
+    // Provider call IDs may restart in a later activation of the same hosted task.
+    const op = programOperation ?? (claim.run.taskId
+      ? stableId(runId, task.id, requestId, call.id)
+      : stableId(runId, task.id, call.id)),
       key = 'tool/' + op
     const details = { operationId: op, callId: call.id, name: call.name, attemptId: attemptId(task.id) }
     const tool = task.tools.get(call.name)
@@ -431,6 +443,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const effectiveGrant = task.connectors ? stableId(grantDigest, task.connectors.key) : grantDigest
     const context = {
       principal,
+      ...(options.sessionId && {sessionId: options.sessionId, scopeKey}),
       runId,
       taskId: task.id,
       attemptId: details.attemptId,
@@ -1047,15 +1060,15 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         'root',
         { started: true },
         {
-          taskId: runId,
+          taskId: rootTaskId,
           type: 'task.started',
-          data: { provider: provider.id, scopeDigest: stableId(scopeKey), attemptId: attemptId(runId) },
+          data: { provider: provider.id, scopeDigest: stableId(scopeKey), attemptId: attemptId(rootTaskId) },
         },
       )
     output = await loop({
       connectors: options.connectors,
       fileReads: new FileReadCoverage(),
-      id: runId,
+      id: rootTaskId,
       allowDelegation,
       depth: 0,
       signal: rootSignal,
@@ -1078,6 +1091,6 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     await team.settle()
     controls.close()
   }
-  emit(runId, 'task.' + status, { output })
+  emit(rootTaskId, 'task.' + status, { output })
   return store.finish(principal, runId, status, output)
 }

@@ -1,125 +1,42 @@
-import { useEffect, useState } from 'react';
-import { LoaderCircle } from 'lucide-react';
-import type { ChatSessions } from '../../src/chat.ts';
-import { Button, InputControl, SelectField } from '../ui';
-import type { Localize } from './composer-commands.tsx';
+import { useMemo, useRef } from 'react'
+import type { ChatSessions } from '../../src/chat.ts'
+import type { Localize } from './composer-commands.tsx'
+import { ModelOptions, type ModelChoice, type ModelPickerStore, type ModelSelection } from './router-model.tsx'
 
-type Connections = ReturnType<ChatSessions['directModels']>;
+type Connections = ReturnType<ChatSessions['directModels']>
+type Conversation = ReturnType<ChatSessions['chooseDirectModel']>
 
-/**
- * Unified Direct Harness model picker built with custom SelectField, InputControl, and Button.
- */
-export function DirectModelPicker({
-  backend,
-  model,
-  started,
-  load,
-  save,
-  onClose,
-  L,
-}: {
-  backend?: string;
-  model?: string;
-  started: boolean;
-  L: Localize;
-  load: (signal: AbortSignal) => Promise<Connections>;
-  save: (backend: string, model?: string) => Promise<void>;
-  onClose?: () => void;
+export function DirectModelPicker({ L, backend, model, load, save, onClose, onBack, onSaving, onSaved }: {
+  L: Localize
+  backend?: string
+  model?: string
+  load: (signal?: AbortSignal) => Promise<Connections>
+  save: (choice: ModelChoice) => Promise<Conversation>
+  onClose: () => void
+  onBack?: () => void
+  onSaving: (active: boolean) => void
+  onSaved: () => Promise<void>
 }) {
-  const [connections, setConnections] = useState<Connections>([]);
-  const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState(backend ?? '');
-  const [name, setName] = useState(model ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    void load(controller.signal)
-      .then((list) => {
-        if (controller.signal.aborted) return;
-        setConnections(list);
-        if (list[0] && !list.some(connection => connection.backend === selected)) {
-          setSelected(list[0].backend);
-          setName(list[0].model ?? '');
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError(L('Connections unavailable', '无法加载模型连接'));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [load, L]);
-
-  const activeConn = connections.find((c) => c.backend === selected);
-
-  if (loading && !connections.length) {
-    return (
-      <div className="direct-model-loading">
-        <LoaderCircle size={16} className="spin" aria-hidden="true" />
-        <span>{L('Loading connections…', '正在加载模型连接…')}</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="direct-model-panel">
-      <div className="direct-model-field">
-        <span>{L('Connection', '模型连接')}</span>
-        <SelectField
-          label={L('Model connection', '模型连接')}
-          value={selected}
-          disabled={!connections.length || busy}
-          onChange={(e) => {
-            const nextBackend = e.target.value;
-            setSelected(nextBackend);
-            setName(connections.find((c) => c.backend === nextBackend)?.model ?? '');
-          }}
-        >
-          {connections.map((c) => (
-            <option key={c.backend} value={c.backend}>
-              {c.label}
-            </option>
-          ))}
-        </SelectField>
-      </div>
-      <div className="direct-model-field">
-        <span>{L('Model', '模型')}</span>
-        <InputControl
-          aria-label={L('Model', '模型')}
-          value={name}
-          disabled={busy}
-          placeholder={activeConn?.model || L('Connection default', '使用连接默认模型')}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </div>
-      {error && (
-        <p className="direct-model-error" role="alert">
-          {error}
-        </p>
-      )}
-      <Button
-        tone="primary"
-        busy={busy}
-        disabled={busy || !selected || !connections.length}
-        onClick={async () => {
-          setBusy(true);
-          setError('');
-          try {
-            await save(selected, name.trim() || undefined);
-            onClose?.();
-          } catch {
-            setError(L('Could not select this model', '无法切换此模型'));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {started ? L('Start new thread with model', '用此模型新建线程') : L('Use model', '应用模型')}
-      </Button>
-    </div>
-  );
+  const write = useRef(save)
+  write.current = save
+  const store = useMemo<ModelPickerStore<ModelSelection>>(() => ({
+    async load(signal) {
+      const rows = await load(signal)
+      const selected = rows.find(row => row.selected) ?? rows[0]
+      if (!selected) throw Error('model_unavailable')
+      return {
+        backend: selected.backend, model: selected.selected?.model ?? selected.model, effort: selected.selected?.effort,
+        connections: Object.fromEntries(rows.map(row => [row.backend, {label: row.label, model: row.model}])),
+      }
+    },
+    async save(current, choice) {
+      const saved = await write.current(choice)
+      return {...current, backend: saved.backend ?? choice.backend, model: saved.model, effort: saved.effort}
+    },
+    selection: state => state,
+    connectionsUrl: '/configure#models',
+    manualModel: true,
+  }), [load])
+  return <ModelOptions L={L} model={model} backend={backend} onClose={onClose} onBack={onBack}
+    onSaving={onSaving} onSaved={onSaved} store={store}/>
 }

@@ -107,9 +107,9 @@ function Segments({parts, total, label, value, unit, L}: {parts: Part[]; total: 
         aria-valuemin={value == null ? undefined : 0} aria-valuemax={value == null ? undefined : total}
         aria-valuenow={value == null ? undefined : Math.min(value, total)}
         aria-valuetext={value == null ? undefined : (value * 100 / total).toLocaleString(L('en', 'zh-CN'), {maximumFractionDigits: 1}) + '%'}>
-        {parts.filter(part => part.value > 0).map(part => <span key={part.id} data-part={part.id}
+        {parts.map(part => <span key={part.id} data-part={part.id}
           className={'ah-ctx-bar-seg' + (active ? (active === part.id ? ' is-highlighted' : ' is-dimmed') : '')}
-          style={{flex: part.value + ' 1 0%', background: part.color}} title={part.label + ' · ' + format(part.value)}><GrowthSweep value={part.value}/></span>)}
+          style={{flexGrow:part.value}} title={part.label + ' · ' + format(part.value)}><span className="ah-ctx-segment-fill" style={{background:part.color}}><GrowthSweep value={part.value}/></span></span>)}
       </div>
       <div className="ah-ctx-bar-ticks" aria-hidden="true">{[0,25,50,75,100].map(n => <span key={n}>{n}%</span>)}</div>
     </div>}
@@ -166,7 +166,7 @@ function UsageReading({row, title, L}: {row: Reading; title: string; L: Localize
 }
 
 export function ContextUsageInspector({current, L, direct, focusOnReveal, onClose, loadTeam, teamRevision, workerLabel, taskLabel}: {
-  current: CurrentContext; L: Localize; direct?: boolean; focusOnReveal: boolean; onClose: () => void
+  current: CurrentContext; L: Localize; direct?: boolean; focusOnReveal: boolean; onClose?: () => void
   loadTeam?: (signal: AbortSignal) => Promise<Team>; teamRevision?: string
   workerLabel?: (id: string) => string | undefined; taskLabel?: (id: string) => string | undefined
 }) {
@@ -174,10 +174,11 @@ export function ContextUsageInspector({current, L, direct, focusOnReveal, onClos
   const [teamFailed, setTeamFailed] = useState(false)
   const [selectedId, setSelectedId] = useState('')
   const close = useRef<HTMLButtonElement>(null)
+  const title = useRef<HTMLHeadingElement>(null)
   const heading = useId()
   const spotlight = useSpotlight()
   useEffect(() => {
-    if (focusOnReveal) close.current?.focus({preventScroll: true})
+    if (focusOnReveal) (close.current ?? title.current)?.focus({preventScroll: true})
   }, [focusOnReveal])
   useEffect(() => {
     if (!loadTeam) return
@@ -209,9 +210,9 @@ export function ContextUsageInspector({current, L, direct, focusOnReveal, onClos
   const budgetLabel = L('Host context budget','宿主上下文预算')
   const reported = !!usage && (usage.inputTokens != null || usage.capacity != null || !!usage.composition)
   return <section className="lg-glass lg-spotlight ah-ctx-card" aria-labelledby={heading} {...spotlight}>
-    <header className="ah-ctx-head"><h3 id={heading} className="ah-ctx-title">{L('Context usage','上下文用量')}</h3>
+    <header className="ah-ctx-head"><h3 id={heading} ref={title} tabIndex={onClose ? undefined : -1} className="ah-ctx-title">{L('Context usage','上下文用量')}</h3>
       <AgentPicker actors={actors} selected={selected} onChange={setSelectedId} L={L}/>
-      <button type="button" className="rp-icon-button" ref={close} onClick={onClose} aria-label={L('Close context usage','关闭上下文用量')}><X size={14}/></button>
+      {onClose&&<button type="button" className="rp-icon-button" ref={close} onClick={onClose} aria-label={L('Close context usage','关闭上下文用量')}><X size={14}/></button>}
     </header>
     <div className="ah-ctx-body">
       {teamFailed && <p role="status" className="usage-note">{L('Could not refresh agent usage.', '暂时无法刷新智能体用量。')}</p>}
@@ -219,7 +220,7 @@ export function ContextUsageInspector({current, L, direct, focusOnReveal, onClos
         {row.ticketId && taskLabel?.(row.ticketId) && <h4>{taskLabel(row.ticketId)}</h4>}
         <UsageReading row={row} title={windowLabel} L={L}/>
       </div>) : <>
-        {usage?.previous && <p className="usage-note">{L('Showing the last recorded usage','显示上次用量记录')}</p>}
+        {usage?.previous && !direct && <p className="usage-note">{L('Showing the last recorded usage','显示上次用量记录')}</p>}
         {current.failed && <p className="usage-note" role="status">{usage ? L('Couldn’t refresh usage','暂时无法刷新用量') : L('Usage unavailable','暂时无法读取用量')}</p>}
         {!current.failed && !reported && !budget && <p className="usage-note" role="status">{current.empty || usage
           ? L('No usage reported yet','暂无用量记录') : L('Loading…','读取中…')}</p>}

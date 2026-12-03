@@ -10,6 +10,11 @@
   box-shadow: 0 8px 30px #0002, 0 2px 6px #0001; overflow: hidden; font: inherit;
   animation: pending-tray-in 150ms ease-out;
 }
+.floating-chat .conversation-body { position: relative; }
+.floating-chat .conversation-body > .tray-presence .pending-tray.roppo-ui {
+  --tray-available: calc(100% - var(--float-left) - var(--float-right));
+  width: clamp(min(260px, var(--tray-available)), calc(var(--chat-tray-gutter, 372px) - var(--float-right)), var(--tray-available));
+}
 .pending-heading { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 10px 16px; }
 .pending-heading h2 { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 650; margin: 0; }
 .pending-heading .icon-button { width: 30px; height: 30px; }
@@ -75,7 +80,7 @@
 .tray-presence[data-closing] .pending-tray { pointer-events:none; animation:tray-leave var(--panel-exit-duration) ease-in both; }
 @keyframes tray-leave { to {opacity:0;transform:translateY(-10px) scale(.98)} }
 @media(max-width:600px) {
-  .floating-chat .tray-presence .pending-tray { inset:auto 0 0; width:100%; max-height:75dvh; border-radius:20px 20px 0 0; padding-bottom:env(safe-area-inset-bottom); transform-origin:bottom; animation:tray-sheet-in .18s ease-out; }
+  .floating-chat .conversation-body > .tray-presence .pending-tray.roppo-ui { inset:auto 0 0; width:100%; max-height:75dvh; border-radius:20px 20px 0 0; padding-bottom:env(safe-area-inset-bottom); transform-origin:bottom; animation:tray-sheet-in .18s ease-out; }
   .floating-chat .tray-presence[data-closing] .pending-tray { animation:tray-sheet-out var(--panel-exit-duration) ease-in both; }
 }
 @keyframes tray-sheet-in { from {opacity:.5;transform:translateY(14px)} }

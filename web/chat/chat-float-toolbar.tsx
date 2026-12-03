@@ -1,5 +1,5 @@
-import type { RefObject } from 'react';
-import { GitCommitHorizontal, Inbox, PanelLeftOpen, PanelRight, Settings } from 'lucide-react';
+import type { ReactNode, RefObject } from 'react';
+import { GitCommitHorizontal, Inbox, PanelLeftOpen, PanelRight, Settings, SlidersHorizontal } from 'lucide-react';
 import { ChatMemberPicker } from './studio-navigation.tsx';
 
 type Localize = (en: string, zh: string) => string;
@@ -69,6 +69,8 @@ export function ChatFloatEndToolbar({
   onToggleCommits,
   onToggleWorkbench,
   inline = false,
+  sessionTools,
+  children,
 }: {
   L: Localize;
   trayButtonRef: RefObject<HTMLButtonElement | null>;
@@ -82,9 +84,12 @@ export function ChatFloatEndToolbar({
   onToggleCommits: () => void;
   onToggleWorkbench: () => void;
   inline?: boolean;
+  children?: ReactNode;
+  sessionTools?: {open: boolean; toggle: () => void};
 }) {
   return (
     <div className={inline ? 'dh-topbar-actions' : 'chat-float chat-float-end ah-chat-float'}>
+      {children}
       <button
         ref={trayButtonRef}
         type="button"
@@ -126,6 +131,9 @@ export function ChatFloatEndToolbar({
       >
         <PanelRight size={19} />
       </button>
+      {sessionTools&&<button type="button" className="icon-button ah-chat-float-btn" onClick={sessionTools.toggle}
+        aria-label={L('Session tools','会话工具')} title={L('Session tools','会话工具')}
+        aria-expanded={sessionTools.open} aria-controls="session-panel"><SlidersHorizontal size={19}/></button>}
     </div>
   );
 }

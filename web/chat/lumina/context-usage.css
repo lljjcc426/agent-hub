@@ -196,7 +196,6 @@
   overflow: hidden;
   display: flex;
   align-items: stretch;
-  gap: 1.5px;
   padding: 1.5px;
 }
 
@@ -206,6 +205,7 @@
 
 .ah-ctx-bar-seg {
   position: relative;
+  flex-basis: 0;
   height: 100%;
   border-radius: 2px;
   overflow: hidden;
@@ -313,6 +313,8 @@
 .ah-ctx-row-card { width: 100%; border: 0; text-align: start; font: inherit; }
 .ah-ctx-row-label { overflow: hidden; text-overflow: ellipsis; }
 .ah-ctx-bar-seg { min-width: 0; }
+.ah-ctx-segment-fill { position: absolute; inset: 0 1.5px 0 0; border-radius: inherit; overflow: hidden; }
+.ah-ctx-bar-seg:last-child .ah-ctx-segment-fill { inset-inline-end: 0; }
 .ah-ctx-growth { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: linear-gradient(90deg, transparent, currentColor, transparent); color: color-mix(in srgb, var(--lum-blue) 16%, transparent); }
 .ah-ctx-bar-seg .ah-ctx-growth { color: rgba(255, 255, 255, .45); }
 .ah-ctx-files { padding-inline-start: 16px; margin: 0; color: var(--lum-ink-secondary); font-size: 11px; overflow-wrap: anywhere; }

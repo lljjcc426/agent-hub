@@ -671,7 +671,6 @@
 
 .pending-tray.roppo-ui {
   z-index: 36 !important;
-  width: min(460px, calc(100% - 24px)) !important;
   background: var(--lum-surface) !important;
   opacity: 1 !important;
   backdrop-filter: none !important;

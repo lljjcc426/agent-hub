@@ -155,7 +155,7 @@
   overflow-x: auto;
 }
 
-.ah-transcript-card.ah-thinking-compact { width: 100%; max-width: 480px; border-radius: 12px; overflow: hidden; }
+.ah-transcript-card.ah-thinking-compact { width: 100%; max-width: 100%; border-radius: 12px; overflow: hidden; }
 .ah-thinking-head .rv-thought-pulse { width: 13px; height: 13px; gap: 1.8px; }
 .ah-thinking-head .rv-thought-pulse i { width: 2px; height: 5px; }
 .ah-thinking-head .rv-thought-pulse i:nth-child(2) { height: 9px; }

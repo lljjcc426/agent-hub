@@ -14,9 +14,9 @@ import {allowNewTaskInputs} from './task-context.ts'
 import {isApiBackend} from './backend-config.ts'
 import {createHash, randomUUID} from 'node:crypto'
 import type {Runtime} from './runtime.ts'
-import {agentOptionsSchema} from './backend-config.ts'
+import {agentOptionsSchema, type AgentOptions} from './backend-config.ts'
 import {BackendRegistry} from './backends/registry.ts'
-import {mergeOptions} from './agent-options.ts'
+import {configuredReasoningEffort, mergeOptions, reasoningOverride} from './agent-options.ts'
 import {canBootstrapPersonalChat} from './personal-chat-scope.ts'
 import {workerProfiles} from './worker-pool.ts'
 import {configuredWorkerBackends} from './worker-catalog.ts'
@@ -518,7 +518,7 @@ export class ChatSessions {
   readiness(mode:ChatExecutionMode='team',binding?:ChatRouterBinding){
     const backendId=binding?.backendId
     const h=this.host
-    let code='ready', backend:string|undefined, model:string|undefined
+    let code='ready', backend:string|undefined, model:string|undefined, effort:AgentOptions['effort']
     try{
       if(mode==='team'){const desc=h.model.describe?.(undefined,'router');backend=desc?.id;model=h.config.execution.router?.model??h.config.models.router??desc?.model}
       else {backend=backendId??h.config.execution.direct?.backend??h.config.execution.backend;model=binding?binding.model:h.config.execution.direct?.model}
@@ -531,13 +531,26 @@ export class ChatSessions {
         if(isApiBackend(d)&&d.apiKeyEnv&&!process.env[d.apiKeyEnv])code='model_credentials_missing'
         if(isApiBackend(d)&&d.subscription&&!h.subscriptions.list().some(a=>a.id===d.subscription!.account&&a.signedIn))code='model_credentials_missing'
       }
+      if(mode==='direct'&&backend){
+        const definition=h.config.backends[backend]
+        effort=configuredReasoningEffort(definition?.kind??'codex',this.directOptions(binding),definition?.defaults,
+          definition&&isApiBackend(definition)?definition.parameters:undefined,h.config.effort)
+      }
     }catch{code='model_unavailable'}
     if(mode==='team'&&h.config.execution.router?.mode!=='host')code='host_router_required'
     else if(code==='ready'&&!this.source(undefined,mode,backendId))code='local_source_required'
     else if(h.store.get<boolean>('settings','paused'))code='host_paused'
-    return {uploads:chatUploadLimits,routerLabel:mode==='direct'?'Roppo':h.config.execution.router?.label??'Router',workers:(mode==='direct'?[]:workerProfiles(h.config)).map(w=>({id:w.id,label:w.label??w.id,model:w.model,state:w.state??'enabled',tasks:[] as ChatTask[]})),ready:code==='ready',code,backend,model,mode:h.config.execution.router?.mode??'assessment',configurationUrl:'/configure#execution/configuration'}
+    return {uploads:chatUploadLimits,routerLabel:mode==='direct'?'Roppo':h.config.execution.router?.label??'Router',workers:(mode==='direct'?[]:workerProfiles(h.config)).map(w=>({id:w.id,label:w.label??w.id,model:w.model,state:w.state??'enabled',tasks:[] as ChatTask[]})),ready:code==='ready',code,backend,model,effort,mode:h.config.execution.router?.mode??'assessment',configurationUrl:'/configure#execution/configuration'}
   }
-  private publicConversation(c:Conversation){const {backend,model}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directSession?{workspace:c.directSession.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model}}
+  private directOptions(binding?:ChatRouterBinding):AgentOptions {
+    const options=agentOptionsSchema.parse(Object.fromEntries(
+      Object.entries(this.host.config.execution.direct??{}).filter(([key])=>key in agentOptionsSchema.shape)))
+    const effort=binding?.options?.effort
+    if(effort===undefined)return options
+    const kind=binding?.backendId ? this.host.config.backends[binding.backendId]?.kind : undefined
+    return {...options,...reasoningOverride(kind??'codex',options.parameters,effort)}
+  }
+  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directSession?{workspace:c.directSession.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
   private routerBinding(ready=this.readiness()):ChatRouterBinding{
     const router=this.host.config.execution.router??{}
     const definition=this.host.model instanceof BackendRegistry?this.host.model.definition(ready.backend!):undefined
@@ -666,7 +679,7 @@ export class ChatSessions {
     const entry=this.source(project?.sourceId??sourceId,mode,binding?.backendId)
     if(!entry)throw new ChatError('project_source_unavailable','The configured Router cannot use this project source.',409)
     const {source,actor}=entry,id=randomUUID(),at=Date.now()
-    const c:Conversation={id,owner,...(mode==='direct'?{executionMode:mode,directModel:{backendId:ready.backend,model:ready.model}}:{}),...(project?{project:project.cwd}:{}),title:'',createdAt:at,updatedAt:at,archived:false,sourceId:source.id,actor,discussion:source.id+':chat:'+id,sequence:0}
+    const c:Conversation={id,owner,...(mode==='direct'?{executionMode:mode,directModel:{...binding,backendId:ready.backend,model:ready.model}}:{}),...(project?{project:project.cwd}:{}),title:'',createdAt:at,updatedAt:at,archived:false,sourceId:source.id,actor,discussion:source.id+':chat:'+id,sequence:0}
     this.host.store.atomic(()=>{
       if(mode==='direct')this.host.store.requireDirectChatSchema()
       this.host.store.put('chat-conversation',id,c)
@@ -683,17 +696,27 @@ export class ChatSessions {
   directModels(id:string|undefined,owner:string){
     const c=id?this.get(id,owner):undefined
     if(c&&c.executionMode!=='direct')throw new ChatError('direct_mode_required','Select a direct conversation.')
-    const h=this.host,ids=[...new Set([h.config.execution.backend,'codex',...Object.keys(h.config.backends)])]
+    const h=this.host,active=this.readiness('direct',c?.directModel)
+    const ids=[...new Set([active.backend??h.config.execution.backend,'codex',...Object.keys(h.config.backends)])]
     return ids.flatMap(backend=>{
       const d=h.model instanceof BackendRegistry?h.model.definition(backend):h.config.backends[backend]
       if(d?.kind==='plugin'||!(c?this.acceptsProjectSource(c.sourceId,'direct',backend,c.actor):this.source(undefined,'direct',backend)))return []
-      return [{backend,label:d?.label??backend,model:d?.model??(backend==='codex'?h.config.model:undefined)}]
+      return [{backend,label:d?.label??(backend==='codex'?'Codex':backend),model:d?.model??(backend==='codex'?h.config.model:undefined),
+        ...(backend===active.backend?{selected:{model:active.model,effort:active.effort}}:{})}]
     })
   }
-  chooseDirectModel(id:string|undefined,owner:string,choice:{backendId:string;model?:string}){
+  chooseDirectModel(id:string|undefined,owner:string,choice:{backendId:string;model?:string;effort?:AgentOptions['effort']}){
     const c=id?this.get(id,owner):undefined,offered=this.directModels(id,owner).find(d=>d.backend===choice.backendId)
     if(!offered)throw new ChatError('model_unavailable','This connection is unavailable in this conversation.')
-    const binding={backendId:choice.backendId,model:choice.model??offered.model}
+    const current=c?this.readiness('direct',c.directModel):undefined
+    const sameConnection=current?.backend===choice.backendId
+    const existingModel=sameConnection&&choice.effort!==undefined?current.model:undefined
+    const model=choice.model??existingModel??offered.model
+    const sameModel=current?.backend===choice.backendId && current.model===model
+    const effort=choice.effort===undefined && sameModel ? c?.directModel?.options?.effort : choice.effort
+    if(effort!=null && this.host.config.backends[choice.backendId]?.kind==='gemini')
+      throw new ChatError('reasoning_effort_unavailable','Configure Gemini thinking in the connection parameters.',400)
+    const binding:ChatRouterBinding={backendId:choice.backendId,model,...(effort!==undefined?{options:{effort}}:{})}
     const ready=this.readiness('direct',binding)
     if(!ready.ready)throw new ChatError(ready.code,'The selected direct connection is not ready.')
     return this.host.store.atomic(()=>{
@@ -703,8 +726,11 @@ export class ChatSessions {
         return next
       }
       const started=this.host.store.db.prepare("SELECT 1 FROM records WHERE kind='chat-run' AND json_extract(body,'$.conversationId')=? LIMIT 1").get(c.id)
-      const target=started||c.archived?this.get(this.create(owner,c.project?{cwd:c.project,sourceId:c.sourceId}:undefined,'direct',binding,c.sourceId).id,owner):c
-      const next={...target,directModel:binding};this.host.store.put('chat-conversation',next.id,next);this.changed(next.id)
+      const target=(started&&!sameModel)||c.archived
+        ?this.get(this.create(owner,c.project?{cwd:c.project,sourceId:c.sourceId}:undefined,'direct',binding,c.sourceId).id,owner) : c
+      const next={...target,directModel:binding}
+      this.host.store.put('chat-conversation',next.id,next)
+      this.changed(next.id)
       if(!next.project)this.selectPersonal(next)
       return this.publicConversation(next)
     })
@@ -1039,6 +1065,10 @@ export class ChatSessions {
     if(selected&&!current)throw new ChatError('context_missing','Context record not found.',404)
     const hasMeasurement=(value:{inputTokens:number|null;capacity:number|null;composition:unknown;budget:unknown})=>
       value.inputTokens!==null||value.capacity!==null||value.composition!==null||value.budget!==null
+    // A prepared envelope can arrive before the provider reports any input tokens.
+    // Keep the last window reading until the next measured window is available.
+    const usable=(value:{inputTokens:number|null;capacity:number|null;composition:unknown;budget:unknown})=>
+      direct?value.inputTokens!==null:hasMeasurement(value)
     const read=(source:ChatCall|undefined,previous=false)=>{
       const activity=source?.id
       const recorded=activity?this.host.store.get<{attempt:number;size:ChatInputSize}>('chat-context-input',activity):undefined
@@ -1054,18 +1084,19 @@ export class ChatSessions {
           composition:recorded?.attempt===attempt?recorded?.size??null:null,inputTokens,cachedInputTokens,capacity,budget,previous}
       }
       const measured=sample(latest)
-      if(previous&&latest!==undefined&&!hasMeasurement(measured)){
+      if(previous&&latest!==undefined&&!usable(measured)){
         const earlier=[...new Set([...attempts,recorded?.attempt,budgetAttempt])]
           .filter((attempt):attempt is number=>attempt!==undefined&&attempt<latest).sort((a,b)=>b-a)
         for(const attempt of earlier){
           const candidate=sample(attempt)
-          if(hasMeasurement(candidate))return candidate
+          if(usable(candidate))return candidate
         }
       }
       return measured
     }
     const latest=read(current)
-    if(selected||hasMeasurement(latest))return latest
+    if(selected||usable(latest))return latest
+    let fallback=latest
 
     const previous=db.prepare(`SELECT c.body FROM records c WHERE c.kind='chat-call'
       AND json_extract(c.body,'$.conversationId')=? AND json_extract(c.body,'$.kind')=?
@@ -1074,11 +1105,12 @@ export class ChatSessions {
       ORDER BY json_extract(c.body,'$.startedAt') DESC,c.rowid DESC`).iterate(id,kind)
     for(const row of previous){
       const candidate=JSON.parse(String(row.body)) as ChatCall
-      if(cleanup.blocked('chat-call',candidate.id,candidate))continue
+      if((direct&&backend&&candidate.backend!==backend)||cleanup.blocked('chat-call',candidate.id,candidate))continue
       const measured=read(candidate,true)
-      if(hasMeasurement(measured))return measured
+      if(usable(measured))return measured
+      if(!hasMeasurement(fallback)&&hasMeasurement(measured))fallback=measured
     }
-    return latest
+    return fallback
   }
   deliveredWorker(message:{id:string;ticketId?:string;text:string;taskResult?:number}){
     if(!message.ticketId||message.id.startsWith('failure:')||!message.text.trim()||this.host.store.get('chat-message','worker:'+message.id))return
@@ -1858,7 +1890,7 @@ export class ChatSessions {
       const hostCommand=this.host.store.get('project-review-input',received.triggerId)||
         this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+received.triggerId)
       const ordinary=c.executionMode!=='direct'&&!approval&&!fileRequest&&!hostCommand
-      const run:ChatRun={...(c.executionMode==='direct'?{executionMode:c.executionMode,allowSubagents:input.allowSubagents,startPlan:input.startPlan}:{}),...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:agentOptionsSchema.parse(Object.fromEntries(Object.entries(this.host.config.execution.direct??{}).filter(([key])=>key in agentOptionsSchema.shape)))}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
+      const run:ChatRun={...(c.executionMode==='direct'?{executionMode:c.executionMode,allowSubagents:input.allowSubagents,startPlan:input.startPlan}:{}),...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
       this.host.store.put('chat-run',run.id,run)
       this.uploads.bind(attachments.map(a=>a.id),run.id)
       const visibleText=approval?(input.openingLocale==='zh-CN'||input.locale?.startsWith('zh')?'确认并执行方案':'Confirm and run the plan'):text

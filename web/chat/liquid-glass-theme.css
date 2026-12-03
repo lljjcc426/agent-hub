@@ -2938,47 +2938,6 @@ input::-webkit-calendar-picker-indicator {
   gap: 14px !important;
 }
 
-/* Rebuilt DirectModelPicker inside Composer Popover */
-.direct-model-panel {
-  display: grid;
-  gap: 12px;
-  width: 286px;
-  max-width: calc(100vw - 36px);
-  padding: 10px 10px 8px;
-}
-
-.direct-model-field {
-  display: grid;
-  gap: 6px;
-}
-
-.direct-model-field > span {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--lg-ink-secondary);
-}
-
-.direct-model-loading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 12px;
-  color: var(--lg-ink-muted);
-  font-size: 13px;
-}
-
-.direct-model-error {
-  margin: 0;
-  font-size: 12px;
-  color: var(--lg-rose);
-}
-
-.roppo-ui.composer-palette:has(.direct-model-panel) {
-  height: auto !important;
-  max-height: none !important;
-  overflow: visible !important;
-}
-
 /* Kinetic Scoped Sub-Agents Strip (DirectAssistantsStrip) */
 .da-strip {
   display: grid;

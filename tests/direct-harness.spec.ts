@@ -148,6 +148,49 @@ it('reads the ordinary chat window and each assistant from its own model call', 
   expect(() => f.h.chat.contextUsage(other.id,'owner',root.activity!)).toThrow('Context record not found')
 })
 
+it('keeps the measured context visible while a follow-up awaits its first model usage report', async () => {
+  const gate=gateForSibling()
+  const f=fixture(async request=>{
+    const followup=!!request.threadId
+    if(followup)await gate.promise
+    request.onUsage?.({id:'usage',inputTokens:followup?180:120,cachedInputTokens:30,contextWindowTokens:8192})
+    return 'Done'
+  })
+  await f.settle(f.send('First question'))
+  const first=f.h.chat.contextUsage(f.c.id,'owner')
+  expect(first.inputTokens).toBe(120)
+  const followup=f.send('Follow-up question')
+  try {
+    await f.wait(()=>f.calls.length===2)
+    // The current call already has its input composition but no model measurement.
+    const activity=f.h.chat.view(f.c.id,'owner').calls.find(call=>call.kind==='direct'&&call.runId===followup)!.id
+    expect(f.h.chat.contextUsage(f.c.id,'owner',activity)).toMatchObject({inputTokens:null,composition:{conversation:expect.any(Number)}})
+    expect(f.h.chat.contextUsage(f.c.id,'owner')).toEqual({...first,previous:true})
+  } finally {gate.resolve()}
+  await f.settle(followup)
+  expect(f.h.chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:180,capacity:8192,previous:false})
+})
+
+it('updates effort for the next Direct message without changing the model or native thread', async () => {
+  const f=fixture(async()=> 'Done')
+  const {h,c}=f
+  const model='explicit-model'
+  const setup=h.chat.chooseDirectModel(c.id,'owner',{backendId:'codex',model,effort:'low'})
+  expect(setup).toMatchObject({id:c.id,model,effort:'low'})
+  const first=f.send('First question')
+  expect(h.chat.chooseDirectModel(c.id,'owner',{backendId:'codex',effort:'high'})).toMatchObject({id:c.id,model,effort:'high'})
+  const second=f.send('Second question')
+  await f.settle(first)
+  await f.settle(second)
+  expect(f.calls.map(call=>call.options?.effort)).toEqual(['low','high'])
+  expect(f.calls[0]?.model).toBe(model)
+  expect(f.calls[1]?.threadId).toBeTruthy()
+  expect(h.chat.chooseDirectModel(c.id,'owner',{backendId:'codex',effort:null})).toMatchObject({id:c.id,model,effort:null})
+  await f.settle(f.send('Third question'))
+  expect(f.calls[2]).toMatchObject({threadId:f.calls[1]?.threadId,options:{effort:null}})
+  expect(h.settings.current().config.execution.router?.effort).toBeUndefined()
+})
+
 it('explains how to delegate without files in the tool description and missing-file response', async () => {
   const f = fixture(async request => {
     if (request.role === 'subagent') return 'Ready'
@@ -661,8 +704,11 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
     }
     expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
     expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('Observed sample')
+    expect(f.h.chat.chooseDirectModel(f.c.id,'owner',{backendId:'localapi',effort:'high'}).id).toBe(f.c.id)
     await f.settle(f.send('Answer without assistants'))
-    expect(JSON.stringify(bodies.at(-1).tools)).not.toMatch(/superagent_status|direct_delegate/)
+    const last=bodies.at(-1)
+    expect(JSON.stringify(last.tools)).not.toMatch(/superagent_status|direct_delegate/)
+    expect(kind==='openai-chat'?last.reasoning_effort:kind==='openai-responses'?last.reasoning?.effort:last.output_config?.effort).toBe('high')
     expect(parseArgs(['--mode', 'direct', '--subagents', '-p', 'inspect'])).toMatchObject({
       mode: 'direct',
       subagents: true

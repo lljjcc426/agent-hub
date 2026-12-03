@@ -16,7 +16,7 @@ function previous(data?: Usage): Usage | undefined {
 
 export function useCurrentContext(conversationId: string | null, turnId: string | undefined,
   model: string | undefined, backend: string | undefined, callId: string | undefined,
-  usageRevision: number | undefined, watch: boolean, load: LoadUsage, refresh = 0): CurrentContext {
+  usageRevision: number | undefined, watch: boolean, load: LoadUsage, refresh = 0, continuous = false): CurrentContext {
   const revision = JSON.stringify([turnId, backend, model, callId, usageRevision])
   const saved = useMemo(() => conversationId ? lastRead<Usage>(readings, conversationId) : undefined, [conversationId])
   const [snapshot, setSnapshot] = useState<{ id: string; revision: string; data?: Usage; failed?: boolean }>()
@@ -30,13 +30,13 @@ export function useCurrentContext(conversationId: string | null, turnId: string 
       try {
         const data = await load(id, controller.signal)
         if (controller.signal.aborted) return
-        if (measured(data)) {
-          // Preserve aggregate counts across reloads. File names come from the live detail response.
-          rememberRead(readings, id, {...data, composition: data.composition ? {...data.composition, files: []} : null})
-          setSnapshot({ id, revision, data })
-        } else {
-          setSnapshot(last => ({ id, revision, data: previous(last?.id === id ? last.data : undefined) ?? previous(saved) ?? data }))
-        }
+        setSnapshot(last => {
+          const lastReading=last?.id===id ? last.data : saved
+          // Retain a complete reading even when an older host returns a prepared envelope first.
+          const stable=continuous && data.inputTokens==null && lastReading?.inputTokens!=null ? lastReading : undefined
+          const displayed=stable ?? (measured(data) ? data : previous(lastReading) ?? data)
+          return {id, revision, data:displayed}
+        })
       } catch {
         if (controller.signal.aborted) return
         setSnapshot(last => ({id, revision, failed: true,
@@ -50,10 +50,16 @@ export function useCurrentContext(conversationId: string | null, turnId: string 
       controller.abort()
       clearTimeout(timer)
     }
-  }, [revision, conversationId, watch, load, refresh, saved])
+  }, [revision, conversationId, watch, load, refresh, saved, continuous])
+  const data = snapshot?.id === conversationId ? snapshot?.data : undefined
+  useEffect(() => {
+    if (!conversationId || !measured(data)) return
+    // File names come from the live detail response.
+    rememberRead(readings, conversationId, {...data, composition: data.composition ? {...data.composition, files: []} : null})
+  }, [conversationId, data])
   if (!conversationId) return { empty: true }
   if (snapshot?.id !== conversationId) return {data: previous(saved)}
-  return snapshot.revision !== revision && measured(snapshot.data)
+  return !continuous && snapshot.revision !== revision && measured(snapshot.data)
     ? { ...snapshot, data: previous(snapshot.data) } : snapshot
 }
 

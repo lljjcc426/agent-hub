@@ -11,10 +11,21 @@ if(presentation){
  mkdirSync(workspace,{recursive:true})
  writeFileSync(join(workspace,'checklist.md'),'# Release checklist\nVerify navigation and tool receipts.\n')
 }
-const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
-const h=new Runtime(config,{model:desktopChatFixture({async run(r){const threadId=r.threadId??crypto.randomUUID();r.onThread?.(threadId);r.onTurn?.(crypto.randomUUID());let result;
+const config=configSchema.parse({stateDir:join(root,'state'),port:0,...(presentation?{model:'fixture-direct'}:{}),work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
+const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {data:[{model:'fixture-direct',supportedReasoningEfforts:['low','medium','high'].map(reasoningEffort=>({reasoningEffort}))}]}},async run(r){const threadId=r.threadId??crypto.randomUUID();r.onThread?.(threadId);r.onTurn?.(crypto.randomUUID());let result;
  if(presentation && r.role==='router' && JSON.parse(r.input).trigger?.text==='模拟连接中断')throw Error('Fixture model disconnected')
  if(presentation && r.tools?.some(tool=>tool.name==='direct_list')){
+   const verifyGrowth=JSON.parse(r.input).message?.startsWith('检查用量增长 ')
+   if(verifyGrowth){
+     const suffix=JSON.parse(r.input).message.split(' ').at(-1)
+     writeFileSync(join(root,'waiting-'+suffix),String(r.options?.effort))
+     const deadline=Date.now()+12000
+     while(!existsSync(join(root,'report-'+suffix))){
+       if(Date.now()>=deadline)throw Error('Browser did not request the new usage reading')
+       await new Promise(resolve=>setTimeout(resolve,40))
+     }
+   }
+   r.onUsage?.({id:'context',inputTokens:verifyGrowth?4608:3072,cachedInputTokens:verifyGrowth?2048:1024,contextWindowTokens:8192})
    const listed=await r.onTool!('direct_list',{},crypto.randomUUID())
    if(!listed.success)throw Error('Fixture could not list the project')
    const read=await r.onTool!('direct_read',{path:'checklist.md'},crypto.randomUUID())

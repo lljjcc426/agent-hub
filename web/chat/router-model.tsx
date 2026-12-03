@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { ArrowLeft, Check, ChevronRight, LoaderCircle, RotateCcw, Search } from 'lucide-react'
 import type { Config } from '../../src/config.ts'
 import type { AgentOptions, BackendDefinition } from '../../src/backend-config.ts'
@@ -11,7 +11,8 @@ import { lastRead, rememberRead } from './last-read.ts'
 import './router-model.css'
 
 type Effort = ReasoningEffort | null
-type Choice = { backend: string; model?: string; effort: Effort }
+export type ModelChoice = { backend: string; model?: string; effort: Effort }
+export type ModelSelection = Omit<ModelChoice, 'effort'> & {effort?: Effort; connections: Record<string,{label: string; model?: string}>}
 type ModelDefinition = Pick<BackendDefinition, 'kind' | 'model' | 'label' | 'defaults'> & {parameters?: AgentOptions['parameters']}
 type ModelConfig = Pick<Config, 'model' | 'models'> & {
   effort?: Config['effort']
@@ -26,10 +27,18 @@ export type ModelConnectionStore = {
   capabilities?: LoadModelCapabilities
   connectionsUrl?: string
 }
-type Props = {
-  store?: ModelConnectionStore
+type PickerProps = {
   onClose: () => void; onBack?: () => void; model?: string; backend?: string; L: Localize; onSaved: () => Promise<void>
   onSaving: (active: boolean) => void
+}
+export type ModelPickerStore<State> = {
+  load: (signal?: AbortSignal) => Promise<State>
+  save: (current: State, choice: ModelChoice) => Promise<State>
+  selection: (current: State) => ModelSelection
+  capabilities?: LoadModelCapabilities
+  connectionsUrl?: string
+  remember?: boolean
+  manualModel?: boolean
 }
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { credentials: 'same-origin', signal, ...(body ? {
@@ -56,7 +65,7 @@ function configuredEffort(config: ModelConfig) {
   return configuredReasoningEffort(kind, config.execution.router, definition?.defaults, definition?.parameters, config.effort)
 }
 
-function selection(config: ModelConfig) {
+function selection(config: ModelConfig): ModelSelection {
   const backend = selectedBackend(config)
   const definitions: Record<string, ModelDefinition> = { codex: { kind: 'codex' }, ...config.backends }
   const connections = Object.fromEntries(Object.entries(definitions).map(([id, d]) => [id, {
@@ -67,11 +76,11 @@ function selection(config: ModelConfig) {
 
 const lastSelection = 'roppo.models.selection'
 
-function changesModel(config: ModelConfig, {backend, model}: Choice) {
+function changesModel(config: ModelConfig, {backend, model}: ModelChoice) {
   return selectedBackend(config) !== backend || model !== undefined && model !== selectedModel(config)
 }
 
-function modelPatch(config: ModelConfig, choice: Choice) {
+function modelPatch(config: ModelConfig, choice: ModelChoice) {
   const {backend, model, effort} = choice
   const changed = changesModel(config, choice)
   const router = { ...config.execution.router, backend }
@@ -87,8 +96,8 @@ function modelPatch(config: ModelConfig, choice: Choice) {
 }
 
 function EffortSlider({ stops, index, valueText, L, disabled, onPreview, onCommit }: {
-  stops: Choice['effort'][]; index: number; valueText: string; L: Localize; disabled: boolean
-  onPreview: (value: Choice['effort']) => void; onCommit: (value: Choice['effort']) => void
+  stops: Effort[]; index: number; valueText: string; L: Localize; disabled: boolean
+  onPreview: (value: Effort) => void; onCommit: (value: Effort) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const slider = useRef<HTMLLabelElement>(null), rail = useRef<HTMLSpanElement>(null)
@@ -146,14 +155,26 @@ const hostSettings: ModelConnectionStore = {
   connectionsUrl: '/configure#models',
 }
 
-export function RouterModelOptions({ onClose, onBack, model, backend: activeBackend, L, onSaved, onSaving, store = hostSettings }: Props) {
-  const [data, setData] = useState<Configuration | null>(null)
-  const [remembered] = useState(() => store === hostSettings ? lastRead<ReturnType<typeof selection>>(lastSelection, 'router') : undefined)
+export function RouterModelOptions({store = hostSettings, ...props}: PickerProps & {store?: ModelConnectionStore}) {
+  const pickerStore = useMemo<ModelPickerStore<Version>>(() => ({
+    load: async signal => (await store.load(signal)).current,
+    save: (current, choice) => store.save(current.revision, modelPatch(current.config, choice)),
+    selection: current => selection(current.config),
+    capabilities: store.capabilities,
+    connectionsUrl: store.connectionsUrl,
+    remember: store === hostSettings,
+  }), [store])
+  return <ModelOptions {...props} store={pickerStore}/>
+}
+
+export function ModelOptions<State>({ onClose, onBack, model, backend: activeBackend, L, onSaved, onSaving, store }: PickerProps & {store: ModelPickerStore<State>}) {
+  const [data, setData] = useState<State>()
+  const [remembered] = useState(() => store.remember ? lastRead<ModelSelection>(lastSelection, 'router') : undefined)
   const [picker, setPicker] = useState<{backend: string; query: string} | null>(null)
   const [refreshes, setRefreshes] = useState<Record<string, number>>({})
   const [saving, setSaving] = useState(false), [error, setError] = useState('')
   const [draft, setDraft] = useState<Effort>()
-  const version = useRef<Version | null>(null), pending = useRef<Choice | null>(null), writing = useRef(false)
+  const version = useRef<State | null>(null), pending = useRef<ModelChoice | null>(null), writing = useRef(false)
   const modelButton = useRef<HTMLButtonElement>(null), pickerPanel = useRef<HTMLDivElement>(null), wasPicking = useRef(false)
 
   async function load(signal?: AbortSignal) {
@@ -161,10 +182,10 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
     try {
       const next = await store.load(signal)
       if (signal?.aborted) return
-      version.current = next.current
+      version.current = next
       setData(next)
       setDraft(undefined)
-      if (store === hostSettings) rememberRead(lastSelection, 'router', selection(next.current.config))
+      if (store.remember) rememberRead(lastSelection, 'router', store.selection(next))
     } catch (e) { if (!signal?.aborted) setError((e as Error).message) }
   }
   useEffect(() => {
@@ -182,7 +203,7 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
     wasPicking.current = picking
   }, [picking])
 
-  async function save(choice: Choice) {
+  async function save(choice: ModelChoice) {
     if (!version.current) return
     pending.current = choice
     if (writing.current) return
@@ -198,13 +219,14 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
         const next = pending.current
         lastChoice = next
         pending.current = null
-        const current: Version = version.current
-        const switching = changesModel(current.config, next)
-        if (!switching && configuredEffort(current.config) === next.effort) continue
-        version.current = await store.save(current.revision, modelPatch(current.config, next))
-        const saved = version.current
-        setData(previous => previous && { ...previous, current: saved })
-        if (store === hostSettings) rememberRead(lastSelection, 'router', selection(saved.config))
+        const base: State = version.current
+        const current = store.selection(base)
+        const switching = current.backend !== next.backend || next.model !== undefined && next.model !== current.model
+        if (!switching && current.effort === next.effort) continue
+        const saved: State = await store.save(base, next)
+        version.current = saved
+        setData(saved)
+        if (store.remember) rememberRead(lastSelection, 'router', store.selection(saved))
         if (switching) setPicker(null)
         updated = true
       }
@@ -225,10 +247,9 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
     try { await onSaved(); setError(previous => previous === 'refresh_failed' ? '' : previous) }
     catch { setError(previous => previous || 'refresh_failed') }
   }
-  const config = data?.current.config
   const saved = remembered && (!activeBackend || activeBackend === remembered.backend) &&
     (!model || !remembered.model || model === remembered.model || model === remembered.backend) ? remembered : undefined
-  const current = config ? selection(config) : saved
+  const current = data ? store.selection(data) : saved
   const backend = current?.backend ?? ''
   const connections = current?.connections ?? {}
   const connectionLabel = (id: string) => connections[id]?.label ?? id
@@ -244,7 +265,10 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
   const fallback = browsing === backend ? activeModel ?? model : connections[browsing]?.model
   const available = catalog.models.length ? catalog.models : fallback ? [fallback] : []
   const query = picker?.query.trim().toLowerCase() ?? ''
+  const manual = !!store.manualModel && (catalog.catalogUnavailable || !catalog.models.length)
+  const custom = manual && picker?.query.trim() && !available.includes(picker.query.trim()) ? picker.query.trim() : undefined
   const results = available.filter(id => id.toLowerCase().includes(query))
+  if (custom) results.push(custom)
   const currentIndex = browsing === backend && fallback ? results.indexOf(fallback) : -1
   if (currentIndex > 0) results.unshift(results.splice(currentIndex, 1)[0]!)
   const stops: Effort[] = [null, ...capabilities.efforts]
@@ -252,11 +276,11 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
   const displayed = stops.find(level => level === (draft === undefined ? configured : draft)) ?? null
   const valueText = capabilities.pending && !capabilities.model && capabilities.reasoning.source === 'unknown'
     ? L('Reasoning effort', '思考强度') : effortLabel(displayed, L)
-  const canReset = !!config && !saving && configured != null
+  const canReset = !!data && !saving && configured != null
   const backButton = (back: () => void, label: string) => <button type="button" className="model-icon" aria-label={label}
     onClick={back}><ArrowLeft size={16}/></button>
   function chooseModel(selected?: string) {
-    if (!config || saving) return
+    if (!data || saving) return
     if (browsing === backend && selected === fallback) setPicker(null)
     else void save({backend: browsing, model: selected, effort: null})
   }
@@ -283,8 +307,8 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
           }}>
           {Object.keys(connections).map(id => <option key={id} value={id}>{connectionLabel(id)}</option>)}
         </SelectField>
-        {(available.length > 6 || picker.query) && <TextField type="search" label={L('Search models', '搜索模型')}
-          placeholder={L('Search models', '搜索模型')} icon={<Search size={14}/>} value={picker.query}
+        {(manual || available.length > 6 || picker.query) && <TextField type="search" label={manual ? L('Model name', '模型名称') : L('Search models', '搜索模型')}
+          placeholder={manual ? L('Enter model name', '输入模型名称') : L('Search models', '搜索模型')} icon={<Search size={14}/>} value={picker.query}
           onChange={event => setPicker({...picker, query: event.target.value})}/>}
       </div>
       {catalog.pending && !available.length ? <div className="router-model-loading" role="status"><LoaderCircle className="spin" size={15}/>{L('Loading models…', '正在读取模型…')}</div>
@@ -293,12 +317,12 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
           {results.map(id => {
             const selected = browsing === backend && id === fallback
             return <button key={id} type="button" role="menuitemradio" aria-checked={selected}
-              className="palette-row model-option" aria-disabled={!config || saving} onClick={() => chooseModel(id)}>
-              <strong>{id}</strong>{selected && <Check size={15}/>}
+              className="palette-row model-option" aria-disabled={!data || saving} onClick={() => chooseModel(id)}>
+              <strong>{id === custom ? L('Use ','使用 ') + id : id}</strong>{selected && <Check size={15}/>}
             </button>
           })}
-          {!available.length && <button type="button" role="menuitemradio" aria-checked={browsing === backend}
-            className="palette-row model-option" aria-disabled={!config || saving} onClick={() => chooseModel()}>
+          {!available.length && !custom && <button type="button" role="menuitemradio" aria-checked={browsing === backend}
+            className="palette-row model-option" aria-disabled={!data || saving} onClick={() => chooseModel()}>
             <strong>{L('Use connection default', '使用连接默认模型')}</strong>{browsing === backend && <Check size={15}/>}
           </button>}
         </div>}
@@ -320,7 +344,7 @@ export function RouterModelOptions({ onClose, onBack, model, backend: activeBack
           aria-label={L('Reset reasoning to model default', '恢复模型默认思考强度')} title={L('Reset to model default', '恢复模型默认')}
           onClick={() => { if (canReset) void save({ backend, effort: null }) }}><RotateCcw size={15}/></button>}
       </div>
-      {stops.length > 1 && <EffortSlider stops={stops} index={stops.indexOf(displayed)} valueText={valueText} L={L} disabled={!config}
+      {stops.length > 1 && <EffortSlider stops={stops} index={stops.indexOf(displayed)} valueText={valueText} L={L} disabled={!data}
         onPreview={setDraft} onCommit={value => void save({ backend, effort: value })}/>}
     </div>)}
     {error && <div className="router-model-error" role="alert">

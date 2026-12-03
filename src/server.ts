@@ -1,3 +1,4 @@
+import {effortSchema} from './backend-config.ts'
 import { appKinds, isCommunication } from './connected-apps/contract.ts'
 import { visibleLinearTeams } from './connected-apps/development.ts'
 import { SlackLiveSearch, liveSearchRequest } from './connected-apps/slack-live-search.ts'
@@ -92,7 +93,7 @@ import {WebhookError} from './webhook-protocol.ts'
 import {enabledView,viewCatalog,viewArtifactReference,viewVersion} from './workspace-view-package.ts'
 import {viewQuerySchema,workspaceViewData} from './workspace-view-data.ts'
 
-const directModelChoice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional()}).strict()
+const directModelChoice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional(),effort:effortSchema.nullable().optional()}).strict()
 const chatTimeZone = z.string().max(100).transform(value => validTimeZone(value) ? value : undefined).optional()
 const approvalIdSchema = z.union([z.string().uuid(),z.string().regex(/^permission:[a-f0-9]{64}$/)])
 

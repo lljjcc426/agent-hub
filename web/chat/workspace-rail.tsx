@@ -47,6 +47,110 @@ function isToday(timestamp: number): boolean {
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 }
 
+export function WorkspaceThreads({L, activeId, threads, switching, onNewDirectThread, onSelectThread, includeTeamBranches = false}: {
+  L: Localize
+  activeId: string | null
+  threads: WorkspaceThreadItem[]
+  switching: boolean
+  onNewDirectThread: () => void
+  onSelectThread: (id: string) => void
+  includeTeamBranches?: boolean
+}) {
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const directThreads = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return threads
+      .filter((t) => (t.executionMode === 'direct' || (includeTeamBranches && t.forkedFrom)) && !t.archived)
+      .filter((t) => !q || (t.title || '').toLowerCase().includes(q));
+  }, [threads, query, includeTeamBranches]);
+
+  const todayThreads = directThreads.filter((t) => isToday(t.updatedAt));
+  const earlierThreads = directThreads.filter((t) => !isToday(t.updatedAt));
+
+  const renderThreadRow = (thread: WorkspaceThreadItem) => {
+    const selected = activeId === thread.id;
+    const title = thread.title?.trim() || L('New thread', '新线程');
+    return (
+      <button
+        key={thread.id}
+        type="button"
+        className="ws-thread-row"
+        data-active={selected || undefined}
+        aria-current={selected ? 'page' : undefined}
+        onClick={() => onSelectThread(thread.id)}
+      >
+        <MessageSquare size={14} className="ws-thread-icon" aria-hidden="true" />
+        <span className="ws-thread-title">{title}</span>
+        <time className="ws-thread-time" dateTime={new Date(thread.updatedAt).toISOString()}>
+          {formatRelativeTime(thread.updatedAt, L)}
+        </time>
+      </button>
+    );
+  };
+
+  return (
+    <div className="ws-threads-section">
+      <div className="ws-threads-head">
+        <span>{L('Threads', '线程')}</span>
+        <button
+          type="button"
+          className="ws-threads-search-btn"
+          aria-label={L('Filter threads', '筛选线程')}
+          aria-pressed={searching}
+          onClick={() => {
+            setSearching((v) => !v);
+            if (searching) setQuery('');
+          }}
+        >
+          {searching ? <X size={13} /> : <Search size={13} />}
+        </button>
+      </div>
+
+      {searching && (
+        <div className="ws-threads-search">
+          <Search size={13} aria-hidden="true" />
+          <input
+            type="text"
+            value={query}
+            autoFocus
+            placeholder={L('Search threads…', '搜索线程…')}
+            aria-label={L('Search threads', '搜索线程')}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      )}
+
+      <div className="ws-threads-scroll">
+        {todayThreads.length > 0 && (
+          <div className="ws-threads-group">
+            <h4>{L('Today', '今天')}</h4>
+            {todayThreads.map(renderThreadRow)}
+          </div>
+        )}
+        {earlierThreads.length > 0 && (
+          <div className="ws-threads-group">
+            <h4>{L('Earlier', '更早')}</h4>
+            {earlierThreads.map(renderThreadRow)}
+          </div>
+        )}
+        {directThreads.length === 0 && (
+          <div className="ws-threads-empty">
+            {query ? (
+              <span>{L('No matching threads', '未找到匹配线程')}</span>
+            ) : (
+              <button type="button" className="ws-threads-start" disabled={switching} onClick={onNewDirectThread}>
+                {L('Start your first thread', '新建第一个编程线程')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function WorkspaceRail({
   L,
   open,
@@ -74,43 +178,7 @@ export function WorkspaceRail({
   onOpenRoppoHub: () => void;
   onSelectThread: (id: string) => void;
 }) {
-  const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState('');
-
-  const directThreads = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return threads
-      .filter((t) => (t.executionMode === 'direct' || t.forkedFrom) && !t.archived)
-      .filter((t) => !q || (t.title || '').toLowerCase().includes(q));
-  }, [threads, query]);
-
   const hubActive = activeMode === 'team' && !threads.find(t=>t.id===activeId)?.forkedFrom;
-  const todayThreads = directThreads.filter((t) => isToday(t.updatedAt));
-  const earlierThreads = directThreads.filter((t) => !isToday(t.updatedAt));
-
-  const renderThreadRow = (thread: WorkspaceThreadItem) => {
-    const selected = activeId === thread.id;
-    const title = thread.title?.trim() || L('New thread', '新线程');
-    return (
-      <button
-        key={thread.id}
-        type="button"
-        className="ws-thread-row"
-        data-active={selected || undefined}
-        aria-current={selected ? 'page' : undefined}
-        onClick={() => {
-          onSelectThread(thread.id);
-          if (mobile) onCollapse();
-        }}
-      >
-        <MessageSquare size={14} className="ws-thread-icon" aria-hidden="true" />
-        <span className="ws-thread-title">{title}</span>
-        <time className="ws-thread-time" dateTime={new Date(thread.updatedAt).toISOString()}>
-          {formatRelativeTime(thread.updatedAt, L)}
-        </time>
-      </button>
-    );
-  };
 
   return (
     <aside
@@ -181,67 +249,9 @@ export function WorkspaceRail({
         </a>
       </nav>
 
-      {/* Direct Harness Threads Section */}
-      <div className="ws-threads-section">
-        <div className="ws-threads-head">
-          <span>{L('Threads', '线程')}</span>
-          <button
-            type="button"
-            className="ws-threads-search-btn"
-            aria-label={L('Filter threads', '筛选线程')}
-            aria-pressed={searching}
-            onClick={() => {
-              setSearching((v) => !v);
-              if (searching) setQuery('');
-            }}
-          >
-            {searching ? <X size={13} /> : <Search size={13} />}
-          </button>
-        </div>
-
-        {searching && (
-          <div className="ws-threads-search">
-            <Search size={13} aria-hidden="true" />
-            <input
-              type="text"
-              value={query}
-              autoFocus
-              placeholder={L('Search threads…', '搜索线程…')}
-              aria-label={L('Search threads', '搜索线程')}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-        )}
-
-        <div className="ws-threads-scroll">
-          {todayThreads.length > 0 && (
-            <div className="ws-threads-group">
-              <h4>{L('Today', '今天')}</h4>
-              {todayThreads.map(renderThreadRow)}
-            </div>
-          )}
-          {earlierThreads.length > 0 && (
-            <div className="ws-threads-group">
-              <h4>{L('Earlier', '更早')}</h4>
-              {earlierThreads.map(renderThreadRow)}
-            </div>
-          )}
-          {directThreads.length === 0 && (
-            <div className="ws-threads-empty">
-              {query ? (
-                <span>{L('No matching threads', '未找到匹配线程')}</span>
-              ) : (
-                <button type="button" className="ws-threads-start" disabled={switching} onClick={() => {
-                  onNewDirectThread();
-                  if (mobile) onCollapse();
-                }}>
-                  {L('Start your first thread', '新建第一个编程线程')}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+      <WorkspaceThreads L={L} activeId={activeId} threads={threads} switching={switching} includeTeamBranches
+        onNewDirectThread={() => { onNewDirectThread(); if (mobile) onCollapse() }}
+        onSelectThread={id => { onSelectThread(id); if (mobile) onCollapse() }}/>
 
       {/* Rail Footer */}
       <footer className="ws-rail-footer">

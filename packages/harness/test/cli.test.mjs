@@ -171,3 +171,56 @@ test('a killed CLI leaves its confirmed file edit inspectable and an in-flight r
   const events = await h.cli('events', runId)
   assert.equal(events.filter(e => e.type === 'tool.completed' && e.data.name === 'file_edit').length, 1)
 })
+
+test('trusted CLI interactive command takes stdin and exposes its exit receipt through the model entry point', async t => {
+  let jobId
+  const h=await fixture(t,async({messages,tools})=>{
+    const last=messages.at(-1)
+    if(last.role==='user'){
+      assert.ok(tools.some(t=>t.function.name==='job_input'))
+      return message(null,[call('start','job_start',{command:"read line && printf '%s' \"$line\" > receipt.txt",inputMode:'pipe'})])
+    }
+    const page=JSON.parse(last.content)
+    if(last.tool_call_id==='start'){jobId=page.jobId;return message(null,[call('send','job_input',{jobId,text:'verified\n',eof:true})])}
+    if(last.tool_call_id==='send')assert.equal(page.accepted,true)
+    if(page.state==='completed'){assert.equal(page.exitCode,0);return message('received')}
+    await new Promise(resolve=>setTimeout(resolve,20))
+    return message(null,[call('state'+messages.length,'job_status',{jobId})])
+  })
+  await assert.rejects(h.cli('run','--workspace',h.workspace,'--shell','one command'),/--shell requires/)
+  const run=await h.cli('run','--workspace',h.workspace,'--write','--shell','one command')
+  assert.equal(run.output,'received')
+  assert.equal(await readFile(join(h.workspace,'receipt.txt'),'utf8'),'verified')
+})
+
+test('an undeclared role is corrected before allocating children for synchronous and asynchronous delegation', async t => {
+  for(const asyncTeam of [false,true]){
+    const tool=asyncTeam?'spawn_tasks':'delegate'
+    let childRequests=0
+    const h=await fixture(t,({messages,tools})=>{
+      const last=messages.at(-1)
+      if(messages.find(m=>m.role==='user').content==='read material'){childRequests++;return message('done')}
+      const task={prompt:'read material',files:[]}
+      if(last.role==='user'){
+        const schema=tools.find(t=>t.function.name===tool).function.parameters
+        assert.equal(schema.properties.tasks.items.properties.role,undefined)
+        return message(null,[call('bad',tool,{tasks:[{...task,role:'assistant'}]})])
+      }
+      if(last.tool_call_id==='bad'){
+        assert.match(JSON.parse(last.content).error,/Omit role/)
+        return message(null,[call('good',tool,{tasks:[task]})])
+      }
+      if(asyncTeam&&last.tool_call_id==='good'){
+        const result=JSON.parse(last.content)
+        return message(null,[call('wait','wait_tasks',{ids:result.map(item=>item.taskId),mode:'all'})])
+      }
+      return message('fixed')
+    })
+    const run=await h.cli('run','--workspace',h.workspace,asyncTeam?'--async-team':'--delegate','dispatch')
+    assert.equal(run.output,'fixed')
+    assert.equal(childRequests,1)
+    const events=await h.cli('events',run.runId)
+    const rows=Array.isArray(events)?events:events.events
+    assert.equal(rows.filter(row=>row.type==='task.started').length,2)
+  }
+})

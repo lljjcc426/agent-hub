@@ -1057,6 +1057,10 @@ it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by
   const source = 'unique\nsame\nend\nsame\n'
   const f = fixture(async r => {
     if (r.role === 'subagent') {
+      const manifest = JSON.parse(r.input).files
+      expect(manifest.find((f: {path:string}) => f.path === 'source')).toMatchObject({text:source,revision:fileDigest(source)})
+      expect(manifest.find((f: {path:string}) => f.path === 'large')).not.toHaveProperty('text')
+      expect(manifest.find((f: {path:string}) => f.path === 'added')).toEqual({path:'added',revision:'new'})
       const search = await use(r, 'direct_search', {query:'^same$',regex:true,contextLines:1})
       expect(search.groups.map((g: {path:string}) => g.path)).toEqual(['source'])
       expect(search.groups[0].matches.map((h: {line:number}) => h.line)).toEqual([2,4])
@@ -1068,7 +1072,7 @@ it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by
       await use(r,'file_patch',{path:'added',revision:draft.revision,edits:[{oldText:'one',newText:'two'}]})
       return 'created'
     }
-    const [child] = await use(r,'direct_delegate',{tasks:[{task:'Create added',files:['source'],createFiles:['added'],proposeEdits:true}]})
+    const [child] = await use(r,'direct_delegate',{tasks:[{task:'Create added',files:['source','large'],createFiles:['added'],proposeEdits:true}]})
     const {id} = child.result.artifacts[0]
     expect(existsSync(join(f.cwd,'added'))).toBe(false)
     expect((await use(r,'read_artifact',{ids:[id],view:'hunks'})).items[0].hunks[0].lines).toContain('+version two')
@@ -1082,6 +1086,7 @@ it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by
     return 'verified'
   })
   writeFileSync(join(f.cwd,'source'),source)
+  writeFileSync(join(f.cwd,'large'),'x'.repeat(1000))
   f.h.chat.setApprovalMode('owner','full')
   await f.settle(f.send('build',true))
   expect(existsSync(join(f.cwd,'renamed'))).toBe(false)

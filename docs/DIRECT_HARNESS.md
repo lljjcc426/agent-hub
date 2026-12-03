@@ -80,6 +80,6 @@ roppo --mode direct --cwd . --subagents -p '让一个助手审阅当前未提交
 
 ### 文件定位、提案与交互命令
 
-主 Agent 和临时助手都可以按行和内容版本读取，内容搜索支持 RE2 正则和最多三行上下文。助手可按一个路径、路径列表或整个授权快照搜索。委派时把现有文件填入 `files`，新文件名填入 `createFiles` 并启用 `proposeEdits`。助手用 `file_patch` 在私有快照中编辑，主 Agent 用 `read_artifact` 按 ID 审阅、`apply_artifact` 落盘。审阅支持批量 ID 及 `view: "hunks"` 分页。主 Agent 用 `file_change` 在确定版本上移动、重命名、删除文件，当前审批和工作区权限仍生效。
+主 Agent 和临时助手都可以按行和内容版本读取，内容搜索支持 RE2 正则和最多三行上下文。助手可按一个路径、路径列表或整个授权快照搜索。委派时把现有文件填入 `files`，新文件名填入 `createFiles` 并启用 `proposeEdits`。编辑助手的输入可直接附带已授权短文件的原文（单项最多 256 字节，每位助手累计最多 512 字节，按正文 JSON 计量）。较大文件仍可按行读取。助手用 `file_patch` 在私有快照中编辑，主 Agent 用 `read_artifact` 按 ID 审阅、`apply_artifact` 落盘。审阅支持批量 ID 及 `view: "hunks"` 分页。主 Agent 用 `file_change` 在确定版本上移动、重命名、删除文件，当前审批和工作区权限仍生效。
 
 `superagent_shell` 启动时设置 `inputMode: "terminal"` 可获得真实 PTY，设置 `"pipe"` 可向标准输入写入内容。`superagent_job` 的 `action: "input"` 接受当前作业 ID、`text` 和可选 `eof`。命令由已配置的 OS 沙箱执行，输入会经过 Direct 操作授权。

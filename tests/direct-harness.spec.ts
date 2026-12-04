@@ -2223,6 +2223,31 @@ it('seeds only a single unambiguous authorized resource and can discover and des
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('ok')
 })
 
+it('continues GitHub tool discovery with the same search and returns the first schema on the next page',async()=>{
+  const f=fixture(async r=>{
+    const query='github', connection='app:github'
+    const first=await use(r,'superagent_tools',{query})
+    expect(first).toHaveLength(5)
+    expect(first[0]).toMatchObject({connection,nextOffset:5})
+    const offset=first[0].nextOffset
+    const second=await use(r,'superagent_tools',{query,offset})
+    expect(second.length).toBeGreaterThan(0)
+    const seen=new Set(first.map((row:{tools:[{name:string}]})=>row.tools[0].name))
+    const names=second.map((row:{tools:[{name:string}]})=>row.tools[0].name)
+    expect(names.some((name:string)=>seen.has(name))).toBe(false)
+    const [scoped]=await use(r,'superagent_tools',{connection,query,offset,includeSchema:true})
+    expect(scoped.tools.map((tool:{name:string})=>tool.name)).toEqual(names)
+    expect(scoped.tools[0].inputSchema).toMatchObject({type:'object'})
+    const [end]=await use(r,'superagent_tools',{connection,query,offset:first[0].total})
+    expect(end.tools).toEqual([])
+    expect(end.nextOffset).toBeUndefined()
+    return 'found the next page'
+  },{work:{sandboxDriver:'disabled',network:true}})
+  await bindTestGithub(f.h)
+  await f.settle(f.send('Find GitHub tools and continue to the next page'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('found the next page')
+})
+
 it.each(['app','legacy'] as const)('inherits %s issue evidence in a generated child prompt, report, proposal and resumed thread',async mode=>{
   let visible=true
   const original=globalThis.fetch

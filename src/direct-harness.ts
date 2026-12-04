@@ -106,7 +106,7 @@ const mcpSpecs = connectorToolDefinitions.map((d) => ({
   type: 'function' as const,
   name: d.name,
   description: d.name==='superagent_tools'
-    ? 'Find granted tools by query. Set includeSchema for the best match and its input schema in one call. Use connection and tool for an exact schema, or offset to page.'
+    ? 'Search granted tools by query, optionally narrowed by connection. Set includeSchema for the first match on the page. Continue with nextOffset as offset and the same query and connection. A page without nextOffset ends the list. Supply connection alone to browse, or connection and tool for an exact schema.'
     : d.description.replace('MCP tool','connector tool'),
   inputSchema: d.name==='superagent_tools' ? z.toJSONSchema(directConnectionCatalogInput,{target:'draft-7',io:'input'}) : d.schema
 }))

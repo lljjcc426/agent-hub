@@ -75,23 +75,23 @@ export async function discoverConnectorTools(
 ) {
   const { connection, tool, query, offset = 0 } = selection
   if (connection === undefined) {
-    if (tool || selection.offset !== undefined)
-      throw new Error('Select a connection for an exact tool or catalog page')
+    if (tool !== undefined || (!query && selection.offset !== undefined))
+      throw new Error('Supply a query or connection to continue a catalog page, or a connection to inspect an exact tool')
     if (query) {
-      const hits=findTools(
-        [...grants].flatMap(([id, names]) =>
-          names.map((name) => ({ name, connection: id, description: id })),
-        ),
-        query,
-        5,
-      ).map(({ connection, name }) => ({ connection, tools: [{ name }] }))
-      const top=hits[0]
-      if (selection.includeSchema && top) {
-        const first=await open(top.connection)
-        const match=first.actions.get(top.tools[0]!.name)
-        if(match) return [{connection:top.connection,tools:[{name:match.definition.name,description:match.definition.description,inputSchema:match.inputSchema}]},...hits.slice(1)]
-      }
-      return hits
+      const candidates = [...grants].flatMap(([id, names]) =>
+        names.map((name) => ({ name, connection: id, description: id })),
+      )
+      const matches = findTools(candidates, query, candidates.length)
+      const hits = matches.slice(offset, offset + 5).map(({ connection, name }) => ({ connection, tools: [{ name }] }))
+      const top = hits[0]
+      if (!top) return hits
+      const match = selection.includeSchema ? (await open(top.connection)).actions.get(top.tools[0]!.name) : undefined
+      const nextOffset = offset + hits.length
+      return [{
+        ...top,
+        ...(match && { tools: [{ name: match.definition.name, description: match.definition.description, inputSchema: match.inputSchema }] }),
+        ...(nextOffset < matches.length && { nextOffset, total: matches.length }),
+      }, ...hits.slice(1)]
     }
     if (grants.size > 8)
       return [...grants].map(([id, names]) => ({ connection: id, count: names.length, tools: [] }))
@@ -111,17 +111,26 @@ export async function discoverConnectorTools(
     return [{ connection, tools: [{ name, description, inputSchema: action.inputSchema, annotations }] }]
   }
   const available = [...actions.values()].map((action) => action.definition)
-  if (query)
+  if (query) {
+    const candidates = available.map(({ name, description }) => ({ name, description: connection + ' ' + (description ?? '') }))
+    const matches = findTools(candidates, query, candidates.length)
+    const tools = matches.slice(offset, offset + 5).map(({ name }, index) => {
+      const action = actions.get(name)!
+      return {
+        name,
+        description: toolSummary(action.definition.description ?? name),
+        ...(selection.includeSchema && index === 0 && { inputSchema: action.inputSchema }),
+      }
+    })
+    const nextOffset = offset + tools.length
     return [
       {
         connection,
-        tools: findTools(available, query, 5).map(({ name, description },index) => ({
-          name,
-          description: toolSummary(description ?? name),
-          ...(selection.includeSchema && index===0 && {inputSchema:actions.get(name)!.inputSchema}),
-        })),
+        tools,
+        ...(nextOffset < matches.length && { nextOffset, total: matches.length }),
       },
     ]
+  }
   const tools = available.slice(offset, offset + 12).map(({ name }) => ({ name }))
   return [
     {

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const connectionCatalogInput = z
+const catalogFields = z
   .object({
     connection: z.string().optional(),
     tool: z.string().optional(),
@@ -8,15 +8,22 @@ export const connectionCatalogInput = z
     offset: z.number().int().nonnegative().optional(),
   })
   .strict()
+
+export const connectionCatalogInput = catalogFields
   .refine(
     (x) =>
       (!x.tool || (!!x.connection && !x.query)) &&
       (x.offset === undefined || (!!x.connection && !x.query && !x.tool)),
     'Select a connection for an exact tool or a catalog page',
   )
-export const directConnectionCatalogInput = connectionCatalogInput
-  .safeExtend({includeSchema:z.boolean().optional()})
-  .refine(x=>!x.includeSchema || !!x.query,'Supply query to request a matching schema')
+export const directConnectionCatalogInput = catalogFields
+  .extend({ includeSchema: z.boolean().optional() })
+  .refine(x => !x.tool || (!!x.connection && !x.query && x.offset === undefined),
+    { path: ['tool'], message: 'For an exact schema, supply connection and tool only.' })
+  .refine(x => x.offset === undefined || !!(x.connection || x.query),
+    { path: ['offset'], message: 'To continue, pass nextOffset with the same query and connection as the preceding page.' })
+  .refine(x => !x.includeSchema || !!x.query,
+    { path: ['includeSchema'], message: 'Supply query to request the first matching schema on this page.' })
 
 export const connectionCallInput = z
   .object({

@@ -25,7 +25,7 @@ type Plan = {
   live: boolean
 }
 type ChatCall = Snapshot['calls'][number]
-export type ThinkingItem = {kind:'thinking'; at:number; runId:string; calls:ChatCall[]}
+export type ThinkingItem = {kind:'thinking'; at:number; runId:string; conversation:string; calls:ChatCall[]; running:boolean; startedAt:number; endedAt?:number}
 type FlowItem =
   | {kind:'plan'; at:number; plan:Plan}
   | ThinkingItem
@@ -83,21 +83,30 @@ export function groupWorkflow(
       if(!visible || (!p.workerId && graphs.has(p.runId)))continue
       add(p.runId,p.ticketId,{kind:'plan',at:p.createdAt??0,plan:p},p.live)
     }
-    const activities=new Map<string,ChatCall[]>()
+    const activities=new Map<string,ChatCall[]>(), executions=new Map<string,ChatCall>()
     for(const call of snapshot.calls){
       if(workerId&&workerId!==call.workerId)continue
+      if (workerId ? call.kind==='worker' : call.kind==='direct'||call.kind==='router') executions.set(call.runId,call)
       if(call.kind==='tool' ? internalChatTools.has(call.name) : !call.status)continue
       if(call.permission==='pending' && snapshot.approvals.some(a=>a.runId===call.runId && a.workerId===call.workerId))continue
       const calls=activities.get(call.runId)??[]
       calls.push(call)
       activities.set(call.runId,calls)
     }
+    const activeRun = !workerId && snapshot.run?.state==='running' ? snapshot.run : undefined
+    if (activeRun && !activities.has(activeRun.id)) activities.set(activeRun.id,[])
     const recordedAt=(call:ChatCall)=>call.kind==='tool'?call.startedAt:call.status?.updatedAt??call.startedAt
     for(const [runId,calls] of activities){
       calls.sort((a,b)=>recordedAt(a)-recordedAt(b))
-      const first=calls[0]
-      if(!first)continue
-      add(runId,first.ticketId,{kind:'thinking',at:recordedAt(first),runId,calls},calls.some(call=>call.state==='running'))
+      const first=calls[0], execution=executions.get(runId)
+      const current=snapshot.run?.id===runId ? snapshot.run : undefined
+      const executionActive=execution?.state==='running'||calls.some(call=>call.state==='running')
+      const running = workerId ? executionActive : current ? current.state==='running' :
+        executionActive || (snapshot.reply?.runId===runId && snapshot.reply.state==='running')
+      const startedAt=current?.startedAt??execution?.startedAt??current?.createdAt??first?.startedAt
+      if(startedAt===undefined)continue
+      const endedAt=current?.endedAt??execution?.endedAt??Math.max(startedAt,...calls.map(call=>call.endedAt??call.startedAt))
+      add(runId,first?.ticketId,{kind:'thinking',at:startedAt,runId,conversation:snapshot.conversation.id,calls,running,startedAt,endedAt},running)
     }
   }
   for(const approval of snapshot.approvals){

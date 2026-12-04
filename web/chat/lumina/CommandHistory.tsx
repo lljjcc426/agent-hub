@@ -4,6 +4,13 @@ import type { ChatSessions } from '../../../src/chat.ts'
 import type { Localize } from '../composer-commands.tsx'
 
 type Jobs = ReturnType<ChatSessions['workbenchJobs']>
+export async function loadCommandHistory(conversation: string, {page=0, offset=0, jobId}: {page?:number; offset?:number; jobId?:string}, signal: AbortSignal): Promise<Jobs> {
+  const query = new URLSearchParams({page:String(page),offset:String(offset)});
+  if (jobId) query.set('jobId',jobId);
+  const response = await fetch('/api/chat/conversations/' + encodeURIComponent(conversation) + '/workbench/jobs?' + query, {signal});
+  if (!response.ok) throw Error('Command history unavailable');
+  return response.json();
+}
 export function CommandHistory({conversation,L}:{conversation:string;L:Localize}) {
   const [page, setPage] = useState(0);
   const [jobId, setJobId] = useState<string>();
@@ -15,14 +22,10 @@ export function CommandHistory({conversation,L}:{conversation:string;L:Localize}
   useEffect(() => {
     if (!conversation) return;
     const controller = new AbortController();
-    const query = new URLSearchParams({ page: String(page), offset: String(offset) });
-    if (jobId) query.set('jobId', jobId);
     setResult(undefined);
     setFailed(false);
-    void fetch('/api/chat/conversations/' + encodeURIComponent(conversation) + '/workbench/jobs?' + query, { signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) throw Error();
-        const data = await response.json() as Jobs;
+    void loadCommandHistory(conversation,{page,offset,jobId},controller.signal)
+      .then(data => {
         if (!controller.signal.aborted) setResult(data);
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });

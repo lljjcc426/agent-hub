@@ -35,6 +35,7 @@
   font-size: 11px;
   font-weight: 500;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .ah-rv-steps.ah-rv-steps-compact {
@@ -62,7 +63,7 @@
   border: 0;
   background: transparent;
   width: 100%;
-  height: 25px;
+  height: 27px;
   padding: 0 6px;
   border-radius: 7px;
   display: flex;
@@ -74,9 +75,9 @@
   transition: background 150ms ease;
 }
 
-.ah-rv-row:hover {
-  background: var(--lum-surface-inset);
-}
+.ah-rv-operation { color: var(--lum-ink-secondary); }
+.ah-rv-row.is-working .ah-rv-operation { color: var(--lum-blue); }
+.ah-rv-chevron { color: var(--lum-ink-tertiary); }
 
 .ah-rv-row-wrap.is-open .ah-rv-row {
   background: var(--lum-surface-inset);
@@ -135,6 +136,7 @@
   color: var(--lum-ink-tertiary);
   white-space: nowrap;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .ah-rv-dur.is-running {
@@ -168,6 +170,14 @@
 .ah-rv-detail dd { min-width: 0; margin: 0; }
 .ah-rv-detail pre { margin: 0; color: inherit; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ah-rv-detail .copy-button { width: 23px; height: 23px; }
+.ah-rv-shell { margin-top: 5px; border-top: 1px solid var(--lum-rim); }
+.ah-rv-shell-heading { display: flex; align-items: center; gap: 5px; padding-block: 5px; }
+.ah-rv-shell-heading > span:last-child:not(:nth-child(2)) { margin-inline-start: auto; }
+.ah-rv-detail .ah-rv-shell-command { padding-block: 4px; color: var(--lum-ink); }
+.ah-rv-detail .ah-rv-shell-output { max-height: 200px; padding-block: 4px; overflow: auto; }
+.ah-rv-shell-pages { display: flex; flex-wrap: wrap; gap: 6px; }
+.ah-rv-shell-pages button { padding: 3px 6px; border-radius: 5px; }
+.ah-rv-shell-pages button:hover:not(:disabled) { background: var(--lum-surface-inset-hover); }
 @media (prefers-reduced-motion: reduce) {
   .ah-thinking-compact *, .ah-thinking-compact::after { animation: none; transition: none; }
 }

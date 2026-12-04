@@ -1,18 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ChevronRight,
   MessageSquare,
   CalendarClock,
   Orbit,
   PanelLeftClose,
+  Pencil,
   Plug,
   Search,
   Settings,
   Sparkles,
   SquarePen,
+  Trash2,
   X,
 } from 'lucide-react';
-import { Brand, IconButton } from '../ui';
+import { Brand, Button, Dialog, IconButton, TextField } from '../ui';
 
 export type WorkspaceThreadItem = {
   id: string;
@@ -60,6 +62,8 @@ export function WorkspaceRail({
   onNewDirectThread,
   onOpenRoppoHub,
   onSelectThread,
+  onRenameThread,
+  onDeleteThread,
 }: {
   L: Localize;
   open: boolean;
@@ -73,9 +77,25 @@ export function WorkspaceRail({
   onNewDirectThread: () => void;
   onOpenRoppoHub: () => void;
   onSelectThread: (id: string) => void;
+  onRenameThread: (id: string, title: string) => Promise<void>;
+  onDeleteThread: (id: string) => Promise<void>;
 }) {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
+  const [action, setAction] = useState<{kind: 'rename' | 'delete'; id: string; title: string} | null>(null);
+  const [name, setName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const formId = useId();
+  const actionForm = useRef<HTMLFormElement>(null);
+  const actionButton = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (action?.kind !== 'rename') return;
+    const input = actionForm.current?.querySelector('input');
+    input?.focus({preventScroll: true});
+    input?.select();
+  }, [action]);
 
   const directThreads = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -88,32 +108,71 @@ export function WorkspaceRail({
   const todayThreads = directThreads.filter((t) => isToday(t.updatedAt));
   const earlierThreads = directThreads.filter((t) => !isToday(t.updatedAt));
 
+  function openAction(kind: 'rename' | 'delete', thread: WorkspaceThreadItem, title: string, button: HTMLButtonElement) {
+    actionButton.current = button;
+    setName(thread.title);
+    setError('');
+    setAction({kind, id:thread.id, title});
+  }
+
+  async function submitAction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!action || saving || (action.kind === 'rename' && !name.trim())) return;
+    setSaving(true);
+    setError('');
+    try {
+      if (action.kind === 'rename') await onRenameThread(action.id, name.trim());
+      else await onDeleteThread(action.id);
+      setAction(null);
+    } catch (issue) {
+      if (issue instanceof Error && issue.message === 'conversation_busy') {
+        setError(L('Stop the current work before deleting this conversation.', '请先停止当前任务，再删除会话。'));
+      } else {
+        setError(action.kind === 'rename'
+          ? L('Couldn’t rename the conversation. Try again.', '重命名失败，请重试。')
+          : L('Couldn’t delete the conversation. Try again.', '删除失败，请重试。'));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const renderThreadRow = (thread: WorkspaceThreadItem) => {
     const selected = activeId === thread.id;
     const title = thread.title?.trim() || L('New thread', '新线程');
     return (
-      <button
-        key={thread.id}
-        type="button"
-        className="ws-thread-row"
-        data-active={selected || undefined}
-        aria-current={selected ? 'page' : undefined}
-        onClick={() => {
-          onSelectThread(thread.id);
-          if (mobile) onCollapse();
-        }}
-      >
-        <MessageSquare size={14} className="ws-thread-icon" aria-hidden="true" />
-        <span className="ws-thread-title">{title}</span>
-        <time className="ws-thread-time" dateTime={new Date(thread.updatedAt).toISOString()}>
-          {formatRelativeTime(thread.updatedAt, L)}
-        </time>
-      </button>
+      <div className="ws-thread-item" key={thread.id}>
+        <button
+          type="button"
+          className="ws-thread-row"
+          data-active={selected || undefined}
+          aria-current={selected ? 'page' : undefined}
+          onClick={() => {
+            onSelectThread(thread.id);
+            if (mobile) onCollapse();
+          }}
+        >
+          <MessageSquare size={14} className="ws-thread-icon" aria-hidden="true" />
+          <span className="ws-thread-title">{title}</span>
+          <time className="ws-thread-time" dateTime={new Date(thread.updatedAt).toISOString()}>
+            {formatRelativeTime(thread.updatedAt, L)}
+          </time>
+        </button>
+        <div className="ws-thread-actions">
+          <IconButton label={L('Rename ', '重命名 ') + title} onClick={event => openAction('rename', thread, title, event.currentTarget)}>
+            <Pencil size={14} aria-hidden="true" />
+          </IconButton>
+          <IconButton className="ws-thread-delete" label={L('Delete ', '删除 ') + title} onClick={event => openAction('delete', thread, title, event.currentTarget)}>
+            <Trash2 size={14} aria-hidden="true" />
+          </IconButton>
+        </div>
+      </div>
     );
   };
 
   return (
     <aside
+      ref={rail}
       id="workspace-rail"
       className="ws-rail roppo-ui"
       data-open={open || undefined}
@@ -256,6 +315,34 @@ export function WorkspaceRail({
           </a>
         </div>
       </footer>
+      <Dialog open={action !== null} className="ws-thread-dialog"
+        role={action?.kind === 'delete' ? 'alertdialog' : 'dialog'}
+        title={action?.kind === 'delete' ? L('Delete conversation?', '删除会话？') : L('Rename conversation', '重命名会话')}
+        closeLabel={L('Close', '关闭')}
+        onClose={() => { if (!saving) setAction(null); }}
+        onAfterClose={() => {
+          const opener = actionButton.current;
+          const fallback = rail.current?.querySelector<HTMLButtonElement>('.ws-thread-row[data-active=true]') ??
+            rail.current?.querySelector<HTMLButtonElement>('.ws-new-thread');
+          (opener?.isConnected ? opener : fallback)?.focus({preventScroll: true});
+        }}
+        footer={<>
+          <Button disabled={saving} onClick={() => setAction(null)}>{L('Cancel', '取消')}</Button>
+          <Button className={action?.kind === 'delete' ? 'ws-thread-delete' : undefined}
+            type="submit" form={formId} tone={action?.kind === 'rename' ? 'primary' : 'secondary'}
+            busy={saving} disabled={action?.kind === 'rename' && !name.trim()}>
+            {action?.kind === 'delete' ? L('Delete', '删除') : L('Save', '保存')}
+          </Button>
+        </>}>
+        {action && <form ref={actionForm} id={formId} onSubmit={submitAction}>
+          {action.kind === 'rename'
+            ? <TextField label={L('Conversation name', '会话名称')} required maxLength={100}
+                disabled={saving} value={name} onChange={event => setName(event.target.value)} />
+            : <p>{L('“' + action.title + '” will be removed from the conversation list and its link will no longer open.',
+              '「' + action.title + '」将从会话列表移除，原会话链接会失效。')}</p>}
+          {error && <p className="ws-thread-error" role="alert">{error}</p>}
+        </form>}
+      </Dialog>
     </aside>
   );
 }

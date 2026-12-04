@@ -75,7 +75,7 @@ interface Conversation {
   executionMode?:ChatExecutionMode
   directModel?:ChatRouterBinding
   directSession?:{cwd:string;sourceRoot:string;backendId?:string;model?:string;threadId?:string;contextId?:string}
-  id:string; owner:string; title:string; createdAt:number; updatedAt:number; archived:boolean
+  id:string; owner:string; title:string; createdAt:number; updatedAt:number; archived:boolean; deletedAt?:number
   sourceId:string; actor:string; discussion:string; sequence:number
   project?:string
   nativeId?:string
@@ -140,9 +140,13 @@ type CommentaryDraft={jobId:string;runId:string;text:string;authorize?:()=>void;
 export type ChatRunState='paused'|'queued'|'running'|'waiting'|'blocked'|'completed'|'failed'|'cancel_requested'|'cancelled'
 /** Narrow operation metadata, never arbitrary tool arguments, prompts or results. */
 export function chatToolDetails(name:string,args:unknown):Pick<ExecutionCall,'action'|'target'|'trace'>{
-  if(name!=='worker_manage')return {trace:toolTrace(name,args)}
   if(!args||typeof args!=='object')return {}
   const value=args as Record<string,unknown>
+  if (name === 'superagent_browser' || name === 'workspace_browser' || name === 'workspace_terminal') {
+    const action = typeof value.action === 'string' && /^[a-z_]{1,30}$/.test(value.action) ? value.action : undefined
+    return { action, trace: toolTrace(name,args) }
+  }
+  if(name!=='worker_manage')return {trace:toolTrace(name,args)}
   return {...(typeof value.action==='string'&&['list','inspect','create','clone','configure','set_prompt','assign','send','pause','resume','cancel','retire','destroy','result','migrate'].includes(value.action)?{action:value.action}:{}),...(typeof value.id==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(value.id)?{target:value.id}:{})}
 }
 
@@ -387,9 +391,9 @@ export class ChatSessions {
     // field is an internal constant, never a request parameter.
     return this.host.store.db.prepare("SELECT body FROM records WHERE kind=? AND json_extract(body,?)=? ORDER BY rowid").all(kind,'$.'+field,value).map(r=>JSON.parse(String(r.body)))
   }
-  private get(id:string,owner:string){
+  private get(id:string,owner:string,includeDeleted=false){
     const c=this.host.store.get<Conversation>('chat-conversation',id)
-    if(!c||c.owner!==owner)throw new ChatError('conversation_missing','Conversation not found.',404)
+    if(!c||c.owner!==owner||(!includeDeleted&&c.deletedAt!==undefined))throw new ChatError('conversation_missing','Conversation not found.',404)
     if(this.host.memory.cleanup.blocked('chat-conversation',id,c))throw new ChatError('conversation_reset','The chat context was cleared. Return to the current chat.')
     return c
   }
@@ -578,13 +582,13 @@ export class ChatSessions {
     const accountNamespace=h.scopes.bindings().find(b=>b.sourceId===c.sourceId)?.accountNamespace??'local'
     h.scopes.command({action:'entry.bind',operationId:'chat-entry:'+stableDigest([c.owner,c.sourceId,nativeId]),expectedRevision:0,scopeId,sourceId:c.sourceId,accountNamespace,nativeId,privateActor:actor,history:'group'})
   }
-  list(owner:string,archived=false){return this.rows<Conversation>('chat-conversation','owner',owner).filter(c=>c.archived===archived&&!this.host.memory.cleanup.blocked('chat-conversation',c.id,c)).sort((a,b)=>b.updatedAt-a.updatedAt).map(c=>this.publicConversation(c))}
+  list(owner:string,archived=false){return this.rows<Conversation>('chat-conversation','owner',owner).filter(c=>c.deletedAt===undefined&&c.archived===archived&&!this.host.memory.cleanup.blocked('chat-conversation',c.id,c)).sort((a,b)=>b.updatedAt-a.updatedAt).map(c=>this.publicConversation(c))}
   space(owner:string,create=false,mode?:ChatExecutionMode){
     const key='chat-space:'+owner,saved=this.host.store.get<ChatSpaceSettings>('settings',key)
     const conversations=this.list(owner).filter(c=>!c.project&&!c.forkedFrom&&(!mode||c.executionMode===mode)),current=conversations.find(c=>c.id===saved?.conversationId)??conversations[0]??(create?this.create(owner,undefined,mode):null)
     if(current&&saved?.conversationId!==current.id){
       const previous=saved?.conversationId?this.host.store.get<Conversation>('chat-conversation',saved.conversationId):undefined
-      const nativeId=!mode&&current.executionMode==='team'&&previous?.executionMode!=='direct'?saved?.nativeId:undefined
+      const nativeId=!mode&&current.executionMode==='team'&&previous?.executionMode!=='direct'&&previous?.deletedAt===undefined?saved?.nativeId:undefined
       if(nativeId){const c=this.get(current.id,owner);this.host.store.put('chat-conversation',c.id,{...c,nativeId})}
       this.host.store.put('settings',key,{...saved,conversationId:current.id,display:saved?.display??'group',nativeId:nativeId??'chat:'+current.id})
     }
@@ -762,8 +766,8 @@ export class ChatSessions {
   checkpointOrigin(id:string,owner:string){
     const c=this.get(id,owner)
     if(!c.fork)return null
-    const source=this.get(c.fork.parent,owner)
-    return {conversation:source.id,mode:source.executionMode??'team',title:source.title,
+    const source=this.get(c.fork.parent,owner,true)
+    return {conversation:source.id,mode:source.executionMode??'team',title:source.title,sourceDeleted:source.deletedAt!==undefined,
       truncated:!!c.fork.truncated,records:inheritedCheckpoints(this.host,c).map(displayCheckpoint)}
   }
   forkCheckpoint(id:string,owner:string,point:string,operation:string){
@@ -815,7 +819,21 @@ export class ChatSessions {
     const c=this.get(id,owner),next={...c,...patch,updatedAt:Date.now()}
     this.host.store.put('chat-conversation',id,next)
     if(next.archived)this.host.terminals.closeConversation(id,owner)
+    this.changed(id)
     return this.publicConversation(next)
+  }
+  delete(id:string,owner:string){
+    const c=this.get(id,owner,true)
+    if(c.deletedAt!==undefined)return {deleted:true as const}
+    const {reply,run,pausedTasks,tasks}=this.view(id,owner)
+    if(reply||run?.state==='cancel_requested'||pausedTasks.length||
+      tasks.some(task=>task.state==='queued'||task.state==='running'||task.state==='waiting'))
+      throw new ChatError('conversation_busy','Stop the current work before deleting this conversation.')
+    // Keep the original records for forks and workspace provenance.
+    this.host.store.put('chat-conversation',id,{...c,archived:true,deletedAt:Date.now()})
+    this.host.terminals.closeConversation(id,owner)
+    this.changed(id)
+    return {deleted:true as const}
   }
   memory(id:string,owner:string,input?:{kind:'manage'|'memory';command:unknown}){
     const conversation=this.get(id,owner)
@@ -1847,10 +1865,11 @@ export class ChatSessions {
       const command=!approval&&/^\/plan(?:\s+([\s\S]*))?$/iu.exec(input.text.trim())
       if(command)input={...input,text:command[1]?.trim()??'',startPlan:true}
       const c=this.get(id,owner),text=input.text.trim()
+      if(input.allowSubagents&&c.executionMode!=='direct')throw new ChatError('direct_mode_required','Choose a direct conversation to call temporary assistants.',400)
       const previous=this.rows<ChatRun>('chat-run','conversationId',id).find(r=>r.clientMessageId===input.clientMessageId)
       if(previous){
         const message=this.host.store.get<Message>('chat-message','user:'+previous.id)
-        if(message?.text!==text||previous.allowSubagents!==input.allowSubagents||previous.startPlan!==input.startPlan||input.planningId&&previous.planningId!==input.planningId||
+        if(message?.text!==text||previous.startPlan!==input.startPlan||input.planningId&&previous.planningId!==input.planningId||
           JSON.stringify(message.attachments?.map(a=>a.id)??[])!==JSON.stringify(input.attachments??[])||
           message.quote?.messageId!==input.quote?.messageId||message.quote?.excerpt!==input.quote?.excerpt||message.skill?.id!==input.skillId)
           throw new ChatError('message_conflict','Message identity was reused with different content.')
@@ -1867,7 +1886,6 @@ export class ChatSessions {
       if((c.project||c.executionMode==='direct')&&(!this.source(c.sourceId,c.executionMode,c.directModel?.backendId)||c.project&&realpathSync(source.cwd)!==c.project))throw new ChatError('project_changed','This project binding has changed.',409)
       const skill=input.skillId?resolveSkill?.(input.skillId,source.cwd):undefined
       if(input.skillId&&!skill)throw new ChatError('skill_unavailable','This skill is no longer available for this conversation.',409)
-      if(input.allowSubagents&&c.executionMode!=='direct')throw new ChatError('direct_mode_required','Choose a direct conversation to call temporary assistants.',400)
       if(c.executionMode==='direct'&&(input.planningId||approval))throw new ChatError('direct_plan_unavailable','Ask the main agent to draft a plan in this conversation.',400)
       const planning=this.planning(id)
       if(!approval&&c.executionMode!=='direct'){
@@ -1890,7 +1908,8 @@ export class ChatSessions {
       const hostCommand=this.host.store.get('project-review-input',received.triggerId)||
         this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+received.triggerId)
       const ordinary=c.executionMode!=='direct'&&!approval&&!fileRequest&&!hostCommand
-      const run:ChatRun={...(c.executionMode==='direct'?{executionMode:c.executionMode,allowSubagents:input.allowSubagents,startPlan:input.startPlan}:{}),...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
+      const direct=c.executionMode==='direct'?{executionMode:c.executionMode,allowSubagents:input.startPlan?undefined:true as const,startPlan:input.startPlan}:{}
+      const run:ChatRun={...direct,...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
       this.host.store.put('chat-run',run.id,run)
       this.uploads.bind(attachments.map(a=>a.id),run.id)
       const visibleText=approval?(input.openingLocale==='zh-CN'||input.locale?.startsWith('zh')?'确认并执行方案':'Confirm and run the plan'):text
@@ -2404,6 +2423,7 @@ export class ChatSessions {
     const handoffs=withPending?this.handoffs(id):[]
     const directRun = last?.executionMode === 'direct' && {
       sessionId: c.id, runId: last.id, taskId: last.id,
+      ...(directContextCall?.runId === last.id && {startedAt: directContextCall.startedAt, endedAt: directContextCall.endedAt}),
       ...(last.harnessTurns && {harnessTurns: last.harnessTurns}),
     }
     const page = messages.slice(-100)

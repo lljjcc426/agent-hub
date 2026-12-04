@@ -251,6 +251,7 @@ type BrowserPanelProps = {
   conversationId?: string;
   routerLabel?: string;
   requestedSession?: BrowserOpenRequest;
+  initialSession?: string;
   onRequestHandled?: () => void;
   createConversation?: () => Promise<void>;
   settingsOnly?: boolean;
@@ -263,13 +264,13 @@ type BrowserPanelProps = {
   profileDialogTarget?: HTMLElement | null;
 };
 
-export function BrowserPanel({L, conversationId='', routerLabel, requestedSession, onRequestHandled, createConversation,
+export function BrowserPanel({L, conversationId='', routerLabel, requestedSession, initialSession, onRequestHandled, createConversation,
   settingsOnly=false, embedded=false, visible=true, pageControls,onPages,onLastPageClosed,openInWorkbench, profileDialogTarget}: BrowserPanelProps) {
   const client = browserClient;
   const [popupOpen, setPopupOpen] = useState(embedded),
     [popupContent, setPopupContent] = useState(embedded),
     [data, setData] = useState<State | null>(null),
-    [selected, setSelected] = useState(()=>{try{return sessionStorage.getItem('roppo.browser.selected.'+conversationId)||''}catch{return ''}}),
+    [selected, setSelected] = useState(()=>{try{return initialSession||sessionStorage.getItem('roppo.browser.selected.'+conversationId)||''}catch{return initialSession||''}}),
     [connected, setConnected] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -412,8 +413,9 @@ export function BrowserPanel({L, conversationId='', routerLabel, requestedSessio
   }, []);
   useEffect(() => {
     if (!data || selected===egoSetupSelection&&data.egoLite || data.sessions.some(s=>s.id===selected)) return;
+    if (embedded && initialSession && selected===initialSession) return;
     setSelected(data.egoLite ? data.sessions.find(s=>s.provider==='ego-lite')?.id??egoSetupSelection : data.sessions[0]?.id??'');
-  }, [data, selected]);
+  }, [data, selected, embedded, initialSession]);
   useEffect(() => {
     setAddress(session?.url === "about:blank" ? "" : (session?.url ?? ""));
   }, [session?.url, selected, selectedPage?.id]);

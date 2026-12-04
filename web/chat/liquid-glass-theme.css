@@ -2745,6 +2745,11 @@ input::-webkit-calendar-picker-indicator {
   color: var(--lg-ink-muted);
 }
 
+.ws-thread-item {
+  position: relative;
+  --ws-thread-actions-space: 62px;
+}
+
 .ws-thread-row {
   display: flex;
   align-items: center;
@@ -2796,6 +2801,54 @@ input::-webkit-calendar-picker-indicator {
   font-variant-numeric: tabular-nums;
 }
 
+.ws-thread-actions {
+  display: flex;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 5px;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ws-thread-actions .rp-icon-button {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.ws-thread-item:is(:hover, :has(:focus-visible)) .ws-thread-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ws-thread-item:is(:hover, :has(:focus-visible)) .ws-thread-time {
+  display: none;
+}
+
+.ws-thread-item:is(:hover, :has(:focus-visible)) .ws-thread-row {
+  padding-inline-end: var(--ws-thread-actions-space);
+}
+
+@media (hover: none) {
+  .ws-thread-item { --ws-thread-actions-space: 76px; }
+  .ws-thread-actions { opacity: 1; pointer-events: auto; }
+  .ws-thread-actions .rp-icon-button { width: 32px; height: 32px; }
+  .ws-thread-time { display: none; }
+  .ws-thread-row { padding-inline-end: var(--ws-thread-actions-space); }
+}
+
+.ws-thread-delete.rp-icon-button:hover,
+.ws-thread-delete.rp-button[data-tone='secondary'],
+.ws-thread-error {
+  color: var(--lg-rose);
+}
+
+.ws-thread-dialog .rp-input { width: 100%; }
+.ws-thread-dialog form p { margin: 0; overflow-wrap: anywhere; }
+.ws-thread-dialog form .ws-thread-error { margin-top: 8px; }
+
 .ws-threads-empty {
   padding: 14px 8px;
   font-size: 12.5px;
@@ -2842,6 +2895,7 @@ input::-webkit-calendar-picker-indicator {
 }
 
 /* Direct Harness Stage Topbar (Codex Desktop Workbench) */
+.direct-harness-mode { --conversation-toolbar-height: 54px; }
 .direct-harness-mode .conversation-lane {
   flex-direction: column !important;
 }
@@ -2860,7 +2914,7 @@ input::-webkit-calendar-picker-indicator {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 54px;
+  min-height: var(--conversation-toolbar-height);
   padding: 0 18px;
   border-bottom: 1px solid var(--lg-rim);
   background: var(--lg-canvas);

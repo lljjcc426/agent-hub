@@ -1,6 +1,6 @@
 import {chatUploadLimits} from '../../src/execution-limits.ts'
 import {teamName} from './agent-avatar.tsx';
-import {useConversationState,useConversationRef} from './use-conversation-state.ts';
+import {useConversationState,useConversationRef,useConversationSetting} from './use-conversation-state.ts';
 import {chatLocation} from './pending-links.ts';
 import '../../src/ui/tab-motion.js';
 import '../../src/ui/tab-motion.css';
@@ -422,6 +422,7 @@ function ThinkingCalls({item}:{item:ThinkingItem}){
   const {L,lang,workers}=useUI();
   const arrival=useArrival('thinking:'+item.runId,item.at);
   return <ThinkingActivityCard calls={item.calls} L={L} lang={lang} arrival={arrival}
+    conversation={item.conversation} runId={item.runId} running={item.running} startedAt={item.startedAt} endedAt={item.endedAt}
     actor={id=>workers.find(worker=>worker.id===id)?.label??id}/>;
 }
 function Readiness({ ready }: { ready: Ready | null }) {
@@ -646,16 +647,39 @@ function App() {
   }
   useEffect(()=>{const change=()=>void refreshList();window.addEventListener('roppo:chat-space',change);return()=>window.removeEventListener('roppo:chat-space',change)},[refreshList]);
   const lastRoute = useRef({pathname:location.pathname, hash:location.hash});
-  const navigate = useCallback((next: string | null) => {
+  const navigate = useCallback((next: string | null, replace = false) => {
     setId(next);
     const url = new URL("/chat", location.origin);
     if (next) url.hash = 'conversation/' + next;
     const fromChat = location.pathname === '/chat';
-    if (location.href !== url.href) history.pushState(null, "", url);
+    if (location.href !== url.href) history[replace ? 'replaceState' : 'pushState'](null, "", url);
     lastRoute.current = {pathname:url.pathname, hash:url.hash};
     if (fromChat) setRoute(url.pathname + url.hash);
     else switchView("page", () => setRoute(url.pathname + url.hash));
   }, []);
+  async function renameThread(target: string, title: string) {
+    const renamed = await api<Conversation>('/conversations/' + target, {title}, 'PATCH');
+    spaceVersion.current++;
+    const updated = threadList.current.map(thread => thread.id === target ? renamed : thread)
+      .sort((a,b) => b.updatedAt - a.updatedAt);
+    threadList.current = updated;
+    setThreads(updated);
+    return renamed;
+  }
+  async function deleteThread(target: string) {
+    await api('/conversations/' + target, {}, 'DELETE');
+    spaceVersion.current++;
+    const remaining = threadList.current.filter(thread => thread.id !== target);
+    threadList.current = remaining;
+    setThreads(remaining);
+    sends.confirm(target, new Set(sends.messages.filter(message => message.conversationId === target).map(message => message.id)));
+    const pending = savedPending(target);
+    if (pending) forgetPending(target,pending.id);
+    if (currentId.current === target && location.pathname === '/chat') {
+      const next = remaining.find(thread => !thread.archived && (thread.executionMode ?? 'team') === surfaceRef.current);
+      navigate(next?.id ?? null, true);
+    }
+  }
   useEffect(() => {
     const isLibrary = (hash: string) => hash === '#integrations' || /^#integrations\/library(?:\/|$)/.test(hash);
     const sync = () => {
@@ -790,6 +814,8 @@ function App() {
           L,
           dark,
           navigate,
+          renameThread,
+          deleteThread,
           refreshList,
           setLang,
           sendShortcut,
@@ -843,6 +869,8 @@ type ChatProps = {
   L: (en: string, zh: string) => string;
   dark: boolean;
   navigate: (id: string | null) => void;
+  renameThread: (id: string, title: string) => Promise<Conversation>;
+  deleteThread: (id: string) => Promise<void>;
   refreshList: () => Promise<void>;
   refreshReady: () => Promise<void>;
   setLang: (v: Language) => void;
@@ -868,7 +896,6 @@ function Chat(p: ChatProps) {
     navExpanded,
     setNavExpanded,
   } = p;
-  const [allowSubagents, setAllowSubagents] = useConversationState(id, () => savedPending(id)?.allowSubagents === true);
   const [switchingMode, setSwitchingMode] = useState(false);
   const loadDirectModels = useCallback(
     (signal?: AbortSignal) => api<ReturnType<ChatSessions['directModels']>>(id ? '/conversations/' + id + '/model' : '/direct-models', undefined, 'GET', signal),
@@ -881,9 +908,9 @@ function Chat(p: ChatProps) {
   }, [navigate, refreshList, setSurface, threads]);
   const showTranscriptDetails = p.detailMode !== "simple";
   const configuring = !route.startsWith("/chat");
-  const [trayOpen,setTrayOpen]=useState(()=>read('roppo.chat.pendingTray')==='open');
+  const [trayOpen,setTrayOpen]=useConversationSetting(id,'pending-tray',()=>read('roppo.chat.pendingTray')==='open');
   const trayButton=useRef<HTMLButtonElement>(null);
-  const [commitTrailOpen,setCommitTrailOpen]=useState(false);
+  const [commitTrailOpen,setCommitTrailOpen]=useConversationSetting(id,'commit-tray',()=>false);
   const commitButton=useRef<HTMLButtonElement>(null);
   const commitOpener=useRef<HTMLElement|null>(null);
   const loadCommitHistory=useCallback<GetCommitHistory>((target,signal)=>{
@@ -915,7 +942,6 @@ function Chat(p: ChatProps) {
   const changeTray=(open:boolean)=>{
     if(!open)clearSelection();
     setTrayOpen(open);
-    write('roppo.chat.pendingTray',open?'open':'closed');
   };
   const closeTray=()=>{
     changeTray(false);
@@ -934,16 +960,18 @@ function Chat(p: ChatProps) {
   const panelKey = 'roppo.chat.team-panel.' + (id ?? 'new');
   const initialPanel = () => initialTeamPanel(read(panelKey),
     read('roppo.resources.' + (id ?? 'new')), read('roppo.chat.panel.' + (id ?? 'new')));
-  const [panel,setTeamPanelOpen]=useConversationState(id, () => false);
-  const [contextCard,setContextCard]=useConversationState<'hidden'|'shown'|'revealed'>(id, () => 'hidden');
+  const [panel,setTeamPanelOpen]=useConversationSetting(id,'session-panel',() => false);
+  const [contextCard,setContextCard]=useConversationSetting<'hidden'|'shown'|'revealed'>(id,'context-card',() => 'hidden');
   const contextRevealed=contextCard==='revealed';
-  const [bench,setBench]=useConversationState<BenchRequest|null>(id, () => id && sessionStorage.getItem('roppo.terminal-view.'+id)==='1' ? {serial:0,kind:'terminal'} : null),[benchExpanded,setBenchExpanded]=useConversationState(id, () => false);
-  const benchSerial=useRef(0),benchOrigin=useRef<HTMLElement|null>(null);
-  useEffect(()=>{if(configuring){setTeamPanelOpen(false);setContextCard('hidden');setBench(null);setBenchExpanded(false)}},[configuring]);
-  const [teamTab,setTeamTab]=useConversationState<TeamTab>(id, () => initialPanel().tab),[file,setFile]=useConversationState<DeliveryFile|null>(id, () => null);
+  const [bench,setBench]=useConversationSetting(id,'workbench-open',() => !!id && sessionStorage.getItem('roppo.terminal-view.'+id)==='1');
+  const [benchExpanded,setBenchExpanded]=useConversationSetting(id,'workbench-expanded',() => false);
+  const [benchRequest,setBenchRequest]=useConversationState<BenchRequest|null>(id,() => null);
+  const benchSerial=useRef(0),benchOrigin=useConversationRef<HTMLElement|null>(id,() => null);
+  const [teamTab,setTeamTab]=useConversationSetting<TeamTab>(id,'team-tab', () => initialPanel().tab),[file,setFile]=useConversationState<DeliveryFile|null>(id, () => null);
   function openBench(kind:BenchRequest['kind']='resume',target?:DiffTarget,browser?:BrowserOpenRequest,opener?:HTMLElement|null){
     if(opener||!bench)benchOrigin.current=opener??(document.activeElement instanceof HTMLElement?document.activeElement:null);
-    setTeamPanelOpen(false);setContextCard('hidden');setBench({serial:++benchSerial.current,kind,target,browser});
+    setTeamPanelOpen(false);setContextCard('hidden');setBench(true);
+    setBenchRequest(kind==='resume' ? null : {serial:++benchSerial.current,kind,target,browser});
     if(trayOpen)changeTray(false);if(commitTrailOpen)closeCommitTrail(false);
   }
   function closeBench(){
@@ -951,10 +979,10 @@ function Chat(p: ChatProps) {
       history.replaceState(null,'','/chat#conversation/'+id);
       window.dispatchEvent(new Event('roppo:navigation'));
     }
-    setBench(null);setBenchExpanded(false);
+    setBench(false);setBenchRequest(null);setBenchExpanded(false);
     restorePanelFocus(()=>benchOrigin.current?.isConnected?benchOrigin.current:teamButton.current);
   }
-  const [selectedTask,setSelectedTask]=useConversationState<string|null>(id, () => null);
+  const [selectedTask,setSelectedTask]=useConversationSetting<string|null>(id,'selected-task',() => null);
   const taskOpener=useRef<HTMLButtonElement>(null);
   const loadTask=useCallback((task:string,signal:AbortSignal) =>
     api<TaskExecutionDetail>('/conversations/'+id+'/task-detail?'+new URLSearchParams({task}),undefined,'GET',signal),[id]);
@@ -965,10 +993,10 @@ function Chat(p: ChatProps) {
   useEffect(()=>{
     if(id&&(new URL(route,location.origin).searchParams.get('terminal')==='open'||sessionStorage.getItem('roppo.open-terminal')===id)){
       sessionStorage.removeItem('roppo.open-terminal');
-      setBench({serial:++benchSerial.current,kind:'terminal'});
+      openBench('terminal');
     } else if(new URL(route,location.origin).searchParams.get('browser')==='open'||(id&&sessionStorage.getItem('roppo.open-browser')===id)){
       sessionStorage.removeItem('roppo.open-browser');
-      setBench({serial:++benchSerial.current,kind:'browser'});
+      openBench('browser');
     }
   },[route,id]);
   const sessionView = useMemo(() => panel && !configuring ? {tab:teamTab,task:selectedTask,contextCard} : null,
@@ -1000,7 +1028,7 @@ function Chat(p: ChatProps) {
     if(open&&panelOverlay&&commitTrailOpen)closeCommitTrail(false);
     setSelectedTask(null);
     if(open&&!panel)panelOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    if(open){setBench(null);setBenchExpanded(false)}
+    if(open){setBench(false);setBenchRequest(null);setBenchExpanded(false)}
     setContextCard(current=>!open?'hidden':current==='revealed'?'shown':current);
     setTeamPanelOpen(open);
   };
@@ -1075,7 +1103,7 @@ function Chat(p: ChatProps) {
     [changingRun, setChangingRun] = useConversationState(id, () => false),
     [connected, setConnected] = useConversationState(id, () => true),
     [menu, setMenu] = useState(false),
-    [selectedAgent, setSelectedAgent] = useConversationState(id, () => "router"),
+    [selectedAgent, setSelectedAgent] = useConversationSetting(id,'selected-agent',() => "router"),
     [panelOverlay, setPanelOverlay] = useState(false),
     [narrow, setNarrow] = useState(
       () => matchMedia("(max-width:800px)").matches,
@@ -1178,6 +1206,16 @@ function Chat(p: ChatProps) {
   const historicalWorker=snapshot?.tasks.find(t=>t.workerId===selectedAgent);
   const selected=participants.find(a=>a.id===selectedAgent)??(historicalWorker?{id:selectedAgent,label:selectedAgent,kind:'worker' as const,latestMessage:null}:currentRouter);
   const readonly = selected.kind === "worker";
+  const [seenBrowsers,setSeenBrowsers]=useConversationSetting<string[]>(id,'seen-agent-browsers',() => []);
+  useEffect(() => {
+    if (!id || snapshot?.conversation.id !== id || configuring || readonly || snapshot.conversation.archived) return;
+    const fresh = (snapshot.browsers ?? []).filter(session => session.provider === 'roppo' && !session.personal &&
+      (!session.ended || session.runId === snapshot.run?.id) && !seenBrowsers.includes(session.id));
+    const latest = fresh.at(-1);
+    if (!latest) return;
+    setSeenBrowsers([...seenBrowsers, ...fresh.map(session => session.id)].slice(-50));
+    openBench('browser',undefined,{id:latest.id});
+  }, [id, snapshot?.browsers, snapshot?.run?.id, configuring, readonly, seenBrowsers]);
   const showWorkerDiff=useWorkerDiffPreference();
   const participantFilter = readonly ? selected.id : undefined;
   const candidates = (snapshot?.messages ?? []).filter(message => {
@@ -1495,11 +1533,10 @@ function Chat(p: ChatProps) {
       if ((!text&&!attachments.length) || sending || readonly) return;
       if(!p.sends.begin({
         conversationId:id??uploadConversationId.current,files,quote:sentQuote,skill:sentSkill,
-        input:{text,attachments,allowSubagents:allowSubagents&&(snapshot?.conversation.executionMode==='direct'||(!snapshot&&surface==='direct'))?true:undefined,quote:quoteReference(sentQuote),skillId:sentSkill?.id,startPlan,planningId,locale:navigator.language||lang,
+        input:{text,attachments,quote:quoteReference(sentQuote),skillId:sentSkill?.id,startPlan,planningId,locale:navigator.language||lang,
           timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,openingLocale:lang},
       }))return;
       setError("");
-      setAllowSubagents(false);
       if(sentQuote)saveQuote(null);
       if(sentSkill)saveSkill(null);
       if(planDraftCurrent.current)savePlanDraft(false);
@@ -1535,7 +1572,6 @@ function Chat(p: ChatProps) {
     composer.setText(message.input.text);
     saveQuote(message.quote);
     saveSkill(message.skill??null);
-    setAllowSubagents(message.input.allowSubagents===true);
     savePlanDraft(message.input.startPlan===true);
     planningDraftId.current=message.input.planningId??'';write(planBindingKey(id),planningDraftId.current);
     for(const file of message.files)await composer.addAttachment(file);
@@ -1704,7 +1740,8 @@ function Chat(p: ChatProps) {
     if(panelOverlay&&trayOpen)changeTray(false);
     if(panelOverlay&&commitTrailOpen)closeCommitTrail(false);
     setSelectedTask(null);
-    setBench(null);
+    setBench(false);
+    setBenchRequest(null);
     setBenchExpanded(false);
     if(!panel){
       panelOpener.current=threadRef.current?.querySelector<HTMLElement>('.composer-input')??null;
@@ -1923,6 +1960,11 @@ function Chat(p: ChatProps) {
               onNewDirectThread={() => void startNewDirectThread()}
               onOpenRoppoHub={() => void openRoppoHub()}
               onSelectThread={selectThread}
+              onRenameThread={async (target, title) => {
+                const conversation = await p.renameThread(target, title);
+                setSnapshot(current => current?.conversation.id === target ? {...current, conversation} : current);
+              }}
+              onDeleteThread={p.deleteThread}
             />
           )}
           {!configuring && narrow && railOpen ? (
@@ -2199,15 +2241,7 @@ function Chat(p: ChatProps) {
                             }}
                           />
                         ) : undefined}
-                        extraActions={[
-                          ...taskMenuActions,
-                          ...(isDirect ? [{
-                            id: 'subagent',
-                            label: L('Allow assistants for this message', '本条消息允许调用助手'),
-                            checked: allowSubagents,
-                            onChoose: () => setAllowSubagents(value => !value),
-                          }] : []),
-                        ]}
+                        extraActions={taskMenuActions}
                         model={ready?.model || ready?.backend} modelBackend={ready?.backend} mode={p.approvalMode} usage={usage}
                         loadSkills={loadSkills} skill={skill} onSkillChange={saveSkill}
                         loadReferences={id ? loadReferences : undefined} onReference={quoteMessage}
@@ -2239,7 +2273,7 @@ function Chat(p: ChatProps) {
                   <CommitTrailPanel key={id} load={loadCommitHistory} active={!commitPresence.closing} L={L} locale={lang}/>
                 </ChatTray>
               </div>}
-              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} request={bench} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
+              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} open={bench} request={benchRequest} requestHandled={()=>setBenchRequest(null)} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
                 quoteTerminal={value=>{
                   const draft=runtime.thread.composer, current=draft.getState().text;
                   draft.setText((current ? current+'\n\n' : '')+value.trimEnd().split('\n').map(line=>'> '+line).join('\n')+'\n\n');
@@ -2248,9 +2282,9 @@ function Chat(p: ChatProps) {
                 }}
                 checkpoints={{load:loadCheckpoints, fork:forkCheckpoint, open:openConversation, revision:snapshot, lang}}
                 sessionTools={isDirect ? {
-                  context:active=><ContextUsageInspector current={usage} L={L} direct focusOnReveal={false}
+                  context:active=><ContextUsageInspector conversation={id??undefined} current={usage} L={L} direct focusOnReveal={false}
                     loadTeam={id&&active?loadTeamContext:undefined} teamRevision={teamUsageRevision}/>,
-                  commits:active=><CommitTrailPanel load={loadCommitHistory} active={active} L={L} locale={lang}/>,
+                  commits:active=><CommitTrailPanel conversation={id??undefined} load={loadCommitHistory} active={active} L={L} locale={lang}/>,
                 }:undefined}
                 expanded={benchExpanded} setExpanded={setBenchExpanded} close={closeBench} createConversation={openFirstBrowser} L={L}/>}
               {displayedSession && <aside ref={sessionPresence.ref} id="session-panel" aria-label={L('Session panel', '会话面板')}
@@ -2276,7 +2310,7 @@ function Chat(p: ChatProps) {
                     setSelectedTask(activity.id);
                   } : undefined}
                   cards={!readonly&&displayedSession.contextCard!=='hidden'&&<ContextUsageInspector key={id??'new'}
-                    current={usage} L={L} focusOnReveal={panelOverlay&&displayedSession.contextCard==='revealed'}
+                    conversation={id??undefined} current={usage} L={L} focusOnReveal={panelOverlay&&displayedSession.contextCard==='revealed'}
                     loadTeam={id?loadTeamContext:undefined} teamRevision={teamUsageRevision} direct={surface === 'direct'}
                     workerLabel={workerId=>workers.find(worker=>worker.id===workerId)?.label} taskLabel={ticketId=>snapshot?.tasks.find(task=>task.id===ticketId)?.title}
                     onClose={dismissContext}/>}

@@ -5,15 +5,17 @@ type Props = {
   pane: Pane;
   controls: string;
   label: string;
+  scope?: string;
   expandNavigation?: () => void;
 };
 
 /** Resize the existing track, so the handle itself never consumes layout space. */
-export function SidebarSeparator({ pane, controls, label, expandNavigation }: Props) {
+export function SidebarSeparator({ pane, controls, label, expandNavigation, scope }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; x: number; width: number; moved: boolean } | null>(null);
   const property = '--' + pane + '-size';
-  const key = 'roppo.layout.' + pane + '.width';
+  const widthKey = 'roppo.layout.' + pane + '.width';
+  const key = scope ? widthKey + '.' + scope : widthKey;
   const onRight = pane === 'panel' || pane === 'workbench';
 
   useLayoutEffect(() => {
@@ -22,8 +24,9 @@ export function SidebarSeparator({ pane, controls, label, expandNavigation }: Pr
     const shell = handle.closest<HTMLElement>('.chat-shell')!;
     const region = onRight ? sidebar.parentElement! : shell;
     try {
-      const saved = Number(localStorage.getItem(key));
+      const saved = Number(localStorage.getItem(key) ?? localStorage.getItem(widthKey));
       if (Number.isFinite(saved) && saved > 0) shell.style.setProperty(property, saved + 'px');
+      else if (scope) shell.style.removeProperty(property);
     } catch {}
     const measure = () => {
       const width = Math.round(sidebar.getBoundingClientRect().width);
@@ -40,7 +43,7 @@ export function SidebarSeparator({ pane, controls, label, expandNavigation }: Pr
       if (drag.current) delete shell.dataset.resizing;
       drag.current = null;
     };
-  }, [key, onRight, property]);
+  }, [key, onRight, property, scope, widthKey]);
 
   function resize(width: number) {
     const shell = ref.current!.closest<HTMLElement>('.chat-shell')!;

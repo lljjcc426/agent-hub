@@ -5,10 +5,13 @@ import {getMotionPreference} from '../ui/motion.ts'
 export function useChatMotion(root:RefObject<HTMLDivElement|null>,key:string,history:boolean,lastId?:string){
   const [atBottom,setAtBottom]=useState(true),[unread,setUnread]=useState(false)
   const follow=useRef(!history),frame=useRef(0),moving=useRef(false),initialized=useRef(false),previous=useRef(lastId)
+  const positions=useRef(new Map<string,number>()),positionKey=useRef(key)
+  positionKey.current=key
   const reduced=useRef(getMotionPreference().matches)
   const stop=useCallback(()=>{cancelAnimationFrame(frame.current);frame.current=0;moving.current=false;follow.current=false},[])
   const latest=useCallback((instant=false)=>{
     const viewport=root.current?.querySelector<HTMLElement>('.transcript');if(!viewport)return
+    positions.current.delete(positionKey.current)
     follow.current=true;setUnread(false);setAtBottom(true)
     if(frame.current)return
     moving.current=true
@@ -22,13 +25,30 @@ export function useChatMotion(root:RefObject<HTMLDivElement|null>,key:string,his
     frame.current=requestAnimationFrame(step)
   },[root])
   useLayoutEffect(()=>{
-    stop();follow.current=!history;initialized.current=false;previous.current=undefined;setUnread(false)
+    let restore=history ? undefined : positions.current.get(key)
+    stop();follow.current=!history&&restore===undefined;initialized.current=false;previous.current=undefined;setUnread(false)
+    setAtBottom(follow.current)
     const viewport=root.current?.querySelector<HTMLElement>('.transcript'),content=viewport?.querySelector<HTMLElement>('.transcript-inner');if(!viewport||!content)return
-    const scroll=()=>{if(moving.current)return;const bottom=viewport.scrollHeight-viewport.clientHeight-viewport.scrollTop<32;follow.current=bottom;setAtBottom(bottom);if(bottom)setUnread(false)}
+    const scroll=()=>{
+      if(moving.current||restore!==undefined)return
+      const bottom=viewport.scrollHeight-viewport.clientHeight-viewport.scrollTop<32
+      if(bottom)positions.current.delete(key)
+      else if(!history)positions.current.set(key,viewport.scrollTop)
+      follow.current=bottom;setAtBottom(bottom);if(bottom)setUnread(false)
+    }
     const wheel=(event:WheelEvent)=>{if(event.deltaY<0)stop()}
     const pointer=(event:PointerEvent)=>{if(event.pointerType==='touch'||event.target===viewport||event.target instanceof Element&&event.target.closest('summary'))stop()}
     const keys=(event:KeyboardEvent)=>{if(['ArrowUp','PageUp','Home','PageDown','End'].includes(event.key)&&!(event.target instanceof HTMLInputElement)&&!(event.target instanceof HTMLTextAreaElement))stop()}
-    const observer=new ResizeObserver(()=>{if(!follow.current)return;const first=!initialized.current&&!!content.querySelector('.message');if(first)initialized.current=true;latest(first)})
+    const observer=new ResizeObserver(()=>{
+      const first=!initialized.current&&!!content.querySelector('.message')
+      if(restore!==undefined){
+        if(first){viewport.scrollTop=restore;restore=undefined;initialized.current=true}
+        return
+      }
+      if(!follow.current)return
+      if(first)initialized.current=true
+      latest(first)
+    })
     observer.observe(viewport);observer.observe(content)
     viewport.addEventListener('scroll',scroll,{passive:true});viewport.addEventListener('wheel',wheel,{passive:true});viewport.addEventListener('pointerdown',pointer);viewport.addEventListener('keydown',keys)
     const media=getMotionPreference(),change=()=>{reduced.current=media.matches}

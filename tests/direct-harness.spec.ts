@@ -110,15 +110,18 @@ function gateForSibling() {
   return { promise, resolve }
 }
 
-it('keeps the user in control of assistant access and permits a single answer on adaptive turns', async () => {
+it('offers assistants by default and permits a single answer on adaptive turns', async () => {
   const f = fixture(async request => {
     const {allowSubagents} = JSON.parse(request.input)
-    expect(request.tools?.some(tool => tool.name === 'direct_delegate')).toBe(allowSubagents)
-    expect(request.instructions.includes('independently verifiable')).toBe(allowSubagents)
+    expect(allowSubagents).toBe(true)
+    expect(request.tools?.some(tool => tool.name === 'direct_delegate')).toBe(true)
+    expect(request.instructions).toContain('independently verifiable')
     return 'LB-417'
   }, adaptive)
   for (const allow of [undefined, true] as const) {
-    const run = f.send('Locker LB-417 was assigned. Which locker?', allow)
+    const clientMessageId=randomUUID(),text='Locker LB-417 was assigned. Which locker?'
+    const run = f.send(text, allow, clientMessageId)
+    expect(f.h.chat.send(f.c.id,'owner',{text,clientMessageId})).toEqual({runId:run,duplicate:true})
     await f.settle(run)
     expect(f.h.work.list('direct:'+run)).toHaveLength(0)
   }
@@ -137,7 +140,7 @@ it('reads the ordinary chat window and each assistant from its own model call', 
     request.onUsage?.({id:'last',inputTokens:120,cachedInputTokens:30,contextWindowTokens:8192})
     return 'Both done'
   })
-  const run = f.send('Ask an assistant', true)
+  const run = f.send('Ask an assistant')
   await f.settle(run)
   const root = f.h.chat.contextUsage(f.c.id, 'owner')
   expect(root).toMatchObject({inputTokens:120,cachedInputTokens:30,capacity:8192,previous:false,composition:{tools:expect.any(Number)}})
@@ -435,14 +438,8 @@ it.skipIf(process.platform !== 'darwin')('honors a denied terminal command witho
 
 it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
   const f = fixture(async (r) => {
-    expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(false)
-    expect(JSON.stringify(r.tools?.find(t => t.name === 'superagent_job')?.inputSchema)).not.toContain('"report"')
-    const denied = await r.onTool!(
-      'direct_delegate',
-      { tasks: [{ task: 'secret', files: [] }] },
-      randomUUID()
-    )
-    expect(denied.success).toBe(false)
+    expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(true)
+    expect(JSON.stringify(r.tools?.find(t => t.name === 'superagent_job')?.inputSchema)).toContain('"report"')
     expect((await r.onTool!('superagent_job', { action: 'report', id: 'foreign' }, randomUUID())).success).toBe(false)
     return 'Answer ' + JSON.parse(r.input).message
   })
@@ -458,7 +455,8 @@ it('runs independent of the Router and Worker pool, preserves its model session,
     a = f.send('first', undefined, id),
     b = f.send('second')
   expect(f.send('first', undefined, id)).toBe(a)
-  expect(() => f.send('first', true, id)).toThrow('identity')
+  expect(f.send('first', true, id)).toBe(a)
+  expect(() => f.send('Changed text', true, id)).toThrow('identity')
   await f.settle(a)
   await f.settle(b)
   expect(f.calls).toHaveLength(2)
@@ -708,7 +706,8 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
     expect(f.h.chat.chooseDirectModel(f.c.id,'owner',{backendId:'localapi',effort:'high'}).id).toBe(f.c.id)
     await f.settle(f.send('Answer without assistants'))
     const last=bodies.at(-1)
-    expect(JSON.stringify(last.tools)).not.toMatch(/superagent_status|direct_delegate/)
+    expect(JSON.stringify(last.tools)).not.toContain('superagent_status')
+    expect(JSON.stringify(last.tools)).toContain('direct_delegate')
     expect(kind==='openai-chat'?last.reasoning_effort:kind==='openai-responses'?last.reasoning?.effort:last.output_config?.effort).toBe('high')
     expect(parseArgs(['--mode', 'direct', '--subagents', '-p', 'inspect'])).toMatchObject({
       mode: 'direct',
@@ -729,7 +728,7 @@ it('lets the parent work during a background review and joins the exact snapshot
       return (await use(r, 'direct_read', { path: 'file.txt' })).text
     }
     const input = JSON.parse(r.input)
-    if (!input.allowSubagents && !input.completed) return 'Independent follow-up'
+    if (input.message === 'Independent follow-up') return 'Independent follow-up'
     if (input.completed) {
       expect(input.completed[0].result.report).toBe('before')
       return 'review incorporated'
@@ -1055,6 +1054,11 @@ it('forks at a completed tool receipt with a fresh model session and the same li
   expect(nestedOrigin.records.map(p=>p.text)).toContain('inspect')
   expect(nestedOrigin.records.map(p=>p.text)).not.toContain('newer context is outside the fork')
   expect(f.h.chat.workbenchRoot(nested.id,'owner')).toBe(root)
+  expect(f.h.chat.delete(f.c.id,'owner')).toEqual({deleted:true})
+  expect(()=>f.h.chat.view(f.c.id,'owner')).toThrow('Conversation not found')
+  expect(f.h.chat.checkpointOrigin(fork.id,'owner')).toMatchObject({sourceDeleted:true})
+  expect(f.h.chat.checkpointOrigin(nested.id,'owner')).toEqual(nestedOrigin)
+  expect(f.h.chat.workbenchRoot(fork.id,'owner')).toBe(root)
 })
 
 it('holds pre-crash queued turns of the interrupted session once and accepts a new user turn after the hold', async () => {
@@ -1332,7 +1336,7 @@ it.runIf(process.platform === 'darwin')('reviews private patches by ID, applies 
       return 'scoped'
     }
     if (message === 'solo') {
-      expect(r.tools!.map(t => t.name)).not.toContain('apply_artifact')
+      expect((await r.onTool!('apply_artifact', {id: artifact}, randomUUID())).success).toBe(false)
       await use(r, 'file_patch', { path, revision: fileDigest('level=three\n'), edits: [{oldText:'three', newText:'four'}] })
       return 'solo edit'
     }

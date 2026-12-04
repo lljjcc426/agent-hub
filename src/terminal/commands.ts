@@ -61,7 +61,7 @@ export const commands = () =>
     {
       name: '/subagent',
       usage: '[TASK]',
-      description: ui('Enable temporary assistants for this direct request','允许本次普通会话请求调用临时助手')
+      description: ui('Send a Direct task with temporary assistants available','在普通会话中发送可使用临时助手的任务')
     },
     {
       name: '/help',

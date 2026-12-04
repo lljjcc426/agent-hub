@@ -4,6 +4,7 @@ import type {ChatSessions} from '../../../src/chat.ts'
 import type {CurrentContext} from '../context-card.tsx'
 import type {Localize} from '../composer-commands.tsx'
 import {useSpotlight} from './use-spotlight.ts'
+import {useConversationSetting} from '../use-conversation-state.ts'
 import './context-usage.css'
 
 type Usage = ReturnType<ChatSessions['contextUsage']>
@@ -186,14 +187,15 @@ function UsageReading({row, title, compact, L}: {row: Reading; title: string; co
   </>
 }
 
-export function ContextUsageInspector({current, L, direct, focusOnReveal, onClose, loadTeam, teamRevision, workerLabel, taskLabel}: {
+export function ContextUsageInspector({current, L, direct, focusOnReveal, onClose, loadTeam, teamRevision, workerLabel, taskLabel, conversation}: {
   current: CurrentContext; L: Localize; direct?: boolean; focusOnReveal: boolean; onClose?: () => void
+  conversation?: string
   loadTeam?: (signal: AbortSignal) => Promise<Team>; teamRevision?: string
   workerLabel?: (id: string) => string | undefined; taskLabel?: (id: string) => string | undefined
 }) {
   const [team, setTeam] = useState<Team>([])
   const [teamFailed, setTeamFailed] = useState(false)
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedId, setSelectedId] = useConversationSetting(conversation??null,'context-actor',() => '')
   const close = useRef<HTMLButtonElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const heading = useId()

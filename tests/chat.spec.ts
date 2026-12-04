@@ -1811,6 +1811,18 @@ it('serves authenticated APIs, validates ownership and synchronizes durable revi
   expect((await fetch(host.url+'/api/chat/conversations/'+c.id,{method:'PATCH',headers:{...headers,origin:'https://wrong.example'},body:JSON.stringify({title:'Bad'})})).status).toBe(403)
   expect((await call('/conversations/'+c.id+'/messages',{clientMessageId:randomUUID(),text:' '})).status).toBe(400)
   const wrong=h.chat.create('another');expect((await call('/conversations/'+wrong.id)).status).toBe(404)
+  expect((await call('/conversations/'+wrong.id,{},'DELETE')).status).toBe(404)
+  expect((await call('/conversations/'+c.id,{},'DELETE')).status).toBe(409)
+  const other=h.chat.create('local-operator',undefined,'direct'),path='/conversations/'+other.id
+  const rename=await call(path,{title:'  Local name  '},'PATCH')
+  expect(rename.status).toBe(200)
+  expect(await (await call(path)).json()).toMatchObject({conversation:{title:'Local name'}})
+  expect((await fetch(host.url+'/api/chat'+path,{method:'DELETE',headers:{...headers,origin:'https://wrong.example'}})).status).toBe(403)
+  for(let i=0;i<2;i++)expect(await (await call(path,{},'DELETE')).json()).toEqual({deleted:true})
+  expect((await call(path)).status).toBe(404)
+  expect((await call(path,{archived:false},'PATCH')).status).toBe(404)
+  expect(h.chat.list('local-operator').map(row=>row.id)).toContain(c.id)
+  expect(h.chat.list('local-operator',true)).toEqual([])
 })
 
 it('reads actual task files only within the owning conversation, including paginated text',async()=>{

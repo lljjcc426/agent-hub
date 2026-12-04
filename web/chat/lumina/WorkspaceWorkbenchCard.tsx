@@ -25,6 +25,7 @@ import { displayFilePath, FileManager, type WorkFile } from '../workbench-files.
 import { FilePath } from '../worker-file-diff.tsx';
 import type { DiffTarget, WorkerReports } from '../worker-report-groups.ts';
 import { WorkerFileDiffCard } from './WorkerFileDiffCard.tsx';
+import { useConversationSetting } from '../use-conversation-state.ts';
 import '../chat-workbench.css';
 
 const WorkspaceTerminal = lazy(() => import('../workspace-terminal.tsx'));
@@ -54,7 +55,9 @@ export type BenchRequest = {
 };
 
 export function WorkspaceWorkbenchCard({
+  open,
   request,
+  requestHandled,
   conversation,
   reports,
   checkpoints,
@@ -67,7 +70,9 @@ export function WorkspaceWorkbenchCard({
   quoteTerminal,
   L,
 }: {
+  open: boolean;
   request: BenchRequest | null;
+  requestHandled: () => void;
   conversation?: string;
   reports: WorkerReports;
   checkpoints: CheckpointPanelProps;
@@ -80,12 +85,15 @@ export function WorkspaceWorkbenchCard({
   quoteTerminal: (value:string) => void;
   L: Localize;
 }) {
-  const [tabs, setTabs] = useState<Entry[]>(['home']);
-  const [active, setActive] = useState<Tab>('home');
-  const [query, setQuery] = useState('');
-  const [selection, setSelection] = useState<{ path: string; patch?: string }>();
+  const stateId = conversation ?? null;
+  const initialPane = () => conversation && sessionStorage.getItem('roppo.terminal-view.'+conversation)==='1' ? 'terminal' : 'home';
+  const [tabs, setTabs] = useConversationSetting<Entry[]>(stateId,'workbench-tabs',() => [initialPane()]);
+  const [active, setActive] = useConversationSetting<Tab>(stateId,'workbench-active',initialPane);
+  const [query, setQuery] = useConversationSetting(stateId,'workbench-query',() => '');
+  const [selection, setSelection] = useConversationSetting<{path:string;patch?:string}|undefined>(stateId,'workbench-file',() => undefined);
   const [browserRequest, setBrowserRequest] = useState<BrowserOpenRequest>();
-  const [browser, setBrowser] = useState<BrowserPageStrip>();
+  const [browser, setBrowser] = useConversationSetting<BrowserPageStrip|undefined>(stateId,'workbench-browser-pages',() => undefined);
+  const [browserSession, setBrowserSession] = useConversationSetting<string|undefined>(stateId,'workbench-browser-session',() => undefined);
   const browserControls = useRef<BrowserPageControls>(null);
   const [{ files: sourceFiles }, setIndex] = useState<{ files: WorkFile[]; truncated: boolean }>({
     files: [], truncated: false,
@@ -96,8 +104,6 @@ export function WorkspaceWorkbenchCard({
   const panel = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const tabPrefix = useId();
-
-  const open = !!request;
 
   const names = {
     home: L('New tab', '新标签页'),
@@ -130,6 +136,7 @@ export function WorkspaceWorkbenchCard({
 
   const syncPages = useCallback((strip: BrowserPageStrip) => {
     setBrowser(strip);
+    setBrowserSession(strip.id);
     setTabs((previous) => {
       if (!previous.some(isWeb)) return previous;
       const keys = strip.pages.map((p) => webKey(strip.id, p.id));
@@ -144,7 +151,7 @@ export function WorkspaceWorkbenchCard({
         ? previous
         : retained;
     });
-  }, []);
+  }, [setBrowser, setBrowserSession, setTabs]);
 
   function activate(tab: Tab, replaceHome = false) {
     setTabs((previous) => {
@@ -166,7 +173,10 @@ export function WorkspaceWorkbenchCard({
       void createConversation();
       return;
     }
-    if (existing?.id) setBrowserRequest(existing);
+    if (existing?.id) {
+      setBrowserSession(existing.id);
+      setBrowserRequest(existing);
+    }
     else if (!existing || !hasBrowser) setBrowserRequest({ url, newPage: hasBrowser });
     activate('browser', active === 'home');
   }
@@ -189,6 +199,7 @@ export function WorkspaceWorkbenchCard({
     if (tab === 'browser') {
       setBrowserRequest(undefined);
       setBrowser(undefined);
+      setBrowserSession(undefined);
     }
     if (!next.length) {
       setTabs(['home']);
@@ -210,6 +221,7 @@ export function WorkspaceWorkbenchCard({
     } else if (request.kind === 'browser') {
       browse(undefined, request.browser);
     }
+    requestHandled();
   }, [request?.serial]);
 
   useLayoutEffect(() => {
@@ -308,7 +320,7 @@ export function WorkspaceWorkbenchCard({
       }}
     >
       {open && !expanded && !overlay && (
-        <SidebarSeparator pane="workbench" controls="chat-workbench" label={L('Resize workbench', '调整工作台宽度')} />
+        <SidebarSeparator pane="workbench" controls="chat-workbench" scope={conversation} label={L('Resize workbench', '调整工作台宽度')} />
       )}
       <div className="ah-workbench">
         <header className="ah-bench-header">
@@ -554,6 +566,7 @@ export function WorkspaceWorkbenchCard({
                   visible={active === 'browser'}
                   L={L}
                   conversationId={conversation}
+                  initialSession={browserSession ?? browser?.id}
                   pageControls={browserControls}
                   onPages={syncPages}
                   onLastPageClosed={() => closeTab('browser')}

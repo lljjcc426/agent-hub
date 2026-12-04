@@ -4,6 +4,7 @@ import type { ChatCommit, ChatCommitHistory } from '../../src/chat-commit-trail.
 import { Button, IconButton, SelectField } from '../ui/controls.tsx'
 import { CommitTrail, type TrailCommit } from '../ui/run-visualizations.tsx'
 import type { Localize } from './composer-commands.tsx'
+import { useConversationSetting } from './use-conversation-state.ts'
 
 type Target = { repository?: string; branch?: string }
 export type GetCommitHistory = (target:Target, signal:AbortSignal) => Promise<ChatCommitHistory>
@@ -23,10 +24,10 @@ function viewCommit(commit:ChatCommit,L:Localize,dates:Intl.DateTimeFormat): Tra
     commits:commit.commits?.map(child=>viewCommit(child,L,dates))}
 }
 
-export default function CommitTrailPanel({load, active, L, locale}: {
-  load:GetCommitHistory; active:boolean; L:Localize; locale:string
+export default function CommitTrailPanel({load, active, L, locale, conversation}: {
+  load:GetCommitHistory; active:boolean; L:Localize; locale:string; conversation?:string
 }) {
-  const [target,setTarget] = useState<Target>({})
+  const [target,setTarget] = useConversationSetting<Target>(conversation??null,'workbench-commit-target',() => ({}))
   const [result,setResult] = useState<{target:Target; data:ChatCommitHistory}>()
   const data = result?.data
   const [failed,setFailed] = useState(false)

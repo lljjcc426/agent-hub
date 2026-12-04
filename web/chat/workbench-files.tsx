@@ -1,7 +1,8 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {ChevronDown,ChevronLeft,ChevronRight,FileCode2,FileText,Folder,FolderOpen,RefreshCw,Search} from 'lucide-react'
 import type {Localize} from './composer-commands.tsx'
 import {FilePath} from './worker-file-diff.tsx'
+import {useConversationSetting} from './use-conversation-state.ts'
 
 export type WorkFile={path:string;text?:string;originalPath?:string;patch?:string}
 export const displayFilePath=(path:string)=>path.replace(/^\/+/,'')
@@ -31,7 +32,9 @@ function entries(files:WorkFile[],dir:string){
 }
 
 export function FileManager({files,path,patch,conversation,select,reload,reloadToken,L}:{reloadToken:number;files:WorkFile[];path?:string;patch?:string;conversation:string;select:(p?:string)=>void;reload:()=>void;L:Localize}){
-  const [query,setQuery]=useState(''),[folded,setFolded]=useState<Set<string>>(new Set())
+  const [query,setQuery]=useConversationSetting(conversation || null,'file-query',() => '')
+  const [collapsed,setCollapsed]=useConversationSetting<string[]>(conversation || null,'file-folders',() => [])
+  const folded=new Set(collapsed), previousPath=useRef(path)
   const file=files.find(f=>f.path===path)
   const requested=file?.originalPath??file?.path,receipt=patch??file?.patch,inline=file?.text
   const [reading,setReading]=useState<{path:string;receipt?:string;text:string}>()
@@ -43,13 +46,16 @@ export function FileManager({files,path,patch,conversation,select,reload,reloadT
     return ()=>ctrl.abort()
   },[requested,receipt,inline,conversation,L,reloadToken])
   const text=inline??(reading&&reading.path===requested&&reading.receipt===receipt?reading.text:undefined)
-  useEffect(()=>{if(path){setQuery('');setFolded(previous=>new Set([...previous].filter(p=>!path.startsWith(p+'/'))))}},[path])
+  useEffect(()=>{
+    if(path && path!==previousPath.current){setQuery('');setCollapsed(previous=>previous.filter(p=>!path.startsWith(p+'/')))}
+    previousPath.current=path
+  },[path,setQuery,setCollapsed])
   function tree(dir='',depth=0):React.ReactNode{
     const result=query?files.filter(f=>f.path.toLowerCase().includes(query.toLowerCase())).map(f=>[f.path,false] as const):entries(files,dir)
     return result.map(([name,folder])=>{
       const item=join(dir,name),collapsed=folded.has(item)
       return <div key={item}><button type="button" className="bench-tree-row" style={{paddingInlineStart:9+depth*13}} data-current={item===path||undefined}
-        aria-expanded={folder?!collapsed:undefined} title={item} onClick={()=>folder?setFolded(prev=>{const next=new Set(prev);if(next.has(item))next.delete(item);else next.add(item);return next}):select(item)}>
+        aria-expanded={folder?!collapsed:undefined} title={item} onClick={()=>folder?setCollapsed(prev=>collapsed?prev.filter(path=>path!==item):[...prev,item]):select(item)}>
         {folder?(collapsed?<ChevronRight size={13}/>:<ChevronDown size={13}/>):<span className="bench-tree-indent"/>}
         {folder?(collapsed?<Folder size={15}/>:<FolderOpen size={15}/>):<FileCode2 size={14}/>}<span>{name}</span></button>
         {folder&&!collapsed&&tree(item,depth+1)}</div>

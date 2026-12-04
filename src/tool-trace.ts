@@ -22,7 +22,10 @@ export function toolTrace(name: string, args: unknown): ToolTrace | undefined {
     const resource = String(input.resource ?? '')
     return /^(files|image)\//.test(resource) ? { kind: 'read', label: leaf(resource) } : { kind: 'resource' }
   }
-  if (name !== 'superagent_shell' || typeof input.command !== 'string') return
+  if (name === 'superagent_tool' && typeof input.connection === 'string' && typeof input.tool === 'string' &&
+      /^[\w:.-]{1,80}$/.test(input.connection) && /^[\w.:/-]{1,80}$/.test(input.tool))
+    return { kind: 'resource', label: input.connection + ' · ' + input.tool }
+  if (!(name === 'superagent_shell' || name === 'workspace_terminal' && input.action === 'run') || typeof input.command !== 'string') return
   const words = input.command.trim().split(/\s+/),
     program = words[0]
   const single = !/[;&|<>\n$\x60]/.test(input.command)
@@ -74,15 +77,17 @@ export function toolTrace(name: string, args: unknown): ToolTrace | undefined {
   return { kind: 'command', label }
 }
 
-export type ToolReceipt = { kind: 'files' | 'matches' | 'bytes'; count: number }
+export type ToolReceipt = { kind: 'files' | 'matches' | 'bytes'; count: number } | { kind: 'shell'; jobId: string }
 
 /** Keep only the count from this returned page. File contents, search hits and full results stay with the caller. */
-export function toolReceipt(name: string, content?: readonly { type: string; text?: string }[]): ToolReceipt | undefined {
-  if (name !== 'direct_list' && name !== 'direct_search' && name !== 'direct_read') return
+export function toolReceipt(name: string, content?: readonly { type: string; text?: string }[], success = true): ToolReceipt | undefined {
+  if (name !== 'superagent_shell' && (!success || !['direct_list', 'direct_search', 'direct_read'].includes(name))) return
   const item = content?.[0]
   if (item?.type !== 'inputText' || !item.text) return
   try {
     const page = JSON.parse(item.text)
+    if (name === 'superagent_shell' && typeof page?.id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(page.id) && typeof page.state === 'string')
+      return { kind: 'shell', jobId: page.id }
     if (name === 'direct_list' && Array.isArray(page?.files)) return { kind: 'files', count: page.files.length }
     if (name === 'direct_search' && Array.isArray(page?.matches)) return { kind: 'matches', count: page.matches.length }
     if (name === 'direct_read' && typeof page?.text === 'string') return { kind: 'bytes', count: Buffer.byteLength(page.text) }

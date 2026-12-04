@@ -70,7 +70,7 @@ export class ExecutionActivity {
  parent(context:ExecutionContext){return this.list().findLast(c=>c.kind!=='tool'&&c.state==='running'&&c.ticketId===context.ticketId&&c.agentId===context.agentId)?.id}
  async tool<T extends {success:boolean;permission?:ExecutionCall['permission'];contentItems?:readonly {type:string;text?:string}[]}>(name:string,context:ExecutionContext,run:()=>Promise<T>,parentId=this.parent(context),details:Pick<ExecutionCall,'action'|'target'|'trace'>={}){
   const id=this.begin('tool',name,context,parentId,details)
-  try{const result=await run();this.finish(id,result.success?'completed':'failed',result.permission,result.success?toolReceipt(name,result.contentItems):undefined);return result}
+  try{const result=await run();this.finish(id,result.success?'completed':'failed',result.permission,toolReceipt(name,result.contentItems,result.success));return result}
   catch(error){this.finish(id,'failed');throw error}
  }
 }

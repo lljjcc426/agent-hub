@@ -83,7 +83,7 @@ function PointDetails({point,L}: {point:ChatCheckpoint;L:Localize}) {
       ? <Suspense fallback={<p>{point.text}</p>}><FileMarkdown text={point.text}/></Suspense>
       : <p>{point.tool ? toolLabel(point.tool,L) : point.text}</p>}
     {!!point.files?.length && <small>{point.files.join(' · ')}</small>}
-    {receipt && <small>{receipt.kind==='bytes' ? L(`Read ${receipt.count} bytes`,`读取了 ${receipt.count} 字节`) :
+    {receipt && receipt.kind!=='shell' && <small>{receipt.kind==='bytes' ? L(`Read ${receipt.count} bytes`,`读取了 ${receipt.count} 字节`) :
       receipt.kind==='matches' ? L(`${receipt.count} matches`,`${receipt.count} 个匹配位置`) :
       L(`${receipt.count} file paths`,`${receipt.count} 个文件路径`)}</small>}
   </div>
@@ -222,6 +222,6 @@ export function CheckpointOrigin({load,open,L}: {load:(signal:AbortSignal)=>Prom
         : <span>{title(point,L)}</span>}
     </li>)}</ol>}
     {origin.truncated&&<p>{L('The latest 100 records through this checkpoint are included. Open the original thread for earlier messages.','已带入截至此检查点的最近 100 条记录。更早的内容可在原线程查看。')}</p>}
-    <button type="button" onClick={()=>open(origin.conversation,origin.mode)}>{L('Open original thread','打开原线程')} <ArrowUpRight size={13}/></button>
+    {!origin.sourceDeleted&&<button type="button" onClick={()=>open(origin.conversation,origin.mode)}>{L('Open original thread','打开原线程')} <ArrowUpRight size={13}/></button>}
   </details></div>
 }

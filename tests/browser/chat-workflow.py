@@ -172,7 +172,7 @@ with sync_playwright() as pw:
     expect(page.locator('.rp-plan')).to_have_count(1)
     trace = transcript.locator('.ah-thinking-compact').filter(has=page.locator('.ah-rv-row', has_text='Inspect team')).first
     heading = trace.locator('.ah-thinking-head')
-    expect(heading).to_contain_text(re.compile('Execution trace|Running'))
+    expect(heading).to_contain_text(re.compile('Thinking activity|Thinking'))
     if heading.get_attribute('aria-expanded') == 'true':
         heading.click()
     expect(trace.locator(':scope > .ah-fold')).to_have_attribute('aria-hidden', 'true')

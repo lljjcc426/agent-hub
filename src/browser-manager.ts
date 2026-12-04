@@ -394,7 +394,9 @@ export class BrowserManager {
   conversation(user: string, conversationId: string) {
     return [...this.sessions.values()]
       .filter(s => s.ready && !s.closing && s.user === user && s.conversationId === conversationId && (s.workspace || !s.personal))
-      .map(s => ({...this.view(s), runId: s.owner ? this.host.taskAuthority(s.owner.ticketId)?.parentTrigger : s.routerTurn}));
+      .map(s => ({...this.view(s), runId: s.owner
+        ? isDirectWork(s.owner.ticketId) ? s.owner.assignmentId : this.host.taskAuthority(s.owner.ticketId)?.parentTrigger
+        : s.routerTurn}));
   }
   waiting(ticketId: string, assignmentId: string) {
     return [...this.sessions.values()].find(s => !s.ended && !s.closing && s.owner?.ticketId === ticketId && s.owner.assignmentId === assignmentId && s.control !== 'worker');

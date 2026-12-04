@@ -1054,6 +1054,9 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           const patch=z.object({title:z.string().trim().min(1).max(100).optional(),archived:z.boolean().optional()}).strict().parse(await body(req))
           send(res,200,runtime.chat.update(id,owner,patch));return
         }
+        if(!action&&req.method==='DELETE'){
+          send(res,200,runtime.chat.delete(id,owner));return
+        }
         if((!action||action==='messages')&&req.method==='GET'){
           const before=query.has('before')?z.coerce.number().int().positive().parse(query.get('before')):undefined
           const participant=query.has('participant')?z.string().min(1).max(300).parse(query.get('participant')):undefined

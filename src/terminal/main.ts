@@ -32,7 +32,7 @@ const help = () =>
   --timeout SECONDS              Wait limit for print mode (default 600)
   --cwd DIRECTORY                Select a project directory
   --mode direct|team             Select the conversation execution mode
-  --subagents                    Enable temporary assistants for this prompt
+  --subagents                    Request assistants (available by default in Direct)
   --host URL                     Select a local Roppo instance
   roppo lang zh | en              Save the interface language
   --lang zh | en                  Interface language for this invocation
@@ -52,7 +52,7 @@ const help = () =>
 
   --lang zh | en               仅切换此次运行的界面语言
   --mode direct|team           选择普通或团队会话
-  --subagents                  允许本条消息使用临时助手
+  --subagents                  请求临时助手（普通会话默认可用）
   --file 路径                  添加附件，可重复使用
   --json                       输出 JSON 结果
   --trust-project              首次使用时注册项目
@@ -435,7 +435,7 @@ async function interactive(client: TerminalClient, c: Conversation, o: Options) 
         if(text==='/subagent'||text.startsWith('/subagent ')){
           if(c.executionMode!=='direct')throw new CliError(ui('Select a direct conversation first.','请先选择普通会话。'))
           allowSubagents=true
-          if(text.trim()==='/subagent')say(ui('Assistants enabled for your next message.','下一条消息允许使用临时助手。'))
+          if(text.trim()==='/subagent')say(ui('Temporary assistants are available to the Direct agent.','普通会话的 Agent 可以调用临时助手。'))
           else await send(text.slice('/subagent '.length))
         }else if (text.startsWith('/') && !text.includes('\n')) {
           if (!text.startsWith('/choose ') && !text.startsWith('/tools --inspect '))

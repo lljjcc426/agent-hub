@@ -56,6 +56,7 @@ export function toolLabel(c: Pick<ExecutionCall, 'trace' | 'action' | 'name'>, L
     router_goal: ['Manage goal', '管理任务目标'],
     router_journal: ['Update work notes', '更新工作记录'],
     open: ['Open browser', '打开浏览器'],
+    tabs: ['List browser tabs', '查看浏览器标签页'],
     navigate: ['Open website', '打开网页'],
     snapshot: ['Read page', '读取页面'],
     click: ['Click element', '点击页面元素'],

@@ -22,7 +22,7 @@ export {readResponsesStream} from './stream.ts'
 import {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
 export {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
 export interface ThreadStore {get<T>(kind:string,id:string):T|undefined;put(kind:string,id:string,value:unknown):void;atomic?<T>(write:()=>T):T}
-type Call={id:string;name:string;arguments:string}
+type Call={id:string;name:string;arguments:string;namespace?:string}
 type ToolResult={contentItems:ToolContent[];success:boolean}
 type Effect={call:Call;digest:string;state:'started'|'completed';result?:ToolResult}
 interface ApiThread {
@@ -30,6 +30,13 @@ interface ApiThread {
 }
 const ajv=new Ajv({strict:false,allErrors:true})
 const unboundedResponse=new Agent({headersTimeout:0,bodyTimeout:0})
+const subscriptionToolNamespace = 'roppo'
+// ChatGPT plan usage restricts Responses over HTTP and uses host tools only.
+const subscriptionExcludedParameters = new Set([
+  'background', 'conversation', 'max_output_tokens', 'max_tool_calls', 'metadata', 'moderation',
+  'multi_agent', 'previous_response_id', 'prompt', 'prompt_cache_retention', 'safety_identifier',
+  'temperature', 'tools', 'top_logprobs', 'top_p', 'truncation', 'user',
+])
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const failure=(text:string):ToolResult=>({success:false,contentItems:[{type:'inputText',text}]})
 const image=(s:string)=>{const m=/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(s);if(!m)throw Error('Tool image must be bounded base64 image data');return {mime:m[1]!,data:m[2]!}}
@@ -95,12 +102,18 @@ export class ApiModel implements Model {
   }else if(kind==='anthropic')t.messages.push({role:'user',content:calls.map((c,i)=>({type:'tool_result',tool_use_id:c.id,is_error:!results[i]!.success,content:results[i]!.contentItems.map(x=>x.type==='inputText'?{type:'text',text:x.text??''}:{type:'image',source:{type:'base64',media_type:image(x.imageUrl!).mime,data:image(x.imageUrl!).data}})}))})
   else {const imageParts:any[]=[];for(const [i,call] of calls.entries()){
    const result=results[i]!,text=(result.success?'':'Tool error: ')+errorText(result)
-   if(kind==='openai-responses')t.messages.push({type:'function_call_output',call_id:call.id,output:result.contentItems.map(x=>x.type==='inputText'?{type:'input_text',text:(result.success?'':'Tool error: ')+(x.text??'')}:{type:'input_image',image_url:x.imageUrl,detail:'auto'})})
+   if(kind==='openai-responses')t.messages.push({type:'function_call_output',call_id:call.id,...(call.namespace && {namespace:call.namespace,name:call.name}),output:result.contentItems.map(x=>x.type==='inputText'?{type:'input_text',text:(result.success?'':'Tool error: ')+(x.text??'')}:{type:'input_image',image_url:x.imageUrl,detail:'auto'})})
    else{
     t.messages.push({role:'tool',tool_call_id:call.id,content:text||(!result.success?'Tool failed':'Tool returned image data in the following message.')})
     const images=result.contentItems.filter(x=>x.type==='inputImage');if(images.length)imageParts.push({type:'text',text:'Image output from tool call '+call.id},...images.map(x=>({type:'image_url',image_url:{url:x.imageUrl}})))
    }
   }if(imageParts.length)t.messages.push({role:'user',content:imageParts})}
+ }
+ private parameters() {
+  const {parameters, subscription} = this.definition
+  return subscription
+    ? Object.fromEntries(Object.entries(parameters).filter(([key]) => !subscriptionExcludedParameters.has(key)))
+    : parameters
  }
  private body(t:ApiThread,instructions:string,r:ModelRequest,historyBytes=Infinity){
   const d=this.definition,tools=r.tools??[]
@@ -113,7 +126,23 @@ export class ApiModel implements Model {
     :instructions+(context.notice?'\n'+context.notice:'')+'\nReturn the final answer as exactly one JSON object matching this schema, without Markdown fences. Use tools before reporting completion when the task requires evidence.\n'+JSON.stringify(r.schema)
   if(d.kind==='gemini')return {model:t.model,messages:[{role:'system',content:finalInstructions},...t.messages],tools}
   if(d.kind==='anthropic')return {...d.parameters,...(r.onOutput?{stream:true}:{}),model:t.model,max_tokens:d.maxOutputTokens,system:finalInstructions,messages:t.messages,...format,...(tools.length?{tools:tools.map(s=>({name:s.name,description:s.description,input_schema:s.inputSchema}))}:{})}
-  if(d.kind==='openai-responses')return {...d.parameters,model:t.model,max_output_tokens:d.maxOutputTokens,instructions:finalInstructions,input:t.messages,store:false,...(d.subscription||r.onOutput?{stream:true}:{}),include:['reasoning.encrypted_content'],...(tools.length?{tools:tools.map(s=>({type:'function',name:s.name,description:s.description,parameters:s.inputSchema,strict:false}))}:{}),...format}
+  if(d.kind==='openai-responses'){
+   const functions=tools.map(s=>({type:'function',name:s.name,description:s.description,parameters:s.inputSchema,strict:false}))
+   return {
+    ...this.parameters(),
+    model:t.model,
+    ...(!d.subscription&&{max_output_tokens:d.maxOutputTokens}),
+    instructions:finalInstructions,
+    input:t.messages,
+    store:false,
+    ...(d.subscription||r.onOutput?{stream:true}:{}),
+    include:['reasoning.encrypted_content'],
+    ...(functions.length&&{tools:d.subscription
+     ? [{type:'namespace',name:subscriptionToolNamespace,description:'Tools executed by the Roppo harness.',tools:functions}]
+     : functions}),
+    ...format,
+   }
+  }
   return {[d.chatTokenField]:d.maxOutputTokens,...d.parameters,...(r.onOutput?{stream:true,stream_options:{...(d.parameters.stream_options as object??{}),include_usage:true}}:{}),model:t.model,messages:[{role:'system',content:finalInstructions},...t.messages],...(tools.length?{tools:tools.map(s=>({type:'function',function:{name:s.name,description:s.description,parameters:s.inputSchema,strict:false}}))}:{}),...format}
  }
   private async fitDirectContext(
@@ -274,7 +303,14 @@ export class ApiModel implements Model {
   if(response.status!=='completed'||!Array.isArray(response.output))throw Error('Backend response is incomplete or failed')
   const calls:Call[]=[],wire:any[]=[],texts:string[]=[]
   for(const item of response.output){
-   if(item.type==='function_call'){calls.push({id:item.call_id,name:item.name,arguments:item.arguments});wire.push({type:'function_call',call_id:item.call_id,name:item.name,arguments:item.arguments})}
+   if(item.type==='function_call'){
+    const namespace=item.namespace
+    if(this.definition.subscription&&namespace!=null&&namespace!==subscriptionToolNamespace)
+     throw Error('Subscription returned an unknown tool namespace')
+    const qualified=typeof namespace==='string'&&namespace?{namespace}:{}
+    calls.push({id:item.call_id,name:item.name,arguments:item.arguments,...qualified})
+    wire.push({type:'function_call',call_id:item.call_id,name:item.name,arguments:item.arguments,...qualified})
+   }
    else if(item.type==='message'){
     if(item.content?.some((c:any)=>c.type==='refusal'))throw Error('Backend refused the request')
     const content=(item.content??[]).filter((x:any)=>x.type==='output_text').map((x:any)=>({type:'output_text',text:x.text,annotations:[]}))
@@ -555,8 +591,8 @@ export class ApiModel implements Model {
                 harness: 'roppo',
                 ...(r.directTurn && {harnessMode: 'model-api'}),
                 model: t.model,
-                parameters: this.definition.parameters,
-                maxOutputTokens: this.definition.maxOutputTokens,
+                parameters: this.parameters(),
+                ...(!this.definition.subscription && {maxOutputTokens: this.definition.maxOutputTokens}),
                 maxSteps: this.definition.maxSteps,
                 maxToolCalls: this.definition.maxToolCalls,
                 stream: !!(this.definition.subscription || r.onOutput),

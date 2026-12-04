@@ -1,12 +1,13 @@
-import {it,expect,afterEach} from 'vitest'
+import {it,expect,afterEach,vi} from 'vitest'
 import {generateKeyPairSync,sign,createHash} from 'node:crypto'
-import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {SubscriptionAccounts} from '../src/backends/subscription.ts'
 import {readResponsesStream} from '../src/backends/api.ts'
 import {BackendRegistry} from '../src/backends/registry.ts'
 import {configSchema} from '../src/config.ts'
+import {Runtime} from '../src/runtime.ts'
 const roots:string[]=[],accounts:SubscriptionAccounts[]=[]
 afterEach(()=>{for(const a of accounts.splice(0))a.close();for(const r of roots.splice(0))rmSync(r,{recursive:true,force:true})})
 function stream(text:string,chunk=3){const b=Buffer.from(text);let i=0;return new ReadableStream<Uint8Array>({pull(c){if(i===b.length){c.close();return}c.enqueue(b.subarray(i,Math.min(b.length,i+chunk)));i=Math.min(b.length,i+chunk)}}).getReader()}
@@ -67,4 +68,54 @@ it('requires a subscription owner and explicit background authorization before i
  const c=configSchema.parse({stateDir:'/unused',backends:{plan:{kind:'openai-responses',baseUrl:'https://api.openai.com/v1',model:'sol',subscription:{provider:'chatgpt',account:'personal',owner:{source:'local',actor:'alice'},backgroundAuthorized:true}}},execution:{backend:'plan'},sources:[{id:'local',kind:'local',cwd:'/tmp',allowedActors:['alice']}]})
  const registry=new BackendRegistry(c,{get:()=>undefined,put:()=>{}})
  await expect(registry.run({cwd:'/tmp',input:'test',instructions:'test',schema:{},principal:{source:'local',actor:'bob'}})).rejects.toThrow('owner')
+})
+
+it('runs ordinary Chat with a subscription credential and returns namespaced tool results to Responses',async()=>{
+ const f=fixture(),{callback}=await f.login()
+ expect((await fetch(callback)).status).toBe(200)
+ const cwd=join(f.root,'workspace')
+ mkdirSync(cwd)
+ writeFileSync(join(cwd,'note.txt'),'subscription fixture marker')
+ const host=new Runtime(configSchema.parse({
+  stateDir:f.root,
+  backends:{plan:{kind:'openai-responses',baseUrl:'https://api.openai.com/v1',model:'sol',
+   parameters:{temperature:0,reasoning:{effort:'low'}},
+   subscription:{provider:'chatgpt',account:'personal',owner:{source:'local',actor:'operator'},backgroundAuthorized:true}}},
+  execution:{backend:'codex',workers:[]},
+  sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],workspace:{mode:'source'}}],
+ }))
+ const requests:{url:string;authorization:string|null;body:any}[]=[]
+ const call={type:'function_call',namespace:'roppo',call_id:'read-fixture',name:'direct_read',arguments:'{"path":"note.txt"}'}
+ vi.stubGlobal('fetch',async(url:URL|string,init:RequestInit)=>{
+  requests.push({url:String(url),authorization:new Headers(init.headers).get('authorization'),body:JSON.parse(String(init.body))})
+  const output=requests.length===1?[call]:[{type:'message',role:'assistant',content:[{type:'output_text',text:'I read the subscription fixture.'}]}]
+  return new Response('data: '+JSON.stringify({type:'response.completed',response:{status:'completed',output}})+'\n\n',{
+   headers:{'content-type':'text/event-stream'},
+  })
+ })
+ try {
+  const chat=host.chat.chooseDirectModel(undefined,'owner',{backendId:'plan'})
+  const {runId}=host.chat.send(chat.id,'owner',{text:'Read the fixture note.',clientMessageId:'fixture-read'})
+  await expect.poll(async()=>{
+   await host.tick()
+   return host.store.db.prepare('SELECT state,error FROM jobs WHERE id=?').get('direct:'+runId)
+  }).toMatchObject({state:'done'})
+  expect(requests).toHaveLength(2)
+  for(const request of requests){
+   expect(request).toMatchObject({url:'https://api.openai.com/v1/responses',authorization:'Bearer synthetic-access',
+    body:{model:'sol',store:false,stream:true,reasoning:{effort:'low'}}})
+   expect(Array.isArray(request.body.input)).toBe(true)
+   expect(request.body).not.toHaveProperty('max_output_tokens')
+   expect(request.body).not.toHaveProperty('temperature')
+   expect(request.body.tools).toMatchObject([{type:'namespace',name:'roppo',tools:expect.arrayContaining([expect.objectContaining({type:'function',name:'direct_read'})])}])
+  }
+  expect(requests[1]!.body.input).toContainEqual(call)
+  expect(requests[1]!.body.input).toContainEqual({type:'function_call_output',namespace:'roppo',call_id:call.call_id,name:call.name,
+   output:[{type:'input_text',text:expect.stringContaining('subscription fixture marker')}]})
+  expect(host.store.list('backend-binding')).toMatchObject([{id:'plan',harnessMode:'model-api'}])
+  expect(host.chat.view(chat.id,'owner').messages.at(-1)?.text).toBe('I read the subscription fixture.')
+ } finally {
+  vi.unstubAllGlobals()
+  await host.close()
+ }
 })

@@ -1238,9 +1238,9 @@ function Chat(p: ChatProps) {
   const firstChat=welcome&&p.offerPersonalization&&route==='/chat';
   const preferenceStarter=welcome&&p.preferences?.purpose&&p.preferences.purpose!=='general'
     ?chatPersonalizationCopy(L).purposes[p.preferences.purpose]:undefined;
-  const rootCall = snapshot?.calls.findLast(call => surface === 'direct'
-    ? call.kind === 'direct' && (call.usageRevision !== undefined || call.state !== 'running')
-    : call.runId === run?.id && call.kind === 'router');
+  const rootCall = surface === 'direct'
+    ? snapshot?.contextActivity ?? snapshot?.calls.findLast(call => call.kind === 'direct')
+    : snapshot?.calls.findLast(call => call.runId === run?.id && call.kind === 'router');
   const teamUsageRevision=snapshot?.calls.filter(call=>call.kind==='worker'||call.kind==='subagent').map(call=>[call.id,call.usageRevision,call.state].join(':')).join('|');
   const [usageRefresh, setUsageRefresh] = useState(0);
   const usage = useCurrentContext(configuring || readonly ? null : id, surface === 'direct' ? rootCall?.runId : run?.id, ready?.model, ready?.backend,

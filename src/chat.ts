@@ -2367,6 +2367,12 @@ export class ChatSessions {
       this.permissionMode(c.owner,item)==='full').map(item=>item.id))
     const calls=this.host.store.db.prepare("SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 200").all(id).map(r=>JSON.parse(String(r.body)) as ChatCall)
       .filter(call=>call.permission!=='pending'||!correctedFullRuns.has(call.runId)).reverse()
+    // A long tool loop can push its root call outside the recent trace list.
+    const directContextRow=c.executionMode==='direct' ? this.host.store.db.prepare(`SELECT body FROM records
+      WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.kind')='direct'
+      ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 1`).get(id) : undefined
+    const directContextCall=directContextRow ? JSON.parse(String(directContextRow.body)) as ChatCall : undefined
+    const contextActivity=directContextCall && {id:directContextCall.id,runId:directContextCall.runId,usageRevision:directContextCall.usageRevision}
     const participants=new Map<string,Speaker>()
     // History preserves speakers, but does not make deleted Agents current contacts.
     const router:Speaker=c.executionMode==='direct'?{id:'direct',label:'Roppo',kind:'router'}:this.router(last?.triggerId??'');participants.set(router.id,router)
@@ -2407,7 +2413,7 @@ export class ChatSessions {
       if (last) assistantRuns.add(last.id)
     }
     const assistantsByRun = this.host.direct.assistantsByRun(assistantRuns)
-    const result={pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
+    const result={pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
     // Older captures had no publication event. Keep their historical presentation.
     const screenshots=this.host.browser.screenshots(id,true)
     for(const message of [...result.messages].reverse()){

@@ -608,6 +608,15 @@ it('keeps the latest measured Direct context between tool steps and queued messa
   expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:71000,cachedInputTokens:null})
   h.usage.record('active',0,{id:'next',inputTokens:29000,cachedInputTokens:0,contextWindowTokens:300000})
   expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:29000,cachedInputTokens:0,previous:true})
+  const active=h.store.get<{runId:string}>('chat-call','active')!
+  for(let i=0;i<201;i++){
+    const id='tool-'+i
+    h.store.put('chat-call',id,{id,kind:'tool',name:'Read file',conversationId:chat.id,runId:active.runId,startedAt:3+i,state:'completed'})
+  }
+  h.chat.usageChanged('active')
+  const view=h.chat.view(chat.id,'owner')
+  expect(view.calls.some(call=>call.id==='active')).toBe(false)
+  expect(view.contextActivity).toEqual({id:'active',runId:active.runId,usageRevision:1})
 })
 
 it('recovers unanswered cards beyond the transcript window and reconciles earlier inline cards',async()=>{

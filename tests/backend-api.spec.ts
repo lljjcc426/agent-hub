@@ -367,6 +367,31 @@ it.each(['request timeout','response reset'])('classifies %s as transient but no
  }
 })
 
+it('completes a Direct chat turn beyond the host deadline when its deadline is disabled',async()=>{
+ const reply='Completed after the old deadline'
+ const wire=await server(async()=>{
+  await new Promise(resolve=>setTimeout(resolve,1250))
+  return output('openai-chat',reply)
+ })
+ const root=mkdtempSync(join(tmpdir(),'roppo-direct-no-deadline-'));roots.push(root)
+ const cwd=join(root,'project');mkdirSync(cwd)
+ const host=new Runtime(configSchema.parse({
+  stateDir:join(root,'state'),work:{sandboxDriver:'disabled'},turnTimeoutMs:1000,directTurnTimeoutMs:0,
+  backends:{api:definition('openai-chat',wire.url,{requestTimeoutMs:0})},execution:{backend:'api'},
+  sources:[{id:'local',kind:'local',cwd,allowedActors:['operator']}],
+ }));hosts.push(host)
+ const chat=host.chat.create('owner',undefined,'direct',{backendId:'api'})
+ host.chat.send(chat.id,'owner',{clientMessageId:'without-deadline',text:'Reply after waiting'})
+ await expect.poll(async()=>{
+  await host.tick()
+  const state=host.chat.view(chat.id,'owner').run?.state
+  return state==='completed'||state==='failed'
+ },{timeout:4000}).toBe(true)
+ const view=host.chat.view(chat.id,'owner')
+ expect(view.messages.at(-1)?.text).toBe(reply)
+ expect(view.run?.state).toBe('completed')
+})
+
 it.each(kinds)('%s acknowledges source steering only when it enters the next persisted model step',async kind=>{
  let control:any,consumed=0,release!:()=>void,calls=0,threadId=''
  const gate=new Promise<void>(r=>{release=r})
@@ -484,9 +509,13 @@ it.each(kinds)('%s preserves tool/image ordering and applies prompt refresh and 
  })
  await new ApiModel('test',definition(kind,f.url,{images:true}),memory(),10000).run(request({onActive:c=>control=c,onTool:async(_name,args)=>{await control.refresh('updated-instructions');await control.steer('steering-marker');return {success:true,contentItems:(args as any).path==='image'?[{type:'inputImage',imageUrl:png}]:[{type:'inputText',text:'text-marker'}]}}}))
 })
-it('cancels an in-flight API request and retains an interrupted turn',async()=>{
- const f=await server(()=>new Promise(()=>{})),store=memory(),model=new ApiModel('test',definition('openai-chat',f.url),store,5000);let thread=''
- await expect(model.run(request({onThread:id=>thread=id,onActive:c=>{setTimeout(()=>void c.interrupt(),25)}}))).rejects.toThrow()
+it.each([{turn:5000,request:3000},{turn:0,request:0}])('cancels an in-flight API request with deadlines $turn/$request and retains an interrupted turn',async deadlines=>{
+ let received!:()=>void
+ const started=new Promise<void>(resolve=>{received=resolve})
+ const f=await server(()=>{received();return new Promise(()=>{})}),store=memory()
+ const model=new ApiModel('test',definition('openai-chat',f.url,{requestTimeoutMs:deadlines.request}),store,deadlines.turn)
+ let thread=''
+ await expect(model.run(request({onThread:id=>thread=id,onActive:c=>{void started.then(()=>c.interrupt())}}))).rejects.toThrow()
  expect((await model.history(thread,tmpdir())).turns[0].status).toBe('interrupted')
 })
 it('rejects unsafe endpoints and protocol-owned parameter overrides before network access',()=>{

@@ -162,7 +162,8 @@ export class CodexModel implements Model {
     })
     const abort = () => client.interrupt()
     request.signal?.addEventListener('abort', abort, { once: true })
-    const timer = setTimeout(() => client.fail(new Error('Turn deadline exceeded; inspect workspace before retrying')), this.config.turnTimeoutMs)
+    const timeoutMs = this.config.turnTimeoutMs
+    const timer = timeoutMs ? setTimeout(() => client.fail(new Error('Turn deadline exceeded; inspect workspace before retrying')), timeoutMs) : undefined
     try {
       if (request.signal?.aborted) throw new Error('Cancelled')
       if(request.contextBudget&&request.workerMcp)throw Error('Legacy MCP history cannot enforce the complete context budget; explicitly rebuild the Worker with host tools')

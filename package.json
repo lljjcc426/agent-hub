@@ -60,6 +60,7 @@
     "smol-toml": "1.9.1",
     "string-width": "7.2.0",
     "tsx": "4.23.15",
+    "undici": "7.30.3",
     "unified": "11.0.5",
     "uqr": "0.1.2",
     "wrap-ansi": "9.0.2",

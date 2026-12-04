@@ -6,6 +6,7 @@ import {apiHeaders,apiOutputFormat} from './api-request.ts'
 import {randomUUID,createHash} from 'node:crypto'
 import {resolve} from 'node:path'
 import {Ajv} from 'ajv'
+import {Agent} from 'undici'
 import type {ApiDefinition} from '../backend-config.ts'
 import type {BackendDescription,Model,ModelRequest,ModelResult,ToolContent} from '../model.ts'
 import {TransientModelError} from '../model.ts'
@@ -28,6 +29,7 @@ interface ApiThread {
  format:1;id:string;backendId:string;kind:string;endpoint:string;model:string;cwd:string;messages:any[];turns:any[];effects:Record<string,Effect>;pending?:Call[];geminiHistoryBinding?:string
 }
 const ajv=new Ajv({strict:false,allErrors:true})
+const unboundedResponse=new Agent({headersTimeout:0,bodyTimeout:0})
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const failure=(text:string):ToolResult=>({success:false,contentItems:[{type:'inputText',text}]})
 const image=(s:string)=>{const m=/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(s);if(!m)throw Error('Tool image must be bounded base64 image data');return {mime:m[1]!,data:m[2]!}}
@@ -43,10 +45,14 @@ export class ApiModel implements Model {
   if(d.apiKeyEnv&&!credential?.trim())throw Error('Backend '+this.id+' requires environment variable '+d.apiKeyEnv)
   const headers=apiHeaders(d,credential)
   let response:Response
-  const timeout=AbortSignal.timeout(d.requestTimeoutMs),requestSignal=AbortSignal.any([signal,timeout])
-  try{response=await fetch(this.endpoint(path),{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal:requestSignal,redirect:'error'})}
-  catch(error){signal.throwIfAborted();throw new ApiNetworkFailure(timeout.aborted||error instanceof Error&&(error.name==='TimeoutError'||(error.cause as any)?.code==='UND_ERR_CONNECT_TIMEOUT')?'connection_timeout':'connection_network_failed')}
-  if(!response.ok){try{throw await apiResponseError(response,[credential??'',...Object.values(headers)],requestSignal)}catch(error){signal.throwIfAborted();if(timeout.aborted)throw new ApiNetworkFailure('connection_timeout');throw error}}
+  const timeout=d.requestTimeoutMs?AbortSignal.timeout(d.requestTimeoutMs):undefined
+  const requestSignal=timeout?AbortSignal.any([signal,timeout]):signal
+  try{response=await fetch(this.endpoint(path),{
+   method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal:requestSignal,redirect:'error',
+   ...(timeout?{}:{dispatcher:unboundedResponse}),
+  })}
+  catch(error){signal.throwIfAborted();throw new ApiNetworkFailure(timeout?.aborted||error instanceof Error&&(error.name==='TimeoutError'||(error.cause as any)?.code==='UND_ERR_CONNECT_TIMEOUT')?'connection_timeout':'connection_network_failed')}
+  if(!response.ok){try{throw await apiResponseError(response,[credential??'',...Object.values(headers)],requestSignal)}catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');throw error}}
   const reader=response.body?.getReader();if(!reader)throw Error('Backend response is empty')
   try{
    if(response.headers.get('content-type')?.includes('text/event-stream'))return await (d.kind==='anthropic'?readAnthropicStream(reader,d.maxContextBytes,requestSignal,onOutput,'anthropic',onUsage):d.kind==='openai-chat'?readChatStream(reader,d.maxContextBytes,requestSignal,onOutput,'chat',onUsage):readResponsesStream(reader,d.maxContextBytes,requestSignal,onOutput,onUsage))
@@ -65,7 +71,7 @@ export class ApiModel implements Model {
    if(value.usage)onUsage?.(value.usage)
    if(d.kind==='openai-responses'&&value.status==='completed'&&Array.isArray(value.output))finishResponsesCommentary(value.output,onOutput)
    return value
-  }catch(error){signal.throwIfAborted();if(timeout.aborted)throw new ApiNetworkFailure('connection_timeout');if(error instanceof TransientModelError)throw new ApiNetworkFailure('connection_network_failed');throw error}
+  }catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');if(error instanceof TransientModelError)throw new ApiNetworkFailure('connection_network_failed');throw error}
  }
  async catalog(provider?:string){
   if(provider&&provider!==this.id&&provider!==this.definition.kind)throw Error('Unknown backend model catalog: '+provider)
@@ -324,10 +330,10 @@ export class ApiModel implements Model {
     this.active.add(t.id)
     const controller = new AbortController(),
       signal = r.signal ? AbortSignal.any([controller.signal, r.signal]) : controller.signal
-    const timer = setTimeout(
+    const timer = this.turnTimeoutMs ? setTimeout(
       () => controller.abort(Error('Backend turn deadline exceeded')),
       this.turnTimeoutMs,
-    )
+    ) : undefined
     const turn = {
         id: randomUUID(),
         status: 'inProgress',

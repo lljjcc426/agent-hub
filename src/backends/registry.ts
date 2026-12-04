@@ -89,12 +89,13 @@ export class BackendRegistry implements Model {
       },
     }
   }
- private model(id:string,options:AgentOptions={},credential?:()=>Promise<string>):Model{
+ private model(id:string,options:AgentOptions={},credential?:()=>Promise<string>,defaultTimeoutMs=this.config.turnTimeoutMs):Model{
   const d=this.definition(id)
   if(d.kind==='plugin'){const pkg=backendPackages(this.config).get(d.plugin);if(!pkg)throw Error('Unknown execution backend plugin');return new ProcessBackend(id,d,pkg,this.config,this.store)}
-  if(d.kind==='codex')return new CodexModel({...this.config,model:d.model??this.config.model,codex:d.command??this.config.codex,turnTimeoutMs:options.timeoutMs??this.config.turnTimeoutMs},d.args??[],d.env)
+  const turnTimeoutMs=options.timeoutMs??defaultTimeoutMs
+  if(d.kind==='codex')return new CodexModel({...this.config,model:d.model??this.config.model,codex:d.command??this.config.codex,turnTimeoutMs},d.args??[],d.env)
   const definition=apiOptions(d,options)
-  return new ApiModel(id,definition,this.store,options.timeoutMs??this.config.turnTimeoutMs,credential??(d.subscription?()=>new SubscriptionAccounts(this.config.stateDir).credential(d.subscription!.account):undefined))
+  return new ApiModel(id,definition,this.store,turnTimeoutMs,credential??(d.subscription?()=>new SubscriptionAccounts(this.config.stateDir).credential(d.subscription!.account):undefined))
  }
  describe(threadId?:string,role:'router'|'worker'|'subagent'='worker'):BackendDescription{
   if(!threadId){const id=this.selected(role);return {...this.model(id).describe!(),id}}
@@ -111,11 +112,14 @@ export class BackendRegistry implements Model {
       role = r.role ?? (r.ephemeral ? 'router' : 'worker')
     definition.defaults = connectionDefaults(definition.defaults, r.directTurn)
     if (r.directTurn && definition.kind === 'plugin') throw Error('Direct Chat requires a model API or native Codex connection')
+    const defaultTimeoutMs = r.directTurn
+      ? this.config.directTurnTimeoutMs ?? this.config.turnTimeoutMs
+      : this.config.turnTimeoutMs
     const options = boundedBackendOptions(
       id,
       definition,
       r.options ?? (role === 'router' ? this.config.execution.router : undefined),
-      this.config.turnTimeoutMs,
+      defaultTimeoutMs || Infinity,
     )
     const profile =
       role === 'worker'
@@ -220,7 +224,7 @@ export class BackendRegistry implements Model {
               sent: { ...value.sent, contextWindowTokens: window.context },
             }),
         }
-      const executor = this.model(id, effective, authorization?.credential)
+      const executor = this.model(id, effective, authorization?.credential, defaultTimeoutMs)
       const instructions = appendAgentPrompt(r.instructions, options.prompt, options.persona)
       const directPrompt = definition.kind === 'codex' && r.managed && r.directTurn ? stableDigest(instructions) : undefined
       const previousPrompt = r.threadId ? this.store.get<{directPrompt?: string}>('native-context', r.threadId)?.directPrompt : undefined

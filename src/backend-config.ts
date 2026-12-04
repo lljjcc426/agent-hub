@@ -43,13 +43,14 @@ export const apiBackendDefinition=z.object({
   maxContextBytes:z.number().int().min(4096).max(maxWireBytes).default(32_000_000),
   compaction:z.union([z.literal(false),z.object({models:z.record(z.string().min(1),modelWindowSchema).optional(),discover:z.boolean().optional()}).strict()]).optional(),
   maxOutputTokens:z.number().int().min(64).max(maxOutputTokens).default(8192),
-  requestTimeoutMs:z.number().int().min(100).max(1_800_000).default(300_000),
+  requestTimeoutMs:z.union([z.literal(0),z.number().int().min(100).max(1_800_000)]).default(300_000)
+    .describe('Model API request deadline in milliseconds. Zero disables the deadline for HTTP backends other than Gemini.'),
   outputFormat:z.enum(['prompt','json-object','json-schema']).default('prompt'),parameters,
   headers:z.record(z.string().regex(/^[A-Za-z0-9-]+$/),z.string().regex(/^[^\r\n]*$/)).optional(),
   headerEnv:z.record(z.string().regex(/^[A-Za-z0-9-]+$/),envName).optional(),defaults:agentOptionsSchema.optional(),
   subscription:z.object({provider:z.literal('chatgpt'),account:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),owner:z.object({source:z.string().min(1),actor:z.string().min(1)}).strict(),backgroundAuthorized:z.boolean()}).strict().optional(),
   chatTokenField:z.enum(['max_completion_tokens','max_tokens']).default('max_completion_tokens'),
- }).strict()
+ }).strict().refine(d=>d.kind!=='gemini'||d.requestTimeoutMs>0,{path:['requestTimeoutMs'],message:'Gemini requires a positive request timeout'})
 export const backendDefinition=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('plugin'),limits:backendLimitsSchema.optional(),plugin:name,label:z.string().trim().min(1).max(100).optional(),model:z.string().min(1).optional(),config:z.record(z.string(),z.unknown()).prefault({}),env:z.record(envName,envName).prefault({}),readPaths:z.array(z.string().min(1)).default([]),writePaths:z.array(z.string().min(1)).default([]),defaults:agentOptionsSchema.optional()}).strict(),
  z.object({kind:z.literal('codex'),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),command:z.string().min(1).optional(),

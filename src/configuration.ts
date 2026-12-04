@@ -17,7 +17,7 @@ export function configurationSnapshot(runtime:Runtime){
   current:runtime.settings.current(),history:runtime.settings.history(),
   editableKeys:Object.keys(patchSchema.shape),
   retiredWorkerIds:runtime.store.list<{profile:{id:string}}>('retired-worker').map(w=>w.profile.id),
-  restartRequiredKeys:['stateDir','port','codex','turnTimeoutMs','sources.deployment','sourcePlugins','backendPlugins','backends.pluginDeployment','toolConnections'],
+  restartRequiredKeys:['stateDir','port','codex','turnTimeoutMs','directTurnTimeoutMs','sources.deployment','sourcePlugins','backendPlugins','backends.pluginDeployment','toolConnections'],
   adapterCatalog:runtime.sourceRegistry.catalog(),toolConnections:configuredConnections(runtime.config.toolConnections),
   sourceEditableKeys:['allowedActors','allowedBots','enabled','admission','listenScopes','pollSeconds','memberSync'],
   backendCatalog:Object.entries(definitions).map(([id,definition])=>{const admission=backendAdmission(config,id);return {

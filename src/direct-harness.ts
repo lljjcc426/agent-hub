@@ -1404,7 +1404,8 @@ export class DirectHarness {
       adaptive: false
     }
     this.active.set(id, active)
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(this.host.config.turnTimeoutMs)])
+    const timeoutMs = this.host.config.directTurnTimeoutMs ?? this.host.config.turnTimeoutMs
+    const signal = timeoutMs ? AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]) : controller.signal
     const store = this.host.store,
       job = ticket(id)
     let delivered = false

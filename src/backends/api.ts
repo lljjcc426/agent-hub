@@ -116,12 +116,12 @@ export class ApiModel implements Model {
     instructions: string,
     body: ReturnType<ApiModel['body']>,
     signal: AbortSignal,
-  ) {
+  ): Promise<{body: ReturnType<ApiModel['body']>; requestInputTokens?: number}> {
     const d = this.definition
     if (d.kind !== 'openai-chat' || !r.directTurn || !d.compaction || !r.tools?.some(tool => tool.name === recallSpec.name))
-      return body
+      return {body}
     const window = d.compaction.models?.[t.model]
-    if (window?.triggerRatio === undefined) return body
+    if (window?.triggerRatio === undefined) return {body}
 
     const available = window.context - d.maxOutputTokens
     const trigger = Math.min(Math.ceil(window.context * window.triggerRatio), available + 1)
@@ -132,7 +132,7 @@ export class ApiModel implements Model {
       return result.input_tokens as number
     }
     let tokens = await count(body)
-    if (tokens < trigger) return body
+    if (tokens < trigger) return {body, requestInputTokens: tokens}
     let best = body
     let bytes = protocolBytes(t.messages)
     const seen = new Set([hash(JSON.stringify(body))])
@@ -145,14 +145,14 @@ export class ApiModel implements Model {
       if (seen.has(digest)) continue
       seen.add(digest)
       const input = await count(candidate)
-      if (input < trigger) return candidate
+      if (input < trigger) return {body: candidate, requestInputTokens: input}
       if (input < tokens) {
         tokens = input
         best = candidate
       }
     }
     // Preserve the current request even if its required content alone crosses the trigger.
-    if (tokens <= available) return best
+    if (tokens <= available) return {body: best, requestInputTokens: tokens}
     throw Error('The current request requires ' + tokens + ' input tokens after context compaction. The model has room for ' + available + '.')
   }
   private async infer(
@@ -531,7 +531,7 @@ export class ApiModel implements Model {
               )
               checkBudget(body, r.contextBudget, 'api-wire', 'request', r.onBudget)
             }
-            const admitted = await this.fitDirectContext(t, r, instructions, body, activeSignal)
+            const {body: admitted, requestInputTokens} = await this.fitDirectContext(t, r, instructions, body, activeSignal)
             if (admitted !== body) {
               checkBudget(
                 admitted,
@@ -559,7 +559,7 @@ export class ApiModel implements Model {
             r.onProgress?.('backend/request')
             const usageId = turn.id + ':' + step++
             r.onOutput?.({ id: usageId, type: 'start', phase: 'answer' })
-            r.onUsage?.({ id: usageId })
+            r.onUsage?.({ id: usageId, ...(requestInputTokens !== undefined && { requestInputTokens }) })
             const accepted = await this.infer(t, r, admitted, activeSignal, usageId),
               seen = new Set<string>()
             if (

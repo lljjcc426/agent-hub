@@ -25,10 +25,13 @@ function sessionCapacity(store: Store, usage: UsageRecord, attempt: number, back
 export function contextReading(store: Store, usage: UsageRecord | undefined, callBackend?: string, attempt?: number) {
   const attempts = Object.keys(usage?.attempts ?? {}).map(Number)
   const selected = attempt ?? (attempts.length ? Math.max(...attempts) : undefined)
-  const last = Object.entries(usage?.steps ?? {}).findLast(([key]) => selected === undefined || key.startsWith(selected + ':'))
+  const steps = Object.entries(usage?.steps ?? {})
+  const inAttempt = (key: string) => selected === undefined || key.startsWith(selected + ':')
+  const last = steps.findLast(([key, step]) => inAttempt(key) && (step.inputTokens !== undefined || step.requestInputTokens !== undefined))
+    ?? steps.findLast(([key]) => inAttempt(key))
   const readingAttempt = selected ?? (last ? parseInt(last[0],10) : undefined)
   return {
-    inputTokens: last?.[1].inputTokens ?? null,
+    inputTokens: last?.[1].inputTokens ?? last?.[1].requestInputTokens ?? null,
     cachedInputTokens: last?.[1].cachedInputTokens ?? null,
     capacity: last?.[1].contextWindowTokens ?? (usage && readingAttempt !== undefined
       ? sessionCapacity(store, usage, readingAttempt, usage.backend ?? callBackend) : null),

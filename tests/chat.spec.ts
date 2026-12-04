@@ -584,6 +584,32 @@ it('keeps the plan through a decision and reuses the latest measured Router inpu
   expect(h.chat.contextUsage(c.id,'owner')).toMatchObject({activity:latest.activity,model:'router-one',inputTokens:123,capacity:2048,previous:true})
 })
 
+it('keeps the latest measured Direct context between tool steps and queued messages',()=>{
+  const {h}=fixture(), chat=h.chat.create('owner',undefined,'direct')
+  function call(id:string,text:string,startedAt:number,state:'running'|'completed'){
+    const {runId}=send(h,chat.id,text)
+    h.store.put('chat-call',id,{id,kind:'direct',backend:'codex',conversationId:chat.id,runId,startedAt,state})
+    h.usage.begin(id,'direct',{triggerId:runId})
+    h.usage.attempt(id,0,'running')
+  }
+  call('old','First chat turn',1,'completed')
+  h.usage.record('old',0,{id:'first',inputTokens:39268,cachedInputTokens:38700,contextWindowTokens:300000})
+  call('active','Read more files',2,'running')
+  h.usage.record('active',0,{id:'current',inputTokens:67913,cachedInputTokens:67357,contextWindowTokens:300000})
+  expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:67913,previous:false})
+  h.usage.record('active',0,{id:'next'})
+  expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:67913,cachedInputTokens:67357,capacity:300000,previous:false})
+  send(h,chat.id,'Continue after that')
+  expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:67913,previous:true})
+  h.usage.record('active',0,{id:'next',requestInputTokens:71000})
+  expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:71000,cachedInputTokens:null,previous:true})
+  expect(h.usage.summary().tokens.inputTokens).toBe(39268+67913)
+  h.usage.record('active',0,{id:'next',outputTokens:44})
+  expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:71000,cachedInputTokens:null})
+  h.usage.record('active',0,{id:'next',inputTokens:29000,cachedInputTokens:0,contextWindowTokens:300000})
+  expect(h.chat.contextUsage(chat.id,'owner')).toMatchObject({activity:'active',inputTokens:29000,cachedInputTokens:0,previous:true})
+})
+
 it('recovers unanswered cards beyond the transcript window and reconciles earlier inline cards',async()=>{
   const {h}=fixture(),c=h.chat.create('owner'),run=send(h,c.id)
   const {messageId}=h.chat.requestDecision(run.runId,{question:'Which layout?',options:[{label:'Table'},{label:'List'}]})

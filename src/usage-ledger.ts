@@ -33,11 +33,13 @@ export class UsageLedger {
  record(id:string,attempt:number,value:unknown){
   const usage=normalizeUsage(value),r=this.store.get<UsageRecord>('model-usage',id);if(!usage||!r?.steps)return // History cleanup can remove detail; never restore it from a late event.
   const key=attempt+':'+usage.id
+  const requestInputTokens=r.steps[key]?.requestInputTokens
+  if(usage.requestInputTokens===undefined&&requestInputTokens!==undefined)usage.requestInputTokens=requestInputTokens
   if(JSON.stringify(r.steps[key])===JSON.stringify(usage))return
   r.steps[key]=usage
   const current=attempt>=Math.max(...Object.keys(r.attempts??{}).map(Number))
     && Object.keys(r.steps).findLast(k=>k.startsWith(attempt+':'))===key
-  if(current)r.latestReading={key,at:Date.now()}
+  if(current&&(usage.inputTokens!==undefined||usage.requestInputTokens!==undefined))r.latestReading={key,at:Date.now()}
   this.store.put('model-usage',id,r)
   return current
  }

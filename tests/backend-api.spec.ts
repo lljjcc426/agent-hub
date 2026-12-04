@@ -210,6 +210,7 @@ it.each(kinds)('%s budgets full instructions, tools and provider parameters befo
 })
 it('projects ordinary chat at the measured 90% boundary and keeps the current tool receipt',async()=>{
  const previous='Previous context '.repeat(1000), current='Current question', evidence='Current result'
+ const inputs:number[]=[]
  let calls=0
  const f=await server((body,path)=>{
   const contents=body.messages.map((message:any)=>message.content)
@@ -235,11 +236,13 @@ it('projects ordinary chat at the measured 90% boundary and keeps the current to
  const first=await model.run(request({directTurn:true,schema:{},input:previous}))
  const second=await model.run(request({
   directTurn:true,schema:{},threadId:first.threadId,input:current,
+  onUsage:usage=>{if(usage.requestInputTokens!==undefined)inputs.push(usage.requestInputTokens)},
   onTool:async()=>{calls++;return {success:true,contentItems:[{type:'inputText',text:evidence}]}},
  }))
  expect(second.text).toBe('Finished with the current result')
  expect(second.threadId).toBe(first.threadId)
  expect(calls).toBe(1)
+ expect(inputs).toEqual([269999,500])
  const saved=store.get<any>('backend-thread',second.threadId)
  expect(saved.messages[0].content).toBe(previous)
  expect(saved.effects['current-result'].result.contentItems[0].text).toBe(evidence)

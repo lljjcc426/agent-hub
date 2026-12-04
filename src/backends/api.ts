@@ -96,9 +96,9 @@ export class ApiModel implements Model {
    }
   }if(imageParts.length)t.messages.push({role:'user',content:imageParts})}
  }
- private body(t:ApiThread,instructions:string,r:ModelRequest){
+ private body(t:ApiThread,instructions:string,r:ModelRequest,historyBytes=Infinity){
   const d=this.definition,tools=r.tools??[]
-  const context=tools.some(t=>t.name===recallSpec.name)?contextProjection(t,Math.floor(Math.min(d.maxContextBytes,r.contextBudget?.maxBytes??d.maxContextBytes)/2),r.input):{messages:t.messages,notice:''}
+  const context=tools.some(t=>t.name===recallSpec.name)?contextProjection(t,Math.min(historyBytes,Math.floor(Math.min(d.maxContextBytes,r.contextBudget?.maxBytes??d.maxContextBytes)/2)),r.input):{messages:t.messages,notice:''}
   t={...t,messages:context.messages}
   const freeText=(r.suppliedText||r.directTurn)&&r.schema.type!=='object'
   const format=freeText?{}:apiOutputFormat(d,r.schema)
@@ -110,6 +110,51 @@ export class ApiModel implements Model {
   if(d.kind==='openai-responses')return {...d.parameters,model:t.model,max_output_tokens:d.maxOutputTokens,instructions:finalInstructions,input:t.messages,store:false,...(d.subscription||r.onOutput?{stream:true}:{}),include:['reasoning.encrypted_content'],...(tools.length?{tools:tools.map(s=>({type:'function',name:s.name,description:s.description,parameters:s.inputSchema,strict:false}))}:{}),...format}
   return {[d.chatTokenField]:d.maxOutputTokens,...d.parameters,...(r.onOutput?{stream:true,stream_options:{...(d.parameters.stream_options as object??{}),include_usage:true}}:{}),model:t.model,messages:[{role:'system',content:finalInstructions},...t.messages],...(tools.length?{tools:tools.map(s=>({type:'function',function:{name:s.name,description:s.description,parameters:s.inputSchema,strict:false}}))}:{}),...format}
  }
+  private async fitDirectContext(
+    t: ApiThread,
+    r: ModelRequest,
+    instructions: string,
+    body: ReturnType<ApiModel['body']>,
+    signal: AbortSignal,
+  ) {
+    const d = this.definition
+    if (d.kind !== 'openai-chat' || !r.directTurn || !d.compaction || !r.tools?.some(tool => tool.name === recallSpec.name))
+      return body
+    const window = d.compaction.models?.[t.model]
+    if (window?.triggerRatio === undefined) return body
+
+    const available = window.context - d.maxOutputTokens
+    const trigger = Math.min(Math.ceil(window.context * window.triggerRatio), available + 1)
+    const count = async (candidate: ReturnType<ApiModel['body']>) => {
+      const result = await this.http('chat/completions/input_tokens', signal, candidate)
+      if (!Number.isSafeInteger(result?.input_tokens) || result.input_tokens < 0)
+        throw Error('The model connection did not report a valid input token count')
+      return result.input_tokens as number
+    }
+    let tokens = await count(body)
+    if (tokens < trigger) return body
+    let best = body
+    let bytes = protocolBytes(t.messages)
+    const seen = new Set([hash(JSON.stringify(body))])
+
+    // Bytes select a smaller history view. Only the provider's count admits that view.
+    for (let attempt = 0; attempt < 6 && bytes > 1; attempt++) {
+      bytes = attempt === 5 ? 1 : Math.max(1, Math.floor(bytes * Math.min(0.8, (trigger - 1) / tokens)))
+      const candidate = this.body(t, instructions, r, bytes)
+      const digest = hash(JSON.stringify(candidate))
+      if (seen.has(digest)) continue
+      seen.add(digest)
+      const input = await count(candidate)
+      if (input < trigger) return candidate
+      if (input < tokens) {
+        tokens = input
+        best = candidate
+      }
+    }
+    // Preserve the current request even if its required content alone crosses the trigger.
+    if (tokens <= available) return best
+    throw Error('The current request requires ' + tokens + ' input tokens after context compaction. The model has room for ' + available + '.')
+  }
   private async infer(
     t: ApiThread,
     r: ModelRequest,
@@ -486,6 +531,16 @@ export class ApiModel implements Model {
               )
               checkBudget(body, r.contextBudget, 'api-wire', 'request', r.onBudget)
             }
+            const admitted = await this.fitDirectContext(t, r, instructions, body, activeSignal)
+            if (admitted !== body) {
+              checkBudget(
+                admitted,
+                { maxBytes: this.definition.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
+                'api-wire',
+                'connection-input',
+              )
+              checkBudget(admitted, r.contextBudget, 'api-wire', 'request', r.onBudget)
+            }
             persist()
             for (const item of incoming) item.onRead?.()
             r.onConfiguration?.({
@@ -505,7 +560,7 @@ export class ApiModel implements Model {
             const usageId = turn.id + ':' + step++
             r.onOutput?.({ id: usageId, type: 'start', phase: 'answer' })
             r.onUsage?.({ id: usageId })
-            const accepted = await this.infer(t, r, body, activeSignal, usageId),
+            const accepted = await this.infer(t, r, admitted, activeSignal, usageId),
               seen = new Set<string>()
             if (
               r.allowPlainTextReply &&

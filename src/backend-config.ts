@@ -33,6 +33,7 @@ const parameters=parametersSchema.prefault({})
 export const backendLimitsSchema=z.object({timeoutMs:z.number().int().min(1000).max(maxTurnMs).optional(),maxOutputTokens:z.number().int().min(64).max(maxOutputTokens).optional(),maxSteps:z.number().int().min(1).max(modelSteps.max).optional(),maxToolCalls:z.number().int().min(1).max(modelToolCalls.max).optional()}).strict()
 export const modelWindowSchema=z.object({
  context:z.number().int().positive().safe(),output:z.number().int().min(64).safe(),
+ triggerRatio:z.number().gt(0).lt(1).optional().describe('Input share at which Direct Chat projects retained history. Requires an OpenAI Chat-compatible input token counting endpoint.'),
 }).strict().refine(limit=>limit.output<limit.context,'Output reserve must fit inside the context window')
 export type ModelWindow=z.infer<typeof modelWindowSchema>
 export const apiBackendDefinition=z.object({
@@ -83,6 +84,7 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
  for(const id of [c.execution.backend,c.execution.direct?.backend,c.execution.router?.backend,...Object.values(c.execution.roles),...(c.execution.workers??[]).map(w=>w.backend),...(c.execution.management?.backends??[])])if(id&&id!=='codex'&&!c.backends[id])throw Error('Unknown execution backend: '+id)
  for(const d of Object.values(c.backends))if(d.kind!=='codex'&&d.kind!=='plugin'&&d.subscription&&(d.kind!=='openai-responses'||d.baseUrl.replace(/\/+$/,'')!=='https://api.openai.com/v1'||d.apiKeyEnv))throw Error('ChatGPT subscription requires the public Responses API and its own OAuth account')
  for(const d of Object.values(c.backends))if(d.kind==='gemini'&&d.images)throw Error('The Gemini connection currently accepts text tool results only; disable image tools.')
+ for(const d of Object.values(c.backends))if(isApiBackend(d)&&d.kind!=='openai-chat'&&d.compaction&&Object.values(d.compaction.models??{}).some(window=>window.triggerRatio!==undefined))throw Error('A Direct context trigger requires an OpenAI Chat-compatible token counting endpoint')
  for(const d of Object.values(c.backends))if(d.kind==='plugin'&&d.plugin==='opencode-cli')throw Error('The OpenCode execution backend was retired. Select an API model connection to use the Roppo harness.')
  if(c.execution.workers&&new Set(c.execution.workers.map(w=>w.id)).size!==c.execution.workers.length)throw Error('Duplicate worker id')
  for(const profile of [c.execution.router,...(c.execution.workers??[])]){

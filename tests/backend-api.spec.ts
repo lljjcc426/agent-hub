@@ -208,6 +208,53 @@ it.each(kinds)('%s budgets full instructions, tools and provider parameters befo
  await expect(model.run(request({contextBudget:scopeBudget(8000),input:'tiny',instructions:'system'.repeat(500),onBudget:r=>receipts.push(r)}))).rejects.toBeInstanceOf(ContextBudgetExceeded)
  expect(f.requests).toHaveLength(0);expect(receipts.at(-1).bytes).toBeGreaterThan(8000)
 })
+it('projects ordinary chat at the measured 90% boundary and keeps the current tool receipt',async()=>{
+ const previous='Previous context '.repeat(1000), current='Current question', evidence='Current result'
+ let calls=0
+ const f=await server((body,path)=>{
+  const contents=body.messages.map((message:any)=>message.content)
+  if(path.endsWith('/input_tokens'))
+   return {input_tokens:contents.includes(current)&&contents.includes(previous)
+    ? contents.includes(evidence)?270000:269999
+    : 500}
+  if(!contents.includes(current))return output('openai-chat','Saved the previous turn')
+  if(!contents.includes(evidence)){
+   expect(contents).toContain(previous)
+   return output('openai-chat','',[{id:'current-result',name:'read_marker',args:{path:'marker'}}])
+  }
+  expect(contents).not.toContain(previous)
+  expect(contents).toContain(current)
+  expect(results('openai-chat',body)).toEqual([{role:'tool',tool_call_id:'current-result',content:evidence}])
+  expect(body.tools.some((tool:any)=>tool.function.name==='backend_recall')).toBe(true)
+  return output('openai-chat','Finished with the current result')
+ })
+ const store=memory()
+ const model=new ApiModel('test',definition('openai-chat',f.url,{
+  maxOutputTokens:768,compaction:{models:{'fixture-model':{context:300000,output:768,triggerRatio:0.9}}},
+ }),store,10000)
+ const first=await model.run(request({directTurn:true,schema:{},input:previous}))
+ const second=await model.run(request({
+  directTurn:true,schema:{},threadId:first.threadId,input:current,
+  onTool:async()=>{calls++;return {success:true,contentItems:[{type:'inputText',text:evidence}]}},
+ }))
+ expect(second.text).toBe('Finished with the current result')
+ expect(second.threadId).toBe(first.threadId)
+ expect(calls).toBe(1)
+ const saved=store.get<any>('backend-thread',second.threadId)
+ expect(saved.messages[0].content).toBe(previous)
+ expect(saved.effects['current-result'].result.contentItems[0].text).toBe(evidence)
+ expect(f.requests.map(r=>r.path.endsWith('/input_tokens'))).toEqual([true,false,true,false,true,true,false])
+})
+it.each([280000,299233])('handles %i irreducible input tokens within the configured context window',async tokens=>{
+ const f=await server((_,path)=>path.endsWith('/input_tokens')?{input_tokens:tokens}:output('openai-chat','Received'))
+ const model=new ApiModel('test',definition('openai-chat',f.url,{
+  maxOutputTokens:768,compaction:{models:{'fixture-model':{context:300000,output:768,triggerRatio:0.9}}},
+ }),memory(),10000)
+ const result=model.run(request({directTurn:true,schema:{}}))
+ if(tokens===280000)expect((await result).text).toBe('Received')
+ else await expect(result).rejects.toThrow('room for 299232')
+ expect(f.requests.filter(r=>!r.path.endsWith('/input_tokens'))).toHaveLength(tokens===280000?1:0)
+})
 it.each(kinds)('%s retains a full oversized tool result and sends a complete receipt reference',async kind=>{
  let effects=0
  const f=await server(b=>results(kind,b).length?output(kind,'{"answer":"done"}'):output(kind,'',[{id:'effect-once',name:'read_marker',args:{path:'marker'}}]))

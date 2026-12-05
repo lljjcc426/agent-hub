@@ -967,6 +967,9 @@ function Chat(p: ChatProps) {
   const [bench,setBench]=useConversationSetting(id,'workbench-open',() => !!id && sessionStorage.getItem('roppo.terminal-view.'+id)==='1');
   const [benchExpanded,setBenchExpanded]=useConversationSetting(id,'workbench-expanded',() => false);
   const [benchRequest,setBenchRequest]=useConversationState<BenchRequest|null>(id,() => null);
+  const [revealedAssistantRun,setRevealedAssistantRun]=useConversationSetting<string|null>(id,'workbench-assistant-run',()=>null);
+  const assistantReveal=useConversationRef(id,()=>({initialized:false,run:revealedAssistantRun}));
+  const submittedRun=useConversationRef<string|null>(id,()=>null);
   const benchSerial=useRef(0),benchOrigin=useConversationRef<HTMLElement|null>(id,() => null);
   const [teamTab,setTeamTab]=useConversationSetting<TeamTab>(id,'team-tab', () => initialPanel().tab),[file,setFile]=useConversationState<DeliveryFile|null>(id, () => null);
   function openBench(kind:BenchRequest['kind']='resume',target?:DiffTarget,browser?:BrowserOpenRequest,opener?:HTMLElement|null){
@@ -1274,6 +1277,20 @@ function Chat(p: ChatProps) {
       loadingAttachments ||
       attachmentBlocked ||
       sending;
+  const hasCurrentAssistants=!!snapshot?.assistants.length;
+  useEffect(()=>{
+    if(!id||snapshot?.conversation.id!==id||snapshot.conversation.executionMode!=='direct'||
+      snapshot.conversation.archived||configuring||readonly||around)return;
+    const current=assistantReveal.current;
+    const hadSnapshot=current.initialized;
+    current.initialized=true;
+    if(!run||!hasCurrentAssistants||current.run===run.id)return;
+    current.run=run.id;
+    setRevealedAssistantRun(run.id);
+    // The initial read may include history or a newly submitted run that already finished.
+    if(hadSnapshot||running||submittedRun.current===run.id)openBench('branches');
+  },[id,snapshot?.conversation.id,snapshot?.conversation.executionMode,snapshot?.conversation.archived,
+    configuring,readonly,around,run?.id,running,hasCurrentAssistants]);
   const welcome=!snapshot?.conversation.forkedFrom&&!readonly&&!loading&&!snapshot?.messages.length&&!localMessages.length&&!running;
   const planning=snapshot?.conversation.id===id?snapshot?.planning??null:null;
   const livePlan=planning&&planning.state!=='approved'&&planning.state!=='cancelled'?planning:null;
@@ -1352,13 +1369,16 @@ function Chat(p: ChatProps) {
     });
     setLoading(false);
     const received=new Set(messages.flatMap(m=>m.clientMessageId?[m.clientMessageId]:[]));
-    confirm(id,received);
     const saved = savedPending(id);
+    const currentMessage = messages.findLast(m=>m.role==='user'&&m.runId===data.run?.id);
+    if (currentMessage?.clientMessageId && (has(currentMessage.clientMessageId) || saved?.id===currentMessage.clientMessageId))
+      submittedRun.current=currentMessage.runId;
+    confirm(id,received);
     if (saved && received.has(saved.id)) {
       forgetPending(id,saved.id);
       if (read(draftKey(id)) === saved.text) write(draftKey(id), "");
     }
-  }, [id, participantFilter, around, confirm]);
+  }, [id, participantFilter, around, confirm, has, submittedRun]);
   async function controlRun(runId:string,action:'pause'|'resume'|'cancel'){
     setChangingRun(true)
     try{

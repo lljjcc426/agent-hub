@@ -57,7 +57,7 @@ const TOOLS: Exclude<Tab, 'home' | 'word'>[] = ['files', 'terminal', 'diff', 'br
 
 export type BenchRequest = {
   serial: number;
-  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal' | 'context' | 'word';
+  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal' | 'context' | 'word' | 'branches';
   target?: DiffTarget;
   browser?: BrowserOpenRequest;
   word?: string[];
@@ -142,7 +142,7 @@ export function WorkspaceWorkbenchCard({
     return [...indexed.values()];
   }, [sourceFiles, reports]);
 
-  const tools = sessionTools ? [...TOOLS, 'branches', 'context', 'commits'] as const : TOOLS;
+  const tools = sessionTools ? [...TOOLS, 'context', 'commits', 'branches'] as const : TOOLS;
   const hasBrowser = tabs.some(isWeb);
   const wordByTab = new Map(wordPreviews?.map(preview=>[wordKey(preview.attachmentId),preview]));
   const pages = new Map(browser?.pages.map((page) => [webKey(browser.id, page.id), page]));
@@ -249,7 +249,8 @@ export function WorkspaceWorkbenchCard({
 
   useLayoutEffect(() => {
     if (!request) return;
-    if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal' || request.kind === 'context' && sessionTools) {
+    if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal' ||
+      ((request.kind === 'context' || request.kind === 'branches') && sessionTools)) {
       activate(request.kind, active === 'home');
     } else if (request.kind === 'word' && request.word) {
       openWords(request.word);

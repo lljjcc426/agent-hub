@@ -592,8 +592,8 @@ export function WorkspaceWorkbenchCard({
 
               {tab === 'word' && open && activeWord && conversation && (() => {
                 const word = wordByTab.get(wordKey(activeWord));
-                return word ? <WordWorkbench key={word.attachmentId} conversation={conversation} summary={word} L={L}/>
-                  : <div className="bench-reader-idle">{L('Word preview unavailable','无法预览 Word 文档')}</div>;
+                return word ? <WordWorkbench key={word.attachmentId} conversation={conversation} summary={word} active={active === 'word'} L={L}/>
+                  : <div className="bench-reader-idle">{L('Document preview unavailable','无法预览文档')}</div>;
               })()}
 
               {tab === 'browser' && open && (

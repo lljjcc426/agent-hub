@@ -1265,7 +1265,9 @@ export class ChatSessions {
     if (prior && prior.key !== preview.key &&
         (preview.phase !== 'applying' || prior.startedAt > preview.startedAt)) return
     this.host.store.put('chat-run', runId, {
-      ...run, wordPreviews: { ...run.wordPreviews, [preview.attachmentId]: preview }
+      ...run, wordPreviews: { ...run.wordPreviews, [preview.attachmentId]: {
+        ...preview, appliedCopy: preview.appliedCopy ?? prior?.appliedCopy, actor: run.router?.model || 'Roppo',
+      } }
     })
     this.changed(run.conversationId)
   }
@@ -1292,9 +1294,20 @@ export class ChatSessions {
     if (!preview) throw new ChatError('word_preview_missing','Word preview is unavailable.',404)
     return preview
   }
+  officeCopy(id: string, owner: string, attachmentId: string) {
+    this.get(id, owner)
+    let current: WordPreview['appliedCopy']
+    for (const run of this.rows<ChatRun>('chat-run', 'conversationId', id)) {
+      if (this.host.memory.cleanup.blocked('chat-run', run.id, run)) continue
+      const copy = run.wordPreviews?.[attachmentId]?.appliedCopy
+      if (copy && (!current || copy.savedAt > current.savedAt)) current = copy
+    }
+    return current
+  }
   wordPreviewBytes(id: string, owner: string, preview: WordPreview, original: boolean) {
     if (!original && preview.phase === 'applied' && preview.deliveryId)
       return this.delivery(id, owner, preview.deliveryId).bytes
+    if (preview.sourceDeliveryId) return this.delivery(id, owner, preview.sourceDeliveryId).bytes
     return this.uploads.downloadVersion(id, owner, preview.attachmentId, preview.revision).content
   }
   deliverDirect(runId:string,name:string,bytes:Buffer){

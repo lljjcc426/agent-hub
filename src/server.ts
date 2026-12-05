@@ -895,14 +895,14 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const abort=()=>controller.abort()
         res.on('close',abort)
         try{
-          const html=await renderWordPreview(binary,runtime.config.stateDir,bytes,controller.signal)
+          const {content,policy}=await renderWordPreview(binary,runtime.config.stateDir,bytes,controller.signal,preview,original || preview.phase !== 'applied')
           if(res.destroyed)return
           requireCurrentOperator(req)
           runtime.chat.wordPreview(word[1]!,owner,word[2]!,key)
           res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store',
-            'content-security-policy':"sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'",
+            'content-security-policy':'sandbox allow-scripts; '+policy,
             'x-content-type-options':'nosniff'})
-          res.end(html)
+          res.end(content)
         }finally{res.off('close',abort)}
         return
       }

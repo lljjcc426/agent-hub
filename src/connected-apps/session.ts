@@ -20,7 +20,8 @@ import { containsAppAccess } from './visibility.ts'
 import { suggestedAppRead } from './resource-hints.ts'
 import { AppThreadEvidence } from './thread-evidence.ts'
 import type { AppConnection } from './contract.ts'
-import { wordConnection } from './office-word.ts'
+import { officeConnection } from './office-word.ts'
+import { officeContract, officeKinds } from './office-operations.ts'
 
 type Action = AppConnection['tools'][number]
 interface BoundApp {
@@ -52,8 +53,10 @@ export class AppSession {
     private readonly lifetime: AbortSignal,
   ) {
     this.thread = new AppThreadEvidence(host.store)
-    const word = wordConnection(host, owner, principal)
-    if (word) this.bind('app:office-word', 'Word attachments', word.revision, word, lifetime, true)
+    for (const kind of officeKinds) {
+      const office = officeConnection(host, owner, principal, kind)
+      if (office) this.bind('app:' + office.id, officeContract(kind).name + ' attachments', office.revision, office, lifetime, true)
+    }
     if (owner.network === false || !host.config.work.network) return
     for (const { grant, provider, signal, isCurrent } of host.connectedApps.openAll(principal))
       this.bind(grant.id, grant.resource, grant.generation, provider, signal, false, isCurrent)

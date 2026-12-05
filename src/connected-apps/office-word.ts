@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -10,6 +11,8 @@ import type { Runtime } from '../runtime.ts'
 import { stableDigest } from '../sources.ts'
 import type { WorkOwner } from '../work.ts'
 import type { AppConnection } from './contract.ts'
+import { editCommand, isDeletion, officeAttachmentId, officeContract, officeRevision,
+  type OfficeEdit, type OfficeKind } from './office-operations.ts'
 import type { WordPreview } from './word-preview.ts'
 
 const exec = promisify(execFile)
@@ -19,30 +22,13 @@ interface DocxArchive {
   toBuffer(): Buffer
 }
 const openZip: new (bytes: Buffer) => DocxArchive = createRequire(import.meta.url)('adm-zip')
-const attachmentId = z.string().uuid()
-const revision = z.string().regex(/^[a-f0-9]{64}$/)
-const bodyTarget = /^\/body\/(?:p\[(?:[1-9]\d{0,5}|@paraId=[A-Fa-f0-9]{8})\](?:\/r\[[1-9]\d{0,5}\])?|tbl\[[1-9]\d{0,5}\](?:\/tr\[[1-9]\d{0,5}\](?:\/tc\[[1-9]\d{0,5}\](?:\/p\[(?:[1-9]\d{0,5}|@paraId=[A-Fa-f0-9]{8})\](?:\/r\[[1-9]\d{0,5}\])?)?)?)?)$/
-const runTarget = z.string().max(100).regex(bodyTarget).regex(/\/r\[\d+\]$/)
-const text = z.string().max(8000).regex(/^[^\x00-\x1f\ufffe\uffff]*(?![\s\S])/u)
-const readInput = z.object({
-  attachmentId,
-  target: z.string().max(100).regex(bodyTarget).optional().describe('Exact path from this Word document. Read a paragraph or table cell to see formatted text runs.'),
-  depth: z.number().int().min(0).max(3).optional(),
-  offset: z.number().int().min(0).max(1000000).optional().describe('Body element offset for listing.'),
-  limit: z.number().int().min(1).max(40).optional(),
+const proofInput = z.object({
+  attachmentId: officeAttachmentId, revision: officeRevision, sourceDeliveryId: z.string().uuid().optional(),
 }).strict()
-const editInput = z.object({
-  attachmentId,
-  revision,
-  edits: z.array(z.object({
-    target: runTarget.describe('Exact text-run path returned by word_read, including /r[n]. Works inside a paragraph or a table cell.'),
-    oldText: text.min(1),
-    newText: text.min(1),
-  }).strict()).min(1).max(24),
-}).strict()
-const proofInput = z.object({ attachmentId, revision }).strict()
+const activeWrites = new WeakMap<Runtime, Set<string>>()
 const cliNode = z.object({
   path: z.string(), type: z.string(), text: z.string().optional(), childCount: z.number().optional(),
+  format: z.record(z.string(), z.unknown()).optional(),
 })
 type WordNode = z.infer<typeof cliNode> & { children?: WordNode[] }
 const node: z.ZodType<WordNode> = cliNode.extend({ children: z.lazy(() => node.array()).optional() })
@@ -53,6 +39,13 @@ const batchResults = z.object({ results: z.array(z.object({
 })) })
 const failure = (message: string) => new ToolNotExecutedError(message)
 
+const sheetPage = z.object({ sheets: z.array(z.object({
+  name: z.string(), totalRows: z.number(), rows: z.json().array(),
+})), totalSheets: z.number() })
+const slidePage = z.object({ slides: z.array(z.object({
+  index: z.number(), path: z.string(), texts: z.json().array(),
+})), totalSlides: z.number() })
+
 function summarize(element: WordNode, maxText: number, left: { count: number }): JsonObject {
   left.count--
   const summary: JsonObject = { path: element.path, type: element.type }
@@ -60,6 +53,9 @@ function summarize(element: WordNode, maxText: number, left: { count: number }):
     summary.text = element.text.slice(0, maxText)
     if (element.text.length > maxText) summary.textTruncated = true
   }
+  if (element.format) summary.format = Object.fromEntries(Object.entries(element.format)
+    .filter(([, value]) => typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string')
+    .slice(0, 24).map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, 240) : value])) as JsonObject
   if (element.childCount !== undefined) summary.childCount = element.childCount
   if (element.children?.length) {
     const children = []
@@ -80,7 +76,7 @@ function retainDocumentParts(originalBytes: Buffer, editedBytes: Buffer) {
     const edited = new openZip(editedBytes).getEntry(mainPart)
     if (!original.getEntry(mainPart) || !edited || edited.header.size > chatUploadLimits.maxBytes)
       throw failure('Unsupported Word document structure')
-    // Text-run edits only need the body part. Keep the original theme, styles, media and relationships.
+    // These Word operations only modify the main document part. Keep the original theme, styles, media and relationships.
     original.updateFile(mainPart, edited.getData())
     return original.toBuffer()
   } catch {
@@ -89,23 +85,24 @@ function retainDocumentParts(originalBytes: Buffer, editedBytes: Buffer) {
 }
 
 // The caller gets file identities and typed selections. Only this adapter constructs OfficeCLI arguments.
-export function wordConnection(host: Runtime, owner: WorkOwner, principal: string): AppConnection | undefined {
+export function officeConnection(host: Runtime, owner: WorkOwner, principal: string, kind: OfficeKind): AppConnection | undefined {
   const configured = host.config.officeCliPath
   if (!configured) return
   const binary = configured
-  const id = 'office-word'
+  const { name: label, extension, description, read: readInput, edit: editInput } = officeContract(kind)
+  const id = 'office-' + kind
   const isCurrent = () => host.config.officeCliPath === binary && host.direct.valid(owner)
   const attachment = (fileId: string) => {
-    if (!isCurrent()) throw failure('Word attachment access ended')
+    if (!isCurrent()) throw failure(label + ' attachment access ended')
     try {
       const file = host.chat.uploads.authorize(fileId, { chatTriggerId: owner.assignmentId })
-      if (extname(file.name).toLowerCase() !== '.docx' || !file.sha256 ||
+      if (extname(file.name).toLowerCase() !== extension || !file.sha256 ||
           file.bytes < 4 || file.bytes > chatUploadLimits.maxBytes)
-        throw failure('Use a sent .docx attachment with a known revision')
+        throw failure('Use a sent ' + extension + ' attachment with a known revision')
       return { ...file, sha256: file.sha256 }
     } catch (error) {
       if (error instanceof ToolNotExecutedError) throw error
-      throw failure('Word attachment is unavailable in this conversation')
+      throw failure(label + ' attachment is unavailable in this conversation')
     }
   }
   async function invoke(args: string[], directory: string, signal: AbortSignal): Promise<unknown> {
@@ -118,17 +115,22 @@ export function wordConnection(host: Runtime, owner: WorkOwner, principal: strin
       return value.data
     } catch {
       signal.throwIfAborted()
-      throw failure('OfficeCLI could not process this Word document or selection')
+      throw failure('OfficeCLI could not process this ' + label + ' document or selection')
     }
   }
   async function withDocument<T>(fileId: string, signal: AbortSignal,
-    work: (path: string, directory: string, file: ReturnType<typeof attachment>, originalBytes: Buffer) => Promise<T>) {
+    work: (path: string, directory: string, file: ReturnType<typeof attachment> & { sourceDeliveryId?: string }, originalBytes: Buffer) => Promise<T>) {
     signal.throwIfAborted()
     const file = attachment(fileId)
+    const copy = host.chat.officeCopy(file.conversationId, principal, file.id)
+    const source = { ...file, sha256: copy?.revision ?? file.sha256, sourceDeliveryId: copy?.deliveryId }
     let bytes: Buffer
     try {
-      bytes = host.chat.uploads.downloadVersion(file.conversationId, principal, file.id, file.sha256).content
-      if (bytes.subarray(0, 4).toString('hex') !== '504b0304') throw failure('Invalid Word ZIP container')
+      bytes = copy ? Buffer.from(host.chat.delivery(file.conversationId, principal, copy.deliveryId).bytes) :
+        host.chat.uploads.downloadVersion(file.conversationId, principal, file.id, file.sha256).content
+      if (bytes.subarray(0, 4).toString('hex') !== '504b0304' ||
+          copy && createHash('sha256').update(bytes).digest('hex') !== copy.revision)
+        throw failure('Invalid Office document version')
     } catch {
       throw failure('The Word attachment is invalid or changed')
     }
@@ -137,9 +139,9 @@ export function wordConnection(host: Runtime, owner: WorkOwner, principal: strin
     const directory = await mkdtemp(join(parent, 'operation-'))
     try {
       signal.throwIfAborted()
-      const path = join(directory, 'document.docx')
+      const path = join(directory, 'document' + extension)
       await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
-      return await work(path, directory, file, bytes)
+      return await work(path, directory, source, bytes)
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -151,52 +153,92 @@ export function wordConnection(host: Runtime, owner: WorkOwner, principal: strin
     const result = batchResults.safeParse(await invoke(['batch', path, '--input', input, '--stop-on-error', '--json'], directory, signal))
     if (!result.success || result.data.results.length !== commands.length ||
       result.data.results.some((item, index) => item.index !== index))
-      throw failure('OfficeCLI did not complete the full Word batch')
+      throw failure('OfficeCLI did not complete the full ' + label + ' batch')
     return result.data.results
   }
-  async function verifyRuns(path: string, directory: string, edits: z.infer<typeof editInput>['edits'],
-    expected: 'oldText' | 'newText', signal: AbortSignal) {
-    const results = await batch(path, directory, edits.map(edit => ({ command: 'get', path: edit.target })), signal)
-    const resolved = new Set<string>()
-    for (const [index, edit] of edits.entries()) {
-      const selection = addressed.safeParse(results[index]!.output)
-      const run = selection.success && selection.data.results.length === 1 ? selection.data.results[0] : undefined
-      if (run?.type !== 'run' || run.text !== edit[expected])
-        throw failure('Word text did not match at ' + edit.target + '. Read the exact text run before editing.')
-      if (resolved.has(run.path)) throw failure('Multiple edits point to the same Word text run')
-      resolved.add(run.path)
+  async function inspect(path: string, directory: string, edits: OfficeEdit[], signal: AbortSignal) {
+    const results = await batch(path, directory, edits.map(edit => ({ command: 'get', path: edit.target, depth: 0 })), signal)
+    return results.map((result, index) => {
+      const selection = addressed.parse(result.output).results
+      if (selection.length !== 1) throw failure('Selection is ambiguous at ' + edits[index]!.target)
+      return selection[0]!
+    })
+  }
+  function checkEdits(edits: OfficeEdit[], nodes: WordNode[]): OfficeEdit[] {
+    const ordered = edits.map((edit, index) => {
+      const node = nodes[index]!
+      if ('oldText' in edit && (node.text !== edit.oldText || edit.oldText === edit.newText))
+        throw failure(label + ' text did not match at ' + edit.target + '. Read the exact selection before editing.')
+      if (kind === 'word') {
+        const type = edit.kind === 'delete_row' ? 'row' : edit.kind === 'delete_image' ? 'drawing' : 'run'
+        if (node.type !== type) throw failure('Unsupported Word selection at ' + edit.target)
+      }
+      if (edit.kind === 'format' && !Object.keys(edit.format).length) throw failure('Provide at least one format property')
+      return { ...edit, target: node.path }
+    })
+    for (const [index, edit] of ordered.entries()) {
+      if (ordered.slice(index + 1).some(other => other.target === edit.target ||
+        (isDeletion(edit) && other.target.startsWith(edit.target + '/')) ||
+        (isDeletion(other) && edit.target.startsWith(other.target + '/'))))
+        throw failure('Multiple edits overlap at ' + edit.target)
     }
+    return ordered
   }
   return {
-    id, principal, revision: stableDigest([binary, 'word-attachments-v1']), isCurrent, shareReads: true,
-    accessResource(_tool, args) {
-      const file = attachment(attachmentId.parse(args.attachmentId))
-      return JSON.stringify({ attachmentId: file.id, revision: file.sha256 })
+    id, principal, revision: stableDigest([binary, id + '-attachments-v2']), isCurrent, shareReads: true,
+    accessResource(_tool, args, result) {
+      const file = attachment(officeAttachmentId.parse(args.attachmentId))
+      const revision = z.object({
+        revision: officeRevision.optional(), sourceRevision: officeRevision.optional(), sourceDeliveryId: z.string().uuid().optional(),
+      }).parse(result)
+      return JSON.stringify({
+        attachmentId: file.id, revision: revision.revision ?? revision.sourceRevision ?? file.sha256,
+        sourceDeliveryId: revision.sourceDeliveryId,
+      })
     },
     async verifyResource(_tool, key) {
       const expected = proofInput.parse(JSON.parse(key))
-      if (attachment(expected.attachmentId).sha256 !== expected.revision) throw failure('Word attachment revision changed')
+      const file = attachment(expected.attachmentId)
+      if (!expected.sourceDeliveryId) {
+        if (file.sha256 !== expected.revision) throw failure(label + ' attachment revision changed')
+        return
+      }
+      const bytes = host.chat.delivery(file.conversationId, principal, expected.sourceDeliveryId).bytes
+      if (createHash('sha256').update(bytes).digest('hex') !== expected.revision)
+        throw failure(label + ' attachment revision changed')
     },
     tools: [
       {
-        name: 'word_read', effect: 'read',
-        description: 'Read a sent Word (.docx) attachment. List the body by offset and limit, or inspect a target path and its descendants. For edits read the exact run text and reuse the attachment revision.',
+        name: kind + '_read', effect: 'read',
+        description: 'Read a sent ' + label + ' (' + extension + ') attachment. List by offset and limit, or inspect a target path and its descendants. Reuse the attachment revision for edits. ' + description,
         inputSchema: z.toJSONSchema(readInput, { target: 'draft-7', io: 'input' }) as JsonObject,
         async execute(args: JsonObject, ctx: ToolContext) {
           const input = readInput.parse(args)
           if (input.target ? input.offset !== undefined || input.limit !== undefined : input.depth !== undefined)
             throw failure('Use target and depth for a selection, or offset and limit for the body')
           return withDocument(input.attachmentId, ctx.signal, async (path, directory, file) => {
-            const identity = { attachmentId: file.id, name: file.name, revision: file.sha256 }
+            const identity = { attachmentId: file.id, name: file.name, revision: file.sha256,
+              ...(file.sourceDeliveryId && { sourceDeliveryId: file.sourceDeliveryId }) }
             if (input.target) {
               const value = addressed.parse(await invoke(['get', path, input.target, '--depth',
                 String(input.depth ?? 2), '--json'], directory, ctx.signal))
-              if (value.results.length !== 1) throw failure('Word selection is not available')
+              if (value.results.length !== 1) throw failure(label + ' selection is not available')
               return { ...identity, selection: summarize(value.results[0]!, 8000, { count: 32 }) }
             }
             const offset = input.offset ?? 0, limit = input.limit ?? 16
-            const page = blockPage.parse(await invoke(['view', path, 'text', '--start',
-              String(offset + 1), '--end', String(offset + limit), '--json'], directory, ctx.signal))
+            const viewed = await invoke(['view', path, 'text', '--start',
+              String(offset + 1), '--end', String(offset + limit), '--json'], directory, ctx.signal)
+            if (kind === 'excel') {
+              const page = sheetPage.parse(viewed)
+              return { ...identity, totalSheets: page.totalSheets, offset,
+                sheets: page.sheets.slice(0, 40).map(sheet => ({ ...sheet, path: '/' + sheet.name })),
+                nextOffset: page.sheets.some(sheet => sheet.totalRows > offset + limit) ? offset + limit : null }
+            }
+            if (kind === 'powerpoint') {
+              const page = slidePage.parse(viewed)
+              return { ...identity, ...page, nextOffset: offset + limit < page.totalSlides ? offset + limit : null }
+            }
+            const page = blockPage.parse(viewed)
             const blocks = page.elements.map(element => summarize(element, 500, { count: 1 }))
             return { ...identity, blocks, total: page.totalElements,
               nextOffset: offset + blocks.length < page.totalElements && blocks.length ? offset + blocks.length : null }
@@ -204,45 +246,74 @@ export function wordConnection(host: Runtime, owner: WorkOwner, principal: strin
         },
       },
       {
-        name: 'word_batch_edit', effect: 'write',
-        description: 'Replace the exact old text of multiple text runs in a sent Word attachment. Use the revision and paths from word_read. All edits must match. Returns a downloadable edited copy. Use individual runs for text with different formatting.',
+        name: kind + '_batch_edit', effect: 'write',
+        description: 'Edit a sent ' + label + ' attachment in one batch. Use the revision and paths from ' + kind + '_read. Returns a downloadable edited copy. ' + description,
         inputSchema: z.toJSONSchema(editInput, { target: 'draft-7', io: 'input' }) as JsonObject,
         async execute(args: JsonObject, ctx: ToolContext) {
           const input = editInput.parse(args)
-          if (ctx.taskId !== owner.assignmentId) throw failure('Only the parent task may publish the Word copy')
-          if (new Set(input.edits.map(edit => edit.target)).size !== input.edits.length ||
-              input.edits.some(edit => edit.oldText === edit.newText))
-            throw failure('Each Word edit must change a distinct text run')
+          if (ctx.taskId !== owner.assignmentId) throw failure('Only the parent task may publish the Office copy')
           const source = attachment(input.attachmentId)
-          if (source.sha256 !== input.revision) throw failure('Word attachment revision changed. Read it again.')
-          const preview: WordPreview = {
-            key: ctx.operationId, attachmentId: source.id, name: source.name,
-            revision: source.sha256, startedAt: Date.now(), phase: 'applying', edits: input.edits
-          }
-          host.chat.setWordPreview(owner.assignmentId, preview)
+          let locks = activeWrites.get(host)
+          if (!locks) activeWrites.set(host, locks = new Set())
+          if (locks.has(source.id)) throw failure('An edit is already in progress for this attachment. Read its revision after it finishes.')
+          locks.add(source.id)
+          let preview: WordPreview | undefined
           try {
             const { file, output } = await withDocument(input.attachmentId, ctx.signal, async (path, directory, file, original) => {
-              if (file.sha256 !== input.revision) throw failure('Word attachment revision changed. Read it again.')
-              await verifyRuns(path, directory, input.edits, 'oldText', ctx.signal)
-              await batch(path, directory, input.edits.map(edit => ({
-                command: 'set', path: edit.target, props: { text: edit.newText },
-              })), ctx.signal)
-              const output = retainDocumentParts(original, await readFile(path))
-              await writeFile(path, output)
-              await verifyRuns(path, directory, input.edits, 'newText', ctx.signal)
+              if (file.sha256 !== input.revision) throw failure(label + ' attachment revision changed. Read it again.')
+              const nodes = await inspect(path, directory, input.edits, ctx.signal)
+              const edits = checkEdits(input.edits, nodes)
+              preview = {
+                key: ctx.operationId, attachmentId: file.id, name: file.name,
+                revision: file.sha256, startedAt: Date.now(), phase: 'applying', sourceDeliveryId: file.sourceDeliveryId,
+                edits: edits.map((edit, index) => ({
+                  target: kind === 'word' ? input.edits[index]!.target : edit.target,
+                  kind: edit.kind,
+                  ...('format' in edit && { format: edit.format }),
+                  oldText: 'oldText' in edit ? edit.oldText : nodes[index]?.text?.slice(0, 1000) ?? '',
+                  newText: 'newText' in edit ? edit.newText : edit.kind === 'set_formula' ? edit.formula :
+                    edit.kind === 'set_value' ? String(edit.value) : '',
+                })),
+              }
+              host.chat.setWordPreview(owner.assignmentId, preview)
+              const compareTargets = new Intl.Collator('en', { numeric: true })
+              const deletions = edits.filter(isDeletion).sort((a, b) => compareTargets.compare(b.target, a.target))
+              const updates = edits.filter(edit => !isDeletion(edit))
+              if (updates.length) {
+                await batch(path, directory, updates.map(edit => editCommand(kind, edit)), ctx.signal)
+                const after = await inspect(path, directory, updates, ctx.signal)
+                for (const [index, edit] of updates.entries()) {
+                  if ('newText' in edit && after[index]?.text !== edit.newText)
+                    throw failure(label + ' text edit could not be verified at ' + edit.target)
+                }
+              }
+              if (deletions.length)
+                await batch(path, directory, deletions.map(edit => editCommand(kind, edit)), ctx.signal)
+              const changed = await readFile(path)
+              const output = kind === 'word' ? retainDocumentParts(original, changed) : changed
+              if (output.length > chatUploadLimits.maxBytes || output.equals(original))
+                throw failure('Edited document exceeds the upload limit or has no changes')
               return { file, output }
             })
             ctx.signal.throwIfAborted()
-            if (attachment(file.id).sha256 !== file.sha256) throw failure('Word attachment revision changed')
-            const name = file.name.slice(0, -5).slice(0, 235) + '-edited.docx'
-            const delivery = host.chat.deliverDirect(owner.assignmentId, name, output)
-            host.chat.setWordPreview(owner.assignmentId, {
-              ...preview, phase: 'applied', deliveryId: delivery.url.split('/').at(-1)!
+            attachment(file.id)
+            const name = file.name.slice(0, -5).slice(0, 235) + '-edited' + extension
+            const delivery = host.store.atomic(() => {
+              const result = host.chat.deliverDirect(owner.assignmentId, name, output)
+              const deliveryId = result.url.split('/').at(-1)!
+              host.chat.setWordPreview(owner.assignmentId, {
+                ...preview!, phase: 'applied', deliveryId,
+                appliedCopy: { deliveryId, revision: result.sha256, savedAt: Date.now() },
+              })
+              return result
             })
-            return { ...delivery, appliedEdits: input.edits.length, sourceRevision: file.sha256 }
+            return { ...delivery, appliedEdits: input.edits.length, sourceRevision: file.sha256,
+              ...(file.sourceDeliveryId && { sourceDeliveryId: file.sourceDeliveryId }) }
           } catch (error) {
-            host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
+            if (preview) host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
             throw error
+          } finally {
+            locks.delete(source.id)
           }
         },
       },

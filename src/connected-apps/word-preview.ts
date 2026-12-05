@@ -1,9 +1,14 @@
+import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { parse, serialize, type DefaultTreeAdapterTypes } from 'parse5'
+import { parse, parseFragment, serialize, type DefaultTreeAdapterTypes } from 'parse5'
 import { ChatError } from '../chat-errors.ts'
+import { officeExtensions, officeKind, type OfficeEdit, type OfficeEditKind } from './office-operations.ts'
+import { transformSync } from 'esbuild'
 
 export interface WordPreview {
   key: string
@@ -12,65 +17,138 @@ export interface WordPreview {
   revision: string
   startedAt: number
   phase: 'applying' | 'applied' | 'failed'
-  edits: { target: string; oldText: string; newText: string }[]
+  edits: {
+    target: string
+    oldText: string
+    newText: string
+    kind?: OfficeEditKind
+    format?: Extract<OfficeEdit, {kind:'format'}>['format']
+  }[]
+  actor?: string
   deliveryId?: string
+  sourceDeliveryId?: string
+  appliedCopy?: { deliveryId: string; revision: string; savedAt: number }
 }
 
 const exec = promisify(execFile)
+const frameScript = transformSync(readFileSync(new URL('./office-preview-frame.ts', import.meta.url), 'utf8'), {
+  loader: 'ts', target: 'es2022', format: 'iife', globalName: 'RoppoOfficePreview',
+}).code
 const maxPreviewBytes = 16 * 1024 * 1024
+const openZip: new (bytes: Uint8Array) => {
+  getEntry(name: string): { header: { size: number }; getData(): Buffer } | null
+} = createRequire(import.meta.url)('adm-zip')
+type Element = DefaultTreeAdapterTypes.Element
+const elements = (root: DefaultTreeAdapterTypes.ParentNode) => root.childNodes
+  .filter((node): node is Element => 'tagName' in node)
+const localName = (name: string) => name.split(':').at(-1)
+
+// Word renders body paragraphs with ordinal paths even when OfficeCLI reads return
+// stable paraIds. Resolve the alias against the same version as the rendered page.
+function useWordParagraphOrdinals(preview: WordPreview, bytes: Uint8Array) {
+  if (!preview.edits.some(edit => edit.target.startsWith('/body/p[@paraId='))) return preview
+  const part = new openZip(bytes).getEntry('word/document.xml')
+  if (!part || part.header.size > maxPreviewBytes) return preview
+  const xml = part.getData().toString('utf8')
+  const markup = xml.replace(/<([\w:.-]+)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\/>/gu, '<$1$2></$1>')
+  const doc = elements(parseFragment(markup)).find(node => localName(node.tagName) === 'document')
+  const body = doc && elements(doc).find(node => localName(node.tagName) === 'body')
+  if (!body) return preview
+  const positions = new Map<string, number>()
+  elements(body).filter(node => localName(node.tagName) === 'p').forEach((paragraph, index) => {
+    const id = paragraph.attrs.find(attr => localName(attr.name) === 'paraid')?.value.toLowerCase()
+    if (id) positions.set(id, index + 1)
+  })
+  return { ...preview, edits: preview.edits.map(edit => ({
+    ...edit, target: edit.target.replace(/^\/body\/p\[@paraId=([0-9a-fA-F]{8})\]/u, (path, id: string) => {
+      const position = positions.get(id.toLowerCase())
+      return position ? '/body/p[' + position + ']' : path
+    }),
+  })) }
+}
 const excluded = new Set(['script','iframe','frame','frameset','object','embed','base','link','meta','form','input','button','template'])
 const previewCsp = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
 
-export function staticWordHtml(html: string) {
+export function staticWordHtml(html: string, preview: WordPreview, original: boolean) {
+  const kind = officeKind(preview.name)
+  const nonce = randomBytes(16).toString('hex')
+  // OfficeCLI stamps built-in scripts with a random nonce. Only its Word layout
+  // script is needed. Document scripts and OfficeCLI live reload/editing stay excluded.
+  const cliNonce = html.match(/<meta http-equiv="Content-Security-Policy" content="[^"]*'nonce-([0-9a-f]{32})'/u)?.[1]
   const doc = parse(html)
-  let pageWidth = 0
+  let wordLayout = ''
   const pending: DefaultTreeAdapterTypes.ParentNode[] = [doc]
   while (pending.length) {
     const parent = pending.pop()!
-    parent.childNodes = parent.childNodes.filter(child => !('tagName' in child) || !excluded.has(child.tagName.toLowerCase()))
+    parent.childNodes = parent.childNodes.filter(child => {
+      if (!('tagName' in child)) return true
+      if (kind === 'word' && !wordLayout && child.tagName === 'script' && cliNonce &&
+          child.attrs.some(attr => attr.name === 'nonce' && attr.value === cliNonce) &&
+          !child.attrs.some(attr => attr.name === 'src')) {
+        const script = child.childNodes.map(node => 'value' in node ? node.value : '').join('')
+        if (script.trimStart().startsWith('function _wordInit(){')) wordLayout = script
+      }
+      return !excluded.has(child.tagName.toLowerCase())
+    })
     for (const child of parent.childNodes) {
       if (!('tagName' in child)) continue
       child.attrs = child.attrs.filter(attr => {
         const name = attr.name.toLowerCase()
-        if (name.startsWith('on') || ['srcset','download','ping','action','formaction','poster','srcdoc'].includes(name)) return false
+        if (name.startsWith('on') || ['nonce','srcset','download','ping','action','formaction','poster','srcdoc','target'].includes(name)) return false
         if (name === 'href') return attr.value.startsWith('#')
         if (name === 'src') return child.tagName === 'img' && /^data:image\//i.test(attr.value)
         return true
       })
       if (child.tagName === 'head') child.attrs = []
-      if (child.attrs.some(attr => attr.name === 'class' && attr.value.split(/\s+/).includes('page'))) {
-        const width = child.attrs.find(attr => attr.name === 'style')?.value.match(/(?:^|;)\s*width:\s*(\d+(?:\.\d+)?)(pt|px)\b/u)
-        if (width) pageWidth = Math.max(pageWidth, Number(width[1]) * (width[2] === 'pt' ? 4/3 : 1))
-      }
       pending.push(child)
     }
   }
-  // The frame is also sandboxed by the workbench. The metadata protects the document inside srcdoc.
-  const width = Math.ceil(pageWidth || 816)
-  // Keep the page layout intact and scale it to the isolated frame's usable width.
-  const fit = `<style>body{padding:8px!important}.page-wrapper{margin-bottom:16px!important}.page{
-    zoom:min(1,calc((100vw - 24px) / ${width}px))
-  }</style>`
-  return serialize(doc).replace('<head>', '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<meta http-equiv="Content-Security-Policy" content="' + previewCsp + '">').replace('</head>',fit + '</head>')
+  const fit = kind === 'word' ? 'body{padding:8px!important}.page-wrapper{position:relative;margin-bottom:22px!important}' : kind === 'powerpoint' ?
+    '.sidebar,.toggle-zone,.page-counter,.slide-label{display:none!important}.main{margin:0!important;width:100%!important}.slide-container{padding:8px!important}.slide-wrapper{margin:auto}' : '.file-title{display:none!important}'
+  // AgentCursors from the component library, rendered in the isolated document. The label has no color stripe.
+  const styles = `<style>${fit}
+    .roppo-page-number{text-align:center;font:11px system-ui,sans-serif;color:#646d7c;margin:8px 0}
+    .page-wrapper > .roppo-page-number{position:absolute;top:100%;width:100%;margin:3px 0}
+    .roppo-suggestion{border-radius:3px;background:#27a87918}
+    .acu-sug-del{text-decoration:line-through;opacity:.58;margin-right:4px}
+    .acu-sug-ins{font-weight:560;color:#087a5d;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+    .roppo-edit-outline{outline:1px solid #27a879;outline-offset:2px}
+    .roppo-delete{opacity:.55;outline:1px dashed #d45d63}
+    .roppo-cursors{position:fixed;inset:0;z-index:2147483647;pointer-events:none}
+    .acu-cursor{position:absolute;pointer-events:none;font-family:system-ui,sans-serif}
+    .acu-cursor-tip{display:block;width:12px;height:15px;clip-path:polygon(0 0,100% 46%,47% 55%,0 100%);background:#168873}
+    .acu-cursor-flag{position:absolute;top:12px;left:10px;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:10px;background:#ffffffed;backdrop-filter:blur(18px) saturate(185%);box-shadow:0 2px 7px #0002;color:#253044;font-size:11.5px;line-height:1.25;white-space:nowrap}
+    .acu-cursor-flag strong{color:#131722}
+  </style>`
+  const escapedArgs = JSON.stringify([kind, original && preview.phase !== 'failed' ? preview.edits : [],
+    preview.actor ?? 'Roppo', original && preview.phase !== 'failed'])
+    .replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
+  const script = (code: string) => '<script nonce="' + nonce + '">' + code + '</script>'
+  const policy = previewCsp + "; script-src 'nonce-" + nonce + "'"
+  const content = serialize(doc).replace('<head>', '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta http-equiv="Content-Security-Policy" content="' + policy + '">').replace('</head>', styles + '</head>')
+    .replace('</body>', (wordLayout ? script(wordLayout.replace(/var SCREENSHOT=[^;]+;/u, 'var SCREENSHOT=false;')) : '') +
+      script(frameScript + '\nvoid RoppoOfficePreview.officePreviewFrame(...' + escapedArgs + ')') + '</body>')
+  return { content, policy }
 }
 
-export async function renderWordPreview(binary: string, stateDir: string, bytes: Uint8Array, signal: AbortSignal) {
+export async function renderWordPreview(binary: string, stateDir: string, bytes: Uint8Array, signal: AbortSignal, preview: WordPreview, original: boolean) {
   const parent = join(stateDir, 'office-word')
   await mkdir(parent, { recursive: true, mode: 0o700 })
   const directory = await mkdtemp(join(parent, 'preview-'))
   try {
-    const source = join(directory, 'preview.docx'), output = join(directory, 'preview.html')
+    const source = join(directory, 'preview' + officeExtensions[officeKind(preview.name)]), output = join(directory, 'preview.html')
     await writeFile(source, bytes, { mode: 0o600 })
     await exec(binary, ['view', source, 'html', '-o', output, '--json'], {
       cwd: directory, signal, timeout: 20000, maxBuffer: 128 * 1024,
       env: { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: process.env.TMPDIR, OFFICECLI_SKIP_UPDATE: '1' },
     })
-    if ((await stat(output)).size > maxPreviewBytes) throw new ChatError('word_preview_large','Word preview exceeds its size limit.',413)
-    return staticWordHtml(await readFile(output,'utf8'))
+    if ((await stat(output)).size > maxPreviewBytes) throw new ChatError('word_preview_large','Office preview exceeds its size limit.',413)
+    const inlinePreview = original && officeKind(preview.name) === 'word' ? useWordParagraphOrdinals(preview, bytes) : preview
+    return staticWordHtml(await readFile(output,'utf8'), inlinePreview, original)
   } catch (error) {
     if (error instanceof ChatError) throw error
-    throw new ChatError('word_preview_unavailable','Word preview is unavailable.',422)
+    throw new ChatError('word_preview_unavailable','Office preview is unavailable.',422)
   } finally {
     await rm(directory,{recursive:true,force:true})
   }

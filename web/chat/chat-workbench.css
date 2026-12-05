@@ -113,17 +113,7 @@
 :root[data-appearance-motion=on] .chat-workbench{transition:none}
 @media(prefers-reduced-motion:reduce){.chat-workbench{transition:none}}
 
-.bench-word { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; height:100%; }
-.bench-word-toolbar {
-  display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px;
-  border-bottom:1px solid var(--lum-rim); color:var(--c-muted); font-size:12px;
-}
-.bench-word-toolbar a { color:var(--lum-primary, #0068df); white-space:nowrap; }
-.bench-word-edits { padding:8px 12px; max-height:36%; overflow:auto; border-bottom:1px solid var(--lum-rim); font-size:12px; }
-.bench-word-edits summary { cursor:pointer; font-weight:600; }
-.bench-word-edits ol { margin:8px 0 0; padding-inline-start:20px; }
-.bench-word-edits li { margin:0 0 8px; white-space:pre-wrap; overflow-wrap:anywhere; }
-.bench-word-edits del, .bench-word-edits ins { display:block; padding:2px 5px; border-radius:4px; }
-.bench-word-edits del { background:rgba(210, 50, 62, .12); }
-.bench-word-edits ins { background:rgba(16, 145, 93, .14); text-decoration:none; }
-.bench-word-frame { flex:1; min-height:0; width:100%; border:0; background:#fff; }
+.bench-word { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; height:100%; isolation:isolate; }
+.bench-word-frame { position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff; }
+.bench-word-frame[data-visible="false"] { visibility:hidden; pointer-events:none; }
+.bench-word-error { position:absolute; inset:auto 8px 8px; z-index:1; display:flex; gap:8px; padding:8px; background:var(--lum-surface,#fff); font-size:12px; }

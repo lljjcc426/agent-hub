@@ -1,5 +1,6 @@
 """Exercise inline message actions against a fresh examples/chat-space-browser.ts fixture."""
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -28,14 +29,12 @@ def open_chat(browser, width, touch=False, dark=False):
     return ctx, page
 
 
-def assert_side(line, user):
-    surface, actions = line.evaluate("""line => ['.message-surface', '.message-actions']
-        .map(selector => line.querySelector(selector).getBoundingClientRect().toJSON())""")
-    assert abs(surface['y'] + surface['height'] / 2 - actions['y'] - actions['height'] / 2) <= 1, (surface, actions)
-    if user:
-        assert actions['x'] + actions['width'] <= surface['x'] + 1
-    else:
-        assert surface['x'] + surface['width'] <= actions['x'] + 1
+def assert_footer(message):
+    surface, actions, stamp = message.evaluate("""message => ['.message-surface', '.message-footer > .message-actions',
+        '.message-footer .message-time-trigger'].map(selector => message.querySelector(selector).getBoundingClientRect().toJSON())""")
+    assert actions['top'] >= surface['bottom'] - 1, (surface, actions)
+    assert abs(actions['top'] + actions['height'] / 2 - stamp['top'] - stamp['height'] / 2) <= 1
+    assert 0 <= stamp['left'] - actions['right'] <= 8, (actions, stamp)
 
 
 def check_slash_height(page):
@@ -57,27 +56,27 @@ def show_timestamp(message):
 
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+    browser = pw.chromium.launch(executable_path=os.getenv('CHROME_PATH'))
     ctx, page = open_chat(browser, 1440)
     ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=base)
     box = page.locator('.composer-input')
     box.fill(source)
     box.press('Enter')
-    final = page.locator('.assistant-message').filter(has_text='开发 Worker 已完成修复和回归验证，请验收。')
+    final = page.locator('.assistant-message').filter(has_text='回归验证通过。')
     expect(final).to_be_visible(timeout=20000)
     expect(page.locator('.transcript .message-status.completed, .transcript .run-status.completed, .message .more-action')).to_have_count(0)
     page.mouse.move(10, 200)
     latest = final.locator('.message-actions')
-    expect(latest).to_have_css('opacity', '0')
-    assert_side(final.locator('.message-line'), False)
+    expect(latest).to_have_css('opacity', '1')
+    assert_footer(final)
     assert float(final.evaluate("el => parseFloat(getComputedStyle(el).marginBottom)")) <= 14
     user = page.locator('.user-message').filter(has_text=plain).first
     line = user.locator('.message-line')
-    assert_side(line, True)
+    assert_footer(user)
     expect(line.locator('.message-actions')).to_have_css('opacity', '0')
     bubble = user.locator('.user-bubble')
-    expect(bubble).to_have_css('background-color', 'rgb(222, 235, 255)')
-    expect(final.locator('.assistant-bubble')).to_have_css('background-color', 'rgb(235, 235, 235)')
+    expect(bubble).to_have_css('background-color', 'rgb(235, 235, 235)')
+    expect(final.locator('.message-surface')).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
     trigger, details = show_timestamp(user)
     trigger.press('Escape')
     expect(details).to_be_hidden()
@@ -98,7 +97,7 @@ with sync_playwright() as pw:
 
     final.locator('.message-surface').hover()
     latest.get_by_role('button', name='引用回复').click()
-    expect(page.locator('.composer-quote')).to_contain_text('开发 Worker 已完成')
+    expect(page.locator('.composer-quote')).to_contain_text('回归验证通过。')
     page.get_by_role('button', name='取消引用').click()
     final.locator('.message-surface').hover()
     reaction = latest.get_by_role('button', name='表情回应')
@@ -152,13 +151,13 @@ with sync_playwright() as pw:
     expect(page.locator('.user-bubble .message-skill')).to_have_text('/release-review')
     skill_reply = page.locator('.assistant-message').filter(has_text='待确认：复核时间。')
     expect(skill_reply).to_be_visible()
-    assert_side(skill_reply.locator('.message-line'), False)
+    assert_footer(skill_reply)
     expect(page.locator('.composer-skill')).to_have_count(0)
 
     touch_ctx, mobile = open_chat(browser, 320, touch=True, dark=True)
     mobile_line = mobile.locator('.user-message .message-line').first
-    expect(mobile_line.locator('.user-bubble')).to_have_css('background-color', 'rgb(32, 58, 88)')
-    expect(mobile.locator('.assistant-bubble').first).to_have_css('background-color', 'rgb(48, 48, 48)')
+    expect(mobile_line.locator('.user-bubble')).to_have_css('background-color', 'rgb(48, 48, 48)')
+    expect(mobile.locator('.assistant-message .message-surface').first).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
     _, date = show_timestamp(mobile.locator('.user-message').first)
     rect = date.bounding_box()
     assert rect['x'] >= 0 and rect['x'] + rect['width'] <= 320
@@ -168,7 +167,7 @@ with sync_playwright() as pw:
     expect(mobile_actions).to_have_css('opacity', '0')
     mobile_line.locator('.user-bubble').tap()
     expect(mobile_actions).to_have_css('opacity', '1')
-    assert_side(mobile_line, True)
+    assert_footer(mobile.locator('.user-message').first)
     for rect in [mobile_actions.bounding_box(), mobile_line.locator('.message-surface').bounding_box()]:
         assert rect['x'] >= 0 and rect['x'] + rect['width'] <= 320
     mobile_actions.get_by_role('button', name='引用回复').tap()
@@ -187,11 +186,11 @@ with sync_playwright() as pw:
     expect(long_line.locator('.message-actions')).to_have_css('opacity', '1')
     assert long_bubble.bounding_box()['width'] == before_width
     assert long_bubble.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-    assert_side(long_line, True)
+    assert_footer(mobile.locator('.user-message').filter(has_text='请核对以下清单。'))
     mobile.set_viewport_size({'width': 320, 'height': 640})
     mobile.locator('.composer-input').fill('/')
     expect(mobile.get_by_role('option', name='/release-review', exact=True)).to_be_visible()
     check_slash_height(mobile)
     assert not errors, errors
-    print('Passed slash height, resize, keyboard scrolling, skill selection, draft reload, timestamps, bubble colors, action centering, clipboard, quote and reactions.')
+    print('Passed slash height, resize, keyboard scrolling, skill selection, draft reload, timestamps, bubble colors, action placement, clipboard, quote and reactions.')
     browser.close()

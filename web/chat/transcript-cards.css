@@ -20,21 +20,12 @@
   width: min(100%, var(--chat-card-measure));
   max-width: 100%;
 }
-.transcript .message-card-line { position: relative; }
 .transcript .message-card-line > .message-stack { width: 100%; max-width: 100%; }
 .transcript .message-card-line .message-surface {
   width: 100%;
   max-width: 100%;
   display: grid;
   gap: var(--chat-card-gap);
-}
-.transcript .message-card-line > .message-actions {
-  position: absolute;
-  inset: 0 auto auto 100%;
-  translate: none;
-}
-:root[data-appearance-full-width="true"] .transcript .message-card-line > .message-actions {
-  inset: auto 0 calc(100% + 2px) auto;
 }
 .transcript .message-surface :is(.team-file, .delivery-local-file) { width: 100%; }
 .transcript .message-surface :is(.team-file, .delivery-local-file) + :is(.team-file, .delivery-local-file) { margin: 0; }
@@ -113,16 +104,6 @@
 .transcript .chat-approval-status { margin-inline-start: auto; }
 .transcript .chat-approval-head > :first-child { font-weight: 600; }
 
-/* With the inspector open, the card can already fill the reading column.
-   Keep message actions reachable on the speaker row without narrowing the card. */
-@container chat-thread (max-width: 860px) {
-  .transcript .message-card-line > .message-actions {
-    display: flex;
-    inset: auto 0 calc(100% + 2px) auto;
-    background: var(--team-paper);
-    border-radius: 7px;
-  }
-}
 @container chat-thread (max-width: 520px) {
   .transcript-inner { --chat-reply-inset: 0px; --chat-card-inset: 12px; --chat-card-heading: 44px; }
   .transcript .patch-inline-head { min-height: 44px; }

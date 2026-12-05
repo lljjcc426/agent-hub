@@ -542,6 +542,36 @@ it('delivers ordinary siblings once, and certifies exact quotes against their gr
   expect(f.calls.filter(r => r.role !== 'subagent')).toHaveLength(1)
 })
 
+it('runs eight assistants in one batch and rejects a ninth while they are active',async()=>{
+  const finish=gateForSibling()
+  const running=new Set<string>()
+  const f=fixture(async request=>{
+    const input=JSON.parse(request.input)
+    if(request.role==='subagent'){
+      running.add(input.task)
+      await finish.promise
+      return input.task
+    }
+    if(input.completed)return 'All eight completed'
+    const tasks=Array.from({length:9},(_,i)=>({task:'assistant '+(i+1),files:[]}))
+    const schema=request.tools!.find(tool=>tool.name==='direct_delegate')!.inputSchema as any
+    expect(schema.properties.tasks.maxItems).toBe(8)
+    expect((await request.onTool!('direct_delegate',{tasks,background:true},randomUUID())).success).toBe(false)
+    expect(f.h.work.list('direct:'+request.activity!.triggerId)).toHaveLength(0)
+    const accepted=await use(request,'direct_delegate',{tasks:tasks.slice(0,8),background:true})
+    expect(accepted).toHaveLength(8)
+    await expect(use(request,'direct_delegate',{tasks:tasks.slice(8),background:true})).rejects.toThrow('concurrency limit')
+    expect(f.h.work.list('direct:'+request.activity!.triggerId)).toHaveLength(8)
+    return 'Eight started'
+  })
+  const run=f.send('Start eight independent background assistants',true)
+  try{
+    await f.wait(()=>running.size===8)
+    expect(f.h.work.list('direct:'+run).filter(job=>job.state==='running')).toHaveLength(8)
+  }finally{finish.resolve()}
+  await f.settle(run)
+  expect(f.h.work.list('direct:'+run).filter(job=>job.state==='completed')).toHaveLength(8)
+})
 it('admits a Direct batch in full, including a replayed child when the remaining slots are limited', async () => {
   const gate = gateForSibling(), started: string[] = []
   const f = fixture(async r => {

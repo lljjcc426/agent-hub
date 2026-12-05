@@ -13,20 +13,39 @@
 .message th,.message td{padding:9px 14px;border:1px solid var(--c-line);text-align:left;vertical-align:top}
 .message th{background:var(--c-hover);font-weight:600}.message ul.contains-task-list{list-style:none;padding-left:0}
 .message input[type=checkbox]{accent-color:var(--c-text);margin-right:7px}
-.composer-attachments{display:flex;flex-wrap:wrap;gap:8px;max-height:216px;overflow:auto}
-.composer-attachments:not(:empty){padding-bottom:12px}
-.chat-attachment{display:flex;align-items:center;gap:10px;border:1px solid var(--c-line);border-radius:12px;padding:12px;min-width:0;max-width:100%;font-size:13px;background:var(--c-bg);color:var(--c-text)}
-.chat-attachment>svg{flex-shrink:0;color:var(--c-muted)}
-.attachment-info{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
-.attachment-info>strong{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.attachment-info>span{font-size:12px;color:var(--c-muted)}
-.draft-attachment{width:280px;padding:8px 8px 8px 12px}
-.draft-attachment>img{width:40px;height:40px;object-fit:cover;border-radius:6px}
-.draft-attachment[data-failed=true] .attachment-info>span{color:var(--c-error,var(--c-text))}
-.message-attachments{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:100%;margin-bottom:8px}
-.assistant-body .message-attachments{justify-content:flex-start}
-.message-attachments .chat-attachment{max-width:320px;min-width:200px;text-decoration:none}
-.message-attachments .chat-attachment:hover{background:var(--c-hover)}
-.composer[data-dragging=true]{border-color:var(--c-text);background:var(--c-hover)}
+/* Keep each turn's attachments together without expanding the text bubble. */
+.composer-attachments,.message-attachments {
+  display:flex; flex-wrap:nowrap; align-items:flex-end; gap:8px; min-width:0; max-width:100%;
+  overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:thin;
+}
+.user-message .message-attachments { justify-content:safe flex-end; }
+.composer-attachments:not(:empty) { margin-bottom:12px; }
+.chat-attachment {
+  display:flex; flex:0 0 auto; align-items:center; gap:8px; min-width:0; max-width:min(224px,100%);
+  min-height:34px; padding:4px 8px; border:1px solid var(--c-line); border-radius:8px;
+  font-size:12px; line-height:1.35; background:var(--c-side); color:var(--c-text); text-decoration:none;
+}
+.chat-attachment > svg { flex:none; color:var(--c-muted); }
+.attachment-info { display:flex; align-items:baseline; gap:6px; min-width:0; }
+.attachment-info > strong { min-width:0; font-weight:550; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.attachment-info > span { flex:none; color:var(--c-muted); white-space:nowrap; }
+.draft-attachment .attachment-info > span { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.draft-attachment[data-failed=true] .attachment-info > span { color:var(--c-error,var(--c-text)); }
+.draft-attachment > .icon-button { flex:none; width:24px; height:24px; }
+.message-attachments a.chat-attachment:hover { background:var(--c-hover); }
+.message-attachments > :focus-visible,.composer-attachments button:focus-visible { outline-offset:-2px; }
+
+.message-attachments > .chat-image-preview,
+.draft-attachment-thumbnail {
+  flex:none; aspect-ratio:1; padding:0; overflow:hidden; border-radius:12px;
+}
+.message-attachments > .chat-image-preview { width:clamp(88px,18cqi,128px); max-width:100%; }
+.message-attachments > .chat-image-preview > img,
+.draft-attachment-thumbnail > img { display:block; width:100%; height:100%; max-height:none; object-fit:cover; }
+.draft-attachment-thumbnail { position:relative; width:56px; }
+.draft-attachment-thumbnail > .icon-button {
+  position:absolute; inset-block-start:2px; inset-inline-end:2px;
+  background:var(--c-bg); border-radius:50%;
+}
 .attach-button{margin-right:2px}
-@media(max-width:700px){.draft-attachment{width:100%}.message-attachments .chat-attachment{min-width:0;width:100%;max-width:280px}.message th,.message td{padding:8px 10px}.composer-toolbar .model-link{max-width:calc(100% - 82px)}}
+@media(max-width:700px){.message th,.message td{padding:8px 10px}.composer-toolbar .model-link{max-width:calc(100% - 82px)}}

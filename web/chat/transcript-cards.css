@@ -21,7 +21,8 @@
   max-width: 100%;
 }
 .transcript .message-card-line { position: relative; }
-.transcript .message-card-line > .message-surface {
+.transcript .message-card-line > .message-stack { width: 100%; max-width: 100%; }
+.transcript .message-card-line .message-surface {
   width: 100%;
   max-width: 100%;
   display: grid;

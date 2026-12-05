@@ -122,7 +122,7 @@ import {companionOffer, companionStatus} from "./companion-state.ts";
 import {InteractionProvider,MessageActions,MessageTimestamp,Reactions,QuotePreview,QuotedMessage,type DraftQuote} from './message-interactions.tsx';
 import {useChatMotion} from './chat-motion.ts';
 import type {ChatQuote,ChatQuoteView} from '../../src/chat-interactions.ts';
-import {attachmentError,attachmentParts,createAttachmentAdapter,DraftAttachment,MessageAttachments} from './attachments.tsx';
+import {attachmentError,attachmentParts,createAttachmentAdapter,DraftAttachment,MessageAttachments,OutgoingAttachments,useFilePaste} from './attachments.tsx';
 import type {ChatAttachment} from '../../src/chat-attachments.ts';
 import type {ChatSkillCatalog,ChatSkillRef} from '../../src/chat-skills.ts';
 import {carryInitialDraft,draftKey,forgetPending,planBindingKey,planDraftKey,read,savedDraftSkill,savedPending,skillDraftKey,useMessageSend,write,type OutgoingMessage} from './message-send.ts';
@@ -306,10 +306,12 @@ function UserMessage() {
       <MessagePrimitive.Root className="message user-message" data-arrival={arrival}>
         <UserQuote/>
         <div className="message-line" tabIndex={-1}>
-          <div className="message-surface user-bubble">
-            <MessageSkill skill={skill}/>
+          <div className="message-stack">
             <MessageAttachments files={attachments??[]} L={L} onPreview={previewFile}/>
-            {hasText && <div data-message-body><MessagePrimitive.Parts components={{Text:Markdown}}/></div>}
+            {(hasText||skill)&&<div className="message-surface user-bubble">
+              <MessageSkill skill={skill}/>
+              {hasText && <div data-message-body><MessagePrimitive.Parts components={{Text:Markdown}}/></div>}
+            </div>}
           </div>
           <MessageActions id={id}/>
         </div>
@@ -321,7 +323,7 @@ function UserMessage() {
   );
 }
 function OutgoingBubble({message,retry,edit,draftHasContext}:{message:OutgoingMessage;retry:()=>void;edit:()=>void;draftHasContext:boolean}){
-  const {L}=useUI();
+  const {L,previewFile}=useUI();
   const canEdit=useAuiState(s=>!s.composer.text.trim()&&!s.composer.attachments.length);
   const {stage,input,files,quote,createdAt,skill}=message;
   const waiting=stage==='slow'||stage==='unconfirmed';
@@ -332,10 +334,12 @@ function OutgoingBubble({message,retry,edit,draftHasContext}:{message:OutgoingMe
   const receipt=status?undefined:stage==='accepted'?'read':'sending';
   return <div className="message user-message" data-outgoing={stage}>
     <QuotedMessage quote={quote??undefined}/>
-    <div className="message-line"><div className="message-surface user-bubble">
-      <MessageSkill skill={skill}/>
-      {!!files.length&&<div className="message-attachments">{files.map(file=><span key={file.id} className="chat-attachment"><FileText size={22}/><span className="attachment-info"><strong>{file.name}</strong></span></span>)}</div>}
-      {input.text&&<div>{input.text}</div>}
+    <div className="message-line"><div className="message-stack">
+      <OutgoingAttachments files={files} L={L} onPreview={previewFile}/>
+      {(input.text||skill)&&<div className="message-surface user-bubble">
+        <MessageSkill skill={skill}/>
+        {input.text&&<div>{input.text}</div>}
+      </div>}
     </div></div>
     {(status||waiting)&&<div className="chat-send-status">{status&&<span role="status">{status}</span>}
       {waiting&&<button type="button" className="text-button" onClick={retry}>{L('Retry send','重试')}</button>}
@@ -404,11 +408,14 @@ function AssistantMessage() {
     >
       <div className="assistant-body">
         <div className={hasCard?"message-line message-card-line":"message-line"} tabIndex={-1}>
-          <div className={hasCard?"message-surface":"message-surface assistant-bubble"}>
-            {recipient?.kind==='worker' ? <div className="addressed-message">
-              <button type="button" className="chat-mention" onClick={()=>openAgent(recipient.id)}>@{recipient.label}</button>{' '}{body}
-            </div> : body}
+          <div className="message-stack">
             <MessageAttachments files={attachments??[]} L={L} onPreview={previewFile}/>
+            {(hasText||hasCard||assignment||recipient?.kind==='worker'||!attachments?.length)&&
+              <div className={hasCard?"message-surface":"message-surface assistant-bubble"}>
+                {recipient?.kind==='worker' ? <div className="addressed-message">
+                  <button type="button" className="chat-mention" onClick={()=>openAgent(recipient.id)}>@{recipient.label}</button>{' '}{body}
+                </div> : body}
+              </div>}
           </div>
           <MessageActions id={id}/>
         </div>
@@ -1217,6 +1224,7 @@ function Chat(p: ChatProps) {
     if(!uploadConversation.current)uploadConversation.current=api<ChatSpace>('/space?mode='+surface,{},'POST').then(space=>{const target=space.conversation!.id;uploadConversationId.current=target;p.handoffCursor.current={id:target,sequence:space.conversation!.sequence};write(draftKey(target),read(draftKey(null)));write(skillDraftKey(target),read(skillDraftKey(null),'null'));return target}).catch(error=>{uploadConversation.current=null;throw error});
     return uploadConversation.current;
   },[id,surface]);
+  const shellRef=useRef<HTMLDivElement>(null);
   const attachmentLanguage=useRef(L);attachmentLanguage.current=L;
   const attachmentAdapter=useMemo(()=>createAttachmentAdapter(ensureConversation,boot?.uploads.maxBytes??chatUploadLimits.maxBytes,(en,zh)=>attachmentLanguage.current(en,zh)),[ensureConversation,boot?.uploads.maxBytes]);
   const currentRouter = participants.find(a=>a.id===(snapshot?.routerId??"router"))!;
@@ -1607,6 +1615,10 @@ function Chat(p: ChatProps) {
       setSnapshot((s) => (s ? { ...s, messages, approvals:[...new Map([...data.approvals,...s.approvals].map(a=>[a.id,a])).values()], decisions:[...new Map([...data.decisions,...s.decisions].map(q=>[q.id,q])).values()], hasMore: data.hasMore } : s));
     },
   });
+  const uploadsDisabled = configuring || readonly || !ready?.ready || !!snapshot?.conversation.archived ||
+    loading || loadingAttachments || sending;
+  const addAttachment=useCallback((file:File)=>runtime.thread.composer.addAttachment(file),[runtime]);
+  useFilePaste(shellRef,!uploadsDisabled,addAttachment);
   const editOutgoing=async(messageId:string)=>{
     const composer=runtime.thread.composer;
     if(composer.getState().text.trim()||composer.getState().attachments.length||quoteCurrent.current||skillCurrent.current)return;
@@ -1968,7 +1980,8 @@ function Chat(p: ChatProps) {
         authorize:async(request,value)=>{try{await api('/conversations/'+id+'/approvals',{id:request,value});if(typeof value==='string'||matchMedia('(max-width:600px)').matches)closeTray()}finally{await refresh()}}
       }}><AssistantRuntimeProvider runtime={runtime}>
         <InteractionProvider L={L} messages={snapshot?.messages??[]} reply={quoteMessage} react={reactMessage} locate={messageId=>void locateMessage(messageId)}>
-        <div
+        <ComposerPrimitive.AttachmentDropzone asChild disabled={uploadsDisabled}>
+        <div ref={shellRef}
           className={
             "chat-shell studio-shell" +
             (menu ? " menu-open" : "") +
@@ -2142,7 +2155,6 @@ function Chat(p: ChatProps) {
                       })}
                       offer={offer}
                       openFile={item=>setFile(deliveryFile(item))}
-                      dropDisabled={!companionReady || disabled}
                       panelOpen={panel}
                       visible={!configuring}
                       event={handoff.event}
@@ -2263,7 +2275,7 @@ function Chat(p: ChatProps) {
                     {livePlan?.state==='failed'&&!readonly&&<p className="chat-send-status" role="alert">
                       {L('Planning was interrupted. Send a message to try again.','方案生成中断，可发送消息重试。')}
                     </p>}
-                    {readonly ? <div className="composer worker-readonly"><textarea disabled rows={1} aria-label={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")} placeholder={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")}/><button onClick={()=>selectAgent(currentRouter.id)}>{L("Message "+currentRouter.label, "前往 "+currentRouter.label)}</button></div> : <ComposerPrimitive.AttachmentDropzone asChild disabled={sending||loadingAttachments||!ready?.ready}><ComposerPrimitive.Root className="composer">
+                    {readonly ? <div className="composer worker-readonly"><textarea disabled rows={1} aria-label={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")} placeholder={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")}/><button onClick={()=>selectAgent(currentRouter.id)}>{L("Message "+currentRouter.label, "前往 "+currentRouter.label)}</button></div> : <ComposerPrimitive.Root className="composer">
                       <QuotePreview quote={quote} L={L} onClear={()=>saveQuote(null)}/>
                       <div className="composer-attachments"><ComposerPrimitive.Attachments components={{Attachment:ComposerAttachment}}/></div>
                       <ComposerControls visible={!configuring} L={L} sendShortcut={p.sendShortcut} sending={outstanding?.stage==='sending'} router={isDirect ? L('Direct agent', 'Roppo') : currentRouter.label}
@@ -2286,7 +2298,7 @@ function Chat(p: ChatProps) {
                         loadReferences={id ? loadReferences : undefined} onReference={quoteMessage}
                         planDraft={planDraft} onPlanDraft={savePlanDraft} planning={!!livePlan}
                         onDraftCleared={clearDraftBinding}
-                        uploadDisabled={sending || loadingAttachments || !ready?.ready}
+                        uploadDisabled={uploadsDisabled}
                         onContext={revealContext}
                         onUsageOpen={() => setUsageRefresh(value => value + 1)}
                         onCommitTrail={openCommitTrail} onCheckpoints={()=>openBench('checkpoints')} onOpenDiff={() => openBench('diff')} saveMode={p.saveApprovalMode}
@@ -2295,7 +2307,7 @@ function Chat(p: ChatProps) {
                           if ((sending || loading || loadingAttachments) && text.trim()) { queuedEnter.current = text; return }
                           runtime.thread.composer.send();
                         }}/>
-                    </ComposerPrimitive.Root></ComposerPrimitive.AttachmentDropzone>}
+                    </ComposerPrimitive.Root>}
                   </div>
                 </ThreadPrimitive.Root>
               </div>
@@ -2377,6 +2389,7 @@ function Chat(p: ChatProps) {
             </div></SwitchView>
           </main>
         </div>
+        </ComposerPrimitive.AttachmentDropzone>
         <Dialog open={route==='/chat#schedules'} onClose={closeSchedules} title={L('Scheduled tasks','定时任务')} closeLabel={L('Close','关闭')}>
           {route==='/chat#schedules'&&<SessionSchedules {...{snapshot,lang,L,changeSchedule,openFile}} locateMessage={message=>{closeSchedules();void locateMessage(message)}}
             heartbeat={<HeartbeatCard lang={lang} L={L} read={readHeartbeat} change={changeHeartbeat}/>}/>}

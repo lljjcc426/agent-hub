@@ -17,9 +17,10 @@
 .message-surface { min-width: 0; max-width: 648px; overflow-wrap: anywhere; }
 .message-surface [data-message-body] > div > :first-child { margin-top: 0; }
 .message-surface [data-message-body] > div > :last-child { margin-bottom: 0; }
-.message-surface .message-attachments:last-child { margin-bottom: 0; }
 .user-message .message-line { flex-direction: row-reverse; }
-.message-line > .user-bubble { max-width: 648px; }
+.message-stack { display:flex; flex-direction:column; align-items:flex-start; min-width:0; max-width:648px; gap:6px; }
+.user-message .message-stack { align-items:flex-end; }
+.message-stack > .message-surface { max-width:100%; }
 .user-message[data-outgoing] .user-bubble { white-space: pre-wrap; }
 .turn-error-notice {
   margin-block: 8px;

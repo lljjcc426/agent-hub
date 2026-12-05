@@ -2,7 +2,7 @@ import {useRef} from 'react'
 import {ComposerPrimitive, useAui, useAuiState} from '@assistant-ui/react'
 import {ChatComposer, type ComposerActionsProps, type TextInputProps} from '../ui/chat-composer.tsx'
 
-const RuntimeInput = (props: TextInputProps) => <ComposerPrimitive.Input {...props} submitMode="none"/>
+const RuntimeInput = (props: TextInputProps) => <ComposerPrimitive.Input {...props} submitMode="none" addAttachmentOnPaste={false}/>
 
 export function ComposerControls(props: ComposerActionsProps) {
   const aui = useAui(), upload = useRef<HTMLButtonElement>(null)

@@ -1,4 +1,4 @@
-import {effortSchema} from './backend-config.ts'
+import {effortSchema, type BackendDefinition} from './backend-config.ts'
 import { currentToolName } from './tool-names.ts'
 import {z} from 'zod'
 import {parseTree,type ParseError,type Node as JsonNode} from 'jsonc-parser'
@@ -70,8 +70,8 @@ export class WorkerTemplates {
  private entry(input:{id:string;version:string},active=true){const entry=this.runtime().store.get<TemplateEntry>('worker-template',entryKey(input));if(!entry||active&&entry.removedAt)fail('template_not_installed',404);return entry!}
  snapshot(){
   const h=this.runtime()
-  const definitions={codex:{kind:'codex' as const,label:'Codex'},...h.config.backends}
-  const backends=Object.entries(definitions).map(([id,definition])=>({id,label:definition.label??id,eligible:this.admission(id).eligible}))
+  const definitions:Record<string,Pick<BackendDefinition,'kind'|'label'>>={codex:{kind:'codex',label:'Codex'},...h.config.backends}
+  const backends=Object.entries(definitions).map(([id,definition])=>({id,label:definition.label??id,eligible:this.admission(id).eligible,direct:definition.kind!=='plugin'}))
   return {revision:this.revision(),settingsRevision:h.settings.current().revision,templates:h.store.list<TemplateEntry>('worker-template').filter(t=>!t.removedAt),starters:[starter],backends,managementEnabled:h.config.execution.management?.enabled===true}
  }
  preview(value:unknown){

@@ -112,6 +112,7 @@ export class WorkManager {
  private readonly pollItems
  private readonly liveItems
  private readonly byTicket
+ private readonly countTicketAgents
  private readonly byAssignment
  private readonly autoByAssignment
  readonly directory:string
@@ -126,6 +127,7 @@ export class WorkManager {
   `)
   this.pollItems=db.prepare(`SELECT id FROM records WHERE kind='work' AND (${liveWork} OR ${autoWork}) ORDER BY rowid`)
   this.liveItems=db.prepare(`SELECT body FROM records WHERE kind='work' AND ${liveWork} ORDER BY rowid`)
+  this.countTicketAgents=db.prepare(`SELECT COUNT(*) AS count FROM records WHERE kind='work' AND ${workTicket}=? AND json_extract(body,'$.kind')='agent'`)
   this.byTicket=db.prepare(`SELECT body FROM records WHERE kind='work' AND ${workTicket}=? ORDER BY rowid`)
   this.byAssignment=db.prepare(`SELECT body FROM records WHERE kind='work' AND ${liveWork} AND ${workTicket}=? AND ${workAssignment}=? ORDER BY rowid`)
   this.autoByAssignment=db.prepare(`SELECT body FROM records WHERE kind='work' AND ${liveWork} AND ${autoWork} AND ${workTicket}=? AND ${workAssignment}=? ORDER BY rowid`)
@@ -149,6 +151,7 @@ export class WorkManager {
  private decode(rows:Record<string,unknown>[]){return rows.map(row=>JSON.parse(String(row.body)) as WorkItem)}
  private live(){return this.decode(this.liveItems.all())}
  private assigned(ticketId:string,assignmentId:string){return this.decode(this.byAssignment.all(ticketId,assignmentId))}
+ countAgents(ticketId:string) {return Number(this.countTicketAgents.get(ticketId)!.count)}
  list(ticketId?:string){return ticketId?this.decode(this.byTicket.all(ticketId)):this.store.list<WorkItem>('work')}
  private previousRunnerMayBeAlive(item:WorkItem){
   if(existsSync(join(this.directory,item.id+'.result.json')))return false

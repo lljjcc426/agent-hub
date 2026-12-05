@@ -19,6 +19,13 @@ export class DirectAssistantSessions {
   constructor(private store: Store) {
     store.db.exec("CREATE INDEX IF NOT EXISTS work_assistant_identity ON records(coalesce(json_extract(body,'$.assistantId'),id)) WHERE kind='work'")
   }
+  roles() {
+    const rows=this.store.db.prepare(`
+      SELECT id,json_extract(body,'$.manifest.label') AS label FROM records
+      WHERE kind='worker-template' AND json_extract(body,'$.removedAt') IS NULL ORDER BY rowid
+    `).all()
+    return rows.map(row=>({id:String(row.id),label:String(row.label)}))
+  }
   parent(item: WorkItem) {
     if (item.assistantParentId) return item.assistantParentId
     if (!item.agentId) return undefined

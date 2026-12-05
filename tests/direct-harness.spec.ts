@@ -249,6 +249,24 @@ it('keeps a stopped assistant across a host restart and resumes only when its ow
   expect(h.work.list('direct:'+next)).toMatchObject([{assistantId:agentId,threadId:originalThread}])
 })
 
+it('applies one shared turn budget atomically across all delegation levels',async()=>{
+  const f=fixture(async req=>{
+    const input=JSON.parse(req.input)
+    if(input.task==='leaf')return 'leaf done'
+    if(input.task==='parent'){
+      const rejected=await req.onTool!('direct_delegate',{tasks:[{task:'too many one',files:[]},{task:'too many two',files:[]}]},randomUUID())
+      expect(rejected.success).toBe(false)
+      expect(rejected.contentItems[0]?.text).toMatch(/shared assistant task budget/)
+    }
+    const [child]=await use(req,'direct_delegate',{tasks:[{task:input.task?'leaf':'parent',files:[]}]})
+    return child.result.report
+  },{execution:{direct:{assistantMaxTasks:2},workers:[]}})
+  const run=f.send('limited turn')
+  await f.settle(run)
+  expect(f.h.work.countAgents('direct:'+run)).toBe(2)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('leaf done')
+})
+
 it('steers a running child exactly once when a tool delivery is retried',async()=>{
   const ready=gateForSibling(),finish=gateForSibling()
   const received:string[]=[]

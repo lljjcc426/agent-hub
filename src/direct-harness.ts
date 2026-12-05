@@ -959,7 +959,7 @@ export class DirectHarness {
   private reserve(owner:WorkOwner,requests:Parameters<Runtime['work']['reserveAgents']>[1]) {
     const entries=this.host.work.reserveAgents(owner,requests)
     const limit=this.host.config.execution.direct?.assistantMaxTasks ?? 64
-    if(entries.some(entry=>entry.fresh) && this.host.work.list(owner.ticketId).filter(job=>job.kind==='agent').length>limit)
+    if(entries.some(entry=>entry.fresh) && this.host.work.countAgents(owner.ticketId)>limit)
       throw Error('The shared assistant task budget for this turn is exhausted')
     return entries
   }
@@ -1274,11 +1274,10 @@ export class DirectHarness {
       const readRoot=mount?.cwd??owner.cwd
       const processOwner:WorkOwner={...owner,cwd:readRoot,sandbox:childSandbox}
       const nested=this.canSpawn(owner)
-      const roles=this.host.store.list<TemplateEntry>('worker-template').filter(entry=>!entry.removedAt).map(({manifest})=>({id:manifest.id+'@'+manifest.version}))
       const tools=[assistantProgressTool,...workspaceReads,...officeTools,receiptTool,...(mount ? processTools : []),
         ...(input.connectorReads?.length?[readAssigned]:[]),
         ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool] : []),
-        ...(nested ? [delegateTool(roles,!!input.connectorReads?.length,true,run.startPlan),messageTool] : [])]
+        ...(nested ? [delegateTool(this.sessions.roles(),!!input.connectorReads?.length,true,run.startPlan),messageTool] : [])]
         .filter(tool=>(!input.toolLimit || input.toolLimit.includes(tool.name)) && (!run.startPlan || planReads.has(tool.name)))
       const allowedTools=new Set(tools.map(tool=>tool.name))
       const codeMode=((input.connectorReads?.length ?? 0)>1 || !!officeTools.length) &&
@@ -1340,7 +1339,7 @@ export class DirectHarness {
           const callSignal=directCallSignal(signal)
           this.assert(owner, callSignal)
           try {
-            if (!tools.some(tool=>tool.name===name)) throw Error('Tool is outside this assistant snapshot')
+            if (!allowedTools.has(name)) throw Error('Tool is outside this assistant snapshot')
             if(name==='direct_delegate') return await this.delegate(processOwner,args,callSignal,id)
             if(name==='assistant_message') return await this.messageAssistant(processOwner,args,callSignal,id)
             if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
@@ -1349,7 +1348,7 @@ export class DirectHarness {
               if(title)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),title})
               return response({ recorded: true })
             }
-            const activity = allowedTools.has(name) ? assistantActivity(name) : undefined
+            const activity = assistantActivity(name)
             if(activity)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),activity})
             if ([listTool,readTool,searchTool].some(tool=>tool.name===name) && !this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
             if (mount && [...processTools,...officeTools].some(tool => tool.name === name)) {
@@ -2066,12 +2065,7 @@ export class DirectHarness {
         tools.push(editTool, patchTool, changeTool)
         if (run.allowSubagents) tools.push(applyArtifactTool)
       }
-      const templates = run.allowSubagents
-        ? store
-            .list<TemplateEntry>('worker-template')
-            .filter((entry) => !entry.removedAt)
-            .map(({ manifest }) => ({ id: manifest.id + '@' + manifest.version, label: manifest.label }))
-        : undefined
+      const templates=run.allowSubagents ? this.sessions.roles() : undefined
       if (run.allowSubagents)
         tools.push(
           delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),false,run.startPlan),

@@ -2473,6 +2473,7 @@ export class DirectHarness {
               ' in each task’s connectorReads so the child can choose its own search terms and open relevant results. Ask each child to return evidence and source links.'
             : undefined,
           active.adaptive ? dispatchGuidance : undefined,
+          run.allowSubagents ? 'Siblings can ask each other directly with assistant_message(scope=peer). Use team_status for progress.' : undefined,
           run.delegationGrant?.scope==='files' ? 'The user granted only these files to assistants: '+JSON.stringify(run.delegationGrant.paths) : undefined,
           run.startPlan ? 'Use direct_delegate for requested read-only research. Return the evidence and plan.' : run.allowSubagents
             ? 'For project changes use workspaceTask=execute and integrate the returned changeSetId with job_control and a verification command. For specific file proposals set proposeEdits, review IDs with read_artifact and apply accepted IDs with apply_artifact. For independent checks assign one task per requested assistant.'

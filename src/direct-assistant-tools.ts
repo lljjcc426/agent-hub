@@ -93,7 +93,6 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
     planning ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.' :
     parent ? 'Delegate within your grant. Pass a task and optionally files. Each child returns a report.' :
     `Start up to ${maxSubagents} assistants. Use "files": [] if none are needed. Omit files for discovery.` +
-    ' Siblings can ask each other directly with assistant_message(scope=peer). Check progress with team_status.' +
     ' Set background=true and wakeOnCompletion=true to report back later.' +
     ' Use workspaceTask=execute for private edits or localFileAccess=true for local reads.' +
     (connectors ? ' Use connectorReads for fixed app reads and readers for parallel checks.' : '') +

@@ -159,9 +159,3 @@
   .palette-page { animation: none; }
   .composer-choice, .composer-plus svg, .usage-fill { transition: none; }
 }
-
-.delegation-scope { display: grid; gap: 12px; padding: 16px; }
-.delegation-scope label { display: flex; align-items: center; gap: 8px; }
-.delegation-scope label:has(textarea) { align-items: stretch; flex-direction: column; }
-.delegation-scope textarea { font: inherit; resize: vertical; }
-.delegation-scope-note { display: block; margin: 0 0 6px; color: var(--c-muted); }

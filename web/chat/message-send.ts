@@ -1,4 +1,3 @@
-import type { DelegationGrant } from '../../src/delegation-grant.ts'
 import {useCallback,useEffect,useRef,useState} from 'react'
 import type {CompleteAttachment} from '@assistant-ui/react'
 import type {ChatQuote} from '../../src/chat-interactions.ts'
@@ -11,7 +10,6 @@ export function read(key:string,fallback=''){
 export function write(key:string,value:string){
   try{localStorage.setItem(key,value)}catch{}
 }
-export const grantKey=(id:string|null)=>'roppo.chat.draft.delegation.'+(id??'new')
 export const draftKey=(id:string|null)=>'roppo.chat.draft.'+(id??'new')
 export const skillDraftKey=(id:string|null)=>'roppo.chat.draft.skill.'+(id??'new')
 export const planDraftKey=(id:string|null)=>'roppo.chat.draft.plan.'+(id??'new')
@@ -23,10 +21,8 @@ export function savedDraftSkill(id:string|null):ChatSkillRef|null {
   }catch{return null}
 }
 export function carryInitialDraft(id:string){
-  const grant=read(grantKey(null))
   const text=read(draftKey(null)),skill=savedDraftSkill(null),plan=read(planDraftKey(null))
-  if((!text&&!skill&&!plan&&!grant)||read(draftKey(id))||savedDraftSkill(id)||read(planDraftKey(id)))return
-  write(grantKey(id),grant);write(grantKey(null),'')
+  if((!text&&!skill&&!plan)||read(draftKey(id))||savedDraftSkill(id)||read(planDraftKey(id)))return
   write(draftKey(id),text)
   write(draftKey(null),'')
   write(skillDraftKey(id),JSON.stringify(skill))
@@ -35,7 +31,7 @@ export function carryInitialDraft(id:string){
   write(planDraftKey(null),'')
 }
 const pendingKey=(id:string|null)=>'roppo.chat.pending.'+(id??'new')
-type Pending={delegationGrant?:DelegationGrant;id:string;conversationId:string|null;text:string;attachments?:string[];quote?:ChatQuote;draftQuote?:DraftQuote;skill?:ChatSkillRef;startPlan?:true;planningId?:string}
+type Pending={id:string;conversationId:string|null;text:string;attachments?:string[];quote?:ChatQuote;draftQuote?:DraftQuote;skill?:ChatSkillRef;startPlan?:true;planningId?:string}
 
 export function savedPending(id:string|null):Pending|null {
   try{
@@ -47,7 +43,7 @@ export function forgetPending(id:string|null,messageId:string){
   if(savedPending(id)?.id===messageId)write(pendingKey(id),'null')
 }
 
-type MessageInput={delegationGrant?:DelegationGrant;text:string;attachments:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string;locale:string;timeZone:string;openingLocale:'en'|'zh-CN'}
+type MessageInput={text:string;attachments:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string;locale:string;timeZone:string;openingLocale:'en'|'zh-CN'}
 type Draft={input:MessageInput;files:readonly CompleteAttachment[];quote:DraftQuote|null;skill?:ChatSkillRef;conversationId:string|null}
 export type OutgoingMessage=Draft&{id:string;createdAt:number;stage:'initial'|'sending'|'slow'|'unconfirmed'|'rejected'|'accepted';error?:string}
 type Transport={
@@ -99,7 +95,7 @@ export function useMessageSend(transport:Transport,adopt:(id:string)=>void){
     }
     const remember=()=>write(pendingKey(message.conversationId),JSON.stringify({id,conversationId:message.conversationId,
       text:input.text,attachments:input.attachments,quote:input.quote,draftQuote:message.quote??undefined,skill:message.skill,
-      startPlan:input.startPlan,planningId:input.planningId,delegationGrant:input.delegationGrant} satisfies Pending))
+      startPlan:input.startPlan,planningId:input.planningId} satisfies Pending))
     update({stage:'initial',error:undefined})
     remember()
     const sending=setTimeout(()=>{if(!signal.aborted)update({stage:'sending'})},2000)
@@ -131,7 +127,7 @@ export function useMessageSend(transport:Transport,adopt:(id:string)=>void){
   function begin(draft:Draft){
     if([...entries.current.values()].some(m=>m.conversationId===draft.conversationId&&m.stage!=='accepted'))return false
     const saved=savedPending(draft.conversationId),{input}=draft
-    const same=saved?.text===input.text&&JSON.stringify(saved.delegationGrant)===JSON.stringify(input.delegationGrant)&&saved.skill?.id===input.skillId&&saved.startPlan===input.startPlan&&saved.planningId===input.planningId&&
+    const same=saved?.text===input.text&&saved.skill?.id===input.skillId&&saved.startPlan===input.startPlan&&saved.planningId===input.planningId&&
       JSON.stringify(saved.attachments??[])===JSON.stringify(input.attachments)&&
       JSON.stringify(saved.quote??null)===JSON.stringify(input.quote??null)
     void transmit({...draft,id:same?saved.id:crypto.randomUUID(),createdAt:Date.now(),stage:'initial'})

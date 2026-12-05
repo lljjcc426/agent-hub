@@ -12,7 +12,7 @@ export function directInstructions(tools: ToolSpec[], planning: boolean, skill?:
       ? 'The user selected planning. Inspect the relevant files, identify dependencies and propose concrete steps and checks. Stop after presenting the plan.'
       : 'Carry the task through to a usable result. Start with the smallest change that addresses the cause. Run relevant checks and inspect the result. If a check fails, diagnose it before reporting completion.',
     offered('direct_edit') ? 'Read a file before editing it and use its current revision. If it changed, re-read it before retrying.' : undefined,
-    offered('direct_delegate') ? 'Use temporary assistants for independent, bounded tasks when useful or explicitly requested. Give each only the files it needs and verify any findings or proposed edits before using them.' : undefined,
+    offered('direct_delegate') ? 'Use temporary assistants for independent, bounded tasks when useful or explicitly requested. Choose each assistant’s scope: let it explore the current workspace with optional startingPaths, or use files to restrict it to specific snapshots. Use workspaceTask=execute for changes, builds or tests in its own writable workspace. Verify its findings and proposed edits.' : undefined,
     'Report the result concisely, including what you verified and any remaining limitation. Only claim changes, command results, or delivered files that you actually observed.',
     skill
   ].filter(Boolean).join('\n\n')

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { WorkItem } from './work.ts'
 
 export const dispatchGuidance =
-  'Answer with the evidence you have, or read a single source yourself. Use assistants for independently verifiable parts or when the user requests them. Dispatch independent work in one batch with exact outcomes and the minimum files. The host returns the batch together or wakes you early for a blocker, conflict or changed dependency. Use background only when you have other independent work.'
+  'Answer with the evidence you have, or read a single source yourself. Use assistants for independently verifiable parts or when the user requests them. Dispatch independent work in one batch with concrete outcomes and a workspace scope suited to each task. The host returns the batch together or wakes you early for a blocker, conflict or changed dependency. Use background only when you have other independent work.'
 
 export const reportGuidance =
   'For a key fact, return JSON {"report":"brief answer","evidence":[{"path":"assigned file","quote":"exact short passage"}]}. If the parent needs to act before siblings finish, add "attention":"blocked", "conflict", or "dependency". Otherwise omit attention. Plain text is also accepted.'

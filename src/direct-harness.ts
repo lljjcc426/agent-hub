@@ -84,7 +84,8 @@ const delegateInput = z
             key: z.string().trim().min(1).max(64).optional(),
             after: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
             connectorReads:z.array(delegatedRead).max(8).optional(),
-            files: z.array(pathInput).max(24).optional(),
+            startingPaths: z.array(pathInput).max(24).optional().describe('Optional leads for discovery in the parent workspace. The assistant may explore other paths.'),
+            files: z.array(pathInput).max(24).optional().describe('Restrict this assistant to snapshots of exactly these files. An empty array grants no existing files. Use either files or startingPaths.'),
             workspaceTask: z.enum(['explore','execute']).optional().describe('Use execute for edits, builds or tests in a private writable copy. Explore searches the authorized scope.'),
             commands: z.boolean().optional().describe("Request offline commands within this task’s authorized workspace. For builds, tests or edits use workspaceTask=execute."),
             createFiles: z.array(pathInput).max(24).optional(),
@@ -188,16 +189,16 @@ const attachmentTool = spec(
   attachmentInput
 )
 const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
-function delegateTool(templates: readonly { id: string }[], connectors=false, project=false) {
+function delegateTool(templates: readonly { id: string }[], connectors=false) {
   const task = connectors ? delegateInput.shape.tasks.element : delegateInput.shape.tasks.element.omit({connectorReads:true})
   const selected = templates.length
     ? task.extend({ template: z.enum(templates.map(role => role.id)).optional() })
     : task.omit({ template: true })
   return spec('direct_delegate',
     'Start one assistant per tasks entry, up to four. ' +
-    (project ? 'The user granted the project. Omit files or supply optional starting paths. ' : delegateFilesHint+' Omit files to use the user-selected files. ') +
+    'Choose the workspace for each task: omit files for project discovery, or supply files for a fixed snapshot. ' + delegateFilesHint + ' ' +
     'Set workspaceTask=execute to build, test or modify in a private working copy. ' +
-    (connectors ? ' For N independent readers of the same app data, supply one task with connectorReads and set top-level readers:N.' : '') +
+    (connectors ? ' Connector-only tasks have no project files. To combine app reads and project exploration, include startingPaths. For N independent readers of the same app data, supply one task with connectorReads and set top-level readers:N.' : '') +
     ' For new proposals use createFiles with proposeEdits. Collect background jobs with job_control.',
     (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
 }
@@ -371,9 +372,6 @@ export class DirectHarness {
     if (conversation.project && realpathSync(source.cwd) !== conversation.project)
       throw Error('Project source changed')
     return { run, conversation, source }
-  }
-  private projectGranted(run:ChatRun, conversation:ChatConversation) {
-    return run.delegationGrant ? run.delegationGrant.scope === 'project' : !!conversation.project
   }
   workspace(conversation: ChatConversation, source: SourceConfig) {
     const binding = conversation.directSession ?? conversation.directPrepared
@@ -784,17 +782,24 @@ export class DirectHarness {
     return { completed, commands: actNow ? [] : await collectCommands() }
   }
   private async delegate(owner: WorkOwner, args: unknown, signal: AbortSignal, callId:string) {
-    const { run, conversation } = this.context(owner.assignmentId)
+    const { run } = this.context(owner.assignmentId)
     if (!run.allowSubagents || owner.agentId)
-      throw Error('The user has not enabled temporary assistants for this turn')
+      throw Error('Delegation is unavailable for this agent or turn')
     const input=delegateInput.parse(args)
     const {background,readers}=input,active=this.active.get(owner.assignmentId)!
-    const userFiles=run.delegationGrant?.scope==='files'?run.delegationGrant.paths:undefined
-    let tasks=input.tasks.map(task=>({...task,files:task.files ?? (task.connectorReads?.length ? [] :
-      (userFiles??[]).filter(path=>!task.createFiles?.includes(path)))}))
+    const legacyFiles = run.delegationGrant?.scope === 'files' ? run.delegationGrant.paths : undefined
+    let tasks = input.tasks.map(task => {
+      if (task.startingPaths !== undefined && (task.files !== undefined || legacyFiles))
+        throw new ToolNotExecutedError('Project startingPaths cannot be used with a file snapshot grant.')
+      const connectorOnly = task.connectorReads?.length && task.startingPaths === undefined &&
+        !task.workspaceTask && !task.commands && !task.proposeEdits
+      const project = task.files === undefined && !legacyFiles && !connectorOnly
+      const files = task.files ?? (connectorOnly ? [] : (legacyFiles ?? []).filter(path => !task.createFiles?.includes(path)))
+      return {...task, project, files}
+    })
     if(readers){
       const [task]=tasks
-      if(tasks.length!==1 || !task?.connectorReads?.length || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.after?.length || task.createFiles?.length || task.key)
+      if(tasks.length!==1 || !task?.connectorReads?.length || task.project || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.after?.length || task.createFiles?.length || task.key)
         throw new ToolNotExecutedError('For independent readers supply one connector-only read task.')
       tasks=Array.from({length:readers},()=>task)
     }
@@ -809,12 +814,10 @@ export class DirectHarness {
     for (const task of tasks) {
       const materials: Materials = []
       let bytes = 0
-      const project = this.projectGranted(run, conversation) && !(task.connectorReads?.length && !task.files.length && !task.workspaceTask && !task.proposeEdits && !task.commands)
-      const execute = task.workspaceTask === 'execute' || ((!!task.proposeEdits || !!task.commands) && project) ||
-        (!!task.proposeEdits && run.delegationGrant?.scope==='files')
-      const startingPaths = task.files
-      const files = task.files
-      if (userFiles && [...files,...(task.createFiles??[])].some(path=>!userFiles.includes(path))) throw Error('Path is outside the files granted by the user')
+      const {project, files} = task
+      const execute = task.workspaceTask === 'execute' || (task.proposeEdits && (project || !!legacyFiles))
+      if (legacyFiles && [...files, ...(task.createFiles ?? [])].some(path => !legacyFiles.includes(path)))
+        throw new ToolNotExecutedError('Path is outside the saved file grant for this turn.')
       const creates = new Set(task.createFiles ?? [])
       if (creates.size && !task.proposeEdits) throw Error('createFiles requires proposeEdits')
       if (task.files.some(path => creates.has(path))) throw Error('Put new paths only in createFiles')
@@ -849,7 +852,7 @@ export class DirectHarness {
         task: task.task,
         materials,
         proposeEdits: task.proposeEdits,
-        ...(project && {project:true as const,startingPaths}),
+        ...(project && {project:true as const,startingPaths:task.startingPaths ?? []}),
         ...(execute && {workspaceTask:'execute' as const}),
         ...((task.commands||execute) && {commands:true as const}),
         template,
@@ -979,7 +982,7 @@ export class DirectHarness {
     const modelCwd = join(this.host.config.stateDir, 'direct-assistants')
     mkdirSync(modelCwd, { recursive: true, mode: 0o700 })
     if (item.appEvidence?.length) await this.authorizeAssistantOutput(owner,item)
-    if(input.project && !this.projectGranted(run,conversation)) throw Error('Project grant expired')
+    if(input.project && run.delegationGrant?.scope==='files') throw Error('Project grant expired')
     const writable=input.workspaceTask==='execute'
     const workspaceReads = [listTool, readTool, ...(input.materials.length || input.project || writable ? [searchTool] : [])]
       .filter(tool => this.toolAllowed(owner,tool.name))
@@ -992,12 +995,14 @@ export class DirectHarness {
     const taskRoot=join(realpathSync(this.host.config.stateDir),'assistant-workspaces',item.id)
     let snapshotMount:ReturnType<typeof createCommandSnapshot> | undefined
     let mount:{cwd:string} | undefined
+    const projectCopy = input.project && (processTools.some(tool => tool !== jobTool) ||
+      (!!input.upstream?.length && input.materials.length > 0))
     const childSandbox=writable?'workspace-write':'read-only'
     const projectPatches = new Map<string,Materials[number]>()
     let result:ModelResult
     let completed=false
     try {
-      if(writable || (input.project && input.upstream?.length && input.materials.length)){
+      if(writable || projectCopy){
         mkdirSync(join(this.host.config.stateDir,'assistant-workspaces'),{recursive:true,mode:0o700})
         mkdirSync(taskRoot,{mode:0o700})
         mount={cwd:taskRoot}
@@ -1034,7 +1039,10 @@ export class DirectHarness {
         signal,
         activity: { triggerId: run.id, sourceId: conversation.sourceId, agentId: item.id },
         archiveOnComplete: true,
-        instructions: (input.project || writable ? 'You are a temporary assistant. Explore the granted workspace. The starting paths are hints. For private edits use file_patch to return a reviewable proposal. Build and test in your own workspace. Report results and output paths.' : directAssistantInstructions) +
+        instructions: (input.project
+          ? 'You are a temporary assistant. Explore the granted project and follow relevant files beyond the optional starting paths. Report findings and file paths.'
+          : writable ? 'You are a temporary assistant working from the assigned file snapshots.' : directAssistantInstructions) +
+          (writable ? ' Your private writable workspace contains the assigned material. Build or test there and report output paths. Use file_patch for edits the parent should review.' : '') +
           (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (input.adaptive ? ' ' + reportGuidance : ''),
@@ -1599,7 +1607,7 @@ export class DirectHarness {
         : undefined
       if (run.allowSubagents)
         tools.push(
-          delegateTool(templates ?? [], !!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0, this.projectGranted(run,conversation)),
+          delegateTool(templates ?? [], !!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),
           readArtifactTool,
         )
       if (run.startPlan)
@@ -1681,11 +1689,10 @@ export class DirectHarness {
             (run.allowSubagents ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
           active.adaptive ? dispatchGuidance : undefined,
           run.delegationGrant?.scope==='files' ? 'The user granted only these files to assistants: '+JSON.stringify(run.delegationGrant.paths) : undefined,
-          this.projectGranted(run,conversation) ? 'Delegated assistants can discover the whole project. Provide starting paths only if useful. Use workspaceTask=execute for building, testing or editing in an independent writable copy.' : undefined,
           active.adaptive
-            ? 'For delegated edits, give each assistant the exact changes, paths in tasks[].files and proposeEdits. Review all IDs with read_artifact, verify changed values, request corrections if needed, then apply accepted IDs with apply_artifact and check receipts.'
+            ? 'For delegated edits, give each assistant the exact changes, the intended workspace scope and proposeEdits. Review all IDs with read_artifact, verify changed values, request corrections if needed, then apply accepted IDs with apply_artifact and check receipts.'
             : run.allowSubagents
-            ? 'For independent checks, submit one direct_delegate task per requested assistant even when they read the same source. Put assigned workspace paths in tasks[].files. For edits, include the exact requested changes in each task and set proposeEdits. Review proposals together with read_artifact({ids:[...]}). Check every changed value against the user request. Ask for a corrected proposal if needed. Apply accepted IDs with apply_artifact and check the receipts.'
+            ? 'For independent checks, submit one direct_delegate task per requested assistant even when they read the same source. For edits, include the exact requested changes in each task and set proposeEdits. Review proposals together with read_artifact({ids:[...]}). Check every changed value against the user request. Ask for a corrected proposal if needed. Apply accepted IDs with apply_artifact and check the receipts.'
             : 'Work on this turn yourself.'
         ].filter(Boolean).join('\n'),
         input,

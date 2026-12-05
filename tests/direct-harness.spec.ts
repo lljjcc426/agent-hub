@@ -2477,32 +2477,85 @@ it.runIf(process.platform === 'darwin')('revokes a stopped assistant’s pending
   expect(f.h.work.list('direct:'+run).filter(item=>item.kind==='shell')).toEqual([])
 })
 
-it('uses the user grant for delegated discovery, even with missing or empty starting paths', async()=>{
-  let count=0
-  const f=fixture(async r=>{
-    if(r.role==='subagent'){
-      const listing=await use(r,'direct_list',{})
-      if(count===0){
+it('lets the parent choose project discovery and file snapshots per task in one ordinary chat', async () => {
+  const seen = new Set<string>()
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const input = JSON.parse(r.input)
+      const listing = await use(r, 'direct_list', {})
+      if (input.task === 'project' || input.task === 'default') {
+        expect(input.startingPaths).toEqual(input.task === 'project' ? ['missing.ts'] : [])
         expect(listing.files).toContain('other.ts')
-        expect((await use(r,'direct_search',{query:'implementation'})).matches[0].path).toBe('other.ts')
-      }else{
-        expect(listing.files).toEqual(['start.ts'])
-        expect((await r.onTool!('direct_read',{path:'other.ts'},randomUUID())).success).toBe(false)
+        expect((await use(r, 'direct_search', {query:'implementation'})).matches[0].path).toBe('other.ts')
+      } else {
+        expect(listing.files).toEqual(input.task === 'snapshot' ? ['start.ts'] : [])
+        expect((await r.onTool!('direct_read', {path:'other.ts'}, randomUUID())).success).toBe(false)
       }
-      count++
+      seen.add(input.task)
       return 'checked'
     }
-    if(count===1)expect((await r.onTool!('direct_delegate',{tasks:[{task:'widen',files:['other.ts']}]},randomUUID())).success).toBe(false)
-    const [job]=await use(r,'direct_delegate',{tasks:[{task:'inspect',...(count?{}:{files:['missing.ts']})}]})
-    expect(job.state,JSON.stringify(job)).toBe('completed')
+    const ambiguous = {task:'ambiguous', files:[], startingPaths:['start.ts']}
+    expect((await r.onTool!('direct_delegate', {tasks:[ambiguous]}, randomUUID())).success).toBe(false)
+    const jobs = await use(r, 'direct_delegate', {tasks:[
+      {task:'project', startingPaths:['missing.ts']}, {task:'snapshot', files:['start.ts']}
+    ]})
+    const remaining = await use(r, 'direct_delegate', {tasks:[{task:'default'}, {task:'empty', files:[]}]})
+    expect([...jobs, ...remaining].map(job => job.state)).toEqual(Array(4).fill('completed'))
     return 'done'
   })
-  writeFileSync(join(f.cwd,'start.ts'),'see other')
-  writeFileSync(join(f.cwd,'other.ts'),'implementation')
-  for(const delegationGrant of [{scope:'project'} as const,{scope:'files' as const,paths:['start.ts']}]){
-    await f.settle(f.h.chat.send(f.c.id,'owner',{text:'discover',clientMessageId:randomUUID(),delegationGrant}).runId)
-  }
-  expect(count).toBe(2)
+  writeFileSync(join(f.cwd, 'start.ts'), 'see other')
+  writeFileSync(join(f.cwd, 'other.ts'), 'implementation')
+  expect(f.c.project).toBeUndefined()
+  await f.settle(f.send('discover'))
+  expect([...seen].sort()).toEqual(['default', 'empty', 'project', 'snapshot'])
+})
+
+it('preserves a file ceiling on a queued turn saved by an earlier version', async () => {
+  let checked = false
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      expect((await use(r,'direct_list',{})).files).toEqual(['only.txt'])
+      checked = true
+      return 'checked'
+    }
+    for (const request of [{startingPaths:[]}, {files:['private.txt']}]) {
+      const result = await r.onTool!('direct_delegate', {tasks:[{task:'widen',...request}]}, randomUUID())
+      expect(result.success).toBe(false)
+    }
+    const [job] = await use(r, 'direct_delegate', {tasks:[{task:'inherit'}]})
+    expect(job.state).toBe('completed')
+    return 'done'
+  })
+  writeFileSync(join(f.cwd, 'only.txt'), 'granted')
+  writeFileSync(join(f.cwd, 'private.txt'), 'private')
+  const id = f.send('continue')
+  const saved = f.h.store.get<import('../src/chat.ts').ChatRun>('chat-run', id)!
+  f.h.store.put('chat-run', id, {...saved, delegationGrant:{scope:'files',paths:['only.txt']}})
+  await f.settle(id)
+  expect(checked).toBe(true)
+})
+
+it.runIf(process.platform === 'darwin')('keeps project exploration commands read-only', async () => {
+  let checked = false
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      expect(r.tools?.some(tool => tool.name === 'file_patch')).toBe(false)
+      const read = await use(r, 'workspace_shell', {command:'cat related.txt'})
+      expect(read.output).toContain('work in progress')
+      const write = await r.onTool!('workspace_shell', {command:'echo changed > related.txt'}, randomUUID())
+      expect(write.success).toBe(false)
+      checked = true
+      return 'checked'
+    }
+    const [job] = await use(r, 'direct_delegate', {tasks:[{task:'investigate',startingPaths:['lead.txt'],workspaceTask:'explore',commands:true}]})
+    expect(job.state, JSON.stringify(job)).toBe('completed')
+    return 'done'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  writeFileSync(join(f.cwd,'related.txt'), 'work in progress')
+  await f.settle(f.send('investigate'))
+  expect(checked).toBe(true)
+  expect(readFileSync(join(f.cwd,'related.txt'),'utf8')).toBe('work in progress')
 })
 
 it.runIf(process.platform==='darwin')('forks the dirty project and Git index, edits and builds privately and returns its outputs',async()=>{
@@ -2526,7 +2579,7 @@ it.runIf(process.platform==='darwin')('forks the dirty project and Git index, ed
       expect((await use(r,'direct_read',{path:'entry.ts'})).text).toBe('private')
       return 'built'
     }
-    const [job]=await use(r,'direct_delegate',{tasks:[{task:'build',files:['other.ts'],workspaceTask:'execute'}]})
+    const [job]=await use(r,'direct_delegate',{tasks:[{task:'build',startingPaths:['other.ts'],workspaceTask:'execute'}]})
     expect(job.state,JSON.stringify(job)).toBe('completed')
     expect((await use(r,'job_control',{action:'workspace',id:job.id,path:'output.txt'})).text).toBe('untracked\n')
     expect((await use(r,'read_artifact',{id:job.id+'.1'})).path).toBe('entry.ts')
@@ -2547,7 +2600,7 @@ it.runIf(process.platform==='darwin')('forks the dirty project and Git index, ed
   writeFileSync(join(f.cwd,'entry.ts'),'working')
   rmSync(join(f.cwd,'gone'))
   writeFileSync(join(f.cwd,'new.txt'),'untracked\n')
-  await f.settle(f.h.chat.send(f.c.id,'owner',{text:'build',clientMessageId:randomUUID(),delegationGrant:{scope:'project'}}).runId)
+  await f.settle(f.send('build'))
   expect(checked).toBe(true)
 })
 
@@ -2564,7 +2617,7 @@ it.runIf(process.platform==='darwin')('seeds an executable file grant only from 
       expect(denied.contentItems[0]?.text).not.toContain('sibling-secret')
       return 'done'
     }
-    const [job]=await use(r,'direct_delegate',{tasks:[{task:'build from granted files',workspaceTask:'execute'}]})
+    const [job]=await use(r,'direct_delegate',{tasks:[{task:'build from granted files',files:['only.txt'],workspaceTask:'execute'}]})
     expect(job.state,JSON.stringify(job)).toBe('completed')
     expect((await use(r,'job_control',{action:'workspace',id:job.id,path:'built.txt'})).text).toBe('current')
     expect(existsSync(join(f.cwd,'built.txt'))).toBe(false)
@@ -2574,6 +2627,6 @@ it.runIf(process.platform==='darwin')('seeds an executable file grant only from 
   writeFileSync(join(f.cwd,'only.txt'),'current')
   writeFileSync(join(f.cwd,'private.txt'),'sibling-secret')
   f.h.chat.setApprovalMode('owner','full')
-  await f.settle(f.h.chat.send(f.c.id,'owner',{text:'build',clientMessageId:randomUUID(),delegationGrant:{scope:'files',paths:['only.txt']}}).runId)
+  await f.settle(f.send('build'))
   expect(checked).toBe(true)
 })

@@ -20,6 +20,7 @@ import { containsAppAccess } from './visibility.ts'
 import { suggestedAppRead } from './resource-hints.ts'
 import { AppThreadEvidence } from './thread-evidence.ts'
 import type { AppConnection } from './contract.ts'
+import { wordConnection } from './office-word.ts'
 
 type Action = AppConnection['tools'][number]
 interface BoundApp {
@@ -28,6 +29,7 @@ interface BoundApp {
   provider: AppConnection
   scope: ConnectorScope
   signal: AbortSignal
+  local: boolean
   actions: Map<string, { definition: Action; inputSchema: JsonObject; revision: string }>
 }
 const rejected = () => new ToolNotExecutedError('The connected app or its task grant changed')
@@ -45,32 +47,28 @@ export class AppSession {
   constructor(
     private readonly host: Runtime,
     private readonly owner: WorkOwner,
-    principal: string,
+    private readonly principal: string,
     private readonly receipts: ReturnType<typeof connectorJournal>,
     private readonly lifetime: AbortSignal,
   ) {
     this.thread = new AppThreadEvidence(host.store)
+    const word = wordConnection(host, owner, principal)
+    if (word) this.bind('app:office-word', 'Word attachments', word.revision, word, lifetime, true)
     if (owner.network === false || !host.config.work.network) return
-    for (const { grant, provider, signal, isCurrent } of host.connectedApps.openAll(principal)) {
-      const manager = new ConnectorManager()
-      const revision = stableDigest([grant.generation, provider.revision])
-      manager.register({ ...provider, revision, isCurrent })
-      const scope = manager.bind(
-        principal,
-        provider.tools.map((t) => ({ connection: provider.id, tool: t.name })),
-      )
-      const actions = new Map(
-        provider.tools.map((definition) => [
-          definition.name,
-          {
-            definition,
-            inputSchema: definition.inputSchema,
-            revision: stableDigest([revision, definition.name, definition.effect, definition.inputSchema]),
-          },
-        ]),
-      )
-      this.bound.set(grant.id, { resource: grant.resource, generation: grant.generation, provider, scope, actions, signal })
-    }
+    for (const { grant, provider, signal, isCurrent } of host.connectedApps.openAll(principal))
+      this.bind(grant.id, grant.resource, grant.generation, provider, signal, false, isCurrent)
+  }
+  private bind(id: string, resource: string, generation: string, provider: AppConnection, signal: AbortSignal, local: boolean, isCurrent = provider.isCurrent) {
+    const manager = new ConnectorManager()
+    const revision = stableDigest([generation, provider.revision])
+    manager.register({ ...provider, revision, isCurrent })
+    const scope = manager.bind(this.principal, provider.tools.map(tool => ({ connection: provider.id, tool: tool.name })))
+    const actions = new Map(provider.tools.map(definition => [
+      definition.name,
+      { definition, inputSchema: definition.inputSchema,
+        revision: stableDigest([revision, definition.name, definition.effect, definition.inputSchema]) }
+    ]))
+    this.bound.set(id, { resource, generation, provider, scope, actions, signal, local })
   }
   get size() {
     return this.bound.size
@@ -92,9 +90,8 @@ export class AppSession {
     return this.bound.get(id)?.resource.slice(0, 160)
   }
   entries(): [string, string[]][] {
-    if (!this.host.config.work.network) return []
     return [...this.bound]
-      .filter(([, app]) => !app.signal.aborted && (app.provider.isCurrent?.() ?? true))
+      .filter(([, app]) => (app.local || this.host.config.work.network) && !app.signal.aborted && (app.provider.isCurrent?.() ?? true))
       .map(([id, app]) => [id, [...app.actions.keys()]])
   }
   catalog(id: string) {
@@ -192,7 +189,7 @@ export class AppSession {
             throw Error('App result exceeds receipt budget')
           return { value, ...(resource !== undefined && { resource }) } as JsonObject
         } catch (error) {
-          if (!readOnly) throw error
+          if (!readOnly && !(app.local && error instanceof ToolNotExecutedError)) throw error
           return {
             failed: true,
             reason:

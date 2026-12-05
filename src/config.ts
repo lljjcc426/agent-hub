@@ -3,7 +3,7 @@ import {httpDeploymentSchema} from './http-deployment.ts'
 import {backendPackageReferences} from './backends/plugin-contract.ts'
 import {delegationConfigSchema} from './delegation/contract.ts'
 import { readFileSync } from 'node:fs'
-import { resolve, dirname } from 'node:path'
+import { isAbsolute, resolve, dirname } from 'node:path'
 import { z } from 'zod'
 import {builtins} from './prompts.ts'
 import {backendsSchema,executionSchema,validateBackendSelection} from './backend-config.ts'
@@ -80,6 +80,7 @@ export const configSchema = z.object({
   sourcePlugins:sourcePluginsSchema,
   viewPlugins:viewPluginsSchema,
   toolConnections:toolConnectionsSchema,
+  officeCliPath:z.string().min(1).refine(isAbsolute,'Use an absolute path to OfficeCLI').optional(),
   delegation:z.union([z.undefined(),delegationConfigSchema]).optional(),
   browser:browserConfigSchema,
   model: z.string().optional(),

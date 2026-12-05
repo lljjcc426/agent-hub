@@ -1952,7 +1952,8 @@ export class DirectHarness {
         sandbox: 'read-only',
         privateState: this.host.config.stateDir,
         instructions: [
-          directInstructions(tools, run.startPlan === true, run.skill?.instructions),
+          directInstructions(tools, run.startPlan === true, run.skill?.instructions,
+            active.connectors.apps.entries().some(([id]) => isOfficeConnection(id))),
           suggestedRead ? 'For the referenced object, call connector_tool_call with suggestedRead and a requestId.'+
             (run.allowSubagents ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
           active.adaptive ? dispatchGuidance : undefined,

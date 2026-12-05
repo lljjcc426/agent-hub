@@ -689,12 +689,7 @@ select.rp-select-field:not([multiple]) {
   -webkit-backdrop-filter: var(--lg-blur);
   border: 0 !important;
   box-shadow: var(--lg-shadow-pill) !important;
-  transition: transform 200ms var(--lg-spring), opacity 180ms ease, box-shadow 200ms ease !important;
-}
-
-.scroll-bottom:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--lg-shadow-floating) !important;
+  transition: transform 200ms var(--lg-spring), opacity 180ms ease !important;
 }
 
 /* ============================================================================

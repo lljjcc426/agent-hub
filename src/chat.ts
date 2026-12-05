@@ -1,4 +1,5 @@
 import { localFiles } from './local-files.ts'
+import { restoreWebActivities } from './web-activity.ts'
 import type {WordPreview} from './connected-apps/word-preview.ts'
 import { sharedWordBusy } from './connected-apps/shared-word.ts'
 import {checkpointNow,displayCheckpoint,ensureCheckpointIndex,checkpointPage,checkpointForkHistory,inheritedCheckpoints,checkpointModelContext,transcriptText,type CheckpointFork} from './chat-checkpoints.ts'
@@ -189,6 +190,7 @@ export class ChatSessions {
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_message_page ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.sequence')) WHERE kind='chat-message'")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_call_turn ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.runId'),json_extract(body,'$.startedAt')) WHERE kind='chat-call'")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_call_conversation ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.startedAt')) WHERE kind='chat-call'")
+    host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_web_receipts ON records(json_extract(body,'$.ticketId'),coalesce(json_extract(body,'$.agentId'),'')) WHERE kind='tool-receipt' AND json_extract(body,'$.connection')='web-search'")
     host.store.db.exec(`CREATE INDEX IF NOT EXISTS chat_schedule_receipts ON records(json_extract(body,'$.scopeId'),json_extract(body,'$.spec.entryId'),json_extract(body,'$.scheduleId'),json_extract(body,'$.createdAt') DESC) WHERE kind='router-schedule-run';
       CREATE INDEX IF NOT EXISTS chat_schedule_messages ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.runId'),json_extract(body,'$.sequence')) WHERE kind='chat-message' AND json_extract(body,'$.status')='complete'`)
     for(const row of host.store.db.prepare("SELECT body FROM records WHERE kind='chat-message' AND json_extract(body,'$.status')='streaming'").all()){const m=JSON.parse(String(row.body));host.store.put('chat-message',m.id,{...m,status:'interrupted',checkpointAt:checkpointNow()})}
@@ -2631,11 +2633,13 @@ export class ChatSessions {
     const pageRuns=new Set(page.map(message=>message.runId))
     if(last && !before)pageRuns.add(last.id)
     const callRows=c.executionMode==='direct'
-      ? this.host.store.db.prepare(`SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=?
+      ? this.host.store.db.prepare(`SELECT rowid AS position,body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=?
           AND json_extract(body,'$.runId') IN (SELECT value FROM json_each(?))
           ORDER BY json_extract(body,'$.startedAt'),rowid`).all(id,JSON.stringify([...pageRuns]))
       : this.host.store.db.prepare("SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 200").all(id).reverse()
-    const calls=callRows.map(r=>JSON.parse(String(r.body)) as ChatCall)
+    const storedCalls=callRows.map(r=>({call:JSON.parse(String(r.body)) as ChatCall,position:Number(r.position)}))
+    if(c.executionMode==='direct')restoreWebActivities(this.host,storedCalls)
+    const calls=storedCalls.map(row=>row.call)
       .filter(call=>call.permission!=='pending'||!correctedFullRuns.has(call.runId))
     // Context follows the latest execution even while the user is viewing an older page.
     const directContextRow=c.executionMode==='direct' ? this.host.store.db.prepare(`SELECT body FROM records

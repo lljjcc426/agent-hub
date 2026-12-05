@@ -1,5 +1,10 @@
 import {toolSites} from './tool-sites.ts'
 
+export type WebTraceSource = { host: string; url: string }
+export type WebActivity =
+  | { kind: 'search'; queryCount: number; sources: WebTraceSource[] }
+  | { kind: 'read'; sources: WebTraceSource[] }
+
 /** Display only recognized operations. In particular, arbitrary shell arguments, search queries,
  * tool payloads, browser form values and connector responses never become transcript metadata. */
 export interface ToolTrace {
@@ -7,6 +12,7 @@ export interface ToolTrace {
   label?: string
   sites?: string[]
   creationGroup?: string
+  webActivity?: WebActivity
 }
 const fileName = /^[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]{0,95}$/u
 function leaf(path: string | undefined) {

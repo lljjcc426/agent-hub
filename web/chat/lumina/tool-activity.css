@@ -37,6 +37,26 @@
 .process-detail dl > div { display: grid; grid-template-columns: minmax(45px,max-content) minmax(0,1fr) auto; gap: 9px; align-items: baseline; }
 .process-detail dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .process-detail .copy-button { width: 22px; height: 22px; }
+.process-web-label { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: baseline; min-width: 0; }
+.process-web-label small { color: var(--lum-ink-tertiary); font-size: 11.5px; overflow-wrap: anywhere; }
+.process-source-list {
+  display: flex; flex-wrap: wrap; gap: 5px 6px; min-width: 0;
+  margin: 1px 0 9px 6px; padding: 0 0 0 16px;
+  border-inline-start: 1px solid var(--lum-rim-strong); list-style: none;
+}
+.turn-process .process-source {
+  box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px;
+  width: max-content; max-width: 100%; min-height: 24px; height: auto; padding: 2px 8px;
+  border: 0; border-radius: 999px; background: var(--lum-surface-inset); box-shadow: none;
+  color: var(--lum-ink-secondary); font: inherit;
+  font-size: 12px; line-height: 1.5; text-decoration: none; letter-spacing: normal;
+}
+.turn-process .process-source:hover { background: var(--lum-surface-inset-hover); }
+.turn-process .process-source:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.process-source > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.process-source-mark { flex: none; display: inline-grid; width: 12px; height: 12px; place-items: center; }
+.process-source-mark > * { display: block; width: 12px; height: 12px; object-fit: contain; }
+.turn-process .process-source-more { cursor: pointer; color: var(--lum-ink); }
 .process-fold { --fold-duration: 200ms; display: grid; grid-template-rows: 1fr; opacity: 1; visibility: inherit; }
 .process-overview { --fold-duration: 240ms; }
 .process-fold[data-open=false] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }

@@ -8,7 +8,8 @@ import type { ChatSessions } from '../../../src/chat.ts';
 import { CopyButton } from '../copy-button.tsx';
 import { useConversationSetting } from '../use-conversation-state.ts';
 import type { Localize } from '../composer-commands.tsx';
-import { toolLabel, toolStatus } from '../tool-trace.tsx';
+import { toolLabel } from '../tool-trace.tsx';
+import { WebActivityStep } from './WebActivityStep.tsx';
 import './tool-activity.css';
 
 type ChatCall = ReturnType<ChatSessions['view']>['calls'][number];
@@ -48,27 +49,25 @@ interface StepProps {
 }
 
 function ToolStep({call,open,visible,toggle,actor,L}:StepProps & {call:ChatCall}) {
-  const id=useId(), working=call.state==='running', failed=call.state==='failed'||call.state==='interrupted'
+  const id=useId(), working=call.state==='running'
   const [visited,setVisited]=useState(false)
   const sites=call.trace?.sites
   const action=call.kind!=='tool' ? call.status!.label : call.trace?.kind==='website'
     ? (call.name==='browser_control'||call.name==='workspace_browser'
-      ? L(working?'Opening':'Opened',working?'正在打开':'已打开') : L(working?'Searching':'Searched',working?'正在搜索':'已搜索'))
-    : call.trace?.kind==='command' ? L(working?'Running':'Ran',working?'正在运行':'已运行')
-    : call.trace?.kind==='read' ? L(working?'Reading':'Read',working?'正在读取':'已读取')
-    : call.trace?.kind==='search' ? L(working?'Searching':'Searched',working?'正在搜索':'已搜索')
+      ? L('Open','打开') : L('Search','搜索'))
+    : call.trace?.kind==='command' ? L('Run','运行')
+    : call.trace?.kind==='read' ? L('Read','读取')
+    : call.trace?.kind==='search' ? L('Search','搜索')
     : toolLabel(call,L)
   const target=sites?.join(L(', ','、')) || call.trace?.label || (call.target && actor(call.target)) || (call.workerId && actor(call.workerId))
   const label=[action,target].filter(Boolean).join(' ')
   const Icon=operationIcon(call)
   const details:[string,string][]=call.kind==='tool'?toolDetails(call,actor,L):[[L('Activity','活动'),call.status!.label]]
-  const error=failed?L(call.state==='interrupted'?'Interrupted':'Failed',call.state==='interrupted'?'已中断':'失败'):undefined
   return <>
     <button className="ah-rv-row process-line" type="button" aria-expanded={open} aria-controls={id}
       onClick={()=>{if(!open)setVisited(true);toggle()}} title={label}>
       {sites?.length?<SiteMarks call={call} visible={visible}/>:<Icon size={15} aria-hidden="true"/>}
       <span className={'process-label'+(working?' process-sheen':'')}>{label}</span>
-      {(error || call.permission) && <small>{error??toolStatus(call,L)}</small>}
       <ChevronDown className="process-chevron" size={13} aria-hidden="true"/>
     </button>
     <div id={id} className="process-fold" data-open={open} inert={!open} aria-hidden={!open}><div>
@@ -83,8 +82,15 @@ function ProcessStep({entry,animate,...props}:StepProps & {entry:ProcessEntry;an
   // Keep the initial arrival flag across state changes and repeated snapshots of this step.
   const [arrival]=useState(animate)
   const attributes={'data-arrival':arrival||undefined}
-  if(entry.kind==='tool')
-    return <li {...attributes} className="ah-rv-row-wrap"><ToolStep {...props} call={entry.call}/></li>
+  if(entry.kind==='tool') {
+    const web=entry.call.trace?.webActivity
+    const {L}=props
+    const label=entry.actor==='main' ? L('Main agent','主 Agent')
+      : entry.actor?.name || (entry.actor && L('Agent '+entry.actor.number,'智能体 '+entry.actor.number))
+    return <li {...attributes} className="ah-rv-row-wrap">{web
+      ? <WebActivityStep activity={web} actor={label} open={props.open} toggle={props.toggle} L={L}/>
+      : <ToolStep {...props} call={entry.call}/>}</li>
+  }
   if(entry.kind==='agents')
     return <li {...attributes}><AgentCreation entry={entry} L={props.L}/></li>
   return <li {...attributes} className="process-commentary" data-message-id={entry.key}>

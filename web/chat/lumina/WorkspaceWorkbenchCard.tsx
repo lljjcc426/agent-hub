@@ -52,8 +52,23 @@ const isWord = (key: Entry): key is WordEntry => key.startsWith('word:');
 const wordKey = (attachmentId: string): WordEntry => `word:${attachmentId}`;
 const isWeb = (key: Entry): key is WebEntry => key === 'browser' || key.startsWith('web:');
 const paneFor = (key: Entry): Tab => (isWeb(key) ? 'browser' : isWord(key) ? 'word' : key);
+const paneKey = (key: Entry): Entry => isWeb(key) ? 'browser' : key;
 const webKey = (session: string, page: string): Entry => `web:${session}/${page}`;
 const TOOLS: Exclude<Tab, 'home' | 'word'>[] = ['files', 'terminal', 'diff', 'browser', 'checkpoints'];
+const fileIndexFreshFor = 30_000;
+
+function WordPane({conversation, summary, active, L}: {
+  conversation: string;
+  summary: WordPreviewSummary;
+  active: boolean;
+  L: Localize;
+}) {
+  const [visited, setVisited] = useState(active);
+  useEffect(() => {
+    if (active) setVisited(true);
+  }, [active]);
+  return active || visited ? <WordWorkbench conversation={conversation} summary={summary} active={active} L={L}/> : null;
+}
 
 export type BenchRequest = {
   serial: number;
@@ -107,12 +122,11 @@ export function WorkspaceWorkbenchCard({
   const [browser, setBrowser] = useConversationSetting<BrowserPageStrip|undefined>(stateId,'workbench-browser-pages',() => undefined);
   const [browserSession, setBrowserSession] = useConversationSetting<string|undefined>(stateId,'workbench-browser-session',() => undefined);
   const browserControls = useRef<BrowserPageControls>(null);
-  const [{ files: sourceFiles }, setIndex] = useState<{ files: WorkFile[]; truncated: boolean }>({
-    files: [], truncated: false,
-  });
-  const [loading, setLoading] = useState(false);
+  const [sourceFiles, setSourceFiles] = useState<WorkFile[]>();
   const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
+  const fileIndex = useRef<{ reload: number; loadedAt: number }>(null);
+  const indexRequest = useRef<{ reload: number; controller: AbortController }>(null);
   const panel = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const tabPrefix = useId();
@@ -131,7 +145,7 @@ export function WorkspaceWorkbenchCard({
   };
 
   const files = useMemo(() => {
-    const indexed = new Map(sourceFiles.map((f) => [f.path, f]));
+    const indexed = new Map(sourceFiles?.map((f) => [f.path, f]));
     for (const report of reports) {
       for (const change of report.files) {
         const latest = change.versions.at(-1);
@@ -147,8 +161,10 @@ export function WorkspaceWorkbenchCard({
   const wordByTab = new Map(wordPreviews?.map(preview=>[wordKey(preview.attachmentId),preview]));
   const pages = new Map(browser?.pages.map((page) => [webKey(browser.id, page.id), page]));
   const currentPage = browser?.pages.find((page) => page.active) ?? browser?.pages[0];
-  const selectedKey: Entry = active === 'browser' && browser && currentPage ? webKey(browser.id, currentPage.id)
+  const browserTab = browser && currentPage ? webKey(browser.id, currentPage.id) : 'browser';
+  const selectedKey: Entry = active === 'browser' ? browserTab
     : active === 'word' ? activeWord ? wordKey(activeWord) : 'home' : active;
+  const selectedPane = paneKey(selectedKey);
 
   const syncPages = useCallback((strip: BrowserPageStrip) => {
     setBrowser(strip);
@@ -281,29 +297,36 @@ export function WorkspaceWorkbenchCard({
   },[conversation,open,active]);
   const needsFiles = open && (active === 'files' || active === 'home' && (!request || request.kind === 'resume'));
   useEffect(() => {
-    if (!needsFiles || !conversation) {
-      setLoading(false);
-      setError(false);
-      return;
-    }
-    const ctrl = new AbortController();
-    setLoading(true);
+    return () => {
+      indexRequest.current?.controller.abort();
+      indexRequest.current = null;
+      fileIndex.current = null;
+    };
+  }, [conversation]);
+  useEffect(() => {
+    const cached = fileIndex.current;
+    if (!needsFiles || !conversation || indexRequest.current?.reload === reload ||
+        (cached?.reload === reload && Date.now() - cached.loadedAt < fileIndexFreshFor)) return;
+    indexRequest.current?.controller.abort();
+    const controller = new AbortController();
+    indexRequest.current = { reload, controller };
     setError(false);
     fetch('/api/chat/conversations/' + encodeURIComponent(conversation) + '/workbench/files', {
-      signal: ctrl.signal,
+      signal: controller.signal,
     })
       .then(async (res) => {
         if (!res.ok) throw Error();
-        const result = (await res.json()) as { files: WorkFile[]; truncated: boolean };
-        if (!ctrl.signal.aborted) setIndex(result);
+        const {files} = (await res.json()) as { files: WorkFile[] };
+        if (controller.signal.aborted) return;
+        fileIndex.current = { reload, loadedAt: Date.now() };
+        setSourceFiles(files);
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) setError(true);
+        if (!controller.signal.aborted) setError(true);
       })
       .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+        if (indexRequest.current?.controller === controller) indexRequest.current = null;
       });
-    return () => ctrl.abort();
   }, [needsFiles, conversation, reload]);
 
   const results = files.filter((f) => f.path.toLowerCase().includes(query.trim().toLowerCase()));
@@ -311,7 +334,7 @@ export function WorkspaceWorkbenchCard({
     [f.path, f.path.split('/').at(-1)].some((name) => name?.toLowerCase() === query.trim().toLowerCase()),
   );
   const url = exactFile ? null : browserUrl(query);
-  const panes = [...new Set(tabs.map(paneFor))];
+  const panes = [...new Set(tabs.map(paneKey))];
 
   const fileStatus = !conversation ? (
     <p className="bench-hint">{L('Open a conversation to browse its workspace.', '打开会话后即可浏览工作区。')}</p>
@@ -320,7 +343,7 @@ export function WorkspaceWorkbenchCard({
       {L('Could not read workspace.', '未能读取工作区。')}{' '}
       <button type="button" onClick={() => setReload((n) => n + 1)}>{L('Retry', '重试')}</button>
     </p>
-  ) : loading && !sourceFiles.length ? (
+  ) : !sourceFiles ? (
     <p className="bench-hint" role="status">{L('Loading files…', '读取文件中…')}</p>
   ) : null;
 
@@ -391,7 +414,7 @@ export function WorkspaceWorkbenchCard({
                     role="tab"
                     id={tabPrefix + tab}
                     aria-selected={selected}
-                    aria-controls={tabPrefix + 'pane-' + pane}
+                    aria-controls={tabPrefix + 'pane-' + paneKey(tab)}
                     tabIndex={selected ? 0 : -1}
                     disabled={!!page && !page.active && !browser?.editable}
                     className="ah-bench-tab"
@@ -465,10 +488,17 @@ export function WorkspaceWorkbenchCard({
         </header>
 
         <div className="ah-bench-body">
-          {panes.map((tab) => (
-            <div key={tab} id={tabPrefix + 'pane-' + tab} className="bench-pane" role="tabpanel"
-              aria-labelledby={tabPrefix + (tab === active ? selectedKey : tab)}
-              hidden={tab !== active}>
+          {panes.map((tab) => {
+            const wordTab = isWord(tab);
+            const selected = tab === selectedPane;
+            const word = wordTab ? wordByTab.get(tab) : undefined;
+            const inactiveWord = wordTab && !selected;
+            return <div key={tab} id={tabPrefix + 'pane-' + tab} className="bench-pane" role="tabpanel"
+              aria-labelledby={tabPrefix + (tab === 'browser' ? browserTab : tab)}
+              hidden={!wordTab && !selected}
+              data-inactive-document={inactiveWord || undefined}
+              aria-hidden={inactiveWord || undefined}
+              inert={inactiveWord}>
               {tab === 'home' && (
                 <div className="ah-bench-start">
                   <div className="ah-bench-start-inner">
@@ -552,8 +582,9 @@ export function WorkspaceWorkbenchCard({
                 </div>
               )}
 
-              {tab === 'files' && (fileStatus ?? (
-                <FileManager
+              {tab === 'files' && <>
+                {fileStatus}
+                {(sourceFiles || files.length > 0) && <FileManager
                   reloadToken={reload}
                   files={files}
                   conversation={conversation ?? ''}
@@ -562,8 +593,8 @@ export function WorkspaceWorkbenchCard({
                   select={(path) => setSelection(path ? { path } : undefined)}
                   reload={() => setReload((n) => n + 1)}
                   L={L}
-                />
-              ))}
+                />}
+              </>}
 
               {tab === 'terminal' && open && active === tab && (conversation
                 ? <Suspense fallback={<div className="bench-reader-idle" role="status">{L('Opening terminal…','正在打开终端…')}</div>}>
@@ -597,11 +628,9 @@ export function WorkspaceWorkbenchCard({
                 </div>
               )}
 
-              {tab === 'word' && open && activeWord && conversation && (() => {
-                const word = wordByTab.get(wordKey(activeWord));
-                return word ? <WordWorkbench key={word.attachmentId} conversation={conversation} summary={word} active={active === 'word'} L={L}/>
-                  : <div className="bench-reader-idle">{L('Document preview unavailable','无法预览文档')}</div>;
-              })()}
+              {wordTab && conversation && (word
+                ? <WordPane conversation={conversation} summary={word} active={open && selected} L={L}/>
+                : selected && <div className="bench-reader-idle">{L('Document preview unavailable','无法预览文档')}</div>)}
 
               {tab === 'browser' && open && (
                 <BrowserPanel
@@ -617,8 +646,8 @@ export function WorkspaceWorkbenchCard({
                   onRequestHandled={() => setBrowserRequest(undefined)}
                 />
               )}
-            </div>
-          ))}
+            </div>;
+          })}
         </div>
       </div>
     </aside>

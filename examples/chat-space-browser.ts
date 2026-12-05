@@ -2,22 +2,44 @@
 import {desktopChatFixture} from './chat-fixture-model.ts'
 import {mkdirSync,writeFileSync,readFileSync,realpathSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
+import {createHash} from 'node:crypto'
 import {Runtime} from '../src/runtime.ts'
 import {toolTrace} from '../src/tool-trace.ts'
 import {configSchema} from '../src/config.ts'
 mkdirSync(process.env.CHAT_BROWSER_DIR!,{recursive:true})
 const root=realpathSync(process.env.CHAT_BROWSER_DIR!)
 const presentation=process.env.CHAT_PRESENTATION_FIXTURE==='1'
+const cacheFixture=process.env.CHAT_DOCUMENT_CACHE_FIXTURE==='1'
 const workspace=presentation?join(root,'workspace'):root
+const documents=['工作台甲.docx','工作台乙.docx'].map(name=>({name,attachmentId:crypto.randomUUID()}))
+const officeCliPath=cacheFixture?join(root,'office-preview-fixture'):undefined
+if(officeCliPath){
+ // The tests use deterministic HTML as the export from OfficeCLI, through the real preview endpoint.
+ writeFileSync(officeCliPath,'#!/bin/sh\ntest "$1" = view && test "$4" = -o && /bin/cp "$2" "$5"\n',{mode:0o700})
+}
 if(presentation){
  mkdirSync(workspace,{recursive:true})
  writeFileSync(join(workspace,'checklist.md'),'# Release checklist\nVerify navigation and tool receipts.\n')
 }
-const config=configSchema.parse({stateDir:join(root,'state'),port:0,...(presentation?{model:'fixture-direct'}:{}),work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
+const config=configSchema.parse({stateDir:join(root,'state'),port:0,...(presentation?{model:'fixture-direct'}:{}),officeCliPath,work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
 const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {data:[{model:'fixture-direct',supportedReasoningEfforts:['low','medium','high'].map(reasoningEffort=>({reasoningEffort}))}]}},async run(r){const threadId=r.threadId??crypto.randomUUID();r.onThread?.(threadId);r.onTurn?.(crypto.randomUUID());let result;
  if(presentation && r.role==='router' && JSON.parse(r.input).trigger?.text==='模拟连接中断')throw Error('Fixture model disconnected')
  if(presentation && r.tools?.some(tool=>tool.name==='direct_list')){
    const input=JSON.parse(r.input)
+   if(cacheFixture && ['打开文档缓存检查','更新文档缓存检查'].includes(input.message)){
+     const updating=input.message==='更新文档缓存检查', turn=r.activity!.triggerId!
+     const startedAt=Date.now()-20000
+     for(const [index,document] of (updating?documents.slice(1):documents).entries()){
+       const heading=document.name+(updating?' 第二版':' 第一版')
+       const html='<h1>'+heading+'</h1>'+Array.from({length:180},(_,i)=>'<p>第 '+(i+1)+' 段阅读内容</p>').join('')
+       const revision=createHash('sha256').update(html).digest('hex')
+       const delivery=h.chat.officePreviewVersion(turn,document.name,Buffer.from(html))
+       const preview={...document,revision,key:revision,startedAt:startedAt-index,edits:[],deliveryId:delivery.id}
+       h.chat.setWordPreview(turn,{...preview,phase:'applying'})
+       h.chat.setWordPreview(turn,{...preview,phase:'applied'})
+     }
+     return {threadId,turnId:crypto.randomUUID(),text:updating?'第二份文档已更新。':'两份文档已就绪。'}
+   }
    if(input.message==='验证过程与正文' || input.completed || r.role==='subagent'){
      async function waitFor(name:string){
        const end=Date.now()+45000
@@ -39,6 +61,8 @@ const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {da
        const trace=toolTrace('web_search',{domains:['docs.docker.com','docs.gitlab.com']})
        const web=h.activity.begin('tool','web_search',r.activity,undefined,{trace})
        try{await waitFor('release-search')}finally{h.activity.finish(web,'completed')}
+       const command=h.activity.begin('tool','workspace_shell',r.activity,undefined,{trace:{kind:'command',label:'git status --short'}})
+       h.activity.finish(command,'completed',undefined,{kind:'shell',jobId:crypto.randomUUID()})
        const tasks=['青禾','星野'].map(title=>({title,task:title+'核查项目',files:[]}))
        const children=await r.onTool!('direct_delegate',{background:true,tasks},crypto.randomUUID())
        if(!children.success)throw Error('Could not create assistants')

@@ -430,8 +430,8 @@ function AssistantMessage() {
   );
 }
 function ThinkingCalls({item}:{item:ThinkingItem}){
-  const {L,lang,workers}=useUI();
-  return <ThinkingActivityCard entries={item.entries} L={L} lang={lang}
+  const {L,workers,arrivals}=useUI();
+  return <ThinkingActivityCard entries={item.entries} L={L} animateSince={arrivals.since}
     conversation={item.conversation} runId={item.runId} running={item.running} startedAt={item.startedAt} endedAt={item.endedAt}
     actor={id=>workers.find(worker=>worker.id===id)?.label??id}/>;
 }

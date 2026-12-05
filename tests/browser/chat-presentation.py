@@ -23,8 +23,20 @@ with sync_playwright() as playwright:
         context.add_cookies([{'name': name, 'value': value, 'url': base}])
         context.add_init_script("""
             localStorage.setItem('agenthub.configuration.language', 'zh-CN');
+            window.processArrivals = [];
+            window.processFolds = [];
+            document.addEventListener('animationstart', event => {
+                if (event.animationName === 'roppo-process-step-in')
+                    processArrivals.push(event.target.textContent);
+            });
+            document.addEventListener('transitionend', event => {
+                if (event.propertyName === 'grid-template-rows' && event.target.matches('.process-fold'))
+                    processFolds.push({overview:event.target.matches('.process-overview'), open:event.target.dataset.open});
+            });
         """)
         page = context.new_page()
+        job_queries = []
+        page.on('request',lambda request: job_queries.append(request.url) if '/workbench/jobs' in request.url else None)
         page.on('pageerror', lambda error: errors.append(str(error)))
         for mode, answer in [('direct', '普通模式已列出目录。'), ('chat', '你好！')]:
             page.goto(base + '/chat#conversation/' + fixture[mode])
@@ -83,23 +95,27 @@ with sync_playwright() as playwright:
                 expect(button).to_have_css('background-color','rgba(0, 0, 0, 0)')
                 expect(button).to_have_css('min-height','44px' if width==390 else '30px')
                 button.click()
-                expect(row.locator('dd').first).to_have_text('direct_list')
-                expect(row.locator('dd').last).to_contain_text('个文件路径')
+                expect(row.locator('dd')).to_have_text(['direct_list'])
                 expect(row.locator('.process-detail')).to_have_css('font-size','12px')
-                row.get_by_role('button',name='复制调用回执').click()
+                row.get_by_role('button',name='复制工具').click()
                 expect(row.get_by_role('button',name='已复制')).to_be_visible()
-                assert '个文件路径' in page.evaluate('navigator.clipboard.readText()')
+                assert page.evaluate('navigator.clipboard.readText()') == 'direct_list'
+                if motion == 'no-preference':
+                    page.wait_for_function("() => window.processFolds.some(f=>!f.overview && f.open==='true')")
                 read = card.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row',has_text='读取 checklist.md'))
                 read.locator('.ah-rv-row').click()
                 expect(button).to_have_attribute('aria-expanded','false')
-                expect(read.locator('dd').last).to_have_text('读取了 57 字节。')
+                expect(read.locator('dd')).to_have_text(['direct_read','checklist.md'])
                 if width==390:
                     assert page.locator('.conversation-body').evaluate('node => node.scrollLeft === 0')
                 search = card.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row',has_text='搜索'))
                 search.locator('.ah-rv-row').click()
-                expect(search.locator('dd').last).to_have_text('本页找到 1 个匹配位置。')
+                expect(search.locator('dd')).to_have_text(['direct_search'])
                 heading.click()
                 expect(card.locator('.process-overview')).to_have_attribute('inert','')
+                assert page.evaluate('() => window.processArrivals.length') == 0
+                if motion == 'reduce':
+                    assert page.evaluate('() => window.processFolds.length') == 0
                 if width==1365:
                     box=page.locator('.composer-input')
                     box.fill('验证过程与正文')
@@ -110,9 +126,11 @@ with sync_playwright() as playwright:
                     (Path(sys.argv[1])/'release-thinking').touch()
                     search=page.get_by_role('button',name=re.compile('正在搜索 docs.docker.com'))
                     expect(search.locator('.process-label')).to_have_css('animation-name','roppo-process-sheen')
+                    page.wait_for_function("""() => ['先检查项目目录','列出项目文件','目录已确认','正在搜索 docs.docker.com']
+                        .every(text=>window.processArrivals.some(row=>row.includes(text)))""")
                     images=search.locator('.process-sites img')
                     expect(images).to_have_count(2)
-                    page.wait_for_function("Array.from(document.querySelectorAll('.process-sites img')).every(n=>n.complete && n.naturalWidth>0)")
+                    page.wait_for_function("() => Array.from(document.querySelectorAll('.process-sites img')).every(n=>n.complete && n.naturalWidth>0)")
                     left,right=images.evaluate_all('nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON())')
                     assert left['y']==right['y'] and left['x']<right['x']<left['right']
                     (Path(sys.argv[1])/'release-search').touch()
@@ -121,7 +139,12 @@ with sync_playwright() as playwright:
                     latest=page.locator('.turn-process').last
                     expect(latest.locator('.process-heading')).to_have_attribute('aria-expanded','true')
                     entries=latest.locator('.process-list > li')
-                    expect(entries).to_have_text(['先检查项目目录。',re.compile('.*列出项目文件.*'),'目录已确认，接着交叉核查。',re.compile('.*docs.docker.com.*docs.gitlab.com.*'),re.compile('.*青禾、星野.*智能体已创建')])
+                    expect(entries).to_have_text(['先检查项目目录。',re.compile('.*列出项目文件.*'),'目录已确认，接着交叉核查。',re.compile('.*docs.docker.com.*docs.gitlab.com.*'),re.compile('.*已运行 git status --short.*'),re.compile('.*青禾、星野.*智能体已创建')])
+                    command=latest.get_by_role('button',name='已运行 git status --short')
+                    command.click()
+                    expect(latest.locator('.process-fold[data-open="true"] dd')).to_have_text(['workspace_shell','git status --short'])
+                    expect(latest.get_by_text(re.compile('调用回执|输出首页|退出码|抓取结果'))).to_have_count(0)
+                    assert not job_queries, job_queries
                     marks=latest.locator('.process-created .process-marks > *')
                     expect(marks).to_have_count(2)
                     assert marks.evaluate_all('nodes => new Set(nodes.map(n=>n.currentSrc)).size===2 && nodes.every(n=>getComputedStyle(n).filter==="none")')
@@ -135,6 +158,7 @@ with sync_playwright() as playwright:
                     expect(latest.locator('.process-overview')).to_have_attribute('inert','')
                     latest.locator('.process-heading').press('Enter')
                     expect(latest.get_by_text('先检查项目目录。')).to_be_visible()
+                    assert page.evaluate('() => window.processArrivals.length') == 0
                     expect(page.locator('.transcript').get_by_text('内部调查结果')).to_have_count(0)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if width==390:

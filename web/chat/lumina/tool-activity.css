@@ -42,11 +42,18 @@
 .process-fold[data-open=false] { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
 .process-fold > div { min-width: 0; min-height: 0; overflow: hidden; }
 .process-sheen { display: inline-block; }
+@keyframes roppo-process-step-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
 @keyframes roppo-process-sheen {
   from { background-position: -72px center; }
   78%, to { background-position: calc(100% + 72px) center; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  :root:not([data-appearance-motion='on']) .process-list > [data-arrival='true'] {
+    animation: roppo-process-step-in 220ms var(--process-ease) backwards;
+  }
   :root:not([data-appearance-motion='on']) .process-fold {
     transition: grid-template-rows var(--fold-duration) var(--process-ease), opacity 160ms ease-out, visibility 0s;
   }
@@ -68,13 +75,3 @@
 @media (pointer:coarse) {
   .turn-process button.process-heading, .turn-process button.process-line { min-height: 44px; }
 }
-
-.ah-rv-shell { margin-top: 5px;  }
-.ah-rv-shell-heading { display: flex; align-items: center; gap: 5px; padding-block: 5px; }
-.ah-rv-shell-heading > span:last-child:not(:nth-child(2)) { margin-inline-start: auto; }
-.process-detail .ah-rv-shell-command { padding-block: 4px; color: var(--lum-ink); }
-.process-detail .ah-rv-shell-output { max-height: 200px; padding-block: 4px; overflow: auto; }
-.ah-rv-shell-pages { display: flex; flex-wrap: wrap; gap: 6px; }
-.ah-rv-shell-pages button { padding: 3px 6px; border-radius: 5px; }
-.ah-rv-shell-pages button:hover:not(:disabled) { background: var(--lum-surface-inset-hover); }
-.process-detail pre { margin: 0; font-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }

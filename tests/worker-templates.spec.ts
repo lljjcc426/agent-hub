@@ -10,6 +10,22 @@ const roots:string[]=[],hosts:Runtime[]=[]
 afterEach(async()=>{vi.restoreAllMocks();for(const h of hosts.splice(0))await h.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true})})
 function fixture(enabled=true){const root=mkdtempSync(join(tmpdir(),'worker-templates-'));roots.push(root);const config=configSchema.parse({stateDir:join(root,'state'),port:0,work:{sandboxDriver:'disabled',network:false},backends:{fixture:{kind:'openai-chat',baseUrl:'http://127.0.0.1:9/v1',model:'fixture'}},execution:{management:{enabled,maxWorkers:5},workers:[{id:'existing',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:root,allowedActors:['operator']}]});let calls=0;const h=new Runtime(config,{model:{async run(){calls++;throw Error('No model call should occur')}}});hosts.push(h);return {h,library:new WorkerTemplates(()=>h),calls:()=>calls,config}}
 const recipe=(extra:Record<string,unknown>={})=>sealWorkerTemplate({apiVersion:1,type:'worker-template',id:'reviewer',version:'1.0.0',label:'Reviewer',description:'Review supplied evidence.',instructions:'Check each acceptance criterion against supplied evidence.',requirements:{capabilities:['managed','tools','resume','history','contextBudget'],tools:['resource_read']},examples:[{request:'Review the report.',expected:'List supported and missing criteria.'}],acceptance:['Cite evidence for each conclusion.'],source:{name:'Original test recipe',url:'https://example.test/recipes',license:'Apache-2.0'},...extra} as any)
+it('previews a custom role without installing it, then round-trips the reviewed profile',()=>{
+ const {library}=fixture()
+ const original=recipe()
+ const profile={id:'investigator',version:'1.0.0',instructions:'Read the evidence',model:'custom-model',effort:'low',tools:['direct_read'],skills:['audit']}
+ const preview=library.preview({manifest:original,profile})
+ expect(preview.installed).toBe(false)
+ expect(preview.manifest).toMatchObject(profile)
+ expect(preview.manifest.digest).not.toBe(original.digest)
+ library.install({manifest:preview.manifest,revision:preview.revision,digest:preview.manifest.digest,requestId:'install-role'})
+ expect(library.snapshot().templates[0]?.manifest).toMatchObject(profile)
+ const inherited=library.preview({manifest:preview.manifest,profile:{id:'inherited',version:'1.0.0',instructions:'Inherited'}})
+ expect(inherited.manifest.tools).toBeUndefined()
+ expect(inherited.manifest.model).toBeUndefined()
+ expect(()=>library.preview({manifest:preview.manifest,profile:{...profile,unknown:true}})).toThrow()
+})
+
 const install=(library:WorkerTemplates,manifest=recipe(),requestId='install')=>library.install({manifest,digest:manifest.digest,revision:library.snapshot().revision,requestId})
 const create=(library:WorkerTemplates,manifest=recipe(),requestId='create')=>({id:manifest.id,version:manifest.version,digest:manifest.digest,revision:library.snapshot().revision,settingsRevision:library.snapshot().settingsRevision,workerId:'reviewer-one',label:'Review worker',backend:'codex',requestId})
 it('previews bounded original recipes, verifies digest, and never writes or runs during preview',()=>{const {h,library,calls}=fixture(),m=recipe();expect(readWorkerTemplate(JSON.stringify(m))).toEqual(m);expect(library.preview({manifest:m})).toMatchObject({manifest:m,grants:[],startsWorker:false,installed:false});expect(h.store.list('worker-template')).toEqual([]);expect(h.manager.list().workers).toHaveLength(1);expect(calls()).toBe(0);expect(()=>readWorkerTemplate({...m,instructions:'Changed'})).toThrow('template_digest_mismatch')})

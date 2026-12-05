@@ -369,6 +369,21 @@ export class ApiModel implements Model {
           turns: [],
           effects: {},
         }
+    if (r.forkFromThreadId) {
+      const source = this.store.get<ApiThread>('backend-thread',r.forkFromThreadId)
+      if (r.threadId || !source || source.format!==t.format || source.backendId!==t.backendId ||
+          source.kind!==t.kind || source.endpoint!==t.endpoint || source.model!==t.model)
+        throw Error('The source conversation is unavailable for this fork')
+      // Fork the persisted wire prefix. Close outstanding tool calls in the clone
+      // only; the parent remains the sole executor and owner of their receipts.
+      t.messages = structuredClone(source.messages)
+      t.turns = structuredClone(source.turns)
+      t.geminiHistoryBinding = source.geminiHistoryBinding
+      if (source.pending?.length) {
+        this.appendResults(t, source.pending, source.pending.map(call =>
+          source.effects[call.id]?.result ?? failure('Pending in the parent conversation at fork time.')))
+      }
+    }
     if (this.active.has(t.id)) throw Error('Backend thread already has an active writer')
     this.active.add(t.id)
     const controller = new AbortController(),

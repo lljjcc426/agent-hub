@@ -107,6 +107,257 @@ async function use(r: ModelRequest, name: string, args: unknown) {
   if (!result.success) throw Error(result.contentItems[0]?.text)
   return JSON.parse(result.contentItems[0]!.text!)
 }
+
+it('runs three Direct assistant layers in normal and plan turns with downward-only file grants', async()=>{
+  const f=projectFixture(async req=>{
+    const data=JSON.parse(req.input)
+    const level=Number((data.task ?? '0'))
+    expect(req.tools?.some(t=>t.name==='direct_delegate')).toBe(level<3)
+    if(level===3){
+      expect((await req.onTool!('direct_delegate',{tasks:[{task:'4'}]},'too-deep')).success).toBe(false)
+      expect((await req.onTool!('file_patch',{},'write')).success).toBe(false)
+      return (await use(req,'direct_read',{path:'fact.txt'})).text.trim()
+    }
+    if(level===1){
+      expect((await req.onTool!('direct_delegate',{tasks:[{task:'escalate',files:['secret.txt']}]},'overgrant')).success).toBe(false)
+    }
+    const rows=await use(req,'direct_delegate',{tasks:[{task:String(level+1),files:['fact.txt']}]})
+    return rows[0].result.report
+  })
+  writeFileSync(join(f.source,'fact.txt'),'AC-73\n')
+  for(const plan of [false,true]){
+    const run=f.h.chat.send(f.c.id,'owner',{text:'research',startPlan:plan||undefined,clientMessageId:randomUUID()}).runId
+    await f.settle(run)
+    const jobs=f.h.work.list('direct:'+run).filter(j=>j.kind==='agent')
+    expect(jobs.map(j=>j.depth)).toEqual([0,1,2])
+    expect(jobs.map(j=>j.agentId)).toEqual([undefined,jobs[0]!.id,jobs[1]!.id])
+    expect(jobs.map(j=>j.result)).toEqual(Array(3).fill(expect.objectContaining({report:'AC-73'})))
+  }
+})
+
+it('resumes the same child thread across turns without replaying materials and keeps each result',async()=>{
+  let id='',phase=0,thread=''
+  const f=fixture(async req=>{
+    if(req.role==='subagent'){
+      if(!phase){expect(req.threadId).toBeUndefined();return 'first'}
+      expect(req.threadId).toBe(thread)
+      expect(req.archiveOnComplete).toBeFalsy()
+      expect(req.input).toContain('second question')
+      return 'second'
+    }
+    if(!phase) id=(await use(req,'direct_delegate',{tasks:[{task:'first question',files:[]}]}))[0].id
+    else{
+      const answer=await use(req,'assistant_message',{id,message:'second question'})
+      expect(answer[0].assistantId).toBe(id)
+      expect(answer[0].result.report).toBe('second')
+    }
+    return 'OK'
+  })
+  await f.settle(f.send('ask'))
+  thread=f.h.store.get<import('../src/work.ts').WorkItem>('work',id)!.threadId!
+  phase=1
+  await f.settle(f.send('continue'))
+  expect(f.h.store.get<import('../src/work.ts').WorkItem>('work',id)?.result).toMatchObject({report:'first'})
+  const latest=f.h.work.list().findLast(j=>j.assistantId===id)!
+  expect(latest.id).not.toBe(id)
+  expect(latest.threadId).toBe(thread)
+})
+
+it('expands the installed role at dispatch and enforces the role tool grant in the dispatcher',async()=>{
+  const f=fixture(async req=>{
+    if(req.role==='subagent'){
+      expect(req.model).toBe('review-model')
+      expect(req.options?.effort).toBe('low')
+      expect(req.tools?.map(tool=>tool.name)).toEqual(['direct_read','tool_result'])
+      expect(req.instructions).toContain('Review exactly the selected facts.')
+      expect((await req.onTool!('direct_delegate',{tasks:[{task:'x',files:[]}]},'forged')).success).toBe(false)
+      return 'role ok'
+    }
+    const result=await use(req,'direct_delegate',{tasks:[{template:'audit@1.0.0',task:'inspect',files:[]}]})
+    expect(result[0],result[0].error).toMatchObject({state:'completed'})
+    return result[0].result.report
+  },{prompts:{skills:{audit:'Review exactly the selected facts.'}}})
+  const {sealWorkerTemplate}=await import('../src/worker-templates.ts')
+  const manifest=sealWorkerTemplate({apiVersion:1,type:'worker-template',id:'audit',version:'1.0.0',label:'Audit',
+    description:'Audit facts',instructions:'Inspect.',requirements:{capabilities:[],tools:[]},examples:[],acceptance:['accurate'],
+    source:{name:'local',url:'https://example.org/audit',license:'MIT'},model:'review-model',effort:'low',tools:['direct_read'],skills:['audit']})
+  f.h.store.put('worker-template','audit@1.0.0',{manifest,installedAt:new Date().toISOString()})
+  await f.settle(f.send('role'))
+})
+
+it('forks the active parent thread explicitly and closes recursive forks',async()=>{
+  let parent=''
+  const f=fixture(async req=>{
+    if(req.role==='subagent'){
+      expect(req.forkFromThreadId).toBe(parent)
+      expect(req.threadId).toBeUndefined()
+      const denied=await req.onTool!('direct_delegate',{tasks:[{task:'again',files:[],fork:true}]},'again')
+      expect(denied.success).toBe(false)
+      return 'fork ok'
+    }
+    parent=f.h.store.get<import('../src/chat.ts').ChatConversation>('chat-conversation',f.c.id)!.directSession!.threadId!
+    const a=await use(req,'direct_delegate',{tasks:[{task:'read prior turn',files:[],fork:true}]})
+    return a[0].result.report
+  })
+  await f.settle(f.send('fork'))
+})
+
+it('keeps a stopped assistant across a host restart and resumes only when its owner selects it',async()=>{
+  let agentId='',originalThread=''
+  const f=fixture(async req=>{
+    if(req.role==='subagent'){
+      await new Promise<void>((_,reject)=>req.signal!.addEventListener('abort',()=>reject(Error('stopped')),{once:true}))
+    }else if(JSON.parse(req.input).message==='start'){
+      await use(req,'direct_delegate',{tasks:[{task:'wait',files:[]}]})
+    }else{
+      const result=await req.onTool!('assistant_message',{id:agentId,message:'silently restart'},randomUUID())
+      expect(result.success).toBe(false)
+      expect(result.contentItems[0]?.text).toMatch(/only the user|Unknown assistant/)
+    }
+    return 'done'
+  })
+  const run=f.send('start')
+  await f.wait(()=>!!f.h.work.list('direct:'+run).find(j=>j.kind==='agent')?.threadId)
+  const child=f.h.work.list('direct:'+run).find(j=>j.kind==='agent')!
+  agentId=child.id
+  originalThread=child.threadId!
+  await f.h.chat.stopAssistant(f.c.id,'owner',run,agentId)
+  await f.settle(run)
+  await f.settle(f.send('let a model try'))
+  const other=f.h.chat.create('owner',undefined,'direct')
+  await f.settle(f.h.chat.send(other.id,'owner',{text:'other session',clientMessageId:randomUUID()}).runId)
+  const config=f.h.config
+  await f.close()
+  let continuations=0
+  const h=new Runtime(config,{model:{async run(req){
+    expect(req.role).toBe('subagent')
+    expect(req.threadId).toBe(originalThread)
+    expect(req.resumeArchived).toBe(true)
+    continuations++
+    return {threadId:originalThread,turnId:randomUUID(),text:'user resumed the stopped investigation'}
+  }}})
+  cleanup.push(()=>h.close())
+  const input={text:'resume now',clientMessageId:randomUUID(),resumeAssistantId:agentId}
+  const next=h.chat.send(f.c.id,'owner',input).runId
+  expect(h.chat.send(f.c.id,'owner',input).duplicate).toBe(true)
+  await vi.waitFor(async()=>{
+    await h.tick()
+    expect(h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('user resumed the stopped investigation')
+  },{timeout:10000})
+  expect(continuations).toBe(1)
+  expect(h.work.list('direct:'+run).find(j=>j.id===agentId)).toMatchObject({userStopped:true,state:'cancelled'})
+  expect(h.work.list('direct:'+next)).toMatchObject([{assistantId:agentId,threadId:originalThread}])
+})
+
+it('steers a running child exactly once when a tool delivery is retried',async()=>{
+  const ready=gateForSibling(),finish=gateForSibling()
+  const received:string[]=[]
+  const f=fixture(async req=>{
+    if(req.role==='subagent'){
+      req.onActive?.({async interrupt(){},async steer(text){received.push(text)}})
+      ready.resolve()
+      await finish.promise
+      return 'received'
+    }
+    if(JSON.parse(req.input).completed)return 'collected'
+    const [job]=await use(req,'direct_delegate',{background:true,tasks:[{task:'wait for feedback',files:[]}]})
+    await ready.promise
+    try {
+      for(let i=0;i<2;i++){
+        const delivered=await req.onTool!('assistant_message',{id:job.id,message:'check the second section'},'same-delivery')
+        expect(delivered.success).toBe(true)
+      }
+    }finally{finish.resolve()}
+    return 'done'
+  })
+  await f.settle(f.send('deliver twice with one operation key'))
+  expect(received).toEqual(['check the second section'])
+  expect(f.h.work.list().filter(j=>j.kind==='agent')).toHaveLength(1)
+})
+
+it('retains the original delegation depth when the user directly selects a third-level child',async()=>{
+  let deepest=''
+  const f=fixture(async req=>{
+    const input=JSON.parse(req.input)
+    if(input.followup){
+      expect(req.tools?.some(tool=>tool.name==='direct_delegate')).toBe(false)
+      return 'still at maximum depth'
+    }
+    const level=Number(input.task ?? 0)
+    if(level===3)return 'found'
+    const [child]=await use(req,'direct_delegate',{tasks:[{task:String(level+1),files:[]}]})
+    if(level===2)deepest=child.id
+    return child.result.report
+  })
+  await f.settle(f.send('nested'))
+  const other=f.h.chat.create('owner',undefined,'direct')
+  expect(()=>f.h.chat.send(other.id,'owner',{text:'test',clientMessageId:randomUUID(),resumeAssistantId:deepest})).toThrow('Assistant not found')
+  await f.settle(f.h.chat.send(f.c.id,'owner',{text:'continue',clientMessageId:randomUUID(),resumeAssistantId:deepest}).runId)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('still at maximum depth')
+})
+
+it('joins nested background children and delivers their reports to the spawning assistant',async()=>{
+  let leafFinished=false
+  const f=fixture(async req=>{
+    const input=JSON.parse(req.input)
+    if(req.role!=='subagent'){
+      const [parent]=await use(req,'direct_delegate',{tasks:[{task:'parent',files:[]}]})
+      return parent.result.report
+    }
+    if(input.completed){
+      expect(leafFinished).toBe(true)
+      expect(JSON.stringify(input.completed)).toContain('leaf evidence')
+      return 'verified by original parent'
+    }
+    if(input.task==='parent'){
+      const [job]=await use(req,'direct_delegate',{background:true,tasks:[{task:'leaf',files:[]}]})
+      expect(['starting','running']).toContain(job.state)
+      return 'parent first answer'
+    }
+    await new Promise(done=>setTimeout(done,70))
+    leafFinished=true
+    return 'leaf evidence'
+  })
+  await f.settle(f.send('background'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('verified by original parent')
+})
+
+it.runIf(process.platform==='darwin')('checks out staged and unstaged parent edits for a grandchild and integrates through both owners',async()=>{
+  const f=projectFixture(async req=>{
+    const {task}=JSON.parse(req.input)
+    if(task==='leaf'){
+      const shell=await use(req,'workspace_shell',{command:"test \"$(git show :shared)\" = staged && test \"$(cat shared)\" = unstaged && cp shared nested.txt"})
+      expect(shell.exitCode,shell.output).toBe(0)
+      return 'nested output'
+    }
+    const setup=await use(req,'workspace_shell',{command:task==='parent'
+      ? 'test "$(git show :shared)" = staged && echo unstaged > shared'
+      : 'echo staged > shared && git add shared && echo root-working > shared'})
+    expect(setup.exitCode,setup.output).toBe(0)
+    const [child]=await use(req,'direct_delegate',{tasks:[{task:task?'leaf':'parent',workspaceTask:'execute'}]})
+    expect(child.state,child.error).toBe('completed')
+    const id=child.result.workspace.changeSetId
+    expect((await use(req,'job_control',{action:'recover',id})).status).toBe('submitted')
+    const command=task?'test -f nested.txt && test "$(git show :shared)" = staged':'test -f nested.txt && test "$(cat shared)" = unstaged'
+    const result=await use(req,'job_control',{action:'integrate',id,testCommand:command})
+    expect(result.status).toBe('integrated')
+    return 'integrated'
+  })
+  execFileSync('git',['init','-q'],{cwd:f.source})
+  writeFileSync(join(f.source,'shared'),'base\n')
+  execFileSync('git',['add','shared'],{cwd:f.source})
+  execFileSync('git',['-c','user.name=Fixture','-c','user.email=fixture@example.org','commit','-qm','initial'],{cwd:f.source})
+  f.h.chat.setApprovalMode('owner','full')
+  const run=f.send('integrate tree')
+  await vi.waitFor(async()=>{
+    await f.h.tick()
+    expect(f.state(run),String(f.state(run)?.error ?? '')).toMatchObject({state:'done'})
+  },{timeout:90000})
+  expect(readFileSync(join(f.cwd,'nested.txt'),'utf8')).toBe('unstaged\n')
+  expect(readFileSync(join(f.source,'shared'),'utf8')).toBe('base\n')
+  expect(existsSync(join(f.source,'nested.txt'))).toBe(false)
+},100000)
+
 const adaptive = { execution: { direct: { assistantScheduling: 'adaptive' }, workers: [] } }
 function gateForSibling() {
   let resolve!: () => void

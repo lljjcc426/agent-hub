@@ -122,7 +122,7 @@ function hostEntries(host:Runtime,owner:string,bridgeTools:CapabilityTool[]){
   }
   return rows
 }
-interface ExternalCache {controller:AbortController;revision:number;started:number;pending:boolean;profile:ReturnType<typeof profileInventory>;native:Map<string,CodexInventory>}
+interface ExternalCache {ready?:Promise<void>;controller:AbortController;revision:number;started:number;pending:boolean;profile:ReturnType<typeof profileInventory>;native:Map<string,CodexInventory>}
 function canonicalProject(path:string){
   try{return realpathSync(path)}catch{return path}
 }
@@ -136,12 +136,12 @@ export class CapabilityLibrary {
     const profile=profileInventory(host.config,this.home,endpoint,this.env)
     const cache:ExternalCache={controller:new AbortController(),revision:rev,started:now,pending:!!profile.native.length,profile,native:new Map()}
     this.external.set(host,cache)
-    void Promise.all(profile.native.map(async p=>{
+    cache.ready=Promise.all(profile.native.map(async p=>{
       const previous=old?.revision===rev?old.native.get(p.source):undefined
       const update=(v:CodexInventory)=>cache.native.set(p.source,withPreviousCatalog(v,previous))
       if(previous)update({entries:[],warnings:[],complete:[]})
       try{update(await codexInventory({...p,signal:cache.controller.signal},update))}catch{update({entries:[],warnings:[p.source],complete:[]})}
-    })).finally(()=>{cache.pending=false})
+    })).then(()=>{cache.pending=false})
     return cache
   }
   close(host:Runtime){this.external.get(host)?.controller.abort();this.external.delete(host)}
@@ -171,6 +171,15 @@ export class CapabilityLibrary {
     const instructions=item.skillFile?skillText(item.skillFile):item.content?.()
     if(!instructions?.trim())return
     return {id:item.id,name:item.name,instructions,...(item.skillFile?{file:item.skillFile}:{})}
+  }
+  async roleSkill(host:Runtime,endpoint:string,project:string|undefined,key:string):Promise<SelectedChatSkill|undefined>{
+    const configured=teamSkillEntries(host.config).find(entry=>entry.id===key || entry.name===key)
+    const content=configured?.content?.()
+    if(configured && content?.trim())return {id:configured.id,name:configured.name,instructions:content}
+    const cache=this.catalogs(host,endpoint,false)
+    await cache.ready
+    const matches=this.chatSkills(host,endpoint,project).items.filter(item=>item.id===key || item.name===key)
+    return matches.length===1 ? this.chatSkill(host,endpoint,project,matches[0]!.id) : undefined
   }
   async read(host:Runtime,owner:string,endpoint:string,opts:{id?:string;inspect?:boolean;refresh?:boolean}={}){
     const external=this.catalogs(host,endpoint,!!opts.refresh)

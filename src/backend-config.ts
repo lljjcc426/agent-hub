@@ -75,7 +75,7 @@ export const executionSchema=z.object({suppliedEvidence:z.enum(['gather','fold']
  direct:agentOptionsSchema.extend({backend:name.optional(),model:z.string().trim().min(1).optional(),
    githubIssues:z.object({owner:z.string().min(1),account:z.string().regex(/^[a-z0-9][a-z0-9-]{0,38}$/i),
      repository:z.string().regex(/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i)}).strict().optional(),
-   assistantScheduling:z.enum(['manual','adaptive']).optional()}).strict().optional(),
+   assistantScheduling:z.enum(['manual','adaptive']).optional(),assistantMaxDepth:z.number().int().min(1).max(16).optional(),assistantMaxTasks:z.number().int().min(1).max(1024).optional()}).strict().optional(),
  router:z.preprocess(dropLegacyHarness,agentOptionsSchema.extend({nativeTool,label:z.string().trim().min(1).max(100).optional(),backend:name.optional(),model:z.string().min(1).optional(),mode:z.enum(['assessment','host','client']).optional()})).optional(),
  management:z.object({enabled:z.boolean().default(false),maxWorkers:z.number().int().min(1).default(workerPoolDefault),backends:z.array(name).optional()}).strict().optional(),
  workers:z.array(z.preprocess(dropLegacyHarness,workerProfileSchema)).optional(),teamTargets:z.array(teamTargetSchema).max(16).optional()}).strict().prefault({})

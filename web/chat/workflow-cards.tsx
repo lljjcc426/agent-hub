@@ -128,6 +128,7 @@ type FlowProps = {
   blocks: Map<string, Block>
   readonly: boolean
   currentRunId?: string
+  continueAssistant?: (id:string,message:string,clientMessageId:string)=>Promise<void>
   stopAssistant: (runId:string, jobId:string) => Promise<void>
   actor:(id:string)=>string
   decide: (id: string, answer: string) => Promise<void>
@@ -382,14 +383,14 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
 }
 
 export function WorkflowCards({ anchor }: { anchor: string }) {
-  const { L, blocks, thinking, readonly, answerWorker, refresh, actor, currentRunId, stopAssistant } = useContext(Flow)!,
+  const { L, blocks, thinking, readonly, answerWorker, refresh, actor, currentRunId, stopAssistant, continueAssistant } = useContext(Flow)!,
     b = blocks.get(anchor)
   if (!b) return null
   const rows:ReactNode[]=[]
   for(const item of b){
     if(item.kind==='assistants'){
       rows.push(<DirectAssistantsStrip key={'assistants:'+item.runId} assistants={item.assistants}
-        canStop={!readonly && currentRunId===item.runId} onStop={jobId=>stopAssistant(item.runId,jobId)} L={L}/>)
+        canStop={!readonly && currentRunId===item.runId} onContinue={readonly ? undefined : continueAssistant} onStop={jobId=>stopAssistant(item.runId,jobId)} L={L}/>)
       continue
     }
     if(item.kind==='thinking'){

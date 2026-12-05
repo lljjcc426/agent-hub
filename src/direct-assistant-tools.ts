@@ -1,0 +1,72 @@
+import { z } from 'zod'
+import type { ToolSpec } from './model.ts'
+import { validRetainedPath } from './chat-file-handoff.ts'
+import { delegatedRead } from './connector-read-grants.ts'
+
+export const pathInput = z.string().refine(validRetainedPath)
+
+export function spec(name: string, description: string, schema: z.ZodType): ToolSpec {
+  const { $schema, ...inputSchema } = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' })
+  return { type: 'function', name, description, inputSchema }
+}
+export const delegateInput = z
+  .object({
+    tasks: z
+      .array(
+        z
+          .object({
+            task: z.string().trim().min(1).max(8000).describe('Assignment and desired result. A fork can refer to the inherited conversation.'),
+            title: z.string().trim().min(1).max(80).optional().describe('Short sidebar title in the user’s language.'),
+            template: z.string().max(130).optional(),
+            fork: z.literal(true).optional().describe('Inherit the parent conversation history.'),
+            key: z.string().trim().min(1).max(64).optional(),
+            after: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
+            connectorReads:z.array(delegatedRead).max(8).optional(),
+            startingPaths: z.array(pathInput).max(24).optional().describe('Starting points for project discovery.'),
+            files: z.array(pathInput).max(24).optional().describe('Exact file snapshots. [] grants no files. Use files or startingPaths.'),
+            localFileAccess: z.boolean().optional().describe('Allow reads outside the workspace.'),
+            workspaceTask: z.enum(['explore','execute']).optional().describe('Execute edits, builds or tests in a private writable copy. Host commands require an authorized writable project and network. Explore uses file tools.'),
+            commands: z.boolean().optional().describe("Legacy flag. Use workspaceTask=execute for a project build or test."),
+            createFiles: z.array(pathInput).max(24).optional(),
+            proposeEdits: z.boolean().default(false)
+          })
+          .strict()
+      )
+      .min(1)
+      .max(4),
+    background: z.boolean().default(false),
+    readers: z.number().int().min(2).max(4).optional()
+  })
+  .strict()
+// Keep an object at the schema root for providers that reject top-level unions.
+export const messageInput = z.strictObject({
+  id: z.string().uuid().optional(),
+  message: z.string().trim().min(1).max(8000).optional(),
+  list: z.literal(true).optional(),
+  offset: z.number().int().nonnegative().optional(),
+}).transform((args,ctx)=>{
+  if (args.list && !args.id && !args.message) return {list:true as const,offset:args.offset ?? 0}
+  if (!args.list && args.id && args.message && args.offset===undefined) return {id:args.id,message:args.message}
+  ctx.addIssue({code:'custom',message:'Supply id and message, or list=true and an optional offset.'})
+  return z.NEVER
+})
+export const messageTool=spec('assistant_message','Continue a previous child by id and message, or list your children with list=true.',messageInput)
+export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress'])
+export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
+export function delegateTool(templates: readonly { id: string }[], connectors=false, nested=false, planning=false) {
+  const task = connectors ? delegateInput.shape.tasks.element : delegateInput.shape.tasks.element.omit({connectorReads:true})
+  const scoped=planning ? task.pick({task:true,title:true,template:true,fork:true,files:true,startingPaths:true,key:true,after:true}) : nested ? task.omit({commands:true,startingPaths:true,localFileAccess:true,createFiles:true,key:true,after:true}) : task
+  const {template: _template, ...fields} = scoped.shape
+  const selected = z.strictObject({
+    ...fields,
+    ...(templates.length && { template: z.enum(templates.map(role => role.id)).optional() }),
+  })
+  return spec('direct_delegate',
+    planning ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.' :
+    nested ? 'Delegate within your grant. Pass a task and optionally files. Each child returns a report.' :
+    'Start up to four assistants. ' + delegateFilesHint +
+    ' Omit files for project discovery. Use workspaceTask=execute for private edits and localFileAccess=true for local reads.' +
+    (connectors ? ' Use connectorReads for fixed app reads and readers for parallel checks.' : '') +
+    ' Use createFiles with proposeEdits for new files. Collect jobs and integrate changeSetId with job_control.',
+    (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
+}

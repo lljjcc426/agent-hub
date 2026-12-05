@@ -36,6 +36,29 @@ function fixture(t,repository=true){
   const open=()=>new WorkspaceManager(state,copy)
   return {src,state,open,m:open()}
 }
+test('resumes a retained nested workspace and publishes all unpublished edits after reopening',async t=>{
+  const {src,m,open}=fixture(t)
+  const root=await m.allocate('A',src,src,signal)
+  const parent=await m.fork('A',randomUUID(),root.checkpoint,signal)
+  put(parent.cwd,'parent-output','by parent')
+  const checkpoint=await m.checkpoint(parent.id,signal)
+  const leaf=await m.fork('A',randomUUID(),checkpoint.id,signal,undefined,undefined,parent.id)
+  put(leaf.cwd,'child-output','by child')
+  const retained=await m.retain('A',leaf.id,signal)
+  const recovered=open()
+  const resumed=await recovered.fork('A',randomUUID(),retained.checkpoint,signal,undefined,undefined,'A',root.checkpoint)
+  assert.equal(get(resumed.cwd,'child-output'),'by child')
+  put(resumed.cwd,'follow-up','continued')
+  await recovered.submit('A',resumed.id,signal)
+  const result=await recovered.integrate('A',resumed.id,async cwd=>
+    ['parent-output','child-output','follow-up'].every(file=>existsSync(join(cwd,file))),()=>{},signal)
+  assert.equal(result.status,'integrated')
+  assert.equal(get(root.cwd,'follow-up'),'continued')
+  assert.equal(get(root.cwd,'child-output'),'by child')
+  assert.equal(get(root.cwd,'parent-output'),'by parent')
+  assert.equal(existsSync(join(src,'follow-up')),false)
+})
+
 test('sessions and parallel children retain independent HEAD, index and worktree state',async t=>{
   const {src,m}=fixture(t)
   const original=readFileSync(join(src,'.git','index'))

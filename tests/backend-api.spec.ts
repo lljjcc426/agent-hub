@@ -64,6 +64,32 @@ it.each(kinds)('%s integrates streaming text with the managed tool loop without 
  }
 })
 function results(kind:Kind,b:any){return kind==='openai-chat'?b.messages.filter((m:any)=>m.role==='tool'):kind==='anthropic'?b.messages.flatMap((m:any)=>Array.isArray(m.content)?m.content.filter((c:any)=>c.type==='tool_result'):[]):b.input.filter((i:any)=>i.type==='function_call_output')}
+it.each(kinds)('forks an in-flight %s thread without executing the parent tool twice',async kind=>{
+ let effects=0,parent='',child=''
+ const wire=await server(body=>{
+   const history=JSON.stringify(body.messages ?? body.input)
+   if(history.includes('child query'))return output(kind,JSON.stringify({answer:'child saw parent marker'}))
+   if(results(kind,body).length)return output(kind,JSON.stringify({answer:'parent complete'}))
+   return output(kind,'',[{id:'only-once',name:'read_marker',args:{path:'marker.txt'}}])
+ })
+ const model=new ApiModel('test',definition(kind,wire.url),memory(),10000)
+ const result=await model.run(request({input:'parent marker',onThread:id=>{parent=id},onTool:async()=>{
+   effects++
+   const answer=await model.run(request({forkFromThreadId:parent,input:'child query',onTool:async()=>{throw Error('Replayed parent action')}}))
+   child=answer.threadId
+   return {success:true,contentItems:[{type:'inputText',text:'real parent result'}]}
+ }}))
+ expect(effects).toBe(1)
+ expect(child).not.toBe(parent)
+ expect(result.threadId).toBe(parent)
+ expect(wire.requests).toHaveLength(3)
+ const fork=wire.requests[1]!.body
+ expect(JSON.stringify(fork)).toContain('parent marker')
+ expect(JSON.stringify(results(kind,fork))).toContain('Pending in the parent')
+ expect(JSON.stringify(wire.requests[2]!.body)).toContain('real parent result')
+ expect(JSON.stringify(wire.requests[2]!.body)).not.toContain('child query')
+})
+
 it('writes automatic Chat memory through an API backend',async()=>{
  const kind='openai-responses',text='The project release branch is integration.'
  const wire=await server(()=>output(kind,JSON.stringify({memories:[{

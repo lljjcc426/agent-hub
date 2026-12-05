@@ -6,7 +6,7 @@ import { WorkspaceGit, workspaceKey, workspaceGitPath, type WorkspaceVersion, ty
 
 type State='preparing'|'active'|'retained'|'submitted'|'integrating'|'conflict'|'integrated'|'recovery_required'|'released'
 export interface WorkspaceRecord {
-  id:string; session:string; parent?:string; source:string; cwd:string; base:string; checkpoint:string
+  id:string; session:string; parent?:string; source:string; cwd:string; base:string; checkpoint:string; seed?:string
   generation:number; status:State; submitted?:string
   publication?:{target:string; before:string; afterTree:string; area:string}
   dependencies?:string[]; conflicts?:string[]; checkpointError?:string
@@ -72,13 +72,13 @@ export class WorkspaceManager {
       return this.reopen(record,signal,setup)
     })
   }
-  async fork(session:string,id:string,base:string,signal:AbortSignal,dependencies?:string[],setup?:WorkspaceSetup){
+  async fork(session:string,id:string,base:string,signal:AbortSignal,dependencies?:string[],setup?:WorkspaceSetup,parentId=session,mergeBase=base){
     return this.locked(id,async()=>{
-      const parent=this.get(session)
-      if(!parent||parent.status==='released')throw Error('Parent workspace is unavailable')
+      const parent=this.get(parentId)
+      if(!parent||parent.session!==session||parent.status==='released')throw Error('Parent workspace is unavailable')
       let record=this.get(id)
-      if(record && (record.parent!==session || record.base!==base))throw Error('Assistant workspace binding changed')
-      record??=this.save({id,session,parent:session,dependencies,source:parent.source,cwd:this.path(id,true),base,checkpoint:base,generation:1,status:'preparing'})
+      if(record && (record.parent!==parentId || record.base!==mergeBase || (record.seed ?? record.base)!==base))throw Error('Assistant workspace binding changed')
+      record??=this.save({id,session,parent:parentId,dependencies,source:parent.source,cwd:this.path(id,true),base:mergeBase,checkpoint:base,...(mergeBase!==base && {seed:base}),generation:1,status:'preparing'})
       return this.reopen(record,signal,setup)
     })
   }
@@ -87,7 +87,7 @@ export class WorkspaceManager {
     if(record.status==='preparing'||!existsSync(record.cwd)){
       // If a target vanished during publication, return to its saved preimage and
       // leave the intent pending. Recovery can then reconcile without guessing.
-      const restoreId=!record.parent && record.publication ? record.publication.before : record.checkpoint
+      const restoreId=record.publication && record.publication.target!==record.id ? record.publication.before : record.checkpoint
       // Preserve any partial checkout or private Git metadata from an interrupted allocation.
       for(const p of [record.cwd,workspaceGitPath(this.state,record.cwd)]){
         if(existsSync(p) && (!lstatSync(p).isDirectory()||realpathSync(p)!==p))throw Error('Workspace path was replaced')
@@ -146,7 +146,7 @@ export class WorkspaceManager {
   }
   child(session:string,id:string){
     const record=this.get(id)
-    if(!record||record.parent!==session||record.status==='released')throw Error('Unknown assistant workspace')
+    if(!record||!record.parent||record.session!==session||record.status==='released')throw Error('Unknown assistant workspace')
     return record
   }
   async readSnapshot(session:string,id:string,signal:AbortSignal){
@@ -173,7 +173,7 @@ export class WorkspaceManager {
       if(ordered.has(id))return
       if(visiting.has(id))throw Error('Workspace dependency cycle')
       const child=this.get(id)
-      if(child?.parent!==session || !child.submitted)throw Error('Dependency has no frozen result')
+      if(child?.session!==session || !child.parent || !child.submitted)throw Error('Dependency has no frozen result')
       visiting.add(id)
       for(const upstream of child.dependencies??[])visit(upstream)
       visiting.delete(id)
@@ -198,21 +198,23 @@ export class WorkspaceManager {
     }
     return target.id
   }
-  async integrate(session:string,id:string,verify:WorkspaceVerification,guard:()=>void|Promise<void>,signal:AbortSignal,expectedTarget?:string):Promise<WorkspaceIntegration>{
-    return this.locked(session,async()=>{
+  async integrate(session:string,id:string,verify:WorkspaceVerification,guard:()=>void|Promise<void>,signal:AbortSignal,expectedTarget?:string,targetId=session):Promise<WorkspaceIntegration>{
+    return this.locked(targetId,async()=>{
       const git=this.gitFor(session)
       const child=this.child(session,id)
+      if(child.parent!==targetId)throw Error('Workspace belongs to a different parent')
       if(child.publication)return this.reconcile(child,signal)
       if(child.status==='integrated')return {status:'integrated'}
       if(!child.submitted)throw Error('Assistant work must be submitted first')
       for(const upstreamId of child.dependencies??[]){
         const upstream=this.get(upstreamId)
-        if(upstream?.parent!==session || !['integrated','released'].includes(upstream.status))
+        if(upstream?.parent!==targetId || !['integrated','released'].includes(upstream.status))
           throw Error('Integrate the upstream changeset first: '+upstreamId)
       }
-      const parent=this.get(session)!
+      const parent=this.get(targetId)!
+      if(parent.submitted)throw Error('Submitted parent workspace is frozen')
       if(parent.publication)throw Error('Recover the pending integration before publishing another result')
-      const cwd=this.checkedPath(session)
+      const cwd=this.checkedPath(targetId,targetId!==session)
       await guard()
       const before=await git.capture(cwd,signal)
       if(expectedTarget && before.id!==expectedTarget)return {status:'stale'}
@@ -243,7 +245,7 @@ export class WorkspaceManager {
           return await this.reconcile(this.child(session,id),new AbortController().signal)
         }catch(error){this.save({...this.child(session,id),status:'recovery_required'});throw error}
       }finally{
-        if(!this.get(session)?.publication){
+        if(!this.get(targetId)?.publication){
           await rm(workspaceGitPath(this.state,join(area,'candidate')),{recursive:true,force:true})
           await rm(area,{recursive:true,force:true})
         }
@@ -251,9 +253,10 @@ export class WorkspaceManager {
     })
   }
   async recover(session:string,id:string,signal:AbortSignal,keepCurrent=false,setup?:WorkspaceSetup){
-    return this.locked(session,async()=>{
+    const targetId=this.child(session,id).parent!
+    return this.locked(targetId,async()=>{
       let record=this.child(session,id)
-      const parent=this.get(session)!
+      const parent=this.get(targetId)!
       // A crash may separate the two durable intent writes.
       if(!record.publication && parent.publication?.target===id)record=this.save({...record,publication:parent.publication,status:'integrating'})
       if(record.publication)return this.reconcile(record,signal,keepCurrent)
@@ -261,8 +264,8 @@ export class WorkspaceManager {
     })
   }
   private async reconcile(child:WorkspaceRecord,signal:AbortSignal,keepCurrent=false):Promise<WorkspaceIntegration>{
-    const intent=child.publication!,parent=this.get(child.session)!
-    const current=await this.gitFor(child.session).capture(this.checkedPath(child.session),signal)
+    const intent=child.publication!,parent=this.get(child.parent!)!
+    const current=await this.gitFor(child.session).capture(this.checkedPath(parent.id,!!parent.parent),signal)
     const before=await this.gitFor(child.session).version(intent.before)
     const complete=current.tree===intent.afterTree && current.head===before.head && current.index===before.index && current.intent===before.intent
     if(!complete && current.id!==before.id && !keepCurrent){
@@ -278,7 +281,7 @@ export class WorkspaceManager {
   async release(session:string,id:string,signal:AbortSignal){
     return this.locked(id,async()=>{
       const existing=this.get(id)
-      if(existing?.parent===session && existing.status==='released'){
+      if(existing?.session===session && existing.parent && existing.status==='released'){
         await rm(existing.cwd,{recursive:true,force:true})
         await rm(workspaceGitPath(this.state,existing.cwd),{recursive:true,force:true})
         return

@@ -3148,6 +3148,10 @@ button.ws-quick-link {
   color: var(--lg-ink-secondary);
 }
 
+.da-body form { display:flex; gap:8px; margin-block:6px; }
+.da-body form input { flex:1; min-width:0; padding:5px 8px; border:1px solid var(--lg-rim); border-radius:6px; color:inherit; background:transparent; }
+.da-body form button { padding-inline:8px; }
+
 .da-report,
 .da-error {
   margin: 0;

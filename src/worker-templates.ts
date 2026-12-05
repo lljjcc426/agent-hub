@@ -1,3 +1,4 @@
+import {effortSchema} from './backend-config.ts'
 import { currentToolName } from './tool-names.ts'
 import {z} from 'zod'
 import {parseTree,type ParseError,type Node as JsonNode} from 'jsonc-parser'
@@ -16,10 +17,14 @@ const capabilities=['managed','tools','resume','history','contextBudget','images
 const sourceSchema=z.object({name:plain.max(160),url:z.string().url().max(1000).refine(v=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash}catch{return false}},'Use an HTTPS source URL without credentials or query'),license:plain.max(100)}).strict()
 export const workerTemplateSchema=z.object({
  apiVersion:z.literal(1),type:z.literal('worker-template'),id,version,label:plain.max(100),description:plain.max(1000),
+  backendId:plain.max(128).optional(),model:plain.max(240).optional(),effort:effortSchema.optional(),
+  tools:z.array(plain.max(128)).max(64).optional(),skills:z.array(plain.max(256)).max(16).optional(),
  instructions:plain.max(32_000),requirements:z.object({capabilities:z.array(z.enum(capabilities)).max(16),tools:z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.:-]{0,127}$/)).max(64)}).strict(),
  examples:z.array(z.object({request:plain.max(2000),expected:plain.max(2000)}).strict()).max(12),
  acceptance:z.array(plain.max(1000)).min(1).max(24),source:sourceSchema,digest,
 }).strict()
+const assistantProfileSchema=workerTemplateSchema.pick({id:true,version:true,backendId:true,model:true,effort:true,tools:true,skills:true,instructions:true})
+export type AssistantTemplateProfile=z.infer<typeof assistantProfileSchema>
 export type WorkerTemplate=z.infer<typeof workerTemplateSchema>
 export type TemplateEntry={manifest:WorkerTemplate;installedAt:string;removedAt?:string}
 export class WorkerTemplateError extends Error {constructor(readonly code:string,readonly status=400){super(code)}}
@@ -69,7 +74,13 @@ export class WorkerTemplates {
   const backends=Object.entries(definitions).map(([id,definition])=>({id,label:definition.label??id,eligible:this.admission(id).eligible}))
   return {revision:this.revision(),settingsRevision:h.settings.current().revision,templates:h.store.list<TemplateEntry>('worker-template').filter(t=>!t.removedAt),starters:[starter],backends,managementEnabled:h.config.execution.management?.enabled===true}
  }
- preview(value:unknown){const input=parse(z.object({manifest:z.unknown()}).strict(),value),manifest=readWorkerTemplate(input.manifest),old=this.runtime().store.get<TemplateEntry>('worker-template',entryKey(manifest));return {manifest,revision:this.revision(),installed:!!old&&!old.removedAt,conflict:!!old&&old.manifest.digest!==manifest.digest,grants:[],startsWorker:false,warnings:['Template content is untrusted role guidance.','Creating a Worker pauses it with no tools or MCP connections.','Tool requirements need separate operator configuration.']}}
+ preview(value:unknown){
+  const input=parse(z.object({manifest:z.unknown(),profile:assistantProfileSchema.optional()}).strict(),value)
+  const original=readWorkerTemplate(input.manifest)
+  const manifest=input.profile ? readWorkerTemplate(sealWorkerTemplate({...original,...input.profile,
+    backendId:input.profile.backendId,model:input.profile.model,effort:input.profile.effort,tools:input.profile.tools,skills:input.profile.skills})) : original
+  const old=this.runtime().store.get<TemplateEntry>('worker-template',entryKey(manifest))
+  return {manifest,revision:this.revision(),installed:!!old&&!old.removedAt,conflict:!!old&&old.manifest.digest!==manifest.digest,grants:[],startsWorker:false,warnings:['Template content is untrusted role guidance.','Creating a Worker pauses it with no tools or MCP connections.','Tool requirements need separate operator configuration.']}}
  private admission(backend:string){
   try{checkWorkerAdmission(this.runtime().config,backend);return {eligible:true}}
   catch(error){return {eligible:false,reason:error instanceof BackendPluginError?error.code:'backend_unavailable'}}

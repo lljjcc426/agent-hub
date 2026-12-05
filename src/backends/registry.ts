@@ -108,6 +108,8 @@ export class BackendRegistry implements Model {
     const id = r.threadId
       ? this.forThread(r.threadId)
       : (r.backendId ?? this.selected(r.role ?? (r.ephemeral ? 'router' : 'worker')))
+    if (r.forkFromThreadId && (r.threadId || this.forThread(r.forkFromThreadId) !== id))
+      throw Error('Fork requires the same backend and a new child thread')
     const definition = structuredClone(this.definition(id)),
       role = r.role ?? (r.ephemeral ? 'router' : 'worker')
     definition.defaults = connectionDefaults(definition.defaults, r.directTurn)

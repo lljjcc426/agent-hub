@@ -192,7 +192,7 @@ export class CodexModel implements Model {
         const effective=(await client.call('config/read',{includeLayers:false,cwd:request.cwd})).config
         const mcp=Object.fromEntries(Object.keys(effective.mcp_servers??{}).map(name=>[name,{enabled:false}]))
         if(request.workerMcp)mcp['workspace-worker']={...request.workerMcp,enabled:true,default_tools_approval_mode:'approve'} as any
-        if(request.threadId&&request.tools?.length&&guardedTool){
+        if((request.forkFromThreadId || request.threadId && !request.reuseDynamicTools) && request.tools?.length && guardedTool){
           bridge=await codexToolBridge(request.tools,guardedTool,request.signal,request.role==='router'?'roppo-router':'roppo-worker')
           mcp[bridge.name]=bridge.config as any
         }
@@ -221,6 +221,7 @@ export class CodexModel implements Model {
       }
       const result = request.threadId
         ? await resumeThread(client,{ ...params, threadId: request.threadId, excludeTurns: true },request)
+        : request.forkFromThreadId ? await client.call('thread/fork', { ...params, threadId:request.forkFromThreadId, excludeTurns:true, ephemeral:false })
         : await client.call('thread/start', { ...params, ephemeral: request.ephemeral ?? false,...(request.tools?{dynamicTools:request.tools}:{}) })
       const threadId = result.thread.id as string
       protocolPath=result.thread.path
@@ -242,7 +243,7 @@ export class CodexModel implements Model {
       if(request.managed&&request.directTurn&&request.threadId){
         const names=request.tools?.map(tool=>tool.name)??[]
         const currentPolicy=request.refreshDirectInstructions?'Current workspace assistant instructions for this and subsequent turns supersede earlier host role and status guidance.\n'+developerInstructions+'\n':''
-        const text=currentPolicy+'Current direct turn tools: '+names.join(', ')+'. '+(names.includes('direct_delegate')?'The user authorized temporary assistants this turn. Use the current MCP bridge when a temporary assistant is requested.':'Complete this turn without temporary assistants.')
+        const text=request.reuseDynamicTools ? 'Continue your own conversation with the original Roppo tools.' : currentPolicy+'Current direct turn tools: '+names.join(', ')+'. '+(names.includes('direct_delegate')?'Use the current MCP bridge for explicitly requested delegation.':'Complete this turn without temporary assistants.')
         if(request.contextBudget)context.message('developer',text)
         check('refresh')
         await client.call('thread/inject_items',{threadId,items:[{type:'message',role:'developer',content:[{type:'input_text',text}]}]})
@@ -302,7 +303,7 @@ async function resumeThread(client:AppServer,params:unknown,request:ModelRequest
     if(request.signal?.aborted)throw Error('Cancelled while waiting for native writer')
     try{return await client.call('thread/resume',params)}
     catch(error){
-      if(request.archiveOnComplete&&String(error).includes('is archived')){await client.call('thread/unarchive',{threadId:request.threadId});continue}
+      if((request.archiveOnComplete||request.resumeArchived)&&String(error).includes('is archived')){await client.call('thread/unarchive',{threadId:request.threadId});continue}
       if(!String(error).includes('active writer')||Date.now()>=until)throw error
       request.onProgress?.('thread/waitingForWriter')
       await new Promise<void>(resolve=>setTimeout(resolve,500))

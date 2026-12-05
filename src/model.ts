@@ -52,6 +52,11 @@ export interface ModelRequest {
   signal?: AbortSignal
   operator?:boolean
   archiveOnComplete?:boolean
+  /** Create an independent conversation at the source thread's current history boundary. */
+  forkFromThreadId?: string
+  resumeArchived?: boolean
+  /** Native tool definitions were persisted and match this assistant activation exactly. */
+  reuseDynamicTools?:boolean
   tools?:ToolSpec[]
   onTool?:(name:string,args:unknown,callId:string)=>Promise<{contentItems:ToolContent[];success:boolean}>
   /** Persist a replay barrier before dispatching an operation with possible side effects. */

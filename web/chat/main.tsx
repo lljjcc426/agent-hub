@@ -1336,6 +1336,13 @@ function Chat(p: ChatProps) {
     if (alive.current)
       setError(e instanceof ApiError ? e.code : "network_error");
   };
+  const continueAssistant=async (assistantId:string,text:string,clientMessageId:string)=>{
+    if(!id)return;
+    try {
+      await api('/conversations/'+id+'/messages',{text,resumeAssistantId:assistantId,clientMessageId});
+      await refresh();
+    } catch(e){fail(e);throw e;}
+  };
   const stopAssistant=async (runId:string,jobId:string)=>{
     if (!id || run?.id!==runId) return;
     try { await api('/conversations/'+id+'/assistants',{runId,jobId}); await refresh(); }
@@ -1971,6 +1978,7 @@ function Chat(p: ChatProps) {
       <WorkflowProvider value={{L,blocks,readonly:readonly||!!snapshot?.conversation.archived,conversation:id??'',pendingIds:new Set(pendingCards.map(c=>c.id)),actor:id=>participants.find(p=>p.id===id)?.label??id,thinking:item=><ThinkingCalls item={item}/>,
         currentRunId:run?.id,
         stopAssistant,
+        continueAssistant,
         planning,
         confirmPlan:async messageId=>{try{await api('/conversations/'+id+'/planning',{action:'confirm',messageId});motion.latest()}finally{await refresh()}},
         revisePlan:()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus(),

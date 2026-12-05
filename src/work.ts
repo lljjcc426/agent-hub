@@ -43,6 +43,11 @@ export interface WorkItem extends WorkOwner {
   /** Explicitly started for this Direct conversation, within its original workspace grant. */
   backgroundSession?: string
   inputMode?: InputMode
+  assistantId?: string
+  assistantParentId?: string
+  userStopped?: boolean
+  messageReceipts?: Record<string,{fingerprint:string;state:'sending'|'sent'}>
+  toolDigest?: string
   modelCwd?: string
   patchRoots?: string[]
   contendedRoots?: string[]
@@ -187,6 +192,10 @@ export class WorkManager {
  private own(owner:WorkOwner,id:string){this.assert(owner);const item=this.store.get<WorkItem>('work',id);if(!item||!this.matching(owner,item))throw new WorkItemUnavailable();return item}
  private key(owner:WorkOwner,requestId:string){return owner.ticketId+':'+owner.assignmentId+':'+(owner.agentId??'root')+':'+requestId}
  /** Approved shell work uses the host permission receipt ID as its execution request key. */
+ findRequest(owner:WorkOwner,requestId:string){
+  const id=this.store.get<string>('work-request',this.key(owner,requestId))
+  return id ? this.own(owner,id) : undefined
+ }
  matchesRequest(item:WorkItem,requestId:string){return this.store.get<string>('work-request',this.key(item,requestId))===item.id}
  /** User-facing shell history. Old jobs lack shellTool, but their exact owner/request link was
   * committed with the job. Permission-backed edits and commands can share the same shell process type. */
@@ -426,7 +435,7 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,startedAt,collectedAt,dependencies,timelineTitle,timelineStages,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,messageReceipts,toolDigest,assistantParentId,userStopped,startedAt,collectedAt,dependencies,timelineTitle,timelineStages,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}

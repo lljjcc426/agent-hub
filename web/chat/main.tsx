@@ -145,6 +145,9 @@ import "./liquid-glass-theme.css";
 import { WorkspaceSettings, workspaceGroups } from "./workspace-settings.tsx";
 
 type Snapshot = ReturnType<ChatSessions["view"]>;
+function mergeCalls(older:Snapshot['calls'], current:Snapshot['calls']) {
+  return [...new Map([...older,...current].map(call=>[call.id,call])).values()];
+}
 type Conversation = Snapshot["conversation"];
 type Ready = Snapshot["readiness"] & { user?: { displayName: string } };
 type Worker = Snapshot["workers"][number];
@@ -398,7 +401,7 @@ function AssistantMessage() {
     body = <div data-message-body><MessagePrimitive.Parts components={{ Text: Markdown }}/></div>;
   }
   return (
-    <><MessagePrimitive.Root
+    <><WorkflowCards anchor={'before:'+id}/><MessagePrimitive.Root
       className="message assistant-message"
       aria-label={L("Assistant reply", "助手回复")}
       data-commentary={commentary ? "true" : undefined}
@@ -428,8 +431,7 @@ function AssistantMessage() {
 }
 function ThinkingCalls({item}:{item:ThinkingItem}){
   const {L,lang,workers}=useUI();
-  const arrival=useArrival('thinking:'+item.runId,item.at);
-  return <ThinkingActivityCard calls={item.calls} L={L} lang={lang} arrival={arrival}
+  return <ThinkingActivityCard entries={item.entries} L={L} lang={lang}
     conversation={item.conversation} runId={item.runId} running={item.running} startedAt={item.startedAt} endedAt={item.endedAt}
     actor={id=>workers.find(worker=>worker.id===id)?.label??id}/>;
 }
@@ -1246,6 +1248,7 @@ function Chat(p: ChatProps) {
   const showWorkerDiff=useWorkerDiffPreference();
   const participantFilter = readonly ? selected.id : undefined;
   const candidates = (snapshot?.messages ?? []).filter(message => {
+    if (message.commentary && snapshot?.conversation.executionMode==='direct' && !readonly) return false;
     if (message.workerPatchReceipt) return !readonly || message.speaker?.id===selected.id;
     if (!showTranscriptDetails && !simpleChatMessage(message)) return false;
     if (readonly) return message.speaker?.id === selected.id || message.recipient?.id === selected.id;
@@ -1341,13 +1344,6 @@ function Chat(p: ChatProps) {
     if (alive.current)
       setError(e instanceof ApiError ? e.code : "network_error");
   };
-  const continueAssistant=async (assistantId:string,text:string,clientMessageId:string)=>{
-    if(!id)return;
-    try {
-      await api('/conversations/'+id+'/messages',{text,resumeAssistantId:assistantId,clientMessageId});
-      await refresh();
-    } catch(e){fail(e);throw e;}
-  };
   const stopAssistant=async (runId:string,jobId:string)=>{
     if (!id || run?.id!==runId) return;
     try { await api('/conversations/'+id+'/assistants',{runId,jobId}); await refresh(); }
@@ -1387,7 +1383,11 @@ function Chat(p: ChatProps) {
       const olderRuns=new Set(older.map(m=>m.runId));
       const cached=previous?.conversation.id===id?previous.approvals.filter(a=>olderRuns.has(a.runId) && a.state!=='pending'):[];
       const approvals=[...new Map([...cached,...data.approvals].map(a=>[a.id,a])).values()];
-      return {...data, messages, approvals, decisions:[...decisions.values()], hasMore:messages[0]?.sequence === 1 ? false : data.hasMore};
+      const refreshedRuns=new Set(data.messages.map(m=>m.runId));
+      if(data.run)refreshedRuns.add(data.run.id);
+      const calls=previous?.conversation.id===id && data.conversation.executionMode==='direct'
+        ? mergeCalls(previous.calls.filter(call=>olderRuns.has(call.runId) && !refreshedRuns.has(call.runId)),data.calls) : data.calls;
+      return {...data, messages, calls, approvals, decisions:[...decisions.values()], hasMore:messages[0]?.sequence === 1 ? false : data.hasMore};
     });
     setLoading(false);
     const received=new Set(messages.flatMap(m=>m.clientMessageId?[m.clientMessageId]:[]));
@@ -1637,7 +1637,7 @@ function Chat(p: ChatProps) {
         ...messagesRef.current,
       ];
       messagesRef.current = messages;
-      setSnapshot((s) => (s ? { ...s, messages, approvals:[...new Map([...data.approvals,...s.approvals].map(a=>[a.id,a])).values()], decisions:[...new Map([...data.decisions,...s.decisions].map(q=>[q.id,q])).values()], hasMore: data.hasMore } : s));
+      setSnapshot((s) => (s ? { ...s, messages, calls:s.conversation.executionMode==='direct'?mergeCalls(data.calls,s.calls):s.calls, approvals:[...new Map([...data.approvals,...s.approvals].map(a=>[a.id,a])).values()], decisions:[...new Map([...data.decisions,...s.decisions].map(q=>[q.id,q])).values()], hasMore: data.hasMore } : s));
     },
   });
   const uploadsDisabled = configuring || readonly || !ready?.ready || !!snapshot?.conversation.archived ||
@@ -1992,9 +1992,6 @@ function Chat(p: ChatProps) {
       }}
     >
       <WorkflowProvider value={{L,blocks,readonly:readonly||!!snapshot?.conversation.archived,conversation:id??'',pendingIds:new Set(pendingCards.map(c=>c.id)),actor:id=>participants.find(p=>p.id===id)?.label??id,thinking:item=><ThinkingCalls item={item}/>,
-        currentRunId:run?.id,
-        stopAssistant,
-        continueAssistant,
         planning,
         confirmPlan:async messageId=>{try{await api('/conversations/'+id+'/planning',{action:'confirm',messageId});motion.latest()}finally{await refresh()}},
         revisePlan:()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus(),

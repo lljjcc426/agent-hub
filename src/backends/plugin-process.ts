@@ -264,7 +264,7 @@ export class ProcessBackend implements Model {
     case 'capabilities':request.onCapabilities?.(z.object({mcpServers:z.array(text),disabledPlugins:z.array(text),managed:z.boolean()}).strict().parse(value));break
     case 'progress':request.onProgress?.(text.parse(value));break
     case 'issue':request.onBackendIssue?.(backendIssueSchema.parse(value));break
-    case 'output':request.onOutput?.(z.object({id:text,type:z.enum(['start','delta','end']),text:z.string().max(1_000_000).optional(),phase:z.enum(['answer','commentary'])}).strict().parse(value));break
+    case 'output':request.onOutput?.(z.object({id:text,type:z.enum(['start','delta','end','commit']),text:z.string().max(1_000_000).optional(),phase:z.enum(['answer','commentary'])}).strict().parse(value));break
     case 'contextReady':request.onContextReady?.();break
     case 'budget':{lastBudget=z.object({basis:z.enum(['api-wire','native-protocol']),phase:text,bytes:z.number().nonnegative(),maxBytes:z.number().positive(),reservedBytes:z.number().nonnegative(),status:z.enum(['within_budget','exceeded'])}).strict().parse(value);request.onBudget?.(lastBudget);if(lastBudget.status==='exceeded')throw new ContextBudgetExceeded(lastBudget);break}
     case 'inputRead':{const id=z.number().int().positive().parse(value),read=readReceipts.get(id);if(!read)throw Error('Unexpected input acknowledgement');readReceipts.delete(id);read();break}

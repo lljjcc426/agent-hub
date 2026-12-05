@@ -90,6 +90,7 @@ interface Speaker {id:string;label:string;kind:'router'|'worker'}
 export interface FileReview {fileId:string;resolvedAt?:number;notice?:string;state:'pending'|'approved'|'denied'|'superseded'|'cancelled'}
 interface Message {
   checkpointAt?: number
+  timelineAt?: number
   commentary?:true
   imageShare?:string
   id:string
@@ -136,6 +137,7 @@ interface ChatRun {
   /** Durable evidence for host restart. Missing on pre-checkpoint turns. */
   resumeAssistantId?:string
   directCheckpoint?:{binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
+  directReplyIndex?:number
   executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;directApprovalMode?:ApprovalMode;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
 interface PlanApproval {messageId:string;turns:string[]}
 interface ChatSendInput {resumeAssistantId?:string;allowSubagents?:true;clientMessageId:string;text:string;locale?:string;timeZone?:string;openingLocale?:'zh-CN'|'en';attachments?:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string}
@@ -143,16 +145,17 @@ type ResolveChatSkill = (skillId:string,project:string|undefined)=>SelectedChatS
 interface ReactionChange {messageId:string;before:string[];after:string[]}
 interface PendingReactions {timeZone?:string;id:string;conversationId:string;changes:ReactionChange[];createdAt:number;dueAt:number}
 interface Delegation {ticketId:string; workerId:string; discussion:string; parentTrigger?:string}
-type ChatCall=ExecutionCall&{conversationId:string;runId:string;usageRevision?:number;checkpointAt?:number}
+type ChatCall=ExecutionCall&{conversationId:string;runId:string;usageRevision?:number;checkpointAt?:number;timelineAt?:number}
 export type ChatDetailMode='detailed'|'simple'
 export type ChatProgressMode='completion'|'autonomous'
 type ChatSpaceSettings={conversationId?:string;display?:'group'|'agents';detailMode?:ChatDetailMode;progressMode?:ChatProgressMode;nativeId?:string}
-type CommentaryDraft={jobId:string;runId:string;text:string;authorize?:()=>void;timer?:ReturnType<typeof setTimeout>}
+type CommentaryDraft={jobId:string;runId:string;text:string;timelineAt:number;authorize?:()=>void;timer?:ReturnType<typeof setTimeout>}
 export type ChatRunState='paused'|'queued'|'running'|'waiting'|'blocked'|'completed'|'failed'|'cancel_requested'|'cancelled'
 /** Narrow operation metadata, never arbitrary tool arguments, prompts or results. */
-export function chatToolDetails(name:string,args:unknown):Pick<ExecutionCall,'action'|'target'|'trace'>{
+export function chatToolDetails(name:string,args:unknown,callId?:string):Pick<ExecutionCall,'action'|'target'|'trace'>{
   if(!args||typeof args!=='object')return {}
   const value=args as Record<string,unknown>
+  if(name==='direct_delegate' && callId)return {trace:{kind:'delegate',creationGroup:stableDigest(callId)}}
   if (name === 'browser_control' || name === 'workspace_browser' || name === 'workspace_terminal') {
     const action = typeof value.action === 'string' && /^[a-z_]{1,30}$/.test(value.action) ? value.action : undefined
     return { action, trace: toolTrace(name,args) }
@@ -182,6 +185,7 @@ export class ChatSessions {
     this.retained=new ChatRetainedArtifacts(host)
     this.uploads=new ChatAttachments(host,(id,owner)=>this.get(id,owner))
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_message_page ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.sequence')) WHERE kind='chat-message'")
+    host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_call_turn ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.runId'),json_extract(body,'$.startedAt')) WHERE kind='chat-call'")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_call_conversation ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.startedAt')) WHERE kind='chat-call'")
     host.store.db.exec(`CREATE INDEX IF NOT EXISTS chat_schedule_receipts ON records(json_extract(body,'$.scopeId'),json_extract(body,'$.spec.entryId'),json_extract(body,'$.scheduleId'),json_extract(body,'$.createdAt') DESC) WHERE kind='router-schedule-run';
       CREATE INDEX IF NOT EXISTS chat_schedule_messages ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.runId'),json_extract(body,'$.sequence')) WHERE kind='chat-message' AND json_extract(body,'$.status')='complete'`)
@@ -279,7 +283,8 @@ export class ChatSessions {
     if(!run)return
     const previous=this.host.store.get<ChatCall>('chat-call',call.id)
     const checkpointAt=call.kind==='tool'&&call.endedAt ? previous?.checkpointAt??checkpointNow() : undefined
-    const saved={...call,checkpointAt,usageRevision:previous?.usageRevision,conversationId:previous?.conversationId??run.conversationId,runId:previous?.runId??run.id}
+    const timelineAt=previous?.timelineAt??(previous||call.endedAt ? call.startedAt : checkpointNow())
+    const saved={...call,checkpointAt,timelineAt,usageRevision:previous?.usageRevision,conversationId:previous?.conversationId??run.conversationId,runId:previous?.runId??run.id}
     this.host.store.put('chat-call',call.id,saved);this.changed(saved.conversationId)
   }
   usageChanged(activity:string){
@@ -291,6 +296,14 @@ export class ChatSessions {
   assistantTimelineChanged(runId:string){
     const run=this.host.store.get<ChatRun>('chat-run',runId)
     if(run)this.changed(run.conversationId)
+  }
+  toolSite(conversation:string,owner:string,callId:string,index:number){
+    this.get(conversation,owner)
+    const call=this.host.store.get<ChatCall>('chat-call',callId)
+    if(call?.conversationId!==conversation||call.permission||!['completed','running'].includes(call.state)||
+       this.host.memory.cleanup.blocked('chat-call',callId,call))return
+    const host=call.trace?.sites?.[index]
+    if(host)return {host,allowFetch:call.state==='completed'}
   }
   output(jobId:string,runId:string,event:ModelOutput,authorize?:()=>void){
     const run=this.host.store.get<ChatRun>('chat-run',runId);if(!run||run.cancelRequested)return
@@ -332,8 +345,8 @@ export class ChatSessions {
     const id='commentary:'+stableDigest([jobId,event.id])
     let draft=this.commentaryDrafts.get(id)
     if(!draft){
-      if(this.progressMode(run.id)!=='autonomous'||this.host.store.get<Message>('chat-message',id)?.status==='complete')return
-      draft={jobId,runId:run.id,text:'',authorize}
+      if((run.executionMode!=='direct' && this.progressMode(run.id)!=='autonomous')||this.host.store.get<Message>('chat-message',id)?.status==='complete')return
+      draft={jobId,runId:run.id,text:'',timelineAt:checkpointNow(),authorize}
       this.commentaryDrafts.set(id,draft)
     }
     if(event.type==='start')return
@@ -358,11 +371,11 @@ export class ChatSessions {
        (existing&&this.host.memory.cleanup.blocked('chat-message',id,existing)))return
     try{this.authorizeOutput(run,c);draft.authorize?.()}
     catch{this.stopCommentary(id,'interrupted','');return}
-    if(this.progressSetting(c.owner)!=='autonomous'||!draft.text.trim()){
+    if((run.executionMode!=='direct' && this.progressSetting(c.owner)!=='autonomous')||!draft.text.trim()){
       this.stopCommentary(id,'interrupted')
       return
     }
-    this.host.store.atomic(()=>this.message(c,{id,runId:run.id,role:'assistant',text:draft.text,status,commentary:true}))
+    this.host.store.atomic(()=>this.message(c,{id,runId:run.id,role:'assistant',text:draft.text,status,commentary:true,timelineAt:draft.timelineAt}))
     this.changed(c.id)
   }
   private stopCommentary(id:string,status:'interrupted'|'failed',text?:string){
@@ -650,7 +663,7 @@ export class ChatSessions {
     if(progressMode==='completion'){
       for(const [id,draft] of this.commentaryDrafts){
         const run=this.host.store.get<ChatRun>('chat-run',draft.runId)
-        if(run&&this.host.store.get<Conversation>('chat-conversation',run.conversationId)?.owner===owner)this.stopCommentary(id,'interrupted')
+        if(run&&run.executionMode!=='direct'&&this.host.store.get<Conversation>('chat-conversation',run.conversationId)?.owner===owner)this.stopCommentary(id,'interrupted')
       }
     }
     return this.space(owner)
@@ -2606,9 +2619,17 @@ export class ChatSessions {
     const workers=(c.executionMode==='direct'?[]:workerProfiles(this.host.config)).map(w=>({id:w.id,label:w.label??w.id,model:w.model,state:w.state??'enabled',tasks:tasks.filter(t=>t.workerId===w.id)}))
     const correctedFullRuns=new Set(runs.filter(item=>item.decisionTicketId&&item.permissionEpoch===undefined&&
       this.permissionMode(c.owner,item)==='full').map(item=>item.id))
-    const calls=this.host.store.db.prepare("SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 200").all(id).map(r=>JSON.parse(String(r.body)) as ChatCall)
-      .filter(call=>call.permission!=='pending'||!correctedFullRuns.has(call.runId)).reverse()
-    // A long tool loop can push its root call outside the recent trace list.
+    const page=messages.slice(-100)
+    const pageRuns=new Set(page.map(message=>message.runId))
+    if(last && !before)pageRuns.add(last.id)
+    const callRows=c.executionMode==='direct'
+      ? this.host.store.db.prepare(`SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=?
+          AND json_extract(body,'$.runId') IN (SELECT value FROM json_each(?))
+          ORDER BY json_extract(body,'$.startedAt'),rowid`).all(id,JSON.stringify([...pageRuns]))
+      : this.host.store.db.prepare("SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 200").all(id).reverse()
+    const calls=callRows.map(r=>JSON.parse(String(r.body)) as ChatCall)
+      .filter(call=>call.permission!=='pending'||!correctedFullRuns.has(call.runId))
+    // Context follows the latest execution even while the user is viewing an older page.
     const directContextRow=c.executionMode==='direct' ? this.host.store.db.prepare(`SELECT body FROM records
       WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.kind')='direct'
       ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 1`).get(id) : undefined
@@ -2648,7 +2669,6 @@ export class ChatSessions {
       ...(directContextCall?.runId === last.id && {startedAt: directContextCall.startedAt, endedAt: directContextCall.endedAt}),
       ...(last.harnessTurns && {harnessTurns: last.harnessTurns}),
     }
-    const page = messages.slice(-100)
     const assistantRuns = new Set<string>()
     if (c.executionMode === 'direct' && !workerView) {
       for (const message of page) if (message.role === 'user') assistantRuns.add(message.runId)

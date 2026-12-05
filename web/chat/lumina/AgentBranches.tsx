@@ -295,7 +295,6 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
         .map(id => rows.find(row => row.id === id)?.name).filter(Boolean).join(L(', ', '、'))}</p> : null}
       <p>{selected.label}</p>
       {!!selected.stages?.length && <ol>{selected.stages.map(stage=><li key={stage.id}>{stageTitle(stage,L)}</li>)}</ol>}
-      {selected.report && <p>{selected.report}</p>}
       {selected.error && <p>{selected.error}</p>}
       {canStop && <button type="button" disabled={stopping === selected.id} onClick={async () => {
         setStopping(selected.id)

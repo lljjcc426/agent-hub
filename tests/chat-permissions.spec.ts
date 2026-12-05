@@ -9,6 +9,7 @@ import {
   permissionCard,
   type PermissionActor,
 } from '../src/chat-permissions.ts'
+import { resultSites } from '../src/tool-sites.ts'
 import { toolReceipt, toolTrace } from '../src/tool-trace.ts'
 
 const databases: { root: string; store: Store }[] = []
@@ -189,6 +190,19 @@ it('keeps file and command labels useful without persisting queries, shell argum
     expect(JSON.stringify(toolTrace(name, args))).not.toContain('private-value')
 })
 
+it('retains only explicit public site names for single and batched web calls',()=>{
+  const urls=['https://docs.docker.com/private?q=secret','https://github.com/example','https://docs.docker.com/other',
+    'https://user:password@example.com','http://127.0.0.1','https://app.internal/ignored']
+  expect(toolTrace('connector_tool_call',{connection:'browser',tool:'webfetch_batch',arguments:{urls}}))
+    .toEqual({kind:'website',sites:['docs.docker.com','github.com']})
+  expect(toolTrace('web_search',{queries:['site:docs.gitlab.com plan','private phrase']})).toEqual({kind:'website',sites:['docs.gitlab.com']})
+  expect(toolTrace('browser_control',{action:'fill',text:urls[0]})).toBeUndefined()
+  expect(toolTrace('web_search',{query:'ordinary private query'})).toEqual({kind:'website'})
+  expect(toolTrace('web.run',{search_query:[{q:'one',domains:['github.com']},{q:'site:docs.gitlab.com two'}]}))
+    .toEqual({kind:'website',sites:['github.com','docs.gitlab.com']})
+  expect(resultSites([{type:'inputText',text:JSON.stringify({results:urls.map(url=>({url,body:'secret'}))})}]))
+    .toEqual(['docs.docker.com','github.com'])
+})
 it('summarizes direct tool pages without recording their contents', () => {
   const page = (value: unknown) => [{type:'inputText',text:JSON.stringify(value)}]
   expect(toolReceipt('direct_list',page({files:['private.txt','other.txt']}))).toEqual({kind:'files',count:2})

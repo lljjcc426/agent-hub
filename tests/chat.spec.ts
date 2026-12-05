@@ -615,7 +615,7 @@ it('keeps the latest measured Direct context between tool steps and queued messa
   }
   h.chat.usageChanged('active')
   const view=h.chat.view(chat.id,'owner')
-  expect(view.calls.some(call=>call.id==='active')).toBe(false)
+  expect(view.calls.filter(call=>call.runId===active.runId)).toHaveLength(202)
   expect(view.contextActivity).toEqual({id:'active',runId:active.runId,usageRevision:1})
 })
 

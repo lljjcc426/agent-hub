@@ -1,4 +1,5 @@
 import { currentToolName } from './tool-names.ts'
+import {resultSites} from './tool-sites.ts'
 import {toolReceipt, type ToolReceipt, type ToolTrace} from './tool-trace.ts'
 import {randomUUID} from 'node:crypto'
 import type {Store} from './store.ts'
@@ -63,16 +64,22 @@ export class ExecutionActivity {
    state:batch.items.some(item=>item.status==='completed')?'completed':'failed',webBatch:batch}
   this.store.put('execution-call',call.id,call);this.changed(call);this.prune()
  }
- finish(id:string,state:Exclude<ExecutionCall['state'],'running'>,permission?:ExecutionCall['permission'],receipt?:ToolReceipt){
+ finish(id:string,state:Exclude<ExecutionCall['state'],'running'>,permission?:ExecutionCall['permission'],receipt?:ToolReceipt,sites?:string[]){
   const call=this.store.get<ExecutionCall>('execution-call',id);if(!call||call.state!=='running')return
-  const next={...call,state,endedAt:Date.now(),...(permission?{permission}:{}),...(receipt?{receipt}:{})}
+  const next={...call,state,endedAt:Date.now(),...(permission?{permission}:{}),...(receipt?{receipt}:{}),...(sites?.length&&call.trace?{trace:{...call.trace,sites}}:{})}
   this.store.put('execution-call',id,next);this.changed(next)
   this.prune()
  }
  parent(context:ExecutionContext){return this.list().findLast(c=>c.kind!=='tool'&&c.state==='running'&&c.ticketId===context.ticketId&&c.agentId===context.agentId)?.id}
  async tool<T extends {success:boolean;permission?:ExecutionCall['permission'];contentItems?:readonly {type:string;text?:string}[]}>(name:string,context:ExecutionContext,run:()=>Promise<T>,parentId=this.parent(context),details:Pick<ExecutionCall,'action'|'target'|'trace'>={}){
   const id=this.begin('tool',name,context,parentId,details)
-  try{const result=await run();this.finish(id,result.success?'completed':'failed',result.permission,toolReceipt(name,result.contentItems,result.success));return result}
+  try{
+   const result=await run()
+   const sites=result.success && !result.permission && details.trace?.kind==='website' && !details.trace.sites?.length
+     ? resultSites(result.contentItems) : undefined
+   this.finish(id,result.success?'completed':'failed',result.permission,toolReceipt(name,result.contentItems,result.success),sites)
+   return result
+  }
   catch(error){this.finish(id,'failed');throw error}
  }
 }

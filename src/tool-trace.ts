@@ -1,8 +1,12 @@
+import {toolSites} from './tool-sites.ts'
+
 /** Display only recognized operations. In particular, arbitrary shell arguments, search queries,
  * tool payloads, browser form values and connector responses never become transcript metadata. */
 export interface ToolTrace {
-  kind: 'read' | 'resource' | 'search' | 'command'
+  kind: 'read' | 'resource' | 'search' | 'command' | 'website' | 'delegate'
   label?: string
+  sites?: string[]
+  creationGroup?: string
 }
 const fileName = /^[\p{L}\p{N}_+-][\p{L}\p{N}_.+-]{0,95}$/u
 function leaf(path: string | undefined) {
@@ -12,6 +16,9 @@ function leaf(path: string | undefined) {
 export function toolTrace(name: string, args: unknown): ToolTrace | undefined {
   if (!args || typeof args !== 'object') return
   const input = args as Record<string, unknown>
+  const connected=name==='connector_tool_call' && typeof input.tool==='string' && input.arguments && typeof input.arguments==='object'
+  const sites=connected ? toolSites(String(input.tool),input.arguments as Record<string,unknown>) : toolSites(name,input)
+  if(sites)return {kind:'website',...(sites.length && {sites})}
   if (name === 'direct_read' || name === 'direct_edit' || name === 'direct_propose' || name === 'direct_deliver') {
     return { kind: name === 'direct_read' ? 'read' : 'resource', label: leaf(typeof input.path === 'string' ? input.path : undefined) }
   }

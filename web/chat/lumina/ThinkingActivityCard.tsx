@@ -1,5 +1,9 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { BookOpen, Check, ChevronDown, Code2, FilePenLine, FolderOpen, GitFork, Globe, ListChecks, Loader2, Plug, Search, TerminalSquare, TriangleAlert, Wrench } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, Code2, FilePenLine, FolderOpen, GitFork, Globe, ListChecks, Plug, Search, TerminalSquare, Wrench } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import type { ProcessEntry } from '../turn-process.ts';
+import { AgentCreation, SiteMarks } from '../process-marks.tsx';
 import type { ChatSessions } from '../../../src/chat.ts';
 import { CopyButton } from '../copy-button.tsx';
 import { loadCommandHistory } from './CommandHistory.tsx';
@@ -35,6 +39,7 @@ function callReceipt(call: ChatCall, L: Localize) {
 
 function operationIcon(call: ChatCall) {
   const kind = call.trace?.kind;
+  if (kind === 'website') return Globe;
   if (kind === 'command') return TerminalSquare;
   if (kind === 'search' || /(?:search|connector_tool_search)$/.test(call.name)) return Search;
   if (kind === 'read' || /(?:_read|_attachment)$/.test(call.name)) return BookOpen;
@@ -92,78 +97,75 @@ function toolDetails(call: ChatCall, actor: (id: string) => string, time: Return
   return details;
 }
 
-export function ThinkingActivityCard({ calls, L, lang, actor, arrival, conversation, runId, running, startedAt, endedAt }: {
-  calls: ChatCall[];
-  L: Localize;
-  lang: string;
-  actor: (id: string) => string;
-  arrival?: boolean;
-  conversation: string;
-  runId: string;
-  running: boolean;
-  startedAt: number;
-  endedAt?: number;
-}) {
-  const [expanded, setExpanded] = useConversationSetting(conversation,'thinking:'+runId,() => true);
-  const [openStep, setOpenStep] = useConversationSetting<string|undefined>(conversation,'thinking-step:'+runId,() => undefined);
-  const contentId = useId();
-  const time = useMemo(() => timeFormatters(lang), [lang]);
-  const steps = useMemo(() => calls.filter(call => call.kind === 'tool' || call.status), [calls]);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!running) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, [running]);
-  if (!running && !steps.length) return null;
-  const elapsed = Math.max(0, (running ? now : endedAt ?? startedAt) - startedAt);
-  const title = running ? L('Thinking', '正在思考') : L('Thinking activity', '思考过程');
-  return <section className={'lg-glass km-sheen-host ah-transcript-card ah-thinking-compact tool-record' + (running ? ' ah-glass-elevated' : '')}
-    data-arrival={arrival} data-thinking={running || undefined}>
-    {running && <span className="km-sheen-beam" aria-hidden="true"/>}
-    <button type="button" className="ah-thinking-head tool-record-summary" aria-expanded={steps.length ? expanded : undefined} aria-controls={contentId}
-      aria-disabled={!steps.length || undefined}
-      onClick={() => {if (steps.length) setExpanded(value => !value);}}>
-      <span className={'rv-thought-pulse' + (running ? ' is-running' : '')} aria-hidden="true"><i/><i/><i/></span>
-      <span className="ah-thinking-title">{title}{steps.length ? ' · '+L(steps.length + (steps.length === 1 ? ' step' : ' steps'), steps.length + ' 步') : ''}</span>
-      <span className="ah-thinking-elapsed">{time.duration(elapsed)}</span>
-      {!!steps.length && <ChevronDown size={13} className={'trace-chevron' + (expanded ? ' is-open' : '')} aria-hidden="true"/>}
+interface StepProps {
+  entry: Extract<ProcessEntry,{kind:'tool'}>
+  open: boolean
+  visible: boolean
+  toggle: () => void
+  time: ReturnType<typeof timeFormatters>
+  actor: (id:string)=>string
+  L: Localize
+}
+
+function ToolStep({entry:{call},open,visible,toggle,time,actor,L}:StepProps) {
+  const id=useId(), working=call.state==='running', failed=call.state==='failed'||call.state==='interrupted'
+  const [visited,setVisited]=useState(false)
+  const sites=call.trace?.sites
+  const action=call.kind!=='tool' ? call.status!.label : call.trace?.kind==='website'
+    ? (call.name==='browser_control'||call.name==='workspace_browser'
+      ? L(working?'Opening':'Opened',working?'正在打开':'已打开') : L(working?'Searching':'Searched',working?'正在搜索':'已搜索'))
+    : call.trace?.kind==='command' ? L(working?'Running':'Ran',working?'正在运行':'已运行')
+    : call.trace?.kind==='read' ? L(working?'Reading':'Read',working?'正在读取':'已读取')
+    : call.trace?.kind==='search' ? L(working?'Searching':'Searched',working?'正在搜索':'已搜索')
+    : toolLabel(call,L)
+  const target=sites?.join(L(', ','、')) || call.trace?.label || (call.target && actor(call.target)) || (call.workerId && actor(call.workerId))
+  const label=[action,target].filter(Boolean).join(' ')
+  const Icon=operationIcon(call)
+  const details:[string,string][]=call.kind==='tool'?toolDetails(call,actor,time,L):[[L('Activity','活动'),call.status!.label]]
+  if(sites?.length)details.push([L('Sites','站点'),sites.join('\n')])
+  const error=failed?L(call.state==='interrupted'?'Interrupted':'Failed',call.state==='interrupted'?'已中断':'失败'):undefined
+  return <li className="ah-rv-row-wrap">
+    <button className="ah-rv-row process-line" type="button" aria-expanded={open} aria-controls={id}
+      onClick={()=>{if(!open)setVisited(true);toggle()}} title={label}>
+      {sites?.length?<SiteMarks call={call} visible={visible}/>:<Icon size={15} aria-hidden="true"/>}
+      <span className={'process-label'+(working?' process-sheen':'')}>{label}</span>
+      {(error || call.permission) && <small>{error??toolStatus(call,L)}</small>}
+      <ChevronDown className="process-chevron" size={13} aria-hidden="true"/>
     </button>
-    <div id={contentId} className="ah-fold" data-open={expanded} inert={!expanded} aria-hidden={!expanded}><div>
-      <ol className="ah-rv-steps ah-rv-steps-compact">{steps.map(call => {
-        const tool = call.kind === 'tool';
-        const working = call.state === 'running';
-        const failed = call.state === 'failed' || call.state === 'interrupted';
-        const open = openStep === call.id;
-        const action = !tool ? call.status!.label : call.trace?.kind==='command' ? L('Run command','运行命令') :
-          call.trace?.kind==='read' && call.trace.label ? L('Read','读取') :
-          call.trace?.kind==='search' && call.trace.label ? L('Search','搜索') : toolLabel(call,L);
-        const target = call.trace?.label || (call.target && actor(call.target)) || (call.workerId && actor(call.workerId));
-        const Icon = operationIcon(call);
-        const StateIcon = working ? Loader2 : failed ? TriangleAlert : Check;
-        const status = call.permission || !failed ? toolStatus(call,L) : call.state==='interrupted' ? L('Interrupted','已中断') : L('Failed','失败');
-        const detailId = contentId + '-' + call.id;
-        const details: [string, string][] = tool ? toolDetails(call, actor, time, L) : [[L('Activity', '活动'), call.status!.label]];
-        return <li className={'ah-rv-row-wrap' + (open ? ' is-open' : '')} key={call.id}>
-          <button type="button" className={'ah-rv-row' + (working ? ' is-working' : '')}
-            aria-expanded={open} aria-controls={detailId} onClick={() => setOpenStep(open ? undefined : call.id)}>
-            <Icon size={14} className="ah-rv-operation" aria-hidden="true"/>
-            <span className="ah-rv-action">{action}</span><span className="ah-rv-target">{target}</span>
-            <span className={'ah-rv-icon ' + (working ? 'is-running' : failed ? 'is-failed' : 'is-done')} aria-label={status}>
-              <StateIcon size={11} className={working ? 'spin-icon' : ''} aria-hidden="true"/></span>
-            <span className={'ah-rv-dur' + (working ? ' is-running' : '')}>
-              {working || call.endedAt != null ? time.duration(Math.max(0, (call.endedAt ?? now) - call.startedAt)) : '—'}</span>
-            <ChevronDown size={12} className={'ah-rv-chevron trace-chevron' + (open ? ' is-open' : '')} aria-hidden="true"/>
-          </button>
-          <div id={detailId} className="ah-fold" data-open={open} inert={!open} aria-hidden={!open}><div>
-            <div className="ah-rv-detail"><dl>{details.map(([name,value]) => <div key={name}><dt>{name}</dt><dd><pre>{value}</pre></dd>
-              <CopyButton value={value} label={L('Copy ' + name.toLowerCase(),'复制' + name)} L={L}/></div>)}</dl>
-              {expanded && open && call.receipt?.kind==='shell' && <ShellDetails conversation={call.conversationId} jobId={call.receipt.jobId} L={L}/>}
-            </div>
-          </div></div>
-        </li>;
-      })}</ol>
+    <div id={id} className="process-fold" data-open={open} inert={!open} aria-hidden={!open}><div>
+      {(visited || open) && <div className="process-detail"><dl>{details.map(([name,value])=><div key={name}>
+        <dt>{name}</dt><dd>{value}</dd><CopyButton value={value} label={L('Copy '+name,'复制'+name)} L={L}/>
+      </div>)}</dl>
+      {(visited || visible && open) && call.receipt?.kind==='shell' && <ShellDetails conversation={call.conversationId} jobId={call.receipt.jobId} L={L}/>}
+      </div>}
     </div></div>
-  </section>;
+  </li>
+}
+
+export function ThinkingActivityCard({entries,L,lang,actor,conversation,runId,running,startedAt,endedAt}:{
+  entries:ProcessEntry[]; L:Localize; lang:string; actor:(id:string)=>string
+  conversation:string; runId:string; running:boolean; startedAt:number; endedAt?:number
+}) {
+  const key=conversation+':'+runId
+  const [choice,setChoice]=useConversationSetting<{running:boolean;open:boolean}|undefined>(key,'process-fold',()=>undefined)
+  const [step,setStep]=useConversationSetting<string|undefined>(key,'process-detail',()=>undefined)
+  const expanded=choice?.running===running ? choice.open : running
+  const [visited,setVisited]=useState(false)
+  useEffect(()=>{if(expanded)setVisited(true)},[expanded])
+  const id=useId(), time=useMemo(()=>timeFormatters(lang),[lang])
+  if(!entries.length)return running?<div className="turn-process"><span className="process-sheen">{L('Thinking','正在思考')}</span></div>:null
+  const seconds=Math.max(0,Math.round(((endedAt??startedAt)-startedAt)/1000))
+  const elapsed=seconds>=60?L(Math.floor(seconds/60)+'m '+seconds%60+'s',Math.floor(seconds/60)+' 分 '+seconds%60+' 秒'):L(seconds+'s',seconds+' 秒')
+  const title=running?L('Activity','执行过程'):L('Worked for '+elapsed,'用时 '+elapsed)
+  return <section className="turn-process ah-thinking-compact">
+    <button type="button" className="process-heading ah-thinking-head" aria-expanded={expanded} aria-controls={id}
+      onClick={()=>setChoice({running,open:!expanded})}>{title}<ChevronRight size={13} className="process-chevron" aria-hidden="true"/></button>
+    <div id={id} className="process-fold process-overview" data-open={expanded} inert={!expanded} aria-hidden={!expanded}><div>
+      {(expanded || visited) && <ol className="process-list">{entries.map(entry=>entry.kind==='tool'?
+        <ToolStep key={entry.key} entry={entry} visible={expanded} open={step===entry.key} toggle={()=>setStep(step===entry.key?undefined:entry.key)} time={time} actor={actor} L={L}/>:
+        entry.kind==='agents'?<li key={entry.key}><AgentCreation entry={entry} L={L}/></li>:
+        <li key={entry.key} className="process-commentary" data-message-id={entry.key}><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{entry.text}</ReactMarkdown></li>
+      )}</ol>}
+    </div></div>
+  </section>
 }

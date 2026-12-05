@@ -1,5 +1,7 @@
 # Entry brand assets
 
+The transcript uses the site icons from [Docker Docs](https://docs.docker.com/assets/images/favicon-48x48.png?v=2) and [GitLab Docs](https://docs.gitlab.com/favicon.ico), stored as transparent-compatible PNGs on 2026-12-05.
+
 - `feishu.ico`: https://www.feishu.cn/favicon.ico
 - `wecom.ico`: https://work.weixin.qq.com/favicon.ico
 

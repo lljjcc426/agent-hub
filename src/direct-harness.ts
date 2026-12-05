@@ -298,6 +298,7 @@ type Active = {
 }
 type OwnerKey = Pick<WorkOwner, 'ticketId' | 'assignmentId' | 'agentId'>
 export interface DirectAssistant {
+  creationGroup?: string
   taskId: string
   parentTaskId: string
   assistantId?: string
@@ -319,6 +320,7 @@ export interface DirectAssistant {
 }
 
 const ticket = (id: string) => 'direct:' + id
+const replyJob = (id: string, index = 0) => index ? ticket(id) + ':reply:' + index : ticket(id)
 
 export class DirectHarness {
   private active = new Map<string, Active>()
@@ -655,7 +657,7 @@ export class DirectHarness {
       SELECT id, json_extract(body,'$.agentId') AS parent, json_extract(body,'$.assistantId') AS identity, json_extract(body,'$.ticketId') AS ticketId, json_extract(body,'$.state') AS state,
         json_extract(body,'$.createdAt') AS createdAt, json_extract(body,'$.startedAt') AS startedAt,
         json_extract(body,'$.endedAt') AS endedAt, json_extract(body,'$.collectedAt') AS collectedAt,
-        json_extract(body,'$.notify') AS notify, json_extract(body,'$.dependencies') AS dependencies,
+        json_extract(body,'$.notify') AS notify, json_extract(body,'$.dependencies') AS dependencies, json_extract(body,'$.creationGroup') AS creationGroup,
         json_extract(body,'$.timelineTitle') AS title, json_extract(body,'$.timelineStages') AS stages,
         json_extract(body,'$.prompt') ->> '$.task' AS task, json_extract(body,'$.prompt') ->> '$.template.id' AS template,
         json_extract(body,'$.result.report') AS report, json_extract(body,'$.error') AS error
@@ -666,6 +668,7 @@ export class DirectHarness {
       const runId = String(row.ticketId).slice('direct:'.length)
       const group = groups.get(runId) ?? []
       group.push({
+        ...(typeof row.creationGroup==='string' && {creationGroup:row.creationGroup}),
         id: String(row.id), taskId: String(row.id), parentTaskId: String(row.parent ?? runId), ...(row.identity && {assistantId:String(row.identity)}) , runId, state: String(row.state), createdAt: Number(row.createdAt),
         startedAt: row.startedAt == null ? undefined : Number(row.startedAt),
         endedAt: row.endedAt == null ? undefined : Number(row.endedAt),
@@ -1101,6 +1104,7 @@ export class DirectHarness {
       for(const task of captured)if(task.project)task.checkpointId=checkpoint
     }
     const requests = captured.map((child, index) => ({
+      creationGroup: stableDigest(callId),
       prompt: JSON.stringify(child),
       connectorReads: child.connectorReads,
       timelineTitle: shortAssistantTitle(tasks[index]?.title ?? '') || undefined,
@@ -1954,7 +1958,7 @@ export class DirectHarness {
     store.atomic(() => {
       const { directCheckpoint, recovery, ...settled } = store.get<ChatRun>('chat-run', id)!
       store.put('chat-run', id, settled)
-      this.host.chat.reply(job, id, text)
+      this.host.chat.reply(replyJob(id, settled.directReplyIndex), id, text)
       store.jobState(job, 'done')
     })
   }
@@ -2023,6 +2027,7 @@ export class DirectHarness {
     const signal = timeoutMs ? AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]) : controller.signal
     const store = this.host.store,
       job = ticket(id)
+    let outputJob = replyJob(id, store.get<ChatRun>('chat-run', id)?.directReplyIndex)
     let delivered = false
     try {
       const { run, conversation, source, workspace } = this.context(id)
@@ -2109,6 +2114,19 @@ export class DirectHarness {
           planReads.has(tool.name)
         )
       const grant = () => this.assert(owner, signal)
+      // Commit the body and its successor address together. A restarted turn cannot overwrite it.
+      const retainAnswer = (text:string, turnEnded:boolean) => {
+        grant()
+        outputJob=store.atomic(()=>{
+          const current=store.get<ChatRun>('chat-run',id)!
+          this.host.chat.reply(outputJob,id,text)
+          this.host.chat.endOutput(outputJob)
+          const next=(current.directReplyIndex??0)+1
+          store.put('chat-run',id,{...current,directReplyIndex:next,
+            ...(turnEnded && current.directCheckpoint && {directCheckpoint:{...current.directCheckpoint,turn:undefined}})})
+          return replyJob(id,next)
+        })
+      }
       const quote = message.quote ? this.host.chat.directQuote(conversation, message.quote) : undefined
 
       const suggestedRead=active.connectors.apps.size && this.toolAllowed(owner,'connector_tool_call')
@@ -2189,6 +2207,7 @@ export class DirectHarness {
         instructions: [
           directInstructions(tools, run.startPlan === true, run.skill?.instructions,
             active.connectors.apps.entries().some(([id]) => isOfficeConnection(id))),
+          'Use short public commentary in the user’s language for meaningful progress between tool groups. Deliver the complete answer or report in your final response.',
           suggestedRead ? 'For the referenced object, call connector_tool_call with suggestedRead and a requestId.'+
             (run.allowSubagents ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
           active.adaptive ? dispatchGuidance : undefined,
@@ -2239,7 +2258,11 @@ export class DirectHarness {
           if (!checkpoint.effect)
             store.put('chat-run', id, { ...current, directCheckpoint: { ...checkpoint, effect: name } })
         },
-        onOutput: (event) => this.host.chat.output(job, id, event, grant),
+        onOutput: event => {
+          if(event.type==='commit'){
+            if(event.phase==='answer' && event.text?.trim())retainAnswer(event.text,false)
+          }else this.host.chat.output(outputJob,id,event,grant)
+        },
         onThread: (threadId) => {
           grant()
           const c = this.context(id).conversation
@@ -2271,6 +2294,7 @@ export class DirectHarness {
       }
       let result = await this.infer(request)
       while (active.team.pending(id).length || active.commands.size) {
+        retainAnswer(result.text,true)
         active.joining = true
         const { completed, commands } = await this.joinWork(owner, active, signal)
         grant()
@@ -2306,13 +2330,13 @@ export class DirectHarness {
       if (!run?.cancelRequested && !controller.signal.aborted) {
         try {
           this.context(id)
-          this.host.chat.reply(job, id, report(error).slice(0, 500))
+          this.host.chat.reply(outputJob, id, report(error).slice(0, 500))
         } catch {
           /* The revoked Chat can no longer receive output. */
         }
       }
     } finally {
-      this.host.chat.endOutput(job)
+      this.host.chat.endOutput(outputJob)
       await Promise.all([active.connectors?.apps.close(),active.connectors?.mcp.close()])
       this.host.browser.endAssignment(job, id)
       for (const action of this.host.permissions.forChat(conversationId))

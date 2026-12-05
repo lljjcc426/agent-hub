@@ -661,6 +661,15 @@ export class ApiModel implements Model {
             }
             if (r.suppliedText && accepted.calls.length)
               throw Error('Unexpected tool in a text-only response')
+            if (r.directTurn && accepted.calls.length && accepted.text.trim()) {
+              // A final answer may share a Responses step with calls that lead to another answer.
+              if (accepted.wire.some(item => item.phase === 'final_answer'))
+                r.onOutput?.({ id: usageId, type: 'commit', phase: 'answer', text: accepted.text })
+              else {
+                r.onOutput?.({ id: usageId + ':progress', type: 'end', phase: 'commentary', text: accepted.text })
+                r.onOutput?.({ id: usageId + ':tools', type: 'start', phase: 'answer' })
+              }
+            }
             t.messages.push(...accepted.wire)
             turn.items.push(
               ...accepted.calls.map((c) => ({

@@ -1,10 +1,12 @@
 /** Isolated acceptance fixture: real HTTP, SQLite and Router/Worker tool flow; deterministic model. */
 import {desktopChatFixture} from './chat-fixture-model.ts'
-import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs'
+import {mkdirSync,writeFileSync,readFileSync,realpathSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {Runtime} from '../src/runtime.ts'
+import {toolTrace} from '../src/tool-trace.ts'
 import {configSchema} from '../src/config.ts'
-const root=process.env.CHAT_BROWSER_DIR!;mkdirSync(root,{recursive:true})
+mkdirSync(process.env.CHAT_BROWSER_DIR!,{recursive:true})
+const root=realpathSync(process.env.CHAT_BROWSER_DIR!)
 const presentation=process.env.CHAT_PRESENTATION_FIXTURE==='1'
 const workspace=presentation?join(root,'workspace'):root
 if(presentation){
@@ -15,6 +17,36 @@ const config=configSchema.parse({stateDir:join(root,'state'),port:0,...(presenta
 const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {data:[{model:'fixture-direct',supportedReasoningEfforts:['low','medium','high'].map(reasoningEffort=>({reasoningEffort}))}]}},async run(r){const threadId=r.threadId??crypto.randomUUID();r.onThread?.(threadId);r.onTurn?.(crypto.randomUUID());let result;
  if(presentation && r.role==='router' && JSON.parse(r.input).trigger?.text==='模拟连接中断')throw Error('Fixture model disconnected')
  if(presentation && r.tools?.some(tool=>tool.name==='direct_list')){
+   const input=JSON.parse(r.input)
+   if(input.message==='验证过程与正文' || input.completed || r.role==='subagent'){
+     async function waitFor(name:string){
+       const end=Date.now()+45000
+       while(!existsSync(join(root,name))){
+         if(r.signal?.aborted || Date.now()>end)throw Error('Browser did not release '+name)
+         await new Promise(resolve=>setTimeout(resolve,40))
+       }
+     }
+     let text:string
+     if(r.role==='subagent'){await waitFor('release-children');text='内部调查结果'}
+     else if(input.completed){text='后台核查已完成。'}
+     else{
+       await waitFor('release-thinking')
+       r.onOutput?.({id:'before',type:'end',phase:'commentary',text:'先检查项目目录。'})
+       const list=await r.onTool!('direct_list',{},crypto.randomUUID())
+       if(!list.success)throw Error('Could not list files')
+       r.onOutput?.({id:'after',type:'end',phase:'commentary',text:'目录已确认，接着交叉核查。'})
+       // Inject the same trace a scoped web connector publishes, without external network traffic.
+       const trace=toolTrace('web_search',{domains:['docs.docker.com','docs.gitlab.com']})
+       const web=h.activity.begin('tool','web_search',r.activity,undefined,{trace})
+       try{await waitFor('release-search')}finally{h.activity.finish(web,'completed')}
+       const tasks=['青禾','星野'].map(title=>({title,task:title+'核查项目',files:[]}))
+       const children=await r.onTool!('direct_delegate',{background:true,tasks},crypto.randomUUID())
+       if(!children.success)throw Error('Could not create assistants')
+       text=['# 完整核查报告',...Array.from({length:5},(_,i)=>'| 项目 | 核查结果 |\n| --- | --- |\n| 项目 '+(i+1)+' | 通过 |')].join('\n\n')
+     }
+     r.onOutput?.({id:'answer',type:'end',phase:'answer',text})
+     return {threadId,turnId:crypto.randomUUID(),text}
+   }
    const verifyGrowth=JSON.parse(r.input).message?.startsWith('检查用量增长 ')
    if(verifyGrowth){
      const suffix=JSON.parse(r.input).message.split(' ').at(-1)
@@ -75,7 +107,7 @@ const cookie=setup.headers.get('set-cookie')!.split(';')[0]!
 const identity=await (await fetch(host.url+'/api/chat/readiness',{headers:{cookie}})).json() as {user:{id:string}}
 const owner=identity.user.id
 const chat=h.chat.space(owner,true,presentation?'team':undefined).conversation!
-const direct=presentation?h.chat.create(owner,undefined,'direct'):undefined
+const direct=presentation?h.chat.create(owner,{cwd:workspace,sourceId:'local'},'direct'):undefined
 if(direct){
  const run=h.chat.send(chat.id,owner,{text:'你好',clientMessageId:crypto.randomUUID()})
  h.chat.controlPendingWork(chat.id,owner,run.runId,'pause')

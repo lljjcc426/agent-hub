@@ -30,6 +30,33 @@ function output(kind:Kind,text:string,calls:{id:string;name:string;args:any}[]=[
 const definition=(kind:Kind,url:string,extra:any={}):ApiDefinition=>backendDefinition.parse({kind,baseUrl:url+'/v1',model:'fixture-model',requestTimeoutMs:3000,...extra}) as ApiDefinition
 const schema={type:'object',additionalProperties:false,properties:{answer:{type:'string'}},required:['answer']}
 const request=(extra:Partial<ModelRequest>={}):ModelRequest=>({cwd:tmpdir(),instructions:'Synthetic test',input:'read marker',schema,managed:true,tools:[{type:'function',name:'read_marker',description:'Read a synthetic marker',inputSchema:{type:'object',additionalProperties:false,properties:{path:{type:'string'}},required:['path']}}],...extra})
+it.each(kinds)('%s publishes an accepted unphased tool preamble once before dispatch',async kind=>{
+ let count=0
+ const f=await server(()=>++count===1?output(kind,'I will read the marker.',[{id:'read',name:'read_marker',args:{path:'marker.txt'}}]):output(kind,'Report with marker.'))
+ const events:string[]=[]
+ const model=new ApiModel('test',definition(kind,f.url),memory(),10000)
+ const result=await model.run(request({directTurn:true,schema:{},
+   onOutput:event=>{if(event.phase==='commentary'&&event.type==='end')events.push(event.text!)},
+   onTool:async()=>{events.push('read_marker');return {success:true,contentItems:[{type:'inputText',text:'marker'}]}}}))
+ expect(events).toEqual(['I will read the marker.','read_marker'])
+ expect(result.text).toBe('Report with marker.')
+})
+it('commits an explicit Responses final before dispatching another call in the same model run',async()=>{
+ let turn=0
+ const report='| A | B |\n|---|---|\n| 1 | 2 |'
+ const f=await server(()=>{
+   if(++turn>1)return output('openai-responses','Verification finished.')
+   const value=output('openai-responses',report,[{id:'read',name:'read_marker',args:{path:'marker.txt'}}])
+   value.output.find((item:any)=>item.type==='message').phase='final_answer'
+   return value
+ })
+ const events:string[]=[]
+ const result=await new ApiModel('test',definition('openai-responses',f.url),memory(),10000)
+   .run(request({directTurn:true,schema:{},onOutput:event=>{if(event.type==='commit')events.push(event.text!)},
+     onTool:async()=>{events.push('dispatch');return {success:true,contentItems:[]}}}))
+ expect(events).toEqual([report,'dispatch'])
+ expect(result.text).toBe('Verification finished.')
+})
 it.each(kinds)('%s integrates streaming text with the managed tool loop without replaying tools',async kind=>{
  const frame=(v:any)=>'data: '+(typeof v==='string'?v:JSON.stringify(v))+'\n\n',requests:any[]=[],deltas:string[]=[],commentary:string[]=[];let tools=0,finalSent=false,sawLive=false
  const fixture=createServer(async(req,res)=>{

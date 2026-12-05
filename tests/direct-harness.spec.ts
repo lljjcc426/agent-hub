@@ -569,7 +569,7 @@ it('admits a Direct batch in full, including a replayed child when the remaining
   expect(started.sort()).toEqual(['accepted', 'held'])
 })
 
-it.each(['conflict','blocked','dependency','failure'])('returns %s before a slow sibling and publishes only the final answer', async reason => {
+it.each(['conflict','blocked','dependency','failure'])('returns %s before a slow sibling, retaining both accepted parent replies', async reason => {
   const gate = gateForSibling()
   let firstDelivery = false, slowId = ''
   const f = fixture(async r => {
@@ -595,11 +595,13 @@ it.each(['conflict','blocked','dependency','failure'])('returns %s before a slow
   const run = f.send('Check both assignments', true)
   try {
     await f.wait(() => firstDelivery)
-    expect(f.h.chat.view(f.c.id,'owner').messages.filter(m => m.role === 'assistant')).toHaveLength(0)
+    await f.wait(()=>f.h.chat.view(f.c.id,'owner').messages.some(m=>m.role==='assistant'&&m.status==='complete'))
+    expect(f.h.chat.view(f.c.id,'owner').messages.filter(m=>m.role==='assistant').map(m=>m.text)).toEqual(['interim only'])
+    expect(f.state(run)?.state).toBe('running')
     expect(f.h.store.get<any>('chat-run',run).directCheckpoint.effect).toBe('direct_delegate')
   } finally { gate.resolve() }
   await f.settle(run)
-  expect(f.h.chat.view(f.c.id,'owner').messages.filter(m => m.role === 'assistant').map(m => m.text)).toEqual(['final with late evidence'])
+  expect(f.h.chat.view(f.c.id,'owner').messages.filter(m => m.role === 'assistant').map(m => m.text)).toEqual(['interim only','final with late evidence'])
   expect(f.calls.filter(r => r.role !== 'subagent')).toHaveLength(2)
 })
 
@@ -1015,6 +1017,67 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
   }
 )
 
+it('keeps a completed Markdown report in the transcript while a background follow-up streams, finishes or is cancelled', async () => {
+  for (const cancel of [false,true]) {
+    const child=gateForSibling(), followup=gateForSibling()
+    const report=['# 验证报告', ...Array.from({length:5},(_,i)=>'| 项目 | 结果 |\n| --- | --- |\n| 检查 '+i+' | 通过 |')].join('\n\n')
+    const update='后台检查已完成。'
+    const f=fixture(async request=>{
+      if(request.role==='subagent'){await child.promise;return 'child-only evidence'}
+      if(JSON.parse(request.input).completed){
+        request.onOutput?.({type:'end',id:'answer',phase:'answer',text:update})
+        await followup.promise
+        return update
+      }
+      request.onOutput?.({type:'start',id:'progress',phase:'commentary'})
+      await use(request,'direct_delegate',{tasks:[{task:'read the workspace',title:'核查',files:[]}],background:true})
+      // A coalesced commentary write can arrive after the event it preceded.
+      request.onOutput?.({type:'end',id:'progress',phase:'commentary',text:'开始核查。'})
+      request.onOutput?.({type:'end',id:'answer',phase:'answer',text:report})
+      return report
+    })
+    const run=f.send('请使用一个子智能体协助核查',true)
+    const view=()=>f.h.chat.view(f.c.id,'owner')
+    const body=()=>view().messages.filter(m=>m.runId===run && m.role==='assistant' && !m.commentary)
+    try {
+      await f.wait(()=>body().some(m=>m.status==='complete' && m.text===report))
+      const snapshot=view(), note=snapshot.messages.find(m=>m.commentary)!
+      const delegate=snapshot.calls.find(c=>c.name==='direct_delegate')!
+      expect(note.timelineAt).toBeLessThanOrEqual(delegate.timelineAt!)
+      expect(snapshot.assistants[0]?.creationGroup).toBe(delegate.trace?.creationGroup)
+      expect(delegate.trace?.creationGroup).toBeTruthy()
+      child.resolve()
+      await f.wait(()=>body().some(m=>m.status==='streaming' && m.text===update))
+      expect(body()[0]).toMatchObject({id:'reply:direct:'+run,status:'complete',text:report})
+      if(cancel){
+        const stopped=f.h.chat.cancel(f.c.id,'owner',run)
+        followup.resolve()
+        await stopped
+      }
+    }finally{child.resolve();followup.resolve()}
+    if(cancel)await f.wait(()=>f.state(run)?.state==='cancelled')
+    else await f.settle(run)
+    expect(body()[0]).toMatchObject({id:'reply:direct:'+run,status:'complete',text:report})
+    expect(body().filter(m=>m.text===report)).toHaveLength(1)
+    expect(body().some(m=>m.text==='child-only evidence')).toBe(false)
+    if(!cancel)expect(body()[1]).toMatchObject({id:'reply:direct:'+run+':reply:1',status:'complete',text:update})
+  }
+},25000)
+it('loads the full call history for each ordinary turn in a message page', async()=>{
+  const f=fixture(async()=> 'done'), old=f.send('old')
+  await f.settle(old)
+  const recent=f.send('recent')
+  await f.settle(recent)
+  for(let i=0;i<205;i++){
+    const id='fixture-call-'+i
+    f.h.store.put('chat-call',id,{id,kind:'tool',name:'direct_list',state:'completed',startedAt:i,conversationId:f.c.id,runId:recent})
+  }
+  const latest=f.h.chat.view(f.c.id,'owner')
+  expect(latest.calls.filter(c=>c.name==='direct_list')).toHaveLength(205)
+  const older=f.h.chat.view(f.c.id,'owner',latest.messages.find(m=>m.id==='user:'+recent)!.sequence)
+  expect(older.calls.some(c=>c.runId===old)).toBe(true)
+  expect(older.calls.some(c=>c.runId===recent)).toBe(false)
+})
 it('lets the parent work during a background review and joins the exact snapshot report before replying', async () => {
   let unblock!: () => void
   const gate = new Promise<void>((resolve) => {
@@ -1558,7 +1621,8 @@ it('publishes the exact completed API turn after restart without another inferen
     await expect.poll(() => next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+id)?.state).toBe('done')
     expect(requests).toBe(2)
     const replies = next.chat.view(first.c.id,'owner').messages.filter(message => message.role === 'assistant')
-    expect(replies.map(message => message.text)).toEqual([answer])
+    expect(replies.filter(message=>!message.commentary).map(message=>message.text)).toEqual([answer])
+    expect(replies.filter(message=>message.commentary).map(message=>message.text)).toEqual(['Intermediate text about the file.'])
     expect(next.store.get<import('../src/chat.ts').ChatRun>('chat-run',id)?.directCheckpoint).toBeUndefined()
   } finally { await next.close() }
 })

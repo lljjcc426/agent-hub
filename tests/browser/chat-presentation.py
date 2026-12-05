@@ -2,6 +2,7 @@
 
 Pass its CHAT_BROWSER_DIR as the argument. Set CHROME_PATH to use a system browser.
 """
+import re
 import json
 import os
 import sys
@@ -22,10 +23,6 @@ with sync_playwright() as playwright:
         context.add_cookies([{'name': name, 'value': value, 'url': base}])
         context.add_init_script("""
             localStorage.setItem('agenthub.configuration.language', 'zh-CN');
-            window.cardArrivals = 0;
-            document.addEventListener('animationstart', event => {
-                if (event.animationName === 'chat-card-arrive') window.cardArrivals++;
-            });
         """)
         page = context.new_page()
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -47,8 +44,9 @@ with sync_playwright() as playwright:
                 expect(page.locator('#session-panel')).to_be_visible()
                 page.keyboard.press('Escape')
 
-            expect(page.locator('.assistant-message').last).to_contain_text(answer, timeout=20000)
-            expect(page.locator('.assistant-identity, .transcript .agent-portrait, .planning-status, '
+            expect(page.locator('.assistant-message').filter(has_text=answer).first).to_be_visible(timeout=20000)
+            print('Checking',mode,width,flush=True)
+            expect(page.locator('.assistant-identity, .transcript .message .agent-portrait, .planning-status, '
                                 '.transcript .run-status, .message-status')).to_have_count(0)
             mascot = page.locator('.chat-float-center .chat-companion')
             if mode == 'chat':
@@ -66,43 +64,78 @@ with sync_playwright() as playwright:
             page.mouse.move(1, 1)
             expect(page.locator('.assistant-message .message-actions').last).to_have_css('opacity', '0')
             if width == 390:
-                reply = page.locator('.assistant-message').last
+                reply = page.locator('.assistant-message').filter(has_text=answer).first
                 reply.locator('.message-surface').tap()
                 expect(reply.locator('.message-actions')).to_have_css('opacity', '1')
                 reply.get_by_role('button',name='引用回复').tap()
                 expect(page.locator('.composer-quote')).to_contain_text(answer)
                 page.get_by_role('button',name='取消引用').tap()
             if mode == 'direct':
-                card = page.locator('.tool-record')
-                expect(card).to_be_visible()
-                if motion == 'no-preference':
-                    page.wait_for_function('window.cardArrivals > 0')
-                else:
-                    assert page.evaluate('window.cardArrivals') == 0
-                expect(card).to_have_css('border-radius', '12px')
-                expect(card.locator('.ah-thinking-head')).to_have_css('height', '31px')
-                row = card.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row', has_text='列出项目文件'))
-                expect(row.locator('.ah-rv-row')).to_have_css('height', '25px')
-                row.locator('.ah-rv-row').click()
-                expect(row.locator('pre').first).to_have_text('direct_list')
-                expect(row.locator('pre').last).to_contain_text('个文件路径')
+                card = page.locator('.turn-process').first
+                heading = card.locator('.process-heading')
+                expect(heading).to_have_attribute('aria-expanded','false')
+                heading.click()
+                expect(card).to_have_css('border-top-width','0px')
+                expect(card).to_have_css('background-color','rgba(0, 0, 0, 0)')
+                row = card.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row',has_text='列出项目文件'))
+                button = row.locator('.ah-rv-row')
+                expect(button).to_have_css('font-size','13px')
+                expect(button).to_have_css('background-color','rgba(0, 0, 0, 0)')
+                expect(button).to_have_css('min-height','44px' if width==390 else '30px')
+                button.click()
+                expect(row.locator('dd').first).to_have_text('direct_list')
+                expect(row.locator('dd').last).to_contain_text('个文件路径')
+                expect(row.locator('.process-detail')).to_have_css('font-size','12px')
                 row.get_by_role('button',name='复制调用回执').click()
                 expect(row.get_by_role('button',name='已复制')).to_be_visible()
                 assert '个文件路径' in page.evaluate('navigator.clipboard.readText()')
                 read = card.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row',has_text='读取 checklist.md'))
                 read.locator('.ah-rv-row').click()
-                expect(row.locator('.ah-rv-row')).to_have_attribute('aria-expanded', 'false')
-                expect(read.locator('pre').last).to_have_text('读取了 57 字节。')
-                if width == 390:
-                    read.get_by_role('button',name='复制调用回执').tap()
-                    expect(read.get_by_role('button',name='已复制')).to_be_visible()
+                expect(button).to_have_attribute('aria-expanded','false')
+                expect(read.locator('dd').last).to_have_text('读取了 57 字节。')
+                if width==390:
                     assert page.locator('.conversation-body').evaluate('node => node.scrollLeft === 0')
-                    assert card.bounding_box()['x'] >= 0
-                search = card.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row',has_text='搜索工作区'))
+                search = card.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row',has_text='搜索'))
                 search.locator('.ah-rv-row').click()
-                expect(search.locator('pre').last).to_have_text('本页找到 1 个匹配位置。')
-                card.locator('.tool-record-summary').click()
-                expect(card.locator(':scope > .ah-fold')).to_have_attribute('inert', '')
+                expect(search.locator('dd').last).to_have_text('本页找到 1 个匹配位置。')
+                heading.click()
+                expect(card.locator('.process-overview')).to_have_attribute('inert','')
+                if width==1365:
+                    box=page.locator('.composer-input')
+                    box.fill('验证过程与正文')
+                    box.press('Enter')
+                    thinking=page.get_by_text('正在思考',exact=True)
+                    expect(thinking).to_be_visible(timeout=15000)
+                    expect(thinking).to_have_css('animation-name','roppo-process-sheen')
+                    (Path(sys.argv[1])/'release-thinking').touch()
+                    search=page.get_by_role('button',name=re.compile('正在搜索 docs.docker.com'))
+                    expect(search.locator('.process-label')).to_have_css('animation-name','roppo-process-sheen')
+                    images=search.locator('.process-sites img')
+                    expect(images).to_have_count(2)
+                    page.wait_for_function("Array.from(document.querySelectorAll('.process-sites img')).every(n=>n.complete && n.naturalWidth>0)")
+                    left,right=images.evaluate_all('nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON())')
+                    assert left['y']==right['y'] and left['x']<right['x']<left['right']
+                    (Path(sys.argv[1])/'release-search').touch()
+                    report=page.locator('.assistant-message').filter(has_text='完整核查报告')
+                    expect(report.locator('table')).to_have_count(5,timeout=20000)
+                    latest=page.locator('.turn-process').last
+                    expect(latest.locator('.process-heading')).to_have_attribute('aria-expanded','true')
+                    entries=latest.locator('.process-list > li')
+                    expect(entries).to_have_text(['先检查项目目录。',re.compile('.*列出项目文件.*'),'目录已确认，接着交叉核查。',re.compile('.*docs.docker.com.*docs.gitlab.com.*'),re.compile('.*青禾、星野.*智能体已创建')])
+                    marks=latest.locator('.process-created .process-marks > *')
+                    expect(marks).to_have_count(2)
+                    assert marks.evaluate_all('nodes => new Set(nodes.map(n=>n.currentSrc)).size===2 && nodes.every(n=>getComputedStyle(n).filter==="none")')
+                    a,b=marks.evaluate_all('nodes => nodes.map(n => n.getBoundingClientRect().toJSON())')
+                    assert a['y']==b['y'] and a['x']<b['x']<a['right']
+                    (Path(sys.argv[1])/'release-children').touch()
+                    expect(page.locator('.assistant-message').last).to_contain_text('后台核查已完成。',timeout=20000)
+                    expect(latest.locator('.process-heading')).to_have_attribute('aria-expanded','false')
+                    page.reload()
+                    expect(report.locator('table')).to_have_count(5)
+                    expect(latest.locator('.process-overview')).to_have_attribute('inert','')
+                    latest.locator('.process-heading').press('Enter')
+                    expect(latest.get_by_text('先检查项目目录。')).to_be_visible()
+                    expect(page.locator('.transcript').get_by_text('内部调查结果')).to_have_count(0)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if width==390:
             box=page.locator('.composer-input')

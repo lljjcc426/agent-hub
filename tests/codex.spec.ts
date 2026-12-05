@@ -52,6 +52,26 @@ it('forwards scoped native assistant deltas before terminal and keeps commentary
  expect(events.find(e=>e.id==='c'&&e.type==='end')).toMatchObject({phase:'commentary',text:'Public progress'})
  expect(JSON.stringify(events)).not.toContain('private')
 })
+it('preserves consecutive native final-answer items in an ordinary turn',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'native-finals-'));roots.push(root)
+ const binary=join(root,'codex'),events:any[]=[]
+ writeFileSync(binary,'#!'+process.execPath+`\nconst send=x=>console.log(JSON.stringify(x))
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+   const m=JSON.parse(line)
+   if(!m.id)return
+   send({id:m.id,result:m.method==='turn/start'?{turn:{id:'t'}}:m.method==='thread/start'?{thread:{id:'s'}}:{}})
+   if(m.method!=='turn/start')return
+   for(const [id,text] of [['one','full report'],['two','short update']]){
+     const item={id,type:'agentMessage',phase:'final_answer',text}
+     for(const method of ['item/started','item/completed'])send({method,params:{threadId:'s',turnId:'t',item}})
+   }
+   send({method:'turn/completed',params:{threadId:'s',turn:{id:'t',status:'completed'}}})
+ })\n`,{mode:0o700})
+ const model=new CodexModel({codex:binary,effort:'high',turnTimeoutMs:10000})
+ const result=await model.run({cwd:root,directTurn:true,instructions:'test',input:'test',schema:{},onOutput:e=>events.push(e)})
+ expect(events.filter(e=>e.type==='commit')).toEqual([{id:'one',text:'full report',type:'commit',phase:'answer'}])
+ expect(result.text).toBe('short update')
+})
 it('confirms a steered source input from native history, not the RPC acknowledgement',async()=>{
  const root=mkdtempSync(join(tmpdir(),'native-inbox-'));roots.push(root)
  const binary=join(root,'codex');let consumed=0,acknowledgedBeforeRead=false

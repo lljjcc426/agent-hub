@@ -57,6 +57,7 @@ export interface WorkItem extends WorkOwner {
   collectedAt?: number
   dependencies?: string[]
   timelineTitle?: string
+  creationGroup?: string
   timelineStages?: AssistantStage[]
   pid?: number
   command?: string
@@ -231,7 +232,7 @@ export class WorkManager {
   }
   return jobs.filter(job=>currentToolName(job.shellTool ?? '')==='workspace_shell'||commands.has(job.id))
  }
- private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string;commandSandbox?:true;timelineTitle?:string}){
+ private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string;commandSandbox?:true;timelineTitle?:string;creationGroup?:string}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
   if(previous){
@@ -319,10 +320,9 @@ export class WorkManager {
   return entries.map(({item})=>this.view(this.store.get<WorkItem>('work',item.id)!))
  }
  /** No model or tool can run until every reservation in this batch has committed. */
- reserveAgents(owner: WorkOwner, requests: readonly {prompt:string;requestId:string;connectorReads?:PinnedRead[];timelineTitle?:string}[]) {
+ reserveAgents(owner: WorkOwner, requests: readonly {prompt:string;requestId:string;connectorReads?:PinnedRead[];timelineTitle?:string;creationGroup?:string}[]) {
   return this.store.atomic(()=>{
-   const entries = requests.map(({ prompt, requestId, connectorReads, timelineTitle }) =>
-     this.create(owner, 'agent', requestId, { prompt, timelineTitle, ...(connectorReads?.length && { connectorReads }) }),
+   const entries = requests.map(({ requestId, ...body }) => this.create(owner, 'agent', requestId, body),
    )
    if(entries.some(entry=>entry.fresh)){
     if(owner.depth>=this.config.work.maxDepth)throw Error('Subagent depth limit reached')
@@ -447,7 +447,7 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,messageReceipts,toolDigest,assistantParentId,userStopped,startedAt,collectedAt,dependencies,timelineTitle,timelineStages,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,messageReceipts,toolDigest,assistantParentId,userStopped,startedAt,collectedAt,dependencies,timelineTitle,timelineStages,creationGroup,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}

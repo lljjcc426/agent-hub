@@ -50,12 +50,15 @@ export function callbackURL(value:string,loopbackOrigins:readonly string[]=[]){
  if(url.username||url.password||url.hash||url.search||url.href.length>2000||(!local&&url.protocol!=='https:')||local&&!['http:','https:'].includes(url.protocol)||isIP(host)&&!local&&!publicAddress(host))throw new WebhookError(400,'callback_target_forbidden')
  return {url,host,local}
 }
-export async function postWebhook(target:string,body:string,headers:Record<string,string>,loopbackOrigins:readonly string[],signal:AbortSignal,authorize:()=>void=()=>{}):Promise<{status:number;retryAfter?:string}>{
- const {url,host,local}=callbackURL(target,loopbackOrigins)
- const addresses=isIP(host)?[{address:host,family:isIP(host)}]:await new Promise<{address:string;family:number}[]>((resolve,reject)=>{
+export function resolveHostAddresses(host:string,signal:AbortSignal){
+ return isIP(host)?[{address:host,family:isIP(host)}]:new Promise<{address:string;family:number}[]>((resolve,reject)=>{
   const abort=()=>reject(signal.reason);if(signal.aborted){abort();return}signal.addEventListener('abort',abort,{once:true})
   lookup(host,{all:true,verbatim:true}).then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort))
  })
+}
+export async function postWebhook(target:string,body:string,headers:Record<string,string>,loopbackOrigins:readonly string[],signal:AbortSignal,authorize:()=>void=()=>{}):Promise<{status:number;retryAfter?:string}>{
+ const {url,host,local}=callbackURL(target,loopbackOrigins)
+ const addresses=await resolveHostAddresses(host,signal)
  if(!addresses.length||addresses.some(a=>!local&&!publicAddress(a.address)))throw new WebhookError(400,'callback_dns_forbidden')
  if(signal.aborted)throw signal.reason
  authorize()

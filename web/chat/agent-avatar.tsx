@@ -21,14 +21,15 @@ export function workerColorIndex(id: string) {
   return hash % workers.length;
 }
 
-export function AgentAvatar({id = 'router', kind = 'router', size = 32}: {
+export function AgentAvatar({id = 'router', kind = 'router', size = 32, variant}: {
   id?: string;
   kind?: 'router' | 'worker';
   size?: number;
+  variant?: number;
 }) {
   const appearance = useContext(RoppoAppearanceContext);
   return <img className="agent-portrait" data-agent-id={id} data-kind={kind}
     data-appearance={kind === 'router' ? appearance : undefined}
-    src={kind === 'router' ? appearances[appearance] : workers[workerColorIndex(id)]} alt="" aria-hidden="true"
+    src={kind === 'router' ? appearances[appearance] : workers[variant ?? workerColorIndex(id)]} alt="" aria-hidden="true"
     width={size} height={size} draggable={false} />;
 }

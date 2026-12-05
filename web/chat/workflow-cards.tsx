@@ -5,7 +5,7 @@ import { DisclosureRoot, DisclosureSummary } from '../ui/overlays.tsx'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatSessions, FileReview } from '../../src/chat.ts'
 import type { ChatDecision, PublicPlan } from '../../src/chat-workflow.ts'
-import { DirectAssistantsStrip } from './direct-assistants.tsx'
+import { turnProcess, type ProcessEntry } from './turn-process.ts'
 import { AgentPlan } from '../ui/agent-run.tsx'
 import { Button } from '../ui/controls.tsx'
 import {AnswerFields, ApprovalFrame, ApprovalStatus, editApprovalTitle, QuestionCard, type ApprovalResult} from './approval-card.tsx'
@@ -25,11 +25,10 @@ type Plan = {
   live: boolean
 }
 type ChatCall = Snapshot['calls'][number]
-export type ThinkingItem = {kind:'thinking'; at:number; runId:string; conversation:string; calls:ChatCall[]; running:boolean; startedAt:number; endedAt?:number}
+export type ThinkingItem = {kind:'thinking'; at:number; runId:string; conversation:string; entries:ProcessEntry[]; running:boolean; startedAt:number; endedAt?:number}
 type FlowItem =
   | {kind:'plan'; at:number; plan:Plan}
   | ThinkingItem
-  | {kind:'assistants'; at:number; runId:string; assistants:Snapshot['assistants']}
   | {kind:'question'; at:number; question:Snapshot['decisions'][number]}
   | {kind:'approval'; at:number; approval:Request}
 type Block=FlowItem[]
@@ -44,6 +43,7 @@ export function groupWorkflow(
 ) {
   const blocks = new Map<string, Block>()
   if (!snapshot) return blocks
+  const direct=snapshot.conversation.executionMode==='direct'
   const byRun=new Map<string,Snapshot['messages']>()
   for(const message of messages){
     const turn=byRun.get(message.runId)??[]
@@ -54,7 +54,9 @@ export function groupWorkflow(
     const turn=byRun.get(runId)??[]
     // Place the event after the preceding visible message, also when the Worker transcript is filtered.
     const before=turn.filter(m=>m.createdAt<=item.at)
-    const anchor=(ticketId&&before.findLast(m=>m.ticketId===ticketId)?.id)||before.at(-1)?.id||turn[0]?.id||(active?'pending':undefined)
+    const anchor=direct&&item.kind==='thinking'
+      ? turn.find(m=>m.role==='user')?.id ?? (turn[0]?'before:'+turn[0].id:'pending')
+      : (ticketId&&before.findLast(m=>m.ticketId===ticketId)?.id)||before.at(-1)?.id||turn[0]?.id||(active?'pending':undefined)
     if(!anchor)return false
     const block=blocks.get(anchor)??[]
     block.push(item);blocks.set(anchor,block)
@@ -68,9 +70,6 @@ export function groupWorkflow(
   if (snapshot.run && byRun.has(snapshot.run.id) && snapshot.assistants?.length) {
     assistantsByRun.set(snapshot.run.id,snapshot.assistants)
   }
-  for (const [runId,assistants] of assistantsByRun) {
-    add(runId,undefined,{kind:'assistants',runId,at:assistants[0]!.createdAt,assistants},false)
-  }
   if(showDetails){
     const graphs=new Set<string>()
     for(const goal of snapshot.plans){
@@ -83,7 +82,15 @@ export function groupWorkflow(
       if(!visible || (!p.workerId && graphs.has(p.runId)))continue
       add(p.runId,p.ticketId,{kind:'plan',at:p.createdAt??0,plan:p},p.live)
     }
+  }
+  if(showDetails || direct){
     const activities=new Map<string,ChatCall[]>(), executions=new Map<string,ChatCall>()
+    const commentary=new Map<string,Snapshot['messages']>()
+    if(direct && !workerId) for(const message of snapshot.messages){
+      if(!message.commentary)continue
+      const group=commentary.get(message.runId)??[]
+      group.push(message);commentary.set(message.runId,group)
+    }
     for(const call of snapshot.calls){
       if(workerId&&workerId!==call.workerId)continue
       if (workerId ? call.kind==='worker' : call.kind==='direct'||call.kind==='router') executions.set(call.runId,call)
@@ -93,20 +100,20 @@ export function groupWorkflow(
       calls.push(call)
       activities.set(call.runId,calls)
     }
-    const activeRun = !workerId && snapshot.run?.state==='running' ? snapshot.run : undefined
+    for(const runId of [...commentary.keys(),...assistantsByRun.keys()])if(!activities.has(runId))activities.set(runId,[])
+    const activeRun = !workerId && (snapshot.run?.state==='running'||snapshot.run?.state==='queued') ? snapshot.run : undefined
     if (activeRun && !activities.has(activeRun.id)) activities.set(activeRun.id,[])
-    const recordedAt=(call:ChatCall)=>call.kind==='tool'?call.startedAt:call.status?.updatedAt??call.startedAt
     for(const [runId,calls] of activities){
-      calls.sort((a,b)=>recordedAt(a)-recordedAt(b))
+      const entries=turnProcess(calls,commentary.get(runId)??[],assistantsByRun.get(runId)??[])
       const first=calls[0], execution=executions.get(runId)
       const current=snapshot.run?.id===runId ? snapshot.run : undefined
       const executionActive=execution?.state==='running'||calls.some(call=>call.state==='running')
-      const running = workerId ? executionActive : current ? current.state==='running' :
+      const running = workerId ? executionActive : current ? (['queued','running','cancel_requested'].includes(current.state) || current.state==='waiting' && snapshot.reply?.runId===runId && snapshot.reply.state==='running') :
         executionActive || (snapshot.reply?.runId===runId && snapshot.reply.state==='running')
-      const startedAt=current?.startedAt??execution?.startedAt??current?.createdAt??first?.startedAt
+      const startedAt=current?.createdAt??byRun.get(runId)?.find(m=>m.role==='user')?.createdAt??execution?.startedAt??entries[0]?.at
       if(startedAt===undefined)continue
-      const endedAt=current?.endedAt??execution?.endedAt??Math.max(startedAt,...calls.map(call=>call.endedAt??call.startedAt))
-      add(runId,first?.ticketId,{kind:'thinking',at:startedAt,runId,conversation:snapshot.conversation.id,calls,running,startedAt,endedAt},running)
+      const endedAt=Math.max(startedAt,current?.endedAt??0,execution?.endedAt??0,calls.reduce((end,call)=>Math.max(end,call.endedAt??call.startedAt),0),entries.at(-1)?.at??0)
+      add(runId,first?.ticketId,{kind:'thinking',at:startedAt,runId,conversation:snapshot.conversation.id,entries,running,startedAt,endedAt},running)
     }
   }
   for(const approval of snapshot.approvals){
@@ -127,9 +134,6 @@ type FlowProps = {
   L: Localize
   blocks: Map<string, Block>
   readonly: boolean
-  currentRunId?: string
-  continueAssistant?: (id:string,message:string,clientMessageId:string)=>Promise<void>
-  stopAssistant: (runId:string, jobId:string) => Promise<void>
   actor:(id:string)=>string
   decide: (id: string, answer: string) => Promise<void>
   planning: Snapshot['planning']
@@ -383,16 +387,11 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
 }
 
 export function WorkflowCards({ anchor }: { anchor: string }) {
-  const { L, blocks, thinking, readonly, answerWorker, refresh, actor, currentRunId, stopAssistant, continueAssistant } = useContext(Flow)!,
+  const { L, blocks, thinking, readonly, answerWorker, refresh, actor } = useContext(Flow)!,
     b = blocks.get(anchor)
   if (!b) return null
   const rows:ReactNode[]=[]
   for(const item of b){
-    if(item.kind==='assistants'){
-      rows.push(<DirectAssistantsStrip key={'assistants:'+item.runId} assistants={item.assistants}
-        canStop={!readonly && currentRunId===item.runId} onContinue={readonly ? undefined : continueAssistant} onStop={jobId=>stopAssistant(item.runId,jobId)} L={L}/>)
-      continue
-    }
     if(item.kind==='thinking'){
       rows.push(<div key={'thinking:'+item.runId}>{thinking(item)}</div>)
       continue

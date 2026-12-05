@@ -18,7 +18,7 @@ export interface NativeRequest { id:string; method:string; params:any }
 export interface ToolSpec {type:'function';name:string;description:string;inputSchema:Record<string,unknown>}
 export interface ToolContent {type:'inputText'|'inputImage';text?:string;imageUrl?:string}
 /** Public assistant output only. Provider reasoning and tool arguments never enter this channel. */
-export interface ModelOutput {id:string;type:'start'|'delta'|'end';text?:string;phase:'answer'|'commentary'}
+export interface ModelOutput {id:string;type:'start'|'delta'|'end'|'commit';text?:string;phase:'answer'|'commentary'}
 export interface ModelRequest {
   /** Chat owns this model turn and supplies its entire tool surface. */
   directTurn?:boolean

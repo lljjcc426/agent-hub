@@ -800,7 +800,7 @@ export class Runtime {
       }}
     }
     const onBackend=request.onBackend,onModel=request.onModel,onTool=request.onTool
-    request={...request,onBackend:id=>{this.activity.update(activity,{backend:id});this.usage.update(activity,{backend:id});onBackend?.(id)},onModel:model=>{this.activity.update(activity,{model});this.usage.update(activity,{model});onModel?.(model)},...((role==='router'||request.directTurn)&&onTool?{onTool:(name,args,callId)=>this.activity.tool(name,context,()=>onTool(name,args,callId),activity,chatToolDetails(name,args))}:{})}
+    request={...request,onBackend:id=>{this.activity.update(activity,{backend:id});this.usage.update(activity,{backend:id});onBackend?.(id)},onModel:model=>{this.activity.update(activity,{model});this.usage.update(activity,{model});onModel?.(model)},...((role==='router'||request.directTurn)&&onTool?{onTool:(name,args,callId)=>this.activity.tool(name,context,()=>onTool(name,args,callId),activity,chatToolDetails(name,args,callId))}:{})}
     if((fullAccess||request.directTurn)&&request.onTool){
       const invoke=request.onTool,direct=request.directTurn
       request={...request,onTool:async(name,args,id)=>{

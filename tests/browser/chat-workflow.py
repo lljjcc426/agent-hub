@@ -170,18 +170,18 @@ with sync_playwright() as pw:
     expect(choice).to_be_visible(timeout=20000)
     page.locator('.pending-trigger').click()
     expect(page.locator('.rp-plan')).to_have_count(1)
-    trace = transcript.locator('.ah-thinking-compact').filter(has=page.locator('.ah-rv-row', has_text='Inspect team')).first
+    trace = transcript.locator('.ah-thinking-compact').first
     heading = trace.locator('.ah-thinking-head')
-    expect(heading).to_contain_text(re.compile('Thinking activity|Thinking'))
+    expect(heading).to_contain_text(re.compile('Worked for|Activity'))
     if heading.get_attribute('aria-expanded') == 'true':
         heading.click()
-    expect(trace.locator(':scope > .ah-fold')).to_have_attribute('aria-hidden', 'true')
+    expect(trace.locator('.process-overview')).to_have_attribute('aria-hidden', 'true')
     heading.press('Enter')
     expect(heading).to_have_attribute('aria-expanded', 'true')
     call = trace.locator('.ah-rv-row-wrap').filter(has=page.locator('.ah-rv-row', has_text='Inspect team')).first
     call.locator('.ah-rv-row').click()
-    expect(call.locator('pre').first).to_have_text('worker_manage')
-    expect(call.locator('.ah-rv-dur')).to_have_attribute('title', re.compile(r'\d+:\d+'))
+    expect(call.locator('dd').first).to_have_text('worker_manage')
+    expect(call.locator('.process-detail')).to_be_visible()
     expect(transcript.locator('.ah-rv-row-wrap').filter(has_text='chat_opening')).to_have_count(0)
     choice.get_by_role('radio',name='English',exact=True).check()
     choice.get_by_role('button',name='Confirm selection').click()

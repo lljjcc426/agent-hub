@@ -140,7 +140,7 @@ export class CodexModel implements Model {
     const search=request.nativeTool==='cached-web-search'?'cached':'disabled'
     let workerPatch:string|undefined
     let possibleNativeEffect=false
-    const client = new AppServer(this.config.codex, [...this.extraArgs,...(request.managed?[...managedStartup,'-c','web_search='+JSON.stringify(search)]:[])], request.cwd,request.onHumanRequest,request.onProgress,guardedTool,this.environment,request.onOutput,(method,params)=>{
+    const client = new AppServer(this.config.codex, [...this.extraArgs,...(request.managed?[...managedStartup,'-c','web_search='+JSON.stringify(search)]:[])], request.cwd,request.onHumanRequest,request.onProgress,guardedTool,this.environment,event=>{if(event.type!=='commit'||request.directTurn)request.onOutput?.(event)},(method,params)=>{
       if(params?.threadId===client.threadId&&params?.turnId===client.turnId){
         if(method==='turn/diff/updated'&&request.onWorkerPatch&&typeof params.diff==='string')workerPatch=params.diff
         if(method==='item/started'&&!['userMessage','agentMessage','reasoning','plan'].includes(params.item?.type))possibleNativeEffect=true
@@ -326,7 +326,14 @@ export class AppServer {
   private failure?: Error
   private terminal?: any
   private compaction?:{resolve:()=>void;reject:(error:Error)=>void;itemCompleted:boolean;signal?:AbortSignal}
-  private outputPhases=new Map<string,'answer'|'commentary'>()
+  private outputPhases=new Map<string,'answer'|'commentary'|'final_answer'>()
+  private previousFinal?:{id:string;text:string}
+  private retainPriorFinal(nextId:string){
+    if(this.previousFinal && this.previousFinal.id!==nextId){
+      this.onOutput?.({...this.previousFinal,type:'commit',phase:'answer'})
+      this.previousFinal=undefined
+    }
+  }
   constructor(binary: string, args: string[], cwd: string,private readonly onRequest?:ModelRequest['onHumanRequest'],private readonly onProgress?:ModelRequest['onProgress'],private readonly onTool?:ModelRequest['onTool'],environment?:Record<string,string>,private readonly onOutput?:ModelRequest['onOutput'],private readonly onNotification?:(method:string,params:any)=>void) {
     const env=cliEnvironment(environment)
     this.process = spawn(binary, [...args, 'app-server', '--stdio'], { cwd, stdio: 'pipe', shell: false,env })
@@ -443,13 +450,17 @@ export class AppServer {
     if (message.method === 'turn/started' && params.turn?.id !== this.turnId) return
     if (this.turnId && params?.turnId && params.turnId !== this.turnId) return
     if(message.method==='item/started'&&params?.item?.type==='agentMessage'){
-      const id=params.item.id,phase=params.item.phase==='commentary'?'commentary':'answer'
-      if(typeof id==='string'){this.outputPhases.set(id,phase);this.onOutput?.({id,type:'start',phase})}
+      const {id,phase}=params.item
+      if(typeof id==='string'){
+        if(phase!=='commentary')this.retainPriorFinal(id)
+        this.outputPhases.set(id,phase==='commentary'||phase==='final_answer'?phase:'answer')
+        this.onOutput?.({id,type:'start',phase:phase==='commentary'?'commentary':'answer'})
+      }
     }
     if(message.method==='item/agentMessage/delta'&&typeof params?.delta==='string'&&typeof params.itemId==='string'){
       const phase=this.outputPhases.get(params.itemId)
       // An item start establishes its phase; unknown or reasoning items are never guessed to be answers.
-      if(phase)this.onOutput?.({id:params.itemId,type:'delta',phase,text:params.delta})
+      if(phase)this.onOutput?.({id:params.itemId,type:'delta',phase:phase==='final_answer'?'answer':phase,text:params.delta})
     }
     if ((message.method === 'item/started' || message.method === 'item/completed') && params?.item?.type === 'userMessage') {
       for(const part of params.item.content??[]){
@@ -459,9 +470,14 @@ export class AppServer {
     }
     if (message.method === 'item/completed' && params?.item?.type === 'agentMessage') {
       const item = params.item
-      const phase=item.phase==null?this.outputPhases.get(item.id)??'answer':item.phase==='commentary'?'commentary':'answer'
-      if (phase !== 'commentary') this.answer = item.text ?? ''
-      if(typeof item.id==='string')this.onOutput?.({id:item.id,type:'end',phase,text:item.text??''})
+      const phase=item.phase??this.outputPhases.get(item.id)
+      if(phase!=='commentary'){
+        if(typeof item.id==='string')this.retainPriorFinal(item.id)
+        this.answer=item.text??''
+        if(phase==='final_answer' && typeof item.id==='string' && this.answer.trim())
+          this.previousFinal={id:item.id,text:this.answer}
+      }
+      if(typeof item.id==='string')this.onOutput?.({id:item.id,type:'end',phase:phase==='commentary'?'commentary':'answer',text:item.text??''})
     }
     if (message.method === 'turn/completed') {
       if (this.turnId && params.turn.id !== this.turnId) return

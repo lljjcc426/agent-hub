@@ -13,7 +13,7 @@ import {execFileSync, type ChildProcess} from 'node:child_process'
 import {randomUUID,createHash} from 'node:crypto'
 import {openSync,readSync,closeSync,fstatSync,mkdirSync,readFileSync,writeFileSync,existsSync,lstatSync,realpathSync,rmSync} from 'node:fs'
 import {dirname,join,resolve,sep} from 'node:path'
-import {startSandboxRunner} from './sandbox.ts'
+import {startSandboxRunner,stopWindowsProcessTree} from './sandbox.ts'
 import type {Store} from './store.ts'
 import type {Config} from './config.ts'
 import {projectWorkspace} from './project-code.ts'
@@ -38,6 +38,7 @@ export interface WorkItem extends WorkOwner {
   appEvidence?: ConnectorAccess[]
   fileProposals?: DirectFileProposal[]
   shellTool?: ShellTool
+  commandSandbox?:true
   /** Explicitly started for this Direct conversation, within its original workspace grant. */
   backgroundSession?: string
   inputMode?: InputMode
@@ -59,6 +60,7 @@ export interface WorkItem extends WorkOwner {
   error?: string
 }
 export interface WorkHooks {
+ directApprovalMode?(owner:WorkOwner):import('./chat-permissions.ts').ApprovalMode|undefined
  validChildCommandMount?(owner:WorkOwner,tool:ShellTool):boolean
  valid(owner:WorkOwner):boolean
  attachmentPaths?(owner:WorkOwner):string[]
@@ -200,7 +202,7 @@ export class WorkManager {
   }
   return jobs.filter(job=>currentToolName(job.shellTool ?? '')==='workspace_shell'||commands.has(job.id))
  }
- private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string}){
+ private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string;commandSandbox?:true}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
   if(previous){
@@ -211,6 +213,7 @@ export class WorkManager {
    if (
      item.kind !== kind ||
      item.inputMode !== body.inputMode ||
+     item.commandSandbox !== body.commandSandbox ||
      item.backgroundSession !== body.backgroundSession ||
      item.command !== body.command ||
      item.prompt !== body.prompt ||
@@ -228,6 +231,7 @@ export class WorkManager {
  async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='workspace_shell',inputMode?:InputMode,backgroundSession?:string){
   const hostExecution=isDirectWork(owner.ticketId)
   const scopedChild=!!owner.agentId && hostExecution
+  const commandSandbox=hostExecution && shellTool==='workspace_shell' && this.hooks.directApprovalMode?.(owner)!=='full'
   if(scopedChild && (!this.hooks.validChildCommandMount?.(owner,shellTool) || writablePaths?.length || backgroundSession))
     throw Error('Command is outside the assigned workspace')
   if(inputMode==='terminal'&&!hasSystemTerminal())throw Error('terminal_unavailable: Use inputMode=pipe on this host.')
@@ -241,7 +245,7 @@ export class WorkManager {
    if(driver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
    if(driver==='bubblewrap'&&process.platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
   }
-  const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool,inputMode,...(backgroundSession && {backgroundSession})})
+  const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool,inputMode,...(backgroundSession && {backgroundSession}),...(commandSandbox && {commandSandbox:true})})
   if(fresh){
    const allRoots=[...new Set([...(owner.sandbox==='workspace-write'?[owner.cwd]:[]),...(writablePaths??[])].map(p=>resolve(p)))]
    const roots=allRoots.filter(p=>!allRoots.some(parent=>parent!==p&&p.startsWith(parent+sep)))
@@ -265,7 +269,7 @@ export class WorkManager {
    const spec=join(this.directory,item.id+'.spec.json')
    const gitDirectory=scopedChild || owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
    const attachments=scopedChild ? [] : this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
-   writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,hostExecution,sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
+   writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,hostExecution,commandSandbox,sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{
     const child=startSandboxRunner(spec,!!inputMode)
     this.runners.set(item.id,child)
@@ -413,9 +417,11 @@ export class WorkManager {
   } catch(error) { if(!(error instanceof WorkItemUnavailable))throw error }
   return undefined
  }
- async sendInput(owner:WorkOwner,id:string,text:string,eof:boolean,request:string){
+ async sendInput(owner:WorkOwner,id:string,text:string,eof:boolean,request:string,expectedSandbox?:boolean){
   this.assert(owner)
   const item=this.own(owner,id)
+  if(expectedSandbox!==undefined && (item.commandSandbox===true)!==expectedSandbox)
+   throw Error('This command belongs to a request with a different execution mode')
   if(item.kind!=='shell'||!item.inputMode)throw Error('stdin_closed: Start an interactive command first.')
   if(typeof text!=='string'||text.length>8192||(!text&&!eof))throw Error('Supply text or eof=true.')
   const key=JSON.stringify([id,request]),digest=createHash('sha256').update(JSON.stringify([text,eof])).digest('hex')
@@ -537,10 +543,10 @@ export class WorkManager {
   }else{
    const child=this.runners.get(item.id)
    if(child?.pid){
-    try{process.platform==='win32'?child.kill('SIGTERM'):process.kill(-child.pid,'SIGTERM')}catch{}
+    try{process.platform==='win32'?stopWindowsProcessTree(child.pid):process.kill(-child.pid,'SIGTERM')}catch{}
     await new Promise<void>(resolve=>{
-     if(child.exitCode!==null)return resolve()
-     const timer=setTimeout(()=>{try{if(child.pid)process.platform==='win32'?child.kill('SIGKILL'):process.kill(-child.pid,'SIGKILL')}catch{}resolve()},2500)
+     if(child.exitCode!==null||child.signalCode!==null)return resolve()
+     const timer=setTimeout(()=>{try{if(child.pid)process.platform==='win32'?stopWindowsProcessTree(child.pid):process.kill(-child.pid,'SIGKILL')}catch{}resolve()},2500)
      child.once('close',()=>{clearTimeout(timer);resolve()})
     })
    }

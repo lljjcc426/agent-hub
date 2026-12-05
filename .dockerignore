@@ -16,6 +16,7 @@
 !packages/harness/test/**
 !bin/
 !bin/roppo.mjs
+!bin/prepare-pty.mjs
 !web/
 !web/**
 !tests/

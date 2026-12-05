@@ -1148,7 +1148,7 @@ it.each(['read', 'effect', 'new epoch', 'new tool grant', 'legacy', 'second cras
     } } })
     try {
       const state = () => restarted.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:' + id)?.state
-      if (['effect', 'new epoch', 'new tool grant', 'legacy'].includes(scenario)) {
+      if (['effect', 'new tool grant', 'legacy'].includes(scenario)) {
         expect(state()).toBe('uncertain')
         expect(restarted.chat.view(first.c.id, 'owner').run?.recovery?.state).toBe('held')
         await restarted.tick()
@@ -1301,10 +1301,10 @@ it.each(['Codex final', 'commentary only', 'other turn', 'other thread', 'later 
     changeGrant = () => { next.chat.setApprovalMode('owner','full') }
     try {
       await next.tick()
-      const expected = scenario === 'Codex final' ? 'done' : 'uncertain'
+      const expected = scenario === 'Codex final' || scenario === 'new epoch during read' ? 'done' : 'uncertain'
       await expect.poll(() => next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+id)?.state).toBe(expected)
       const view = next.chat.view(first.c.id,'owner')
-      if (scenario === 'Codex final') expect(view.messages.at(-1)?.text).toBe('Final text')
+      if (expected === 'done') expect(view.messages.at(-1)?.text).toBe('Final text')
       else expect(view.run?.recovery?.state).toBe('held')
       if (queued) {
         expect(next.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+queued)?.state).toBe('blocked')
@@ -1697,6 +1697,7 @@ it.runIf(process.platform==='darwin')('returns a background job ID and reads its
     await f.settle(started)
     expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe(jobId)
     expect(f.h.store.get<{state:string}>('work',jobId)?.state).toBe('running')
+    f.h.chat.setApprovalMode('owner','ask')
     const other = f.h.chat.create('owner',undefined,'direct')
     const denied = f.h.chat.send(other.id,'owner',{clientMessageId:randomUUID(),text:'foreign'})
     await f.settle(denied.runId)
@@ -2778,3 +2779,122 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WO
     const {runId} = f.h.chat.send(f.c.id,'owner',{text:'Edit this attached Word document',attachments:[attachmentId],clientMessageId:randomUUID()})
     await f.settle(runId)
   }, 15000)
+
+const srtTestHost=process.platform==='darwin' || process.platform==='linux' && process.env.ROPPO_TEST_BUBBLEWRAP==='1'
+
+it.runIf(srtTestHost)('pins the approval and sandbox at submission for pending, queued and in-flight Direct requests',async()=>{
+  const fullStarted=gateForSibling(), releaseFull=gateForSibling()
+  const f=fixture(async request=>{
+    const {message}=JSON.parse(request.input)
+    if(message==='queued full'){
+      fullStarted.resolve()
+      await releaseFull.promise
+    }
+    const result=await request.onTool!('workspace_shell',{
+      command:'cat '+JSON.stringify(join(f.h.config.stateDir,'protected-test.txt')),
+    },randomUUID())
+    const receipt=JSON.parse(result.contentItems[0]!.text!)
+    if(message==='queued full'){
+      expect(result.success).toBe(true)
+      expect(receipt.output).toBe('host-only')
+    }else{
+      expect(result.success).toBe(false)
+      expect(receipt.exitCode).toBe(1)
+      expect(receipt.output).not.toContain('host-only')
+    }
+    return message
+  })
+  writeFileSync(join(f.h.config.stateDir,'protected-test.txt'),'host-only')
+  const approval=(run:string)=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending' && a.actor.runId===run)
+  try {
+    const first=f.send('pending ask')
+    await f.wait(()=>!!approval(first))
+    f.h.chat.setApprovalMode('owner','full')
+    const full=f.send('queued full')
+    expect(approval(first)).toBeDefined()
+    f.h.chat.answerApproval(f.c.id,'owner',approval(first)!.id,'accept')
+    await f.settle(first)
+    await fullStarted.promise
+    f.h.chat.setApprovalMode('owner','ask')
+    const next=f.send('next ask')
+    releaseFull.resolve()
+    await f.settle(full)
+    const actions=f.h.permissions.forChat(f.c.id)
+    expect(actions.find(a=>a.actor.runId===full)).toMatchObject({automatic:true})
+    await f.wait(()=>!!approval(next))
+    f.h.chat.answerApproval(f.c.id,'owner',approval(next)!.id,'accept')
+    await f.settle(next)
+  } finally { releaseFull.resolve() }
+},30000)
+
+it.runIf(srtTestHost)('keeps open terminals scoped across approval changes and opens new terminals under the new mode',async()=>{
+  const f=fixture()
+  f.h.chat.setApprovalMode('owner','full')
+  const full=await f.h.chat.prepareTerminal(f.c.id,'owner')
+  const old=f.h.terminals.open(full,'agent',randomUUID(),'primary',undefined,true)
+  f.h.chat.setApprovalMode('owner','ask')
+  const ask=f.h.chat.terminalScope(f.c.id,'owner')
+  const terminals=f.h.terminals
+  expect(terminals.list(ask).sessions.map(t=>t.id)).toContain(old.id)
+  await expect(terminals.agent(ask,{action:'run',sessionId:old.id,command:'true'})).rejects.toThrow('current request')
+  await expect(terminals.agent(full,{action:'run',sessionId:old.id,command:'echo old-terminal-still-live'})).resolves.toMatchObject({id:old.id})
+  const next=await terminals.agent(ask,{action:'open',network:true})
+  if(!('id' in next)) throw Error('Terminal did not start')
+  await terminals.agent(ask,{action:'run',sessionId:next.id,command:'echo sandbox-terminal-live; tty'})
+  await expect.poll(()=>terminals.agent(ask,{action:'read',sessionId:next.id}),{timeout:8000}).toMatchObject({
+    text:expect.stringMatching(/sandbox-terminal-live[\s\S]*\/dev\/(?:ttys|pts\/)/)
+  })
+  terminals.resize(ask,next.id,93,27)
+  await terminals.agent(ask,{action:'run',sessionId:next.id,command:"stty size; printf 'pty-%s\\n' running; sleep 60"})
+  await expect.poll(()=>terminals.agent(ask,{action:'read',sessionId:next.id}),{timeout:5000})
+    .toMatchObject({text:expect.stringMatching(/27 93[\s\S]*pty-running/)})
+  await terminals.agent(ask,{action:'interrupt',sessionId:next.id})
+  await terminals.agent(ask,{action:'run',sessionId:next.id,command:"printf 'pty-%s\\n' interrupted"})
+  await expect.poll(()=>terminals.agent(ask,{action:'read',sessionId:next.id}),{timeout:5000})
+    .toMatchObject({text:expect.stringContaining('pty-interrupted')})
+},20000)
+
+it.runIf(srtTestHost)('cancels the running shell and terminal processes of a sandboxed assistant',async()=>{
+  const waiting=gateForSibling()
+  const tag=(name:string)=>'srt-'+name+'-'+randomUUID()
+  const terminalTag=tag('terminal'),shellTag=tag('shell')
+  const taggedCommand=(tag:string)=>'node -e '+JSON.stringify('process.title=process.argv[1];setInterval(()=>{},1000)')+' '+tag
+  const live=()=>execFileSync('/bin/ps',['-A','-o','command='],{encoding:'utf8'}).split('\n').map(row=>row.trim())
+  const f=fixture(async request=>{
+    if(request.role==='subagent'){
+      const terminal=await use(request,'workspace_terminal',{action:'open'})
+      await use(request,'workspace_terminal',{action:'run',sessionId:terminal.id,command:taggedCommand(terminalTag)})
+      await use(request,'workspace_shell',{command:'tty > shell.tty; '+taggedCommand(shellTag),inputMode:'terminal',yieldMs:0})
+      waiting.resolve()
+      await new Promise<void>(resolve=>request.signal?.addEventListener('abort',()=>resolve(),{once:true}))
+      return 'stopped'
+    }
+    const [child]=await use(request,'direct_delegate',{tasks:[{task:'Run two jobs',workspaceTask:'execute'}]})
+    expect(child.state).toBe('cancelled')
+    return 'finished'
+  })
+  const run=f.send('run the assistant',true)
+  async function approve(name:string){
+    await f.wait(()=>f.h.permissions.forChat(f.c.id).some(a=>a.tool===name && a.phase==='pending'))
+    const pending=f.h.permissions.forChat(f.c.id).find(a=>a.tool===name && a.phase==='pending')!
+    f.h.chat.answerApproval(f.c.id,'owner',pending.id,'accept')
+  }
+  await approve('workspace_terminal')
+  await approve('workspace_terminal')
+  await approve('workspace_shell')
+  await waiting.promise
+  const works=f.h.work.list('direct:'+run)
+  const child=works.find(item=>item.kind==='agent')!
+  const command=works.find(item=>item.kind==='shell' && item.agentId===child.id)!
+  await f.wait(()=>{
+    const processes=live()
+    return processes.includes(terminalTag) && processes.includes(shellTag)
+  })
+  expect(readFileSync(join(command.cwd,'shell.tty'),'utf8')).toMatch(/^\/dev\/(?:ttys|pts\/)/)
+  await f.h.chat.stopAssistant(f.c.id,'owner',run,child.id)
+  await f.settle(run)
+  await expect.poll(()=>{
+    const processes=live()
+    return processes.includes(terminalTag) || processes.includes(shellTag)
+  },{timeout:6000}).toBe(false)
+},35000)

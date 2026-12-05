@@ -131,7 +131,7 @@ interface ChatRun {
   harnessTurns?: import('./backends/harness-turn-store.ts').HarnessActivation[]
   /** Durable evidence for host restart. Missing on pre-checkpoint turns. */
   directCheckpoint?:{binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
-  executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
+  executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;directApprovalMode?:ApprovalMode;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
 interface PlanApproval {messageId:string;turns:string[]}
 interface ChatSendInput {allowSubagents?:true;clientMessageId:string;text:string;locale?:string;timeZone?:string;openingLocale?:'zh-CN'|'en';attachments?:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string}
 type ResolveChatSkill = (skillId:string,project:string)=>SelectedChatSkill|undefined
@@ -633,10 +633,29 @@ export class ChatSessions {
   currentPermissionEpoch(owner:string,epoch:number|undefined){return this.permissionSetting(owner).epoch===(epoch??0)}
   setApprovalMode(owner:string,approvalMode:ApprovalMode){
     const key='chat-space:'+owner,setting=this.permissionSetting(owner)
-    if(setting.mode!==approvalMode)this.host.store.put('settings',key,{...this.host.store.get<object>('settings',key),approvalMode,permissionEpoch:setting.epoch+1})
+    if(setting.mode!==approvalMode)this.host.store.atomic(()=>{
+      // Older hosts recorded only the epoch. Preserve the effective mode of in-flight Direct requests before advancing it.
+      const unfinished=this.host.store.db.prepare(`SELECT run.id FROM jobs j
+        JOIN records run ON run.kind='chat-run' AND j.id='direct:'||run.id
+        JOIN records c ON c.kind='chat-conversation' AND c.id=json_extract(run.body,'$.conversationId')
+        WHERE j.kind='direct' AND j.state IN ('pending','running','blocked')
+        AND json_extract(c.body,'$.owner')=? AND json_extract(run.body,'$.directApprovalMode') IS NULL`).all(owner)
+      for(const row of unfinished){
+        const run=this.host.store.get<ChatRun>('chat-run',String(row.id))!
+        this.host.store.put('chat-run',run.id,{...run,directApprovalMode:this.permissionMode(owner,run)})
+      }
+      this.host.store.put('settings',key,{...this.host.store.get<object>('settings',key),approvalMode,permissionEpoch:setting.epoch+1})
+    })
     return this.space(owner)
   }
+  directApprovalMode(owner:string,run?:ChatRun):ApprovalMode {
+    return run ? this.permissionMode(owner,run) : this.permissionSetting(owner).mode
+  }
+  canContinueDirectApproval(owner:string,run:ChatRun) {
+    return run.directApprovalMode !== undefined || this.currentPermissionEpoch(owner,run.permissionEpoch)
+  }
   private permissionMode(owner:string,run:ChatRun):ApprovalMode {
+    if(run.executionMode==='direct' && run.directApprovalMode) return run.directApprovalMode
     const setting=this.permissionSetting(owner)
     if(setting.mode!=='full')return 'ask'
     if(run.permissionEpoch!==undefined)return setting.epoch===run.permissionEpoch?'full':'ask'
@@ -1417,19 +1436,22 @@ export class ChatSessions {
     if(!source?.allowedActors.includes(c.actor)||c.project && setupWorkspace(this.host.config,source.cwd)!==c.project)throw unavailableFile()
     return this.host.direct.prepare(c,source,id)
   }
-  terminalScope(id:string, owner:string) {
+  terminalScope(id:string, owner:string, run?:ChatRun) {
     const c=this.get(id,owner), entry=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)
     if(c.archived || !entry || entry.actor!==c.actor || !entry.source.capabilities.events)
       throw new ChatError('terminal_unavailable','This conversation no longer has access to a terminal.',403)
     return {conversation:id, owner, source:entry.source.id, cwd:this.workbenchRoot(id,owner), sandbox:entry.source.sandbox,
-      ...(c.executionMode==='direct' && {localCommands:directHostCommandsAllowed(this.host.config.work,entry.source.sandbox)})}
+      ...(c.executionMode==='direct' && {
+        localCommands:directHostCommandsAllowed(this.host.config.work,entry.source.sandbox),
+        commandMode:this.directApprovalMode(owner,run)==='ask'?'srt' as const:'host' as const,
+      })}
   }
   async prepareTerminal(id:string, owner:string) {
     if(this.host.direct.workspaceFenced(id))throw new ChatError('workspace_busy','Workspace integration is in progress',409)
-    this.terminalScope(id,owner)
+    const {commandMode}=this.terminalScope(id,owner)
     await this.prepareWorkbench(id,owner)
     if(this.host.direct.workspaceFenced(id))throw new ChatError('workspace_busy','Workspace integration is in progress',409)
-    return this.terminalScope(id,owner)
+    return {...this.terminalScope(id,owner),commandMode}
   }
   workbenchJobs(id:string,owner:string,input:{jobId?:string;offset:number;page:number}){
     const c=this.get(id,owner),h=this.host
@@ -1984,7 +2006,9 @@ export class ChatSessions {
         this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+received.triggerId)
       const ordinary=c.executionMode!=='direct'&&!approval&&!fileRequest&&!hostCommand
       const direct=c.executionMode==='direct'?{executionMode:c.executionMode,allowSubagents:input.startPlan?undefined:true as const,startPlan:input.startPlan}:{}
-      const run:ChatRun={...direct,...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
+      const permission=this.permissionSetting(owner)
+      const run:ChatRun={...direct,...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:permission.epoch,
+        ...(c.executionMode==='direct' && {directApprovalMode:permission.mode}),id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
       this.host.store.put('chat-run',run.id,run)
       this.uploads.bind(attachments.map(a=>a.id),run.id)
       const visibleText=approval?(input.openingLocale==='zh-CN'||input.locale?.startsWith('zh')?'确认并执行方案':'Confirm and run the plan'):text

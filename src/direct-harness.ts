@@ -163,11 +163,11 @@ const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.d
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
 const directShellInput = shellInput.extend({network:z.literal(true).optional()})
 const workspaceTerminalTool = {...terminalDefinition, description:
-  'List and read terminals for this chat, or open an agent shell with the host account and network. ' +
+  'List and read terminals for this chat, or open an agent shell under the current request policy. ' +
   'Run, interrupt and close only your own session. Use the returned cursor as after to read new output.'}
 const shellTool = spec(
   'workspace_shell',
-  'Run a command from the workspace with the host account and network. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with job_control. Use outputMode=summary for a log preview or full for its first page.',
+  'Run a command from the workspace under the current request policy. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with job_control. Use outputMode=summary for a log preview or full for its first page.',
   directShellInput
 )
 const receiptTool = spec(
@@ -486,19 +486,18 @@ export class DirectHarness {
   taskTerminalScope(taskId:string) {
     const grant=this.childMounts.get(taskId)
     if (!grant || !this.toolAllowed(grant.owner,'workspace_terminal')) throw Error('Terminal task grant expired')
-    const {conversation}=this.context(grant.owner.assignmentId)
-    const scope=this.host.chat.terminalScope(conversation.id,conversation.owner)
+    const {conversation,run}=this.context(grant.owner.assignmentId)
+    const scope=this.host.chat.terminalScope(conversation.id,conversation.owner,run)
     return {...scope, taskId, cwd:grant.mount.cwd, sandbox:grant.sandbox, localCommands:!!scope.localCommands && grant.commands}
   }
   validBackgroundJob(item: WorkItem) {
     if (!item.backgroundSession || item.kind !== 'shell' || currentToolName(item.shellTool ?? '') !== 'workspace_shell' ||
         item.agentId || item.ticketId !== ticket(item.assignmentId)) return false
     try {
-      const { run, conversation, source } = this.context(item.assignmentId)
+      const { conversation, source } = this.context(item.assignmentId)
       return item.backgroundSession === conversation.id && this.workspace(conversation, source) === item.cwd &&
         (item.sandbox !== 'workspace-write' || source.sandbox === 'workspace-write') &&
-        (!item.network || this.host.config.work.network) &&
-        this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch)
+        (!item.network || this.host.config.work.network)
     } catch { return false }
   }
   private commandOwner(owner:WorkOwner, id:string): WorkOwner {
@@ -570,9 +569,10 @@ export class DirectHarness {
     const session = conversation.directSession
     const direct = config.execution.direct
     const appBindings=this.host.connectedApps.checkpoint(conversation.owner)
+    const approval=this.host.chat.directApprovalMode(conversation.owner,run)
     return stableDigest({
       session, actor: conversation.actor, source: source.id, sandbox: source.sandbox,
-      commandExecution: 'host', network: config.work.network,
+      commandExecution: approval==='ask'?'srt':'host', network: config.work.network,
       browser: config.browser.enabled && direct?.browser?.enabled !== false,
       ...(run.allowSubagents && !run.startPlan && direct?.assistantScheduling === 'adaptive' && { assistantScheduling: 'adaptive' }),
       backend: session?.backendId && config.backends[session.backendId],
@@ -591,7 +591,7 @@ export class DirectHarness {
     try {
       const { conversation, source } = this.context(run.id)
       this.workspace(conversation, source)
-      if (!this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch) ||
+      if (!this.host.chat.canContinueDirectApproval(conversation.owner, run) ||
           checkpoint.binding !== this.checkpointBinding(conversation, source, run)) return false
       // A later user turn may already have advanced the very same model thread.
       const later = this.host.store.db.prepare(
@@ -1097,7 +1097,7 @@ export class DirectHarness {
           ? 'You are a temporary assistant. Explore the granted project and follow relevant files beyond the optional starting paths. Report findings and file paths.'
           : writable ? 'You are a temporary assistant working from the assigned file snapshots.' : directAssistantInstructions) +
           (writable ? ' Your private writable workspace contains the assigned material. Use file_patch for edits the parent should review.' +
-            (commands ? ' Build or test in that directory and report output paths. Commands inherit the host account and network.' : '') : '') +
+            (commands ? ' Build or test in that directory and report output paths.' : '') : '') +
           (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (input.adaptive ? ' ' + reportGuidance : ''),
@@ -1512,7 +1512,11 @@ export class DirectHarness {
             if (!text && !eof) throw Error('Supply text or eof=true.')
             const facts = { job: id, input: text, ...(eof && { eof: 'true' }) }
             return await this.effect(owner, name, { id, text, eof, callId }, facts, signal,
-              key => this.host.work.sendInput(jobOwner, id, text, eof, key).then(receipt => response(receipt)))
+              key => {
+                const {conversation,run}=this.context(owner.assignmentId)
+                return this.host.work.sendInput(jobOwner,id,text,eof,key,this.host.chat.directApprovalMode(conversation.owner,run)==='ask')
+                  .then(receipt=>response(receipt))
+              })
           }
           if (input.text !== undefined || input.eof !== undefined) throw Error('Use action=input to send stdin.')
           const view = await this.host.work.inspectJob(jobOwner, { ...input, action: input.action })
@@ -1553,10 +1557,10 @@ export class DirectHarness {
             if (input.network===false) throw Error('Host terminals cannot run offline')
             input.network=true
           }
-          const { conversation } = this.context(owner.assignmentId)
+          const { conversation,run } = this.context(owner.assignmentId)
           const invoke = async (operation?: string) => {
             this.assert(owner, signal)
-            const scope = owner.agentId ? this.taskTerminalScope(owner.agentId) : this.host.chat.terminalScope(conversation.id, conversation.owner)
+            const scope = owner.agentId ? this.taskTerminalScope(owner.agentId) : this.host.chat.terminalScope(conversation.id, conversation.owner,run)
             if (scope.cwd !== owner.cwd) throw Error('Terminal workspace changed')
             return response(await this.host.terminals.agent(scope, input, operation, owner.agentId ?? 'primary', signal))
           }
@@ -1574,7 +1578,7 @@ export class DirectHarness {
               else commands.delete(job.id)
               return response(this.receipt(owner, job, outputMode), !['failed','interrupted','cancelled'].includes(job.state))
             }
-            return this.effect(owner,name,action,{...facts,execution:'host account and network'},signal,
+            return this.effect(owner,name,action,facts,signal,
               async id => present(await this.host.work.shell({...owner,network:true},action.command,id,
                 action.background ? 0 : action.yieldMs, undefined, name, action.inputMode,
                 action.background ? this.context(owner.assignmentId).conversation.id : undefined)),
@@ -1627,7 +1631,7 @@ export class DirectHarness {
       const saved = current?.directCheckpoint
       if (!current || saved?.effect || saved?.turn?.threadId !== ref.threadId || saved.turn.turnId !== ref.turnId ||
           conversation.directSession?.threadId !== ref.threadId || this.checkpointBinding(conversation, source, current) !== checkpoint.binding ||
-          !this.host.chat.currentPermissionEpoch(conversation.owner, current.permissionEpoch)) recovery = { state: 'unknown' }
+          !this.host.chat.canContinueDirectApproval(conversation.owner, current)) recovery = { state: 'unknown' }
     } catch {
       recovery = { state: 'unknown' }
     }
@@ -1676,7 +1680,7 @@ export class DirectHarness {
       const { run, conversation, source } = this.context(id)
       active.adaptive = !!run.allowSubagents && !run.startPlan && this.host.config.execution.direct?.assistantScheduling === 'adaptive'
       if (run.directCheckpoint?.retried && (
-        !this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch) ||
+        !this.host.chat.canContinueDirectApproval(conversation.owner, run) ||
         run.directCheckpoint.binding !== this.checkpointBinding(conversation, source, run)
       )) {
         this.hold(run)

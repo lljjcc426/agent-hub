@@ -1,7 +1,17 @@
 ARG NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
-FROM ${NODE_IMAGE} AS build
+FROM ${NODE_IMAGE} AS apt-base
+RUN mkdir -p /etc/ssl/certs \
+    && if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then node -e "process.stdout.write(require('node:tls').rootCertificates.join('\n')+'\n')" > /etc/ssl/certs/ca-certificates.crt; fi \
+    && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
+
+FROM apt-base AS build
 WORKDIR /opt/roppo
+RUN apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends make g++ python3 \
+    && rm -rf /var/lib/apt/lists/*
+ENV npm_config_nodedir=/usr/local
 COPY package.json package-lock.json ./
+COPY bin/prepare-pty.mjs ./bin/
 RUN npm ci
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/roppo/browser-runtime
 RUN node node_modules/playwright-core/cli.js install --no-progress ffmpeg
@@ -13,13 +23,10 @@ COPY web ./web
 COPY plugins ./plugins
 RUN npm run build:harness && npm run build:chat && npm prune --omit=dev
 
-FROM ${NODE_IMAGE} AS runtime
+FROM apt-base AS runtime
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    mkdir -p /etc/ssl/certs \
-    && if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then node -e "process.stdout.write(require('node:tls').rootCertificates.join('\n')+'\n')" > /etc/ssl/certs/ca-certificates.crt; fi \
-    && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Retries=3 update \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates git python3 bubblewrap chromium fonts-noto-cjk \
+    apt-get -o Acquire::Retries=3 update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates git python3 bubblewrap socat bsdutils procps chromium fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/roppo
 COPY --from=build /opt/roppo/package*.json ./

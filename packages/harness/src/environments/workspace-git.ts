@@ -78,13 +78,13 @@ export class WorkspaceGit {
       }
     }
   }
-  async capture(source:string,signal:AbortSignal):Promise<WorkspaceVersion>{
+  async capture(source:string|null,signal:AbortSignal):Promise<WorkspaceVersion>{
     await mkdir(this.versions,{recursive:true,mode:0o700})
     const temp=await mkdtemp(join(this.versions,'.capture-'))
     const files=join(temp,'files')
     try {
       await mkdir(files)
-      await this.copy(source,files,signal)
+      if(source!==null)await this.copy(source,files,signal)
       signal.throwIfAborted()
       const hasGit=existsSync(join(files,'.git'))
       if(!hasGit)await git(files,['init','-q'],signal)

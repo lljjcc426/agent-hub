@@ -75,7 +75,6 @@ it('runs ordinary Chat with a subscription credential and returns namespaced too
  expect((await fetch(callback)).status).toBe(200)
  const cwd=join(f.root,'workspace')
  mkdirSync(cwd)
- writeFileSync(join(cwd,'note.txt'),'subscription fixture marker')
  const host=new Runtime(configSchema.parse({
   stateDir:f.root,
   backends:{plan:{kind:'openai-responses',baseUrl:'https://api.openai.com/v1',model:'sol',
@@ -95,6 +94,8 @@ it('runs ordinary Chat with a subscription credential and returns namespaced too
  })
  try {
   const chat=host.chat.chooseDirectModel(undefined,'owner',{backendId:'plan'})
+  const directory=await host.chat.prepareWorkbench(chat.id,'owner')
+  writeFileSync(join(directory,'note.txt'),'subscription fixture marker')
   const {runId}=host.chat.send(chat.id,'owner',{text:'Read the fixture note.',clientMessageId:'fixture-read'})
   await expect.poll(async()=>{
    await host.tick()

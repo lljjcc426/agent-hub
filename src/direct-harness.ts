@@ -24,7 +24,7 @@ import { terminalFacts, terminalInput, terminalRead, workspaceTerminalTool as te
 import { abortable } from './abortable.ts'
 import { textPage } from './context-budget.ts'
 import { createSnapshotMount, shellInput, executeWorkspaceShell } from '#roppo-harness'
-import { DirectWorkspaces } from './direct-workspaces.ts'
+import { DirectWorkspaces, type DirectWorkspaceBinding } from './direct-workspaces.ts'
 import type { ContextManifest } from './router-memory.ts'
 import { memoryToolSpecs } from './router-memory.ts'
 import { browserToolSchema, browserToolDefinition } from './browser-contract.ts'
@@ -33,7 +33,6 @@ import { connectorToolDefinitions, directConnectionCatalogInput, connectionCallI
 import { collectDirectAccess, directAccess, directCallSignal, requiresDirectMcpRead, receiptInput } from './direct-tool-results.ts'
 import type { connectorJournal } from './connector-records.ts'
 import type { ConnectorAccess } from './direct-mcp.ts'
-import { setupWorkspace } from './onboarding.ts'
 import { visibleWorkbenchPath } from './chat-workbench-files.ts'
 import { writePrivateMaterial } from './delegated-workspace.ts'
 import { isHostPrivateFile } from './private-files.ts'
@@ -389,14 +388,14 @@ export class DirectHarness {
       if (!manifest) throw Error('Previous session context is unavailable')
       this.host.memory.validate(manifest)
     }
-    if (run.delegationRoot && setupWorkspace(this.host.config,source.cwd)!==run.delegationRoot) throw Error('Delegated project binding changed')
-    if (conversation.project && realpathSync(source.cwd) !== conversation.project)
+    const workspace=this.workspaces.binding(conversation,source)
+    if (run.delegationRoot && workspace.root!==run.delegationRoot) throw Error('Delegated project binding changed')
+    if (conversation.project && workspace.root !== conversation.project)
       throw Error('Project source changed')
-    return { run, conversation, source }
+    return { run, conversation, source, workspace }
   }
-  workspace(conversation: ChatConversation, source: SourceConfig) {
+  workspace(conversation: ChatConversation, {root}: DirectWorkspaceBinding) {
     const binding = conversation.directSession ?? conversation.directPrepared
-    const root = setupWorkspace(this.host.config, source.cwd)
     if (!binding || root !== binding.sourceRoot) throw Error('Direct workspace source changed')
     const expected = !conversation.directPrepared && binding.cwd===this.workspaces.modelDirectory()
       ? binding.cwd : this.workspaces.manager.checkedPath(conversation.id)
@@ -406,14 +405,15 @@ export class DirectHarness {
   async prepare(conversation: ChatConversation, source: SourceConfig, ticketId: string, signal?: AbortSignal) {
     signal?.throwIfAborted()
     const key = conversation.id
+    const workspace=this.workspaces.binding(conversation,source)
     const record=this.workspaces.manager.get(key)
     if(record && conversation.directPrepared && record.cwd===conversation.directPrepared.cwd &&
-        record.status!=='preparing' && existsSync(record.cwd))return this.workspace(conversation,source)
-    const sourceRoot = setupWorkspace(this.host.config, source.cwd)
+        record.status!=='preparing' && existsSync(record.cwd))return this.workspace(conversation,workspace)
+    const sourceRoot=workspace.root
     let pending = this.preparing.get(key)
     if (!pending) {
       const controller = new AbortController()
-      const task = this.workspaces.prepare(conversation,source,sourceRoot,ticketId,controller.signal)
+      const task = this.workspaces.prepare(conversation,workspace,ticketId,controller.signal)
         .finally(() => this.preparing.delete(key))
       pending = { task, controller, users: 0 }
       this.preparing.set(key, pending)
@@ -426,7 +426,7 @@ export class DirectHarness {
     const live=this.host.sources.get(source.id)?.config
     if (!current || current.archived || current.sourceId !== source.id || !live?.enabled ||
         !live.capabilities.events || !live.allowedActors.includes(current.actor) ||
-        setupWorkspace(this.host.config,live.cwd)!==sourceRoot || this.workspaces.manager.get(key)?.source!==sourceRoot ||
+        this.workspaces.binding(current,live).root!==sourceRoot || this.workspaces.manager.get(key)?.source!==sourceRoot ||
         (current.project && current.project!==sourceRoot) ||
         this.host.memory.cleanup.blocked('chat-conversation', current.id, current)) throw Error('Conversation is unavailable')
     const previous=current.directSession
@@ -436,7 +436,7 @@ export class DirectHarness {
     const next={...current,directSession,directPrepared:{cwd,sourceRoot},directWorkspaceId:key}
     this.host.store.put('chat-conversation',key,next)
     for(const active of this.active.values())if(active.conversationId===key)active.bindWorkspace?.(cwd)
-    return this.workspace(next,source)
+    return this.workspace(next,workspace)
   }
   private needsWorkspaceTool(name:string,args:unknown){
     if(name==='direct_delegate'){
@@ -453,16 +453,16 @@ export class DirectHarness {
       active = this.active.get(id)
     if (!active?.owner || active.controller.signal.aborted || owner.ticketId !== ticket(id)) return false
     try {
-      const { conversation, source } = this.context(id),
-        root = this.workspace(conversation, source)
+      const { conversation, workspace } = this.context(id),
+        root = this.workspace(conversation, workspace)
       if ('cwd' in owner) {
         const child = owner.agentId ? this.childMounts.get(owner.agentId) : undefined
         const privateMount = child?.owner.cwd === root && child.mount.cwd === owner.cwd &&
-          owner.sandbox === child.sandbox && (owner.network !== true || child.commands && directHostCommandsAllowed(this.host.config.work,source.sandbox))
+          owner.sandbox === child.sandbox && (owner.network !== true || child.commands && directHostCommandsAllowed(this.host.config.work,workspace.sandbox))
         const verification=!owner.agentId && active.verificationCwd===owner.cwd && owner.sandbox===active.owner.sandbox &&
-          owner.network===active.owner.network && directHostCommandsAllowed(this.host.config.work,source.sandbox)
+          owner.network===active.owner.network && directHostCommandsAllowed(this.host.config.work,workspace.sandbox)
         if ((owner.cwd !== root && !privateMount && !verification) ||
-          (owner.sandbox === 'workspace-write' && (source.sandbox !== 'workspace-write' || !!owner.agentId && !privateMount))) return false
+          (owner.sandbox === 'workspace-write' && (workspace.sandbox !== 'workspace-write' || !!owner.agentId && !privateMount))) return false
       }
       if (owner.agentId) {
         const child = this.host.store.get<WorkItem>('work', owner.agentId)
@@ -499,9 +499,9 @@ export class DirectHarness {
     if (!item.backgroundSession || item.kind !== 'shell' || currentToolName(item.shellTool ?? '') !== 'workspace_shell' ||
         item.agentId || item.ticketId !== ticket(item.assignmentId)) return false
     try {
-      const { conversation, source } = this.context(item.assignmentId)
-      return item.backgroundSession === conversation.id && this.workspace(conversation, source) === item.cwd &&
-        (item.sandbox !== 'workspace-write' || source.sandbox === 'workspace-write') &&
+      const { conversation, workspace } = this.context(item.assignmentId)
+      return item.backgroundSession === conversation.id && this.workspace(conversation, workspace) === item.cwd &&
+        (item.sandbox !== 'workspace-write' || workspace.sandbox === 'workspace-write') &&
         (!item.network || this.host.config.work.network)
     } catch { return false }
   }
@@ -576,7 +576,7 @@ export class DirectHarness {
     const appBindings=this.host.connectedApps.checkpoint(conversation.owner)
     const approval=this.host.chat.directApprovalMode(conversation.owner,run)
     return stableDigest({
-      session, actor: conversation.actor, source: source.id, sandbox: source.sandbox,
+      session, actor: conversation.actor, source: source.id, sandbox: this.workspaces.binding(conversation,source).sandbox,
       commandExecution: approval==='ask'?'srt':'host', network: config.work.network,
       browser: config.browser.enabled && direct?.browser?.enabled !== false,
       ...(run.allowSubagents && !run.startPlan && direct?.assistantScheduling === 'adaptive' && { assistantScheduling: 'adaptive' }),
@@ -594,8 +594,8 @@ export class DirectHarness {
     const checkpoint = run.directCheckpoint
     if (!checkpoint || checkpoint.effect || checkpoint.retried || run.recovery?.state === 'held') return false
     try {
-      const { conversation, source } = this.context(run.id)
-      this.workspace(conversation, source)
+      const { conversation, source, workspace } = this.context(run.id)
+      this.workspace(conversation, workspace)
       if (!this.host.chat.canContinueDirectApproval(conversation.owner, run) ||
           checkpoint.binding !== this.checkpointBinding(conversation, source, run)) return false
       // A later user turn may already have advanced the very same model thread.
@@ -877,6 +877,8 @@ export class DirectHarness {
       let bytes = 0
       const {project, files} = task
       const execute = task.workspaceTask === 'execute' || (task.proposeEdits && (project || !!legacyFiles))
+      if (execute && owner.sandbox!=='workspace-write')
+        throw new ToolNotExecutedError('The primary workspace does not allow writes')
       if (legacyFiles && [...files, ...(task.createFiles ?? [])].some(path => !legacyFiles.includes(path)))
         throw new ToolNotExecutedError('Path is outside the saved file grant for this turn.')
       const creates = new Set(task.createFiles ?? [])
@@ -1047,7 +1049,7 @@ export class DirectHarness {
       network: false
     }
     this.assert(owner, signal)
-    const { run, conversation, source } = this.context(item.assignmentId)
+    const { run, conversation, workspace } = this.context(item.assignmentId)
     if (!run.allowSubagents) throw Error('Temporary assistants are disabled on this turn')
     const input = JSON.parse(item.executionPrompt ?? item.prompt!) as ChildInput,
       edits: EditInput[] = []
@@ -1063,11 +1065,11 @@ export class DirectHarness {
     if (item.appEvidence?.length) await this.authorizeAssistantOutput(owner,item)
     if(input.project && run.delegationGrant?.scope==='files') throw Error('Project grant expired')
     const writable=input.workspaceTask==='execute'
-    if(writable && source.sandbox!=='workspace-write')throw Error('The primary workspace does not allow writes')
+    if(writable && workspace.sandbox!=='workspace-write')throw Error('The primary workspace does not allow writes')
     const workspaceReads = [listTool, readTool, ...(input.materials.length || input.project || writable ? [searchTool] : [])]
       .filter(tool => this.toolAllowed(owner,tool.name))
     const commands = !!input.project && writable &&
-      directHostCommandsAllowed(this.host.config.work,this.context(item.assignmentId).source.sandbox)
+      directHostCommandsAllowed(this.host.config.work,workspace.sandbox)
     const processTools = commands
       ? [shellTool, jobTool, ...(this.host.terminals.enabled ? [workspaceTerminalTool] : [])].filter(tool => this.toolAllowed(owner,tool.name)) : []
     const stateDir=realpathSync(this.host.config.stateDir)
@@ -1085,7 +1087,7 @@ export class DirectHarness {
           const base=input.checkpointId ?? (await this.workspaces.manager.checkpoint(conversation.id,signal)).id
           mount=!writable && !(input.upstream?.length && input.materials.length)
             ? {cwd:await this.workspaces.manager.readSnapshot(conversation.id,base,signal)}
-            : await this.workspaces.manager.fork(conversation.id,item.id,base,signal,input.dependencies,writable?this.workspaces.environment(source,owner.cwd):undefined)
+            : await this.workspaces.manager.fork(conversation.id,item.id,base,signal,input.dependencies,writable?this.workspaces.environment(workspace.settings,owner.cwd):undefined)
         }else{
           mkdirSync(taskRoot,{mode:0o700})
           mount={cwd:taskRoot}
@@ -1256,7 +1258,7 @@ export class DirectHarness {
   }
   private async workspaceAction(owner:WorkOwner,args:unknown,signal:AbortSignal,callId:string){
     const {id,action,testCommand,keepCurrent}=assistantJobInput.parse(args)
-    const {conversation,source,run}=this.context(owner.assignmentId)
+    const {conversation,workspace,run}=this.context(owner.assignmentId)
     const m=this.workspaces.manager
     const item=await this.workspaceJob(owner,id)
     const record=m.child(conversation.id,id)
@@ -1266,7 +1268,7 @@ export class DirectHarness {
       const {offset,limit}=assistantJobInput.parse(args)
       const recover=async()=>{
         await this.workspaceJob(owner,id)
-        const result=await m.recover(conversation.id,id,signal,keepCurrent,this.workspaces.environment(source,owner.cwd))
+        const result=await m.recover(conversation.id,id,signal,keepCurrent,this.workspaces.environment(workspace.settings,owner.cwd))
         const saved=m.child(conversation.id,id)
         const test=this.host.store.get<{exit:number;output:string}>('workspace-verification',id)
         return response({id,status:result.status,checkpoint:saved.checkpoint,...(saved.checkpointError && {checkpointWarning:saved.checkpointError}),
@@ -1278,10 +1280,10 @@ export class DirectHarness {
       const facts={action:'retain current session files and retry integration',task:id}
       return this.effect(owner,'job_control',{...facts,callId},facts,signal,recover)
     }
-    if(!directHostCommandsAllowed(this.host.config.work,source.sandbox) || owner.sandbox!=='workspace-write' || !this.toolAllowed(owner,'file_patch') || !this.toolAllowed(owner,'workspace_shell'))
+    if(!directHostCommandsAllowed(this.host.config.work,workspace.sandbox) || owner.sandbox!=='workspace-write' || !this.toolAllowed(owner,'file_patch') || !this.toolAllowed(owner,'workspace_shell'))
       throw Error('Integration requires workspace edit and command access')
     if(record.status==='integrated' && !m.get(conversation.id)?.publication)return response({id,status:'integrated'})
-    const configuredTest=source.workspace?.project?.testCommand
+    const configuredTest=workspace.settings?.project?.testCommand
     const command=configuredTest??testCommand
     if(!command)throw Error('Supply a verification testCommand for this project')
     const pinned=record.submitted??(await m.submit(conversation.id,id,signal)).submitted!
@@ -1292,10 +1294,10 @@ export class DirectHarness {
       const guard=async()=>{
         await this.workspaceJob(owner,id)
         this.assert(owner,signal)
-        if(!directHostCommandsAllowed(this.host.config.work,this.context(owner.assignmentId).source.sandbox) ||
+        const current=this.context(owner.assignmentId).workspace
+        if(!directHostCommandsAllowed(this.host.config.work,current.sandbox) ||
           !this.toolAllowed(owner,'file_patch') || !this.toolAllowed(owner,'workspace_shell') ||
-          this.context(owner.assignmentId).source.sandbox!=='workspace-write' ||
-          this.context(owner.assignmentId).source.workspace?.project?.testCommand!==configuredTest)throw Error('Integration grant expired')
+          current.settings?.project?.testCommand!==configuredTest)throw Error('Integration grant expired')
         if(this.host.work.workspaceBusy(owner.cwd) || this.host.terminals.list(this.host.chat.terminalScope(conversation.id,conversation.owner)).sessions.some(s=>!s.exited))
           throw Error('Close the session terminal or wait for workspace commands before integrating')
       }
@@ -1303,7 +1305,7 @@ export class DirectHarness {
       try{
         await guard()
         const result=await m.integrate(conversation.id,id,async(cwd,testSignal)=>{
-          await this.workspaces.environment(source,owner.cwd)?.(cwd,testSignal)
+          await this.workspaces.environment(workspace.settings,owner.cwd)?.(cwd,testSignal)
           const active=this.active.get(owner.assignmentId)!
           const testOwner={...owner,cwd}
           active.verificationCwd=cwd
@@ -1699,7 +1701,7 @@ export class DirectHarness {
       job = ticket(id)
     let delivered = false
     try {
-      const { run, conversation, source } = this.context(id)
+      const { run, conversation, source, workspace } = this.context(id)
       active.adaptive = !!run.allowSubagents && !run.startPlan && this.host.config.execution.direct?.assistantScheduling === 'adaptive'
       if (run.directCheckpoint?.retried && (
         !this.host.chat.canContinueDirectApproval(conversation.owner, run) ||
@@ -1710,7 +1712,7 @@ export class DirectHarness {
         return
       }
       if (conversation.id !== conversationId) throw Error('Conversation binding changed')
-      const sourceRoot = setupWorkspace(this.host.config, source.cwd)
+      const sourceRoot=workspace.root
       const cwd = this.workspaces.needsProject(conversation)
         ? await this.prepare(conversation, source, id, signal) : this.workspaces.modelDirectory()
       signal.throwIfAborted()
@@ -1729,7 +1731,7 @@ export class DirectHarness {
         ticketId: job,
         assignmentId: id,
         cwd,
-        sandbox: source.sandbox,
+        sandbox: workspace.sandbox,
         depth: 0,
         network: this.host.config.work.network
       }
@@ -1764,11 +1766,11 @@ export class DirectHarness {
         run.router?.options?.browser?.enabled !== false
       )
         tools.push(browserTool)
-      if (directHostCommandsAllowed(this.host.config.work,source.sandbox)) {
+      if (directHostCommandsAllowed(this.host.config.work,workspace.sandbox)) {
         tools.push(shellTool)
         if (this.host.terminals.enabled) tools.push(workspaceTerminalTool)
       }
-      if (source.sandbox === 'workspace-write') {
+      if (workspace.sandbox === 'workspace-write') {
         tools.push(editTool, patchTool, changeTool)
         if (run.allowSubagents) tools.push(applyArtifactTool)
       }

@@ -7,13 +7,14 @@ import type {InquiryTask,StatusQuestion} from './router-inquiry-context.ts'
 import {resourcePage} from './execution-limits.ts'
 import {chatScheduleCards,type ChatScheduleChange} from './chat-schedules.ts'
 import {teamContext,contextReading} from './chat-team-context.ts'
-import {realpathSync} from 'node:fs'
+import {realpathSync,statSync} from 'node:fs'
 import {z} from 'zod'
 import {businessDecision,assertBusinessDecision,decisionActorMatches,hasOutstandingQuestion,isRuntimeRecoveryQuestion,runtimeRecoveryQuestions,type BusinessDecisionView} from './business-decisions.ts'
 import {permissionCard,type ApprovalMode,type PermissionActor,type PermissionAction} from './chat-permissions.ts'
 import {allowNewTaskInputs} from './task-context.ts'
 import {isApiBackend} from './backend-config.ts'
 import {createHash, randomUUID} from 'node:crypto'
+import type {SourceConfig} from './config.ts'
 import type {Runtime} from './runtime.ts'
 import {agentOptionsSchema, type AgentOptions} from './backend-config.ts'
 import {BackendRegistry} from './backends/registry.ts'
@@ -71,6 +72,7 @@ export {ChatError} from './chat-errors.ts'
 export type ChatExecutionMode = 'direct' | 'team'
 interface Conversation {
   fork?: CheckpointFork
+  directWorkspaceOrigin?: 'session'
   directSeed?: string
   directWorkspaceId?: string
   directPrepared?: {cwd:string;sourceRoot:string}
@@ -134,7 +136,7 @@ interface ChatRun {
   executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;directApprovalMode?:ApprovalMode;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
 interface PlanApproval {messageId:string;turns:string[]}
 interface ChatSendInput {allowSubagents?:true;clientMessageId:string;text:string;locale?:string;timeZone?:string;openingLocale?:'zh-CN'|'en';attachments?:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string}
-type ResolveChatSkill = (skillId:string,project:string)=>SelectedChatSkill|undefined
+type ResolveChatSkill = (skillId:string,project:string|undefined)=>SelectedChatSkill|undefined
 interface ReactionChange {messageId:string;before:string[];after:string[]}
 interface PendingReactions {timeZone?:string;id:string;conversationId:string;changes:ReactionChange[];createdAt:number;dueAt:number}
 interface Delegation {ticketId:string; workerId:string; discussion:string; parentTrigger?:string}
@@ -519,10 +521,34 @@ export class ChatSessions {
     return source?{source,actor:principal?.actor??source.allowedActors[0]!}:undefined
   }
   acceptsProjectSource(sourceId:string,mode?:ChatExecutionMode,backend?:string,actor?:string){const entry=this.source(sourceId,mode,backend);return !!entry&&(!actor||actor===entry.actor)}
+  private projectDirectory(c:Conversation,source:SourceConfig){
+    if(c.directWorkspaceOrigin==='session' && !c.project){
+      const manager=this.host.direct.workspaces.manager
+      return c.directPrepared ? manager.checkedPath(c.id) : undefined
+    }
+    return source.cwd
+  }
+  directProjects(sourceId?:string){
+    return this.host.config.sources.flatMap(source=>{
+      if((sourceId!==undefined && source.id!==sourceId) || !source.capabilities.events ||
+          !this.acceptsProjectSource(source.id,'direct'))return []
+      try{
+        const cwd=setupWorkspace(this.host.config,source.cwd)
+        if(!statSync(cwd).isDirectory())return []
+        return [{id:source.id,label:source.label??basename(cwd),cwd,sandbox:source.sandbox}]
+      }catch{return []}
+    })
+  }
+  openDirectProject(owner:string,sourceId:string){
+    const [project]=this.directProjects(sourceId)
+    if(!project)throw new ChatError('project_source_unavailable','This project is unavailable.',404)
+    return this.create(owner,{cwd:project.cwd,sourceId},'direct')
+  }
   skillProject(owner:string,id?:string){
     if(!id)return this.source()?.source.cwd
     const c=this.get(id,owner)
-    return this.source(c.sourceId,c.executionMode,c.directModel?.backendId)?.source.cwd
+    const entry=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)
+    return entry && this.projectDirectory(c,entry.source)
   }
   skillForTrigger(triggerId:string){return this.host.store.get<ChatRun>('chat-run',triggerId)?.skill}
   readiness(mode:ChatExecutionMode='team',binding?:ChatRouterBinding){
@@ -711,7 +737,7 @@ export class ChatSessions {
     const entry=this.source(project?.sourceId??sourceId,mode,binding?.backendId)
     if(!entry)throw new ChatError('project_source_unavailable','The configured Router cannot use this project source.',409)
     const {source,actor}=entry,at=Date.now()
-    const c:Conversation={id,owner,...(mode==='direct'?{executionMode:mode,directModel:{...binding,backendId:ready.backend,model:ready.model}}:{}),...(project?{project:project.cwd}:{}),title:'',createdAt:at,updatedAt:at,archived:false,sourceId:source.id,actor,discussion:source.id+':chat:'+id,sequence:0}
+    const c:Conversation={id,owner,...(mode==='direct'?{executionMode:mode,...(!project && {directWorkspaceOrigin:'session' as const}),directModel:{...binding,backendId:ready.backend,model:ready.model}}:{}),...(project?{project:project.cwd}:{}),title:'',createdAt:at,updatedAt:at,archived:false,sourceId:source.id,actor,discussion:source.id+':chat:'+id,sequence:0}
     this.host.store.atomic(()=>{
       if(mode==='direct')this.host.store.requireDirectChatSchema()
       this.host.store.put('chat-conversation',id,c)
@@ -837,6 +863,7 @@ export class ChatSessions {
         throw new ChatError('project_source_unavailable','The source of this conversation is unavailable.')
       const copied=this.createConversation(forkId,owner,parent.project?{cwd:parent.project,sourceId:parent.sourceId}:undefined,mode,parent.directModel,parent.sourceId)
       const child=this.get(copied.id,owner)
+      child.directWorkspaceOrigin=parent.directWorkspaceOrigin
       child.fork={parent:id,point,operation,...inherited}
       const siblings=store.db.prepare(`SELECT json_extract(body,'$.title') AS title FROM records WHERE kind='chat-conversation'
         AND json_extract(body,'$.fork.parent')=? AND json_extract(body,'$.fork.point')=? AND json_extract(body,'$.owner')=?`).all(id,point,owner)
@@ -1436,11 +1463,15 @@ export class ChatSessions {
   workbenchRoot(id:string,owner:string){
     const c=this.get(id,owner),source=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)?.source
     if(!source?.allowedActors.includes(c.actor))throw unavailableFile()
+    if(c.executionMode==='direct'){
+      const direct=this.host.direct, binding=direct.workspaces.binding(c,source)
+      if(c.project && binding.root!==c.project)throw unavailableFile()
+      const path=direct.workspaces.manager.path(id)
+      return c.directPrepared?.cwd===path ? direct.workspace(c,binding) : path
+    }
     const root=setupWorkspace(this.host.config,source.cwd)
-    if(c.project&&root!==c.project)throw unavailableFile()
-    if(c.executionMode!=='direct')return root
-    const manager=this.host.direct.workspaces.manager
-    return c.directPrepared?.cwd===manager.path(id) ? this.host.direct.workspace(c,source) : manager.path(id)
+    if(c.project && root!==c.project)throw unavailableFile()
+    return root
   }
   async prepareWorkbench(id:string,owner:string){
     const c=this.get(id,owner)
@@ -1453,9 +1484,10 @@ export class ChatSessions {
     const c=this.get(id,owner), entry=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)
     if(c.archived || !entry || entry.actor!==c.actor || !entry.source.capabilities.events)
       throw new ChatError('terminal_unavailable','This conversation no longer has access to a terminal.',403)
-    return {conversation:id, owner, source:entry.source.id, cwd:this.workbenchRoot(id,owner), sandbox:entry.source.sandbox,
+    const sandbox=c.executionMode==='direct' ? this.host.direct.workspaces.binding(c,entry.source).sandbox : entry.source.sandbox
+    return {conversation:id, owner, source:entry.source.id, cwd:this.workbenchRoot(id,owner), sandbox,
       ...(c.executionMode==='direct' && {
-        localCommands:directHostCommandsAllowed(this.host.config.work,entry.source.sandbox),
+        localCommands:directHostCommandsAllowed(this.host.config.work,sandbox),
         commandMode:this.directApprovalMode(owner,run)==='ask'?'srt' as const:'host' as const,
       })}
   }
@@ -1994,7 +2026,7 @@ export class ChatSessions {
       const source=this.host.sources.get(c.sourceId)?.config
       if(!source?.enabled||source.kind!=='local'||!source.allowedActors.includes(c.actor))throw new ChatError('source_unavailable','This conversation source is no longer available.')
       if((c.project||c.executionMode==='direct')&&(!this.source(c.sourceId,c.executionMode,c.directModel?.backendId)||c.project&&realpathSync(source.cwd)!==c.project))throw new ChatError('project_changed','This project binding has changed.',409)
-      const skill=input.skillId?resolveSkill?.(input.skillId,source.cwd):undefined
+      const skill=input.skillId?resolveSkill?.(input.skillId,this.projectDirectory(c,source)):undefined
       if(input.skillId&&!skill)throw new ChatError('skill_unavailable','This skill is no longer available for this conversation.',409)
       if(c.executionMode==='direct'&&(input.planningId||approval))throw new ChatError('direct_plan_unavailable','Ask the main agent to draft a plan in this conversation.',400)
       const planning=this.planning(id)
@@ -2300,7 +2332,8 @@ export class ChatSessions {
     const source=conversation
       ? this.host.config.sources.find(s=>s.id===conversation.sourceId&&s.enabled&&s.kind==='local'&&s.allowedActors.includes(conversation.actor))
       : this.source()?.source
-    const local=source && await commitRepository(source.cwd,signal)
+    const directory=source && (conversation?this.projectDirectory(conversation,source):source.cwd)
+    const local=directory && await commitRepository(directory,signal)
     const github=this.host.github
     const canUseGithub=github.taskConnection()?.state==='ready'
     const named=input.repository?.startsWith('github:')?githubRepository(input.repository.slice('github:'.length)):undefined
@@ -2313,7 +2346,7 @@ export class ChatSessions {
     }):[]
     const visible=named&&!remote.includes(named)?[...remote,named]:remote
     const repositories=[
-      ...(local ? [{id:'local',label:source?.label || basename(local)}] : []),
+      ...(local ? [{id:'local',label:conversation?.directWorkspaceOrigin==='session'?'Session workspace':source?.label || basename(local)}] : []),
       ...visible.map(name=>({id:'github:'+name,label:name})),
     ]
     const repository=named?'github:'+named:input.repository??repositories[0]?.id

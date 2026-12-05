@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ChevronRight,
+  FolderOpen,
   MessageSquare,
   CalendarClock,
   Orbit,
@@ -25,6 +26,8 @@ export type WorkspaceThreadItem = {
   executionMode?: 'direct' | 'team';
   forkedFrom?: { conversation:string; point:string };
 };
+
+export type DirectProject = {id:string;label:string;cwd:string;sandbox:'read-only'|'workspace-write'};
 
 type Localize = (en: string, zh: string) => string;
 
@@ -60,6 +63,7 @@ export function WorkspaceRail({
   switching,
   user,
   onNewDirectThread,
+  onListProjects,
   onOpenRoppoHub,
   onSelectThread,
   onRenameThread,
@@ -74,12 +78,22 @@ export function WorkspaceRail({
   threads: WorkspaceThreadItem[];
   switching: boolean;
   user: string;
-  onNewDirectThread: () => void;
+  onNewDirectThread: (project?:string) => void;
+  onListProjects: () => Promise<DirectProject[]>;
   onOpenRoppoHub: () => void;
   onSelectThread: (id: string) => void;
   onRenameThread: (id: string, title: string) => Promise<void>;
   onDeleteThread: (id: string) => Promise<void>;
 }) {
+  const [projectPicker,setProjectPicker]=useState(false);
+  const [projects,setProjects]=useState<DirectProject[]|null>(null);
+  const [projectError,setProjectError]=useState(false);
+  const openProjects = async () => {
+    setProjectPicker(true);
+    setProjects(null);
+    setProjectError(false);
+    try { setProjects(await onListProjects()); } catch { setProjectError(true); }
+  };
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [action, setAction] = useState<{kind: 'rename' | 'delete'; id: string; title: string} | null>(null);
@@ -226,6 +240,10 @@ export function WorkspaceRail({
 
       {/* Quick Codex-style Workspace Links */}
       <nav className="ws-quick-nav" aria-label={L('Workspace tools', '工作区快捷入口')}>
+        <button type="button" className="ws-quick-link" disabled={switching} onClick={()=>void openProjects()}>
+          <FolderOpen size={15} aria-hidden="true" />
+          <span>{L('Open existing project','打开已有项目')}</span>
+        </button>
         <a href="/chat#schedules" className="ws-quick-link" onClick={mobile ? onCollapse : undefined}>
           <CalendarClock size={15} aria-hidden="true" />
           <span>{L('Scheduled tasks', '定时任务')}</span>
@@ -315,6 +333,17 @@ export function WorkspaceRail({
           </a>
         </div>
       </footer>
+      <Dialog open={projectPicker} className="ws-thread-dialog" title={L('Open existing project','打开已有项目')}
+        closeLabel={L('Close','关闭')} onClose={()=>setProjectPicker(false)}>
+        {projectError ? <p role="alert">{L('Could not load projects.','无法加载项目。')}</p>
+          : projects===null ? <p role="status">{L('Loading projects…','正在加载项目…')}</p>
+          : projects.length===0 ? <p>{L('No accessible project folders.','没有可打开的项目目录。')}</p>
+          : projects.map(p=><button key={p.id} type="button" className="ws-project-option"
+              onClick={()=>{setProjectPicker(false);onNewDirectThread(p.id);if(mobile)onCollapse();}}>
+              <strong>{p.label}</strong><span>{p.sandbox==='read-only'?L('Read only','只读'):L('Writable','可写')}</span>
+              <small>{p.cwd}</small>
+            </button>)}
+      </Dialog>
       <Dialog open={action !== null} className="ws-thread-dialog"
         role={action?.kind === 'delete' ? 'alertdialog' : 'dialog'}
         title={action?.kind === 'delete' ? L('Delete conversation?', '删除会话？') : L('Rename conversation', '重命名会话')}

@@ -7,9 +7,16 @@ import { WorkspaceManager, populateProjectFork } from '#roppo-harness'
 import type { Config, SourceConfig } from './config.ts'
 import type { ChatConversation } from './chat.ts'
 import { hostPrivateFiles } from './private-files.ts'
+import { setupWorkspace } from './onboarding.ts'
 import { retainedWorkspace } from './workspace.ts'
 
 const execute=promisify(execFile)
+export interface DirectWorkspaceBinding {
+  root:string
+  seed:string|null
+  sandbox:SourceConfig['sandbox']
+  settings?:SourceConfig['workspace']
+}
 export class DirectWorkspaces {
   readonly manager:WorkspaceManager
   constructor(private config:Config){
@@ -18,8 +25,14 @@ export class DirectWorkspaces {
       return populateProjectFork({cwd,privatePaths:[state,...hostPrivateFiles()]},to,signal)
     })
   }
-  environment(source:SourceConfig,root:string){
-    const paths=source.workspace?.runtimeDirectories
+  binding(conversation:ChatConversation,source:SourceConfig):DirectWorkspaceBinding {
+    if(conversation.directWorkspaceOrigin==='session' && !conversation.project)
+      return {root:this.manager.path(conversation.id),seed:null,sandbox:'workspace-write'}
+    const root=setupWorkspace(this.config,source.cwd)
+    return {root,seed:root,sandbox:source.sandbox,settings:source.workspace}
+  }
+  environment(settings:SourceConfig['workspace'],root:string){
+    const paths=settings?.runtimeDirectories
     if(!paths?.length)return
     return async(cwd:string,signal:AbortSignal)=>{
       for(const name of new Set(paths.filter(path=>!paths.some(parent=>path.startsWith(parent+'/'))))){
@@ -45,11 +58,10 @@ export class DirectWorkspaces {
     if(realpathSync(path)!==path)throw Error('Model working directory was replaced')
     return path
   }
-  async prepare(conversation:ChatConversation,source:SourceConfig,root:string,ticket:string,signal:AbortSignal){
+  async prepare(conversation:ChatConversation,{root,seed,settings}:DirectWorkspaceBinding,ticket:string,signal:AbortSignal){
     const manager=this.manager,expected=manager.path(conversation.id)
     const old=conversation.directPrepared??conversation.directSession
     if(old && old.sourceRoot!==root)throw Error('Direct workspace source changed')
-    let seed=root
     if(old?.cwd===expected && !manager.get(conversation.id)){
       if(!existsSync(expected))throw Error('Session workspace storage is missing. Restore its retained checkpoint directory.')
       seed=manager.checkedPath(conversation.id)
@@ -60,8 +72,8 @@ export class DirectWorkspaces {
     }
     return (await manager.allocate(conversation.id,root,async()=>{
       if(conversation.directSeed)return manager.gitFor(conversation.id).version(conversation.directSeed)
-      const hook=source.workspace?.prepare
-      if(hook && (!old || old.cwd===this.modelDirectory()) && source.workspace?.mode==='directory'){
+      const hook=settings?.prepare
+      if(hook && (!old || old.cwd===this.modelDirectory()) && settings?.mode==='directory'){
         const temp=await mkdtemp(join(realpathSync(this.config.stateDir),'prepare-'))
         try{
           await execute(hook.command,hook.args,{cwd:temp,signal,timeout:600000,
@@ -70,7 +82,7 @@ export class DirectWorkspaces {
         }finally{await rm(temp,{recursive:true,force:true})}
       }
       return manager.gitFor(conversation.id).capture(seed,signal)
-    },signal,this.environment(source,seed))).cwd
+    },signal,this.environment(settings,seed??root))).cwd
   }
   needsProject(conversation:ChatConversation){
     return !!(conversation.project||conversation.directSeed||conversation.directPrepared||conversation.directSession && conversation.directSession.cwd!==this.modelDirectory())

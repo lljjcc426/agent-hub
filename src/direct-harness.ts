@@ -2,6 +2,7 @@ import { spec, pathInput, delegateInput, delegateTool, delegateFilesHint, messag
 import { currentToolName } from './tool-names.ts'
 import { mkdirSync, realpathSync, rmSync, lstatSync, existsSync } from 'node:fs'
 import { directConnectionEnabled } from './connector-config.ts'
+import { sshWorkspaceConnection, sshWorkspaceIds, sshWorkspaceTarget } from './ssh-workspaces.ts'
 import { environmentRevision } from './connector-transport.ts'
 import { DirectConnectors, readAssigned, readWithAssistantArguments } from './direct-connectors.ts'
 import { type PinnedRead } from './connector-read-grants.ts'
@@ -570,8 +571,12 @@ export class DirectHarness {
   }
   connections(owner: WorkOwner) {
     if (owner.agentId || !this.valid(owner)) return []
-    const granted = this.context(owner.assignmentId).run.router?.options?.toolConnections ?? []
-    return granted.filter(id => directConnectionEnabled(this.host.config, id))
+    const { conversation, run } = this.context(owner.assignmentId)
+    const granted = run.router?.options?.toolConnections ?? []
+    return [
+      ...granted.filter(id => directConnectionEnabled(this.host.config, id)),
+      ...(owner.network === false || run.startPlan ? [] : sshWorkspaceIds(this.host.config, conversation.owner)),
+    ]
   }
   attachmentPaths(owner: WorkOwner) {
     if (owner.agentId || !this.valid(owner)) return []
@@ -1828,7 +1833,9 @@ export class DirectHarness {
             if (!info.session.isCurrent()) throw new ToolNotExecutedError('The MCP binding changed before dispatch')
             return connectors.callMcp(owner, { ...input, requestId: id }, info.revision, signal)
           }
-          const facts = { ...actionFacts(name,input), connection:input.connection, tool:input.tool, version:info.revision }
+          const workspace = sshWorkspaceTarget(this.host.config, this.context(owner.assignmentId).conversation.owner, input.connection)
+          const facts = { ...actionFacts(name,input), connection:input.connection, tool:input.tool, version:info.revision,
+            ...(workspace && { host: workspace.hostAlias, directory: workspace.directory }) }
           const result = info.readOnly
             ? await perform(input.requestId)
             : await this.effect(owner, name, input, facts, signal, async () => {
@@ -2158,8 +2165,10 @@ export class DirectHarness {
       }
       const templates=run.allowSubagents ? this.sessions.roles() : undefined
       const assistantReads = run.allowSubagents && !run.startPlan && this.toolAllowed(owner, 'connector_tool_call')
-        ? mcpConnections.flatMap(connection => (this.host.config.toolConnections[connection]?.assistantReadTools ?? [])
-          .map(tool => ({ connection, tool, arguments: 'assistant' as const })))
+        ? mcpConnections.flatMap(connection => {
+            const config = sshWorkspaceConnection(this.host.config, conversation.owner, connection) ?? this.host.config.toolConnections[connection]
+            return (config?.assistantReadTools ?? []).map(tool => ({ connection, tool, arguments: 'assistant' as const }))
+          })
         : []
       if (run.allowSubagents)
         tools.push(
@@ -2264,6 +2273,9 @@ export class DirectHarness {
         instructions: [
           directInstructions(tools, run.startPlan === true, run.skill?.instructions,
             active.connectors.apps.entries().some(([id]) => isOfficeConnection(id))),
+          mcpConnections.some(id => id.startsWith('ssh:'))
+            ? 'For a task that names an SSH workspace, use the matching ssh: connection for its files and commands. Use workspace_info to confirm the remote directory. Local file and shell tools work on this host.'
+            : undefined,
           'Use short public commentary in the user’s language for meaningful progress between tool groups. Deliver the complete answer or report in your final response.',
           suggestedRead ? 'For the referenced object, call connector_tool_call with suggestedRead and a requestId.'+
             (run.allowSubagents ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,

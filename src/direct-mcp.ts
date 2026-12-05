@@ -19,6 +19,7 @@ import { bodyDigest, stableDigest } from './sources.ts'
 import { toolFailure } from './connector-errors.ts'
 import type { ProductConnectorReceipt as DirectReceipt } from './connector-records.ts'
 import { maxMcpResultBytes, maxWireBytes } from './execution-limits.ts'
+import { sshWorkspaceConnection, sshWorkspaceTarget } from './ssh-workspaces.ts'
 
 export interface ConnectorAccess {
   connection: string
@@ -78,7 +79,7 @@ export class DirectMcp {
 
   private configuration(id: string) {
     this.lifetime.throwIfAborted()
-    const config = this.host.config.toolConnections[id]
+    const config = sshWorkspaceConnection(this.host.config, this.principal, id) ?? this.host.config.toolConnections[id]
     if (!config?.enabled || !this.host.direct.connections(this.root).includes(id))
       throw new ToolNotExecutedError('MCP connection was not granted')
     return config
@@ -122,7 +123,8 @@ export class DirectMcp {
     const rows=await discoverConnectorTools(grants, selection, async id =>
       id.startsWith('app:') && apps ? apps.catalog(id) : this.session(id,this.lifetime))
     return rows.map(row=>{
-      const resource=apps?.label(row.connection)
+      const target = sshWorkspaceTarget(this.host.config, this.principal, row.connection)
+      const resource = apps?.label(row.connection) ?? (target && target.hostAlias + ' ' + target.directory)
       return resource ? {...row,resource} : row
     })
   }

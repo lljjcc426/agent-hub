@@ -27,7 +27,22 @@ const execInput = z.strictObject({
 
 const summaryBytes = 1024
 const fullBytes = 8 * 1024
-const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+export const quoteSshArgument = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+
+export function sshLaunch(address: Pick<SshConnectionOptions, 'hostAlias' | 'configFile'>, remote: string) {
+  const { hostAlias, configFile } = sshTargetAddress.omit({ directory: true }).parse(address)
+  const windows = process.platform === 'win32'
+  const command = windows ? win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe') : '/usr/bin/ssh'
+  const args = [
+    ...(configFile ? ['-F', configFile] : []), '-T', '-e', 'none',
+    '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oUpdateHostKeys=no',
+    '-oClearAllForwardings=yes', '-oForwardAgent=no', '-oForwardX11=no',
+    '-oPermitLocalCommand=no', '-oRemoteCommand=none', '-oControlPath=none',
+    '-oConnectTimeout=10', '-oServerAliveInterval=5', '-oServerAliveCountMax=2',
+    '--', hostAlias, remote,
+  ]
+  return { command, args }
+}
 
 function captureOutput(limit: number) {
   let size = 0
@@ -45,19 +60,11 @@ function captureOutput(limit: number) {
 function runSsh(options: SshConnectionOptions, command: string, timeoutMs: number, outputBytes: number, signal: AbortSignal) {
   if (signal.aborted || !options.isCurrent()) throw new ToolNotExecutedError('SSH access ended before launch')
   const windows = process.platform === 'win32'
-  const client = windows ? win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe') : '/usr/bin/ssh'
-  const remote = `cd ${quote(options.directory)} && exec /bin/sh -c ${quote(command)}`
-  const args = [
-    ...(options.configFile ? ['-F', options.configFile] : []), '-T', '-e', 'none',
-    '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oUpdateHostKeys=no',
-    '-oClearAllForwardings=yes', '-oForwardAgent=no', '-oForwardX11=no',
-    '-oPermitLocalCommand=no', '-oRemoteCommand=none', '-oControlPath=none',
-    '-oConnectTimeout=10', '-oServerAliveInterval=5', '-oServerAliveCountMax=2',
-    '--', options.hostAlias, remote,
-  ]
+  const remote = `cd ${quoteSshArgument(options.directory)} && exec /bin/sh -c ${quoteSshArgument(command)}`
+  const launch = sshLaunch({ hostAlias: options.hostAlias, configFile: options.configFile }, remote)
   return new Promise<{ exitCode: number; stdout: string; stderr: string; stdoutTruncated: boolean; stderrTruncated: boolean }>((resolve, reject) => {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-    const child = spawn(client, args, {
+    const child = spawn(launch.command, launch.args, {
       detached: !windows,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],

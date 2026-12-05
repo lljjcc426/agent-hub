@@ -12,7 +12,7 @@ import {decisionConfigSchema} from './decision-config.ts'
 import {browserConfigSchema} from './browser-contract.ts'
 import {watchdogConfigSchema} from './watchdog-contract.ts'
 import {viewPluginsSchema} from './workspace-view-package.ts'
-import {sshTargetAddress} from '#roppo-harness'
+import {remoteWorkspaceOptions,sshTargetAddress} from '#roppo-harness'
 
 // Installed dependencies are optional execution inputs. They never enter code checkpoints.
 const runtimeDirectory=z.string().max(512).refine(value=>
@@ -89,6 +89,7 @@ export const configSchema = z.object({
   sshTargets:z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/),sshTargetAddress.extend({
     owner:z.string().min(1).max(256),
     label:z.string().trim().min(1).max(100).optional(),
+    workspace:remoteWorkspaceOptions.optional(),
   })).optional(),
   officeCliPath:z.string().min(1).refine(isAbsolute,'Use an absolute path to OfficeCLI').optional(),
   delegation:z.union([z.undefined(),delegationConfigSchema]).optional(),

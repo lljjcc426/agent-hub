@@ -96,9 +96,35 @@ Word、Excel 和 PowerPoint 工具可用 `filePath` 打开绝对路径或工作�
 
 OpenSSH 从系统用户的配置、密钥或 `ssh-agent` 读取认证。可选的 `configFile` 接受宿主受信 OpenSSH 配置的绝对路径。首次使用的主机密钥要先通过系统 OpenSSH 信任。`directory` 是命令起始目录，实际文件与进程权限由远端账户和隔离策略决定。模型使用的是目录中已授予的连接 ID；连接配置、密钥和 SSH 选项由宿主提供。
 
-主 Agent 可以把固定的 `ssh_check` 放进 `connectorReads` 交给助手核对。`ssh_exec` 由主 Agent 执行。相关命令可合成一个脚本或走现有 Code Mode，避免分别拉起模型去读取每段输出。默认等待 60 秒，每次最多 120 秒。取消结束本地 SSH 客户端，远端状态在收到确认前视为待核对。远程项目工作区、文件浏览和交互终端属于后续执行环境能力。
+主 Agent 可以把固定的 `ssh_check` 放进 `connectorReads` 交给助手核对。`ssh_exec` 由主 Agent 执行。相关命令可合成一个脚本或走现有 Code Mode，避免分别拉起模型去读取每段输出。默认等待 60 秒，每次最多 120 秒。取消结束本地 SSH 客户端，远端状态在收到确认前视为待核对。
 
-回滚到引入 SSH 之前的版本时，从启动配置移除 `sshTargets`。聊天记录可保留。
+### 在 SSH 主机安装 Harness 工作区
+
+远端需要 POSIX Shell、Node.js 22.19 或更高版本和非交互 SSH 环境下可用的 `npm`。本地从可信检出打包，并用已验证的 SSH 别名安装。远端用包管理器获取依赖，安装过程关闭包脚本。
+
+```sh
+npm run build:harness
+npm pack ./packages/harness --ignore-scripts --pack-destination /tmp
+node packages/harness/dist/cli/bin.js install-ssh --host devbox --archive /tmp/roppo-harness-0.2.0.tgz
+```
+
+安装会校验归档的 SHA-256，验证工作区协议后发布到远端用户的 `~/.local/share/roppo-harness/releases/<release>`。同一版本可以重复执行安装。可用 `--install-root` 指定受 SSH 用户管理的私有安装目录，并在配置的 `workspace.installRoot` 中填写同一路径。用安装回执的 `release` 填写已有目标的 `workspace`。
+
+```json
+{
+  "workspace": {
+    "release": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "write": true,
+    "shell": true
+  }
+}
+```
+
+重启宿主后，普通 Chat 可以继续说「在 SSH 工作区 devbox 中搜索测试、编辑文件并跑测试」。`ssh:devbox` 连接通过 SSH 的 stdio 启动远端 Harness，列目录、搜索、读取和版本校验后的编辑均在选定项目执行。默认仅提供读取能力。`write` 启用文件编辑，`shell` 启用 `workspace_run`，同样沿用本地审批。远端命令使用 SSH 账户的权限，建议给项目分配专用账户或隔离环境。普通 Chat 的本地文件和终端仍属于本机工作区。
+
+主 Agent 可为子 Agent 显式授予该项目的远程列表、搜索和读取能力。远程文件改动和命令由主 Agent 审批和执行。升级时安装新包并切换 `workspace.release`。回滚可以填旧摘要后重启，旧版本保留在远端安装目录。SSH 链路负责认证和传输，远端 Harness 按需启动，使用 [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) 交换工具请求和回执。
+
+回滚到只支持 SSH 命令的版本时，从该目标移除 `workspace`。回滚到引入 SSH 之前的版本时，从启动配置移除 `sshTargets`。聊天记录可保留。
 
 ## 子 Agent
 

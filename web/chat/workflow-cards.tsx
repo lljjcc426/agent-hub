@@ -27,6 +27,7 @@ type Plan = {
 type ChatCall = Snapshot['calls'][number]
 export type ThinkingItem = {kind:'thinking'; at:number; runId:string; conversation:string; entries:ProcessEntry[]; running:boolean; startedAt:number; endedAt?:number}
 type FlowItem =
+  | {kind:'background'; at:number; runId:string; jobs:number}
   | {kind:'plan'; at:number; plan:Plan}
   | ThinkingItem
   | {kind:'question'; at:number; question:Snapshot['decisions'][number]}
@@ -54,13 +55,16 @@ export function groupWorkflow(
     const turn=byRun.get(runId)??[]
     // Place the event after the preceding visible message, also when the Worker transcript is filtered.
     const before=turn.filter(m=>m.createdAt<=item.at)
-    const anchor=direct&&item.kind==='thinking'
+    const anchor=direct&&(item.kind==='thinking'||item.kind==='background')
       ? turn.find(m=>m.role==='user')?.id ?? (turn[0]?'before:'+turn[0].id:'pending')
       : (ticketId&&before.findLast(m=>m.ticketId===ticketId)?.id)||before.at(-1)?.id||turn[0]?.id||(active?'pending':undefined)
     if(!anchor)return false
     const block=blocks.get(anchor)??[]
     block.push(item);blocks.set(anchor,block)
     return true
+  }
+  if(direct&&!workerId)for(const task of snapshot.backgroundRuns??[]){
+    add(task.id,undefined,{kind:'background',runId:task.id,jobs:task.jobs,at:task.createdAt},true)
   }
   const assistantsByRun = new Map<string, Snapshot['assistants']>()
   for (const message of messages) {
@@ -145,6 +149,8 @@ type FlowProps = {
   reviewFile: (id: string, state: 'approved' | 'denied') => Promise<void>
   authorize: (id: string, value: unknown) => Promise<void>
   thinking: (item: ThinkingItem) => ReactNode
+  stopBackground:(runId:string)=>Promise<void>
+  changingRun:boolean
 }
 const Flow = createContext<FlowProps | null>(null)
 export const WorkflowProvider = Flow.Provider
@@ -387,13 +393,22 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
 }
 
 export function WorkflowCards({ anchor }: { anchor: string }) {
-  const { L, blocks, thinking, readonly, answerWorker, refresh, actor } = useContext(Flow)!,
+  const { L, blocks, thinking, readonly, answerWorker, refresh, actor, stopBackground, changingRun } = useContext(Flow)!,
     b = blocks.get(anchor)
   if (!b) return null
   const rows:ReactNode[]=[]
   for(const item of b){
     if(item.kind==='thinking'){
       rows.push(<div key={'thinking:'+item.runId}>{thinking(item)}</div>)
+      continue
+    }
+    if(item.kind==='background'){
+      rows.push(<div key={'background:'+item.runId} className="workflow-background">
+        <span role="status">{L(item.jobs===1?'1 background task running':item.jobs+' background tasks running',item.jobs+' 个后台任务运行中')}</span>
+        {!readonly&&<button type="button" disabled={changingRun} onClick={()=>void stopBackground(item.runId)}>
+          {L('Stop background work','终止后台任务')}
+        </button>}
+      </div>)
       continue
     }
     if(item.kind==='question'){

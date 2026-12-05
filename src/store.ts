@@ -218,7 +218,7 @@ export class Store implements Repositories {
     this.db.prepare('UPDATE jobs SET state=?,error=? WHERE id=?').run(state, error ?? null, id)
   }
   recoverJobs(): void {
-    this.db.prepare("UPDATE jobs SET state=CASE WHEN kind IN ('execute','direct') THEN 'uncertain' ELSE 'pending' END WHERE state='running'").run()
+    this.db.prepare("UPDATE jobs SET state=CASE WHEN kind IN ('execute','direct') THEN 'uncertain' ELSE 'pending' END WHERE state='running' OR (kind='direct' AND state='background')").run()
   }
   recoverDeliveries():void {this.db.prepare("UPDATE outbox SET status='uncertain',error='Host stopped during delivery; reconcile destination before retry' WHERE status='sending'").run()}
   deliveryStarted(id:string):boolean{return this.db.prepare("UPDATE outbox SET status='sending' WHERE id=? AND status='pending'").run(id).changes===1}

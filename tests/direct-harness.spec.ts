@@ -95,7 +95,7 @@ function fixture(
     )
   }
   const settle = async (id: string) => {
-    await wait(() => !['running', 'pending'].includes(String(state(id)?.state)))
+    await wait(() => !['running', 'pending', 'background'].includes(String(state(id)?.state)))
     expect(state(id),String(state(id)?.error??'')).toMatchObject({ state: 'done' })
   }
   return { h, c, source:cwd, get cwd(){const path=h.direct.workspaces.manager.path(c.id);return existsSync(path)?path:cwd}, calls, send, settle, wait, state, close }
@@ -1063,6 +1063,107 @@ it('keeps a completed Markdown report in the transcript while a background follo
     if(!cancel)expect(body()[1]).toMatchObject({id:'reply:direct:'+run+':reply:1',status:'complete',text:update})
   }
 },25000)
+it('frees the conversation during background delegation and resumes it once with the actual result',async()=>{
+  const child=gateForSibling(), other=gateForSibling()
+  const calls:string[]=[]
+  const f=fixture(async request=>{
+    const {message,completed}=JSON.parse(request.input)
+    if(request.role==='subagent'){await child.promise;return 'verified zero files'}
+    if(completed){
+      calls.push('wake')
+      expect(completed[0].result.report).toBe('verified zero files')
+      return 'background result'
+    }
+    if(message==='another user question'){calls.push('new user turn');await other.promise;return 'other result'}
+    calls.push('dispatch')
+    await use(request,'direct_delegate',{tasks:[{task:'check project',files:[]}],background:true,wakeOnCompletion:true})
+    return '| Target | Status |\n|---|---|\n| Project | Started |'
+  })
+  const run=f.send('Start a subagent in the background and report back when done',true)
+  const snap=()=>f.h.chat.view(f.c.id,'owner')
+  try{
+    await f.wait(()=>f.state(run)?.state==='background')
+    expect(snap().run?.state).toBe('waiting')
+    expect(snap().reply).toBeNull()
+    expect(snap().messages.filter(m=>m.runId===run&&m.role==='assistant')).toHaveLength(1)
+    const next=f.send('another user question')
+    await f.wait(()=>calls.includes('new user turn'))
+    child.resolve()
+    await f.wait(()=>snap().messages.some(m=>m.assistants?.some(a=>a.state==='completed')))
+    expect(calls).toEqual(['dispatch','new user turn'])
+    other.resolve()
+    await f.settle(next)
+    await f.settle(run)
+  }finally{child.resolve();other.resolve()}
+  expect(calls).toEqual(['dispatch','new user turn','wake'])
+  expect(snap().messages.filter(m=>m.runId===run&&m.role==='assistant').map(m=>m.text))
+    .toEqual(['| Target | Status |\n|---|---|\n| Project | Started |','background result'])
+})
+it('cancels a parked Direct turn without issuing another parent model request',async()=>{
+  const f=fixture(async request=>{
+    if(request.role==='subagent'){
+      if(!request.signal!.aborted)await new Promise<void>(resolve=>request.signal!.addEventListener('abort',()=>resolve(),{once:true}))
+      return 'late child'
+    }
+    await use(request,'direct_delegate',{tasks:[{task:'slow child',files:[]}],background:true,wakeOnCompletion:true})
+    return 'started'
+  })
+  const run=f.send('Run a background assistant',true)
+  await f.wait(()=>f.state(run)?.state==='background')
+  await f.h.chat.cancel(f.c.id,'owner',run)
+  await f.h.tick()
+  expect(f.state(run)?.state).toBe('cancelled')
+  expect(f.calls.filter(r=>r.role!=='subagent')).toHaveLength(1)
+  expect(f.h.chat.view(f.c.id,'owner').messages.filter(m=>m.runId===run&&m.role==='assistant').map(m=>m.text)).toEqual(['started'])
+})
+it('retains the parked turn after a host restart without repeating background work',async()=>{
+  const f=fixture(async request=>{
+    if(request.role==='subagent'){
+      if(!request.signal!.aborted)await new Promise<void>(resolve=>request.signal!.addEventListener('abort',()=>resolve(),{once:true}))
+      return 'interrupted'
+    }
+    await use(request,'direct_delegate',{tasks:[{task:'long child',files:[]}],background:true,wakeOnCompletion:true})
+    return 'work started'
+  })
+  const run=f.send('Start a background check',true)
+  await f.wait(()=>f.state(run)?.state==='background')
+  await f.close()
+  let inferences=0
+  const next=new Runtime(f.h.config,{model:{run:async()=>{inferences++;throw Error('Unexpected repeat')}}})
+  try{
+    await next.tick()
+    expect(inferences).toBe(0)
+    const view=next.chat.view(f.c.id,'owner')
+    expect(view.run).toMatchObject({state:'blocked',recovery:{state:'held'}})
+    expect(view.messages.find(m=>m.role==='assistant')?.text).toBe('work started')
+    expect(view.assistants).toHaveLength(1)
+  }finally{await next.close()}
+})
+it.runIf(process.platform==='darwin')('wakes a parked Direct turn on the real shell exit without polling with the model',async()=>{
+  let launched=0
+  const f=fixture(async request=>{
+    const input=JSON.parse(request.input)
+    launched++
+    if(input.commands){
+      expect(input.commands).toMatchObject([{state:'failed',exitCode:7,output:'ran once'}])
+      return 'exit received'
+    }
+    const job=await use(request,'workspace_shell',{command:'while [ ! -f release ]; do sleep .05; done; printf "ran once"; exit 7',
+      background:true,wakeOnCompletion:true})
+    expect(job.state).toBe('running')
+    return 'started shell'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const run=f.send('Run a background command and report its exit')
+  try{
+    await f.wait(()=>f.state(run)?.state==='background')
+    expect(launched).toBe(1)
+  }finally{writeFileSync(join(f.cwd,'release'),'go')}
+  await f.settle(run)
+  expect(launched).toBe(2)
+  expect(f.h.chat.view(f.c.id,'owner').messages.filter(m=>m.runId===run&&m.role==='assistant').map(m=>m.text))
+    .toEqual(['started shell','exit received'])
+})
 it('loads the full call history for each ordinary turn in a message page', async()=>{
   const f=fixture(async()=> 'done'), old=f.send('old')
   await f.settle(old)

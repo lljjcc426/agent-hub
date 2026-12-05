@@ -1385,7 +1385,10 @@ export class Runtime {
         }).finally(() => { this.interruptedChatJobs.delete(job.id);this.runningJobs.delete(job.id);if(serialRouter)this.routingDiscussions.delete(routerDiscussion!) })
         this.runningJobs.set(job.id, task)
       }
-      if(!this.paused)this.agentMemory.tick()
+      if(!this.paused){
+        this.direct.resumeBackgroundTurns()
+        this.agentMemory.tick()
+      }
       await this.flush()
       if(!this.paused)await this.reviews.tick()
     } finally { this.ticking = false;tickFinished() }

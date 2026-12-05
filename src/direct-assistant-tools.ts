@@ -37,6 +37,7 @@ export const delegateInput = z
       .min(1)
       .max(4),
     background: z.boolean().default(false),
+    wakeOnCompletion: z.literal(true).optional(),
     readers: z.number().int().min(2).max(4).optional()
   })
   .strict()
@@ -75,13 +76,16 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
     ...fields,
     ...(templates.length && { template: z.enum(templates.map(role => role.id)).optional() }),
   })
+  const available=connectors?delegateInput:delegateInput.omit({readers:true})
   return spec('direct_delegate',
     planning ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.' :
     parent ? 'Delegate within your grant. Pass a task and optionally files. Each child returns a report.' :
-    'Start up to four assistants. ' + delegateFilesHint +
-    ' Omit files for project discovery. Use workspaceTask=execute for private edits and localFileAccess=true for local reads.' +
+    'Start up to four assistants; use "files": [] if none are needed. Omit files for discovery.' +
+    ' Set background=true and wakeOnCompletion=true to report back later.' +
+    ' Use workspaceTask=execute for private edits or localFileAccess=true for local reads.' +
     (connectors ? ' Use connectorReads for fixed app reads and readers for parallel checks.' : '') +
     (sharedWordAvailable ? ' For concurrent Word edits, first use word_create_copy, then pass the same absolute sharedWord path to each assistant and ask each to call word_batch_edit directly.' : '') +
-    ' Use createFiles with proposeEdits for new files. Collect jobs and integrate changeSetId with job_control.',
-    (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
+    ' Use job_control to integrate changeSetId.',
+    (parent || planning ? available.omit({wakeOnCompletion:true}) : available)
+      .extend({ tasks: z.array(selected).min(1).max(4) }))
 }

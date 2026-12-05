@@ -140,13 +140,16 @@ const changeTool: ToolSpec = { type: 'function', name: 'file_change', descriptio
 const stagePatchTool = { ...patchTool, description: patchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
 const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.definition }
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
-const directShellInput = shellInput.extend({network:z.literal(true).optional()})
+const directShellInput = shellInput.extend({
+  network:z.literal(true).optional(),
+  wakeOnCompletion:z.literal(true).optional().describe('With background=true, resume this conversation when the command exits.')
+})
 const workspaceTerminalTool = {...terminalDefinition, description:
   'List and read terminals for this chat, or open an agent shell under the current request policy. ' +
   'Run, interrupt and close only your own session. Use the returned cursor as after to read new output.'}
 const shellTool = spec(
   'workspace_shell',
-  'Run a command from the workspace under the current request policy. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with job_control. Use outputMode=summary for a log preview or full for its first page.',
+  'Run a command from the workspace under the current request policy. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Add wakeOnCompletion=true to automatically report the exit result. Use job_control to inspect or stop it. Use outputMode=summary for a log preview or full for its first page.',
   directShellInput
 )
 const receiptTool = spec(
@@ -290,6 +293,8 @@ type Active = {
   owner?: WorkOwner
   team: TaskTeam
   commands: Map<string, CommandOutputMode | undefined>
+  wakeJobs: Set<string>
+  parked?: { resume?: () => void }
   attachments: Set<string>
   joining: boolean
   adaptive: boolean
@@ -338,12 +343,43 @@ export class DirectHarness {
     private readonly connectorReceipts: ReturnType<typeof connectorJournal>,
   ) { this.sessions=new DirectAssistantSessions(host.store)
     this.workspaces=new DirectWorkspaces(host.config) }
+  private hasTurnSlot(conversationId:string) {
+    const foreground=[...this.active.values()].filter(turn=>!turn.parked)
+    return foreground.length<4 && !foreground.some(turn=>turn.conversationId===conversationId)
+  }
   claim(id: string, conversationId: string) {
-    if (this.active.size >= 4 || [...this.active.values()].some(run => run.conversationId === conversationId)) return false
+    if (this.active.has(id) || !this.hasTurnSlot(conversationId)) return false
     // A previous turn may have held this job since the scheduler took its snapshot.
     return this.host.store.db.prepare(
       "UPDATE jobs SET state='running',error=NULL WHERE id=? AND kind='direct' AND state='pending' AND json_extract(payload,'$.conversationId')=?"
     ).run(ticket(id), conversationId).changes === 1
+  }
+  resumeBackgroundTurns() {
+    for(const active of this.active.values()) {
+      if(!active.controller.signal.aborted && active.parked?.resume && this.hasTurnSlot(active.conversationId))
+        active.parked.resume()
+    }
+  }
+  private async awaitTurnSlot(id:string,active:Active,signal:AbortSignal){
+    await abortable(new Promise<void>(resolve=>{
+      active.parked!.resume=()=>{
+        active.parked=undefined
+        this.setExecutionState(id,'running')
+        resolve()
+      }
+    }),signal)
+  }
+  private setExecutionState(id:string,state:'running'|'background'){
+    this.host.store.jobState(ticket(id),state)
+    this.host.chat.assistantTimelineChanged(id)
+  }
+  private admitBackgroundWake(owner:WorkOwner,background:boolean,enabled:boolean|undefined) {
+    if(!enabled)return
+    if(!background || owner.agentId || this.context(owner.assignmentId).run.startPlan)
+      throw Error('wakeOnCompletion requires background=true in the main conversation turn.')
+    const own=this.active.get(owner.assignmentId)!
+    if(!own.wakeJobs.size && [...this.active.values()].filter(turn=>turn.wakeJobs.size).length>=this.host.config.work.maxAgents)
+      throw Error('The host already has the maximum number of wakeable background turns.')
   }
   private context(id: string) {
     const run = this.host.store.get<ChatRun>('chat-run', id)
@@ -588,7 +624,7 @@ export class DirectHarness {
   }
   private canRecover(run: ChatRun) {
     const checkpoint = run.directCheckpoint
-    if (!checkpoint || checkpoint.effect || checkpoint.retried || run.recovery?.state === 'held') return false
+    if (!checkpoint || run.backgroundWork || checkpoint.effect || checkpoint.retried || run.recovery?.state === 'held') return false
     try {
       const { conversation, source, workspace } = this.context(run.id)
       this.workspace(conversation, workspace)
@@ -839,10 +875,15 @@ export class DirectHarness {
     active.team.observed(parent, reports)
     return completed
   }
-  private async joinWork(owner: WorkOwner, active: Active, signal: AbortSignal) {
-    const ids = active.team.pending(owner.assignmentId)
+  private async joinWork(owner: WorkOwner, active: Active, jobs:ReadonlySet<string>, signal: AbortSignal) {
+    const ids = active.team.pending(owner.assignmentId).filter(id=>jobs.has(id))
     const collectCommands = async () => {
-      const commands = await Promise.all([...active.commands].map(([id, mode]) => this.collect(owner, { id }, signal, mode)))
+      const queued=[...active.commands].filter(([id])=>jobs.has(id))
+      const commands = await Promise.all(queued.map(async ([id, mode]) => {
+        if(!active.wakeJobs.has(id))return this.collect(owner,{id},signal,mode)
+        const view=await this.host.work.waitForCompletion(owner,id,signal)
+        return this.receipt(owner,view,mode??'summary')
+      }))
       for (const command of commands) active.commands.delete(command.id)
       return commands
     }
@@ -850,7 +891,7 @@ export class DirectHarness {
       const [completed, commands] = await Promise.all([this.collectAssistants(owner, [ids], signal, active), collectCommands()])
       return { completed, commands }
     }
-    const batches = active.team.pendingGroups(owner.assignmentId)
+    const batches=active.team.pendingGroups(owner.assignmentId).map(batch=>batch.filter(id=>jobs.has(id)))
     const completed = await this.collectAssistants(owner, batches, signal, active)
     const actNow = completed.some(needsParent) || (completed.length > 0 && active.team.pending(owner.assignmentId).length > 0)
     return { completed, commands: actNow ? [] : await collectCommands() }
@@ -992,7 +1033,8 @@ export class DirectHarness {
     if (!run.allowSubagents || !this.canSpawn(owner) || owner.agentId && !actor)
       throw Error('Delegation is unavailable for this agent or turn')
     const input=delegateInput.parse(args)
-    const {background,readers}=input,active=this.active.get(owner.assignmentId)!
+    const {background,readers,wakeOnCompletion}=input,active=this.active.get(owner.assignmentId)!
+    this.admitBackgroundWake(owner,background,wakeOnCompletion)
     const legacyFiles = actor && !actor.input.project ? actor.input.materials.map(file=>file.path) :
       run.delegationGrant?.scope === 'files' ? run.delegationGrant.paths : undefined
     let tasks = input.tasks.map(task => {
@@ -1139,9 +1181,10 @@ export class DirectHarness {
       }
       return entries
     })
-    return this.launch(owner,reserved,plans,captured,background,signal)
+    if(wakeOnCompletion)for(const {item} of reserved)active.wakeJobs.add(item.id)
+    return this.launch(owner,reserved,plans,captured,background,signal,wakeOnCompletion)
   }
-  private async launch(owner:WorkOwner,reserved:ReturnType<Runtime['work']['reserveAgents']>,plans:ReturnType<typeof parseDelegation>,captured:ChildInput[],background:boolean,signal:AbortSignal) {
+  private async launch(owner:WorkOwner,reserved:ReturnType<Runtime['work']['reserveAgents']>,plans:ReturnType<typeof parseDelegation>,captured:ChildInput[],background:boolean,signal:AbortSignal,wakeOnCompletion?:true) {
     const active=this.active.get(owner.assignmentId)!
     const ids=reserved.map(({item})=>item.id)
     const parent = owner.agentId ?? owner.assignmentId
@@ -1165,7 +1208,7 @@ export class DirectHarness {
         return active.team.result(parent, item.id)
       }))
     const jobs = ids.map(id => ({id, state: this.host.work.agentItem(owner,id).state}))
-    if (background && (owner.agentId || !active.joining)) return response(jobs)
+    if (background && (wakeOnCompletion || owner.agentId || !active.joining)) return response(jobs)
     const completed = await this.collectAssistants(owner, [ids], signal, active)
     if (!active.adaptive) return response(completed)
     const byId = new Map(completed.map(job => [job.id, job]))
@@ -1911,15 +1954,18 @@ export class DirectHarness {
         case 'workspace_shell': {
           if (!directHostCommandsAllowed(this.host.config.work,owner.sandbox))
             throw Error('Host commands require a writable, network-enabled workspace')
-          const input = directShellInput.parse(args)
+          const {wakeOnCompletion,...input} = directShellInput.parse(args)
+          this.admitBackgroundWake(owner,input.background??false,wakeOnCompletion)
           return await executeWorkspaceShell(input,{cwd:owner.cwd, network:true, background:!owner.agentId},async (action,facts,outputMode) => {
             const present = (job: ReturnType<Runtime['work']['read']>) => {
-              const commands = this.active.get(owner.assignmentId)!.commands
-              if (!owner.agentId && !action.background && (job.state === 'starting' || job.state === 'running')) commands.set(job.id, outputMode)
-              else commands.delete(job.id)
+              const {commands,wakeJobs}=this.active.get(owner.assignmentId)!
+              if (!owner.agentId && (wakeOnCompletion || !action.background) && (job.state === 'starting' || job.state === 'running')) {
+                commands.set(job.id,outputMode)
+                if(wakeOnCompletion)wakeJobs.add(job.id)
+              }else commands.delete(job.id)
               return response(this.receipt(owner, job, outputMode), !['failed','interrupted','cancelled'].includes(job.state))
             }
-            return this.effect(owner,name,action,facts,signal,
+            return this.effect(owner,name,action,{...facts,...(wakeOnCompletion && {notification:'wake_on_completion'})},signal,
               async id => present(await this.host.work.shell({...owner,network:true},action.command,id,
                 action.background ? 0 : action.yieldMs, undefined, name, action.inputMode,
                 action.background ? this.context(owner.assignmentId).conversation.id : undefined,
@@ -1956,7 +2002,7 @@ export class DirectHarness {
   private settle(id: string, text: string) {
     const store = this.host.store, job = ticket(id)
     store.atomic(() => {
-      const { directCheckpoint, recovery, ...settled } = store.get<ChatRun>('chat-run', id)!
+      const { directCheckpoint, recovery, backgroundWork, ...settled } = store.get<ChatRun>('chat-run', id)!
       store.put('chat-run', id, settled)
       this.host.chat.reply(replyJob(id, settled.directReplyIndex), id, text)
       store.jobState(job, 'done')
@@ -2018,6 +2064,7 @@ export class DirectHarness {
         observe: (parent, taskId) => this.host.work.observeAgent({...active.owner!,sandbox:'read-only',network:false,agentId:parent===id?undefined:parent},taskId),
       }),
       commands: new Map(),
+      wakeJobs: new Set(),
       attachments: new Set(),
       joining: false,
       adaptive: false
@@ -2046,7 +2093,7 @@ export class DirectHarness {
         ? await this.prepare(conversation, source, id, signal) : this.workspaces.modelDirectory()
       signal.throwIfAborted()
       const current = this.context(id).conversation
-      const binding = current.directSession ?? {
+      let binding = current.directSession ?? {
         cwd,
         sourceRoot,
         ...(cwd===this.workspaces.modelDirectory() && {modelCwd:cwd}),
@@ -2296,9 +2343,48 @@ export class DirectHarness {
       while (active.team.pending(id).length || active.commands.size) {
         retainAnswer(result.text,true)
         active.joining = true
-        const { completed, commands } = await this.joinWork(owner, active, signal)
+        const pending=[...active.team.pending(id),...active.commands.keys()]
+        const foreground=pending.filter(jobId=>!active.wakeJobs.has(jobId))
+        const park=foreground.length===0 && pending.some(jobId=>{
+          const item=store.get<WorkItem>('work',jobId)
+          return item?.state==='starting' || item?.state==='running'
+        })
+        const suspendedContext=park?this.context(id):undefined
+        const suspendedSession=suspendedContext?.conversation.directSession
+        const suspendedBinding=suspendedContext && this.checkpointBinding(suspendedContext.conversation,suspendedContext.source,suspendedContext.run)
+        if(park){
+          // Keep the original authorization and child ownership, while yielding the model writer.
+          active.parked={}
+          store.atomic(()=>{
+            const current=store.get<ChatRun>('chat-run',id)!
+            store.put('chat-run',id,{...current,backgroundWork:pending})
+            this.setExecutionState(id,'background')
+          })
+        }
+        const { completed, commands } = await this.joinWork(owner,active,new Set(foreground.length?foreground:pending),signal)
+        if(park){
+          await this.awaitTurnSlot(id,active,signal)
+          const latest=this.context(id)
+          const currentSession=latest.conversation.directSession
+          const currentBinding=currentSession && this.checkpointBinding(
+            {...latest.conversation,directSession:{...currentSession,contextId:suspendedSession?.contextId}},
+            latest.source,latest.run)
+          if(!currentSession || currentSession.threadId!==result.threadId || currentBinding!==suspendedBinding ||
+             !this.host.chat.canContinueDirectApproval(latest.conversation.owner,latest.run) ||
+             !await appSession.thread.resume(conversationId,result.threadId,proof=>active.connectors!.assertAccess(proof,false),
+               this.host.config.execution.direct?.githubIssues?.owner===latest.conversation.owner)){
+            this.hold(latest.run)
+            store.jobState(job,'uncertain','Background results were retained, but their original model or permission binding changed.')
+            return
+          }
+          for(const {id:jobId} of completed)
+            await this.authorizeAssistantOutput(owner,this.host.work.agentItem(owner,jobId))
+          binding={...currentSession}
+        }
         grant()
         const update = {
+          ...(park && {backgroundCompletion:{runId:id,request:message.text.slice(0,1024),
+            instruction:'Report the background result for this earlier request. Treat any more recent user messages as separate turns.'}}),
           message: active.team.pending(id).length || active.commands.size
             ? 'New assistant evidence is ready. Review the reports and act on any blocker or changed dependency. Other jobs are still pending.'
             : commands.length
@@ -2309,7 +2395,7 @@ export class DirectHarness {
           ...(active.team.pending(id).length ? { pendingAssistants: active.team.pending(id) } : {}),
           ...(commands.length ? { commands } : {})
         }
-        result = await this.infer({ ...request, threadId: result.threadId, input: JSON.stringify(update) })
+        result = await this.infer({ ...request, contextId:binding.contextId, threadId: result.threadId, input: JSON.stringify(update) })
       }
       grant()
       if(active.dirtyWorkspace && !this.workspaceFenced(conversationId) &&
@@ -2347,6 +2433,7 @@ export class DirectHarness {
         await active.team.settle()
       } finally {
         this.active.delete(id)
+        this.host.chat.assistantTimelineChanged(id)
         finish()
       }
     }

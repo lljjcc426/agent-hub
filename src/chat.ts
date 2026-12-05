@@ -136,6 +136,7 @@ interface ChatRun {
   harnessTurns?: import('./backends/harness-turn-store.ts').HarnessActivation[]
   /** Durable evidence for host restart. Missing on pre-checkpoint turns. */
   resumeAssistantId?:string
+  backgroundWork?:string[]
   directCheckpoint?:{binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
   directReplyIndex?:number
   executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;directApprovalMode?:ApprovalMode;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
@@ -2554,11 +2555,16 @@ export class ChatSessions {
     const questionTickets=new Set(questions.map(q=>q.ticketId))
     const currentTasks=tasks.filter(t=>t===decisionTask||continuing.has(t.id)||runGoals.some(g=>g.taskIds.includes(t.id))||
       this.host.taskAuthority(t.id)?.parentTrigger===last?.triggerId&&(!questionTickets.has(t.id)||items.some(d=>d.id===t.id&&!d.inquiry)))
-    const replyJobs=this.host.store.db.prepare(`SELECT j.id,j.state,json_extract(j.payload,'$.triggerId') AS runId
+    const conversationJobs=this.host.store.db.prepare(`SELECT j.id,j.state,json_extract(j.payload,'$.triggerId') AS runId
       FROM jobs j JOIN records r ON r.kind='chat-run' AND json_extract(r.body,'$.triggerId')=json_extract(j.payload,'$.triggerId')
-      WHERE json_extract(r.body,'$.conversationId')=? AND j.kind IN ('router','direct') AND j.state IN ('pending','running')
+      WHERE json_extract(r.body,'$.conversationId')=? AND j.kind IN ('router','direct') AND j.state IN ('pending','running','background')
       ORDER BY CASE j.state WHEN 'running' THEN 0 ELSE 1 END,j.rowid`).all(id)
+    const replyJobs=conversationJobs.filter(job=>job.state!=='background')
     const replying=replyJobs[0]
+    const backgroundRuns=conversationJobs.filter(job=>job.state==='background').flatMap(job=>{
+      const run=runs.find(entry=>entry.id===job.runId)
+      return run?.backgroundWork?.length && !run.cancelRequested ? [{id:run.id,createdAt:run.createdAt,jobs:run.backgroundWork.length}] : []
+    })
     const batch=last?this.rows<MessageBatch>('router-batch','discussion',c.discussion).reverse().find(b=>b.triggerIds.includes(last.triggerId)):undefined
     const jobs=last?this.host.store.db.prepare(`SELECT state,kind='router' AND json_type(payload,'$.messageId')='text' AS workerReport
       FROM jobs WHERE (kind IN ('router','direct') AND json_extract(payload,'$.triggerId')=?)
@@ -2590,6 +2596,7 @@ export class ChatSessions {
       else if(pendingWork==='paused')state='paused'
       else if(last.executionMode==='direct'&&jobs.some(j=>j.state==='uncertain'||j.state==='blocked'))state='blocked'
       else if(last.executionMode==='direct'&&managedRequests.some(a=>a.actor.runId===last.id&&a.phase==='pending'))state='waiting'
+      else if(jobs.some(j=>j.state==='background'))state='waiting'
       else if(jobs.some(j=>j.state==='running')||batch?.state==='evaluating')state='running'
       else if(jobs.some(j=>j.state==='pending')||batch?.state==='pending')state='queued'
       else if(jobs.some(j=>j.state==='failed'&&!j.workerReport)||batch?.state==='failed')state='failed'
@@ -2676,7 +2683,7 @@ export class ChatSessions {
     }
     const assistantsByRun = this.host.direct.assistantsByRun(assistantRuns)
     const wordPreviews=this.latestWordPreviews(runs).map(({edits:_edits,...preview})=>preview)
-    const result={wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
+    const result={backgroundRuns,wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
     // Older captures had no publication event. Keep their historical presentation.
     const screenshots=this.host.browser.screenshots(id,true)
     for(const message of [...result.messages].reverse()){

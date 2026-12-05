@@ -5,7 +5,7 @@ import type {PinnedRead} from './connector-read-grants.ts'
 import {hasSystemTerminal,type InputMode} from '#roppo-harness/terminal'
 import type { DirectFileProposal } from './direct-proposals.ts'
 import {StringDecoder} from 'node:string_decoder'
-import {EventEmitter} from 'node:events'
+import {EventEmitter,once} from 'node:events'
 import {z} from 'zod'
 import {textPage} from './context-budget.ts'
 import {resourcePage,maxJobWaitMs} from './execution-limits.ts'
@@ -105,7 +105,7 @@ const workAssignment="json_extract(body,'$.assignmentId')"
 /** Work survives a model turn. A process restart interrupts work rather than silently replaying it. */
 export class WorkManager {
  private agents=new Map<string,{controller:AbortController;promise:Promise<void>}>()
- private readonly agentCompletions = new EventEmitter()
+ private readonly completions = new EventEmitter()
  private waits=new Map<string,number>()
  private runners=new Map<string,ChildProcess>()
  private stopping=false
@@ -188,7 +188,7 @@ export class WorkManager {
  private put(item:WorkItem){
   this.store.put('work',item.id,item)
   if(item.kind==='agent' && isDirectWork(item.ticketId))this.hooks.agentChanged?.(item)
-  if(item.kind==='agent' && terminal(item))this.agentCompletions.emit(item.id)
+  if(terminal(item))this.completions.emit(item.id)
   return item
  }
  private assert(owner:WorkOwner){if(this.stopping||!this.hooks.valid(owner))throw Error('This assignment no longer owns work tools')}
@@ -388,7 +388,7 @@ export class WorkManager {
   const notify = () => changed?.()
   for (const id of keys) {
    this.waits.set(id, (this.waits.get(id) ?? 0) + 1)
-   this.agentCompletions.on(id, notify)
+   this.completions.on(id, notify)
   }
   signal.addEventListener('abort', notify, { once: true })
   try {
@@ -409,12 +409,22 @@ export class WorkManager {
   } finally {
    signal.removeEventListener('abort', notify)
    for (const id of keys) {
-    this.agentCompletions.off(id, notify)
+    this.completions.off(id, notify)
     const count = this.waits.get(id)! - 1
     if (count) this.waits.set(id,count)
     else this.waits.delete(id)
    }
   }
+ }
+ async waitForCompletion(owner:WorkOwner,id:string,signal:AbortSignal){
+  // Register before yielding. The host tick and subprocess exit handlers publish terminal states.
+  let item=this.own(owner,id)
+  while(!terminal(item)){
+   await once(this.completions,id,{signal})
+   item=this.own(owner,id)
+  }
+  signal.throwIfAborted()
+  return this.view(item.notify==='auto'?this.put({...item,notify:'collected'}):item)
  }
  async wait(owner:WorkOwner,id:string,yieldMs=0){
   this.own(owner,id)

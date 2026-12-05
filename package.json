@@ -23,7 +23,8 @@
     "typecheck:chat": "tsc -p web/chat/tsconfig.json",
     "prestart": "npm run build:chat",
     "pretest": "npm run build:chat",
-    "build:harness": "tsc -p packages/harness/tsconfig.json"
+    "build:harness": "tsc -p packages/harness/tsconfig.json",
+    "build:ssh-workspace": "node bin/build-ssh-workspace.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",

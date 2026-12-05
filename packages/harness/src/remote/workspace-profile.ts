@@ -8,7 +8,7 @@ export const remotePackageEntry = 'node_modules/@roppo/harness/dist/cli/bin.js'
 export const remoteInstallRoot = sshTargetAddress.shape.directory.refine(path => posix.normalize(path) !== '/', 'Choose a private install directory')
 
 export const remoteWorkspaceOptions = z.strictObject({
-  release: z.string().regex(/^[a-f0-9]{64}$/),
+  release: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   installRoot: remoteInstallRoot.optional(),
   write: z.boolean().optional(),
   shell: z.boolean().optional(),
@@ -25,6 +25,7 @@ export function remoteWorkspaceTools(write = false, shell = false) {
 export function sshWorkspaceLaunch(address: z.infer<typeof sshTargetAddress>, settings: z.infer<typeof remoteWorkspaceOptions>) {
   const { directory, ...ssh } = sshTargetAddress.parse(address)
   const { release, installRoot, write, shell } = remoteWorkspaceOptions.parse(settings)
+  if (!release) throw new Error('A legacy SSH workspace launch requires a release')
   const entry = installRoot
     ? quoteSshArgument(`${installRoot.replace(/\/+$/, '')}/${release}/${remotePackageEntry}`)
     : `"$HOME/${remoteReleaseRoot}/${release}/${remotePackageEntry}"`

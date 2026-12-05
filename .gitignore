@@ -20,6 +20,7 @@ deployment/*.plist
 
 /dist/chat/
 /dist/engines/
+/dist/ssh-workspace/
 
 # Private design notes, local acceptance output, and Python caches.
 /.impeccable/

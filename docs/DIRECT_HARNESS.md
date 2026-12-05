@@ -98,22 +98,15 @@ OpenSSH 从系统用户的配置、密钥或 `ssh-agent` 读取认证。可选�
 
 主 Agent 可以把固定的 `ssh_check` 放进 `connectorReads` 交给助手核对。`ssh_exec` 由主 Agent 执行。相关命令可合成一个脚本或走现有 Code Mode，避免分别拉起模型去读取每段输出。默认等待 60 秒，每次最多 120 秒。取消结束本地 SSH 客户端，远端状态在收到确认前视为待核对。
 
-### 在 SSH 主机安装 Harness 工作区
+### 使用 SSH 工作区
 
-远端需要 POSIX Shell、Node.js 22.19 或更高版本和非交互 SSH 环境下可用的 `npm`。本地从可信检出打包，并用已验证的 SSH 别名安装。远端用包管理器获取依赖，安装过程关闭包脚本。
+在上面的 SSH 目标中加入 `"workspace": {}`，即可启用只读工作区。首次使用工作区工具时，Roppo 经已验证的 SSH 连接上传独立执行器和固定版本的 Node.js 24.23.0 LTS。远端只需要可用的 POSIX Shell 和标准系统工具，无需预装 Node、npm，也不需要访问互联网或使用 sudo。
 
-```sh
-npm run build:harness
-npm pack ./packages/harness --ignore-scripts --pack-destination /tmp
-node packages/harness/dist/cli/bin.js install-ssh --host devbox --archive /tmp/roppo-harness-0.2.0.tgz
-```
-
-安装会校验归档的 SHA-256，验证工作区协议后发布到远端用户的 `~/.local/share/roppo-harness/releases/<release>`。同一版本可以重复执行安装。可用 `--install-root` 指定受 SSH 用户管理的私有安装目录，并在配置的 `workspace.installRoot` 中填写同一路径。用安装回执的 `release` 填写已有目标的 `workspace`。
+macOS 和使用 glibc 的 Linux 目标可选 x64 或 arm64。Roppo 按远端平台选择随发行版提供的归档，校验 SHA-256 和启动协议后发布到 `~/.local/share/roppo-harness/managed/.release-<归档摘要>`。复连时同一版本直接复用。可用 `workspace.installRoot` 指定由 SSH 用户持有的私有目录，目录权限为 700。
 
 ```json
 {
   "workspace": {
-    "release": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     "write": true,
     "shell": true
   }
@@ -122,9 +115,11 @@ node packages/harness/dist/cli/bin.js install-ssh --host devbox --archive /tmp/r
 
 重启宿主后，普通 Chat 可以继续说「在 SSH 工作区 devbox 中搜索测试、编辑文件并跑测试」。`ssh:devbox` 连接通过 SSH 的 stdio 启动远端 Harness，列目录、搜索、读取和版本校验后的编辑均在选定项目执行。默认仅提供读取能力。`write` 启用文件编辑，`shell` 启用 `workspace_run`，同样沿用本地审批。远端命令使用 SSH 账户的权限，建议给项目分配专用账户或隔离环境。普通 Chat 的本地文件和终端仍属于本机工作区。
 
-主 Agent 可为子 Agent 显式授予该项目的远程列表、搜索和读取能力。远程文件改动和命令由主 Agent 审批和执行。升级时安装新包并切换 `workspace.release`。回滚可以填旧摘要后重启，旧版本保留在远端安装目录。SSH 链路负责认证和传输，远端 Harness 按需启动，使用 [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) 交换工具请求和回执。
+主 Agent 可为子 Agent 显式授予该项目的远程列表、搜索和读取能力。同一轮的主 Agent 和助手复用已打开的连接。远程文件改动和命令沿用主 Agent 的审批规则。远端执行器按需启动，通过 SSH 和 [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) 交换请求和回执。
 
-回滚到只支持 SSH 命令的版本时，从该目标移除 `workspace`。回滚到引入 SSH 之前的版本时，从启动配置移除 `sshTargets`。聊天记录可保留。
+升级 Roppo 后，首次使用时按新摘要安装，已有运行继续使用各自的版本。在支持随包安装的版本之间回滚时，可以复用用户目录中的旧版本。以前用 `install-ssh --archive` 部署且显式填写了 `workspace.release` 的目标会继续使用该版本。移除该字段即可改用随包安装。如果回退到仍要求手动安装的宿主版本，恢复原有的 `workspace.release`，或移除 `workspace` 以保留 SSH 命令连接。
+
+Docker 镜像和 macOS 桌面包在构建时加入归档。直接从源码运行 Roppo 时，在宿主构建一次 `npm run build:ssh-workspace`。本地预存了已校验的 Node.js 官方归档时可传 `-- --cache /path/to/cache` 离线构建。
 
 ## 子 Agent
 

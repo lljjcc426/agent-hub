@@ -11,12 +11,15 @@
 !packages/harness/src/
 !packages/harness/src/**
 !packages/harness/package.json
+!packages/harness/LICENSE
+!packages/harness/NOTICE
 !packages/harness/tsconfig.json
 !packages/harness/test/
 !packages/harness/test/**
 !bin/
 !bin/roppo.mjs
 !bin/prepare-pty.mjs
+!bin/build-ssh-workspace.mjs
 !web/
 !web/**
 !tests/

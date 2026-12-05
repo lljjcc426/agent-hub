@@ -157,6 +157,22 @@ it('limits SSH discovery to the chat owner and requires approval before executin
   expect(f.h.store.list('tool-receipt')).toHaveLength(0)
 })
 
+it('discovers a managed SSH workspace without a pinned release or a remote request', async () => {
+  const f = fixture(async request => {
+    const catalog = await use(request, 'connector_tool_search', { query: 'workspace_info' })
+    expect(catalog).toEqual([
+      expect.objectContaining({ connection: 'ssh:devbox', tools: [{ name: 'workspace_info' }] }),
+    ])
+    return 'Found the configured workspace.'
+  }, {
+    sshTargets: {
+      devbox: { owner: 'owner', hostAlias: 'dev-fixture.invalid', directory: '/srv/project', workspace: {} },
+      other: { owner: 'someone-else', hostAlias: 'other-fixture.invalid', directory: '/srv/project', workspace: {} },
+    },
+  })
+  await f.settle(f.send('Discover the remote workspace'))
+})
+
 it('runs three Direct assistant layers in normal and plan turns with downward-only file grants', async()=>{
   const f=projectFixture(async req=>{
     const data=JSON.parse(req.input)

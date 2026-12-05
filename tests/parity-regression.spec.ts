@@ -153,7 +153,7 @@ it('injects follow-ups into the same active turn and consumes them only after th
   })
   receive(h,'first');await settle(h,()=>!!request)
   receive(h,'correction','origin','Correction: compare B instead of A')
-  await request!.onTool!('superagent_progress',{summary:'Next step'},'step')
+  await request!.onTool!('task_progress_update',{summary:'Next step'},'step')
   expect(offered).toHaveLength(1)
   expect(JSON.parse(offered[0]!.text).inputs[0].event.text).toContain('compare B')
   let ticket=h.status().tickets[0]!

@@ -17,9 +17,9 @@ const model:Model={async run(r:ModelRequest){
  calls.push({role:r.role,threadId,turnId})
  writeFileSync(join(config.stateDir,'fixture-calls.json'),JSON.stringify(calls),{mode:0o600})
  if(r.role==='worker'){
-  const read=await r.onTool!('superagent_read',{resource:'files/input.txt'},'read-input')
+  const read=await r.onTool!('resource_read',{resource:'files/input.txt'},'read-input')
   if(!read.success)throw Error('Fixture could not read its granted input')
-  decode(await r.onTool!('superagent_artifact',{path:'input.txt'},'capture-input'))
+  decode(await r.onTool!('artifact_capture',{path:'input.txt'},'capture-input'))
   return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Read input.txt and checked 1+1=2',reply:'2',question:null,askedBy:null,handbacks:[]})}
  }
  const input=JSON.parse(r.input)
@@ -51,7 +51,7 @@ const model:Model={async run(r:ModelRequest){
   return {threadId,turnId,text:JSON.stringify({reply:'Worker checked input.txt: 2'})}
  }else{
   const list=decode(await r.onTool!('worker_manage',{action:'list'},'list'))
-  decode(await r.onTool!('worker_manage',{action:'assign',id:'one',requestId:'fixture-worker',revision:list.revision,text:'Read files/input.txt using superagent_read and confirm that it contains 2, the result of 1+1.',acceptance:'Actual file read; value 2'},'assign-worker'))
+  decode(await r.onTool!('worker_manage',{action:'assign',id:'one',requestId:'fixture-worker',revision:list.revision,text:'Read files/input.txt using resource_read and confirm that it contains 2, the result of 1+1.',acceptance:'Actual file read; value 2'},'assign-worker'))
  }
  return {threadId,turnId,text:JSON.stringify({reply:''})}
 }}

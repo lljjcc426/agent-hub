@@ -95,7 +95,7 @@ it('uses the actual official SDK over WebSocket for authentication, receipt, rou
  const model:Model={async run(r:ModelRequest){const threadId=r.threadId??'synthetic-worker',turnId='turn-'+Date.now();r.onThread?.(threadId);r.onTurn?.(turnId)
   if(r.ephemeral)return {threadId,turnId,text:JSON.stringify({action:'accept',title:'Read',scope:'Inspect received message',rules:[],ruleAssessments:[],reason:'Explicit test',targetTicketId:null})}
   workerRuns++;const raw=JSON.parse(r.input),trigger=raw.origin?.[0]??raw.inputs.find((i:any)=>i.event)?.event
-  if(trigger)await r.onTool!('superagent_read',{resource:'wecom/'+trigger.id+'/message'},'read')
+  if(trigger)await r.onTool!('resource_read',{resource:'wecom/'+trigger.id+'/message'},'read')
   return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Read',reply:'wecom-runtime-result',question:null,handbacks:[]})}
  }}
  const host=new Runtime(config,{model});hosts.push(host)

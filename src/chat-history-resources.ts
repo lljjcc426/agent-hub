@@ -170,7 +170,7 @@ export class ChatHistoryResources {
       }else if(row.kind==='work'){
         try{
           const {item}=this.job(c,id)
-          items.push({kind:'job',tool:'superagent_shell',resource:'chat-job/'+id,ticketId:item.ticketId,at:item.createdAt,state:item.state,exitCode:item.exitCode})
+          items.push({kind:'job',tool:'workspace_shell',resource:'chat-job/'+id,ticketId:item.ticketId,at:item.createdAt,state:item.state,exitCode:item.exitCode})
         }catch{continue}
       }else if(row.kind==='chat-call'){
         try{items.push(this.call(c,id))}catch{continue}

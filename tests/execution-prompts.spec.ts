@@ -13,7 +13,7 @@ it('previews project runtime sections and selected Worker without restricting co
  expect(p.text).toContain('Worker two profile')
  expect(p.text).not.toContain('Worker one profile')
  expect(p.text).toContain('npm test')
- expect(p.text).toContain('superagent_spawn')
+ expect(p.text).toContain('agent_spawn')
  expect(p.text).not.toContain('never push or merge from shell')
  expect(p.text).not.toContain('hands control to a person and stops subagents')
  expect(p.baseInstructions).toBe(managedBase)

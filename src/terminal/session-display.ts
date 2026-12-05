@@ -139,7 +139,7 @@ export class SessionDisplay {
         if (
           call.kind !== 'tool' ||
           call.state === 'running' ||
-          call.name === 'superagent_status' ||
+          call.name === 'chat_status_update' ||
           this.view.calls.some((c) => c.id === call.id && c.state === call.state)
         )
           continue

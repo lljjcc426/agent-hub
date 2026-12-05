@@ -31,7 +31,7 @@ export interface ChatPlan extends PublicPlan {
 }
 export const publicPlanTool: ToolSpec = {
   type: 'function',
-  name: 'superagent_plan',
+  name: 'chat_plan_update',
   description:
     'For work with several meaningful steps, publish the user-facing plan in their language. Send the full list, keep stable step IDs and update their states as work advances. Use router_goal for durable execution graphs. Skip this for simple replies. Publishing a plan does not execute or authorize steps.',
   inputSchema: z.toJSONSchema(publicPlanSchema, { target: 'draft-7', io: 'input' }),

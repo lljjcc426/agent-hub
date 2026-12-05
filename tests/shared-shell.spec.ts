@@ -58,17 +58,17 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
   'reruns a completed local check after a real edit while both earlier call IDs replay their own job', async () => {
     const f = direct(async r => {
       const args = { command: 'node check.cjs' }
-      const old = await tool(r, 'superagent_shell', args, 'first')
+      const old = await tool(r, 'workspace_shell', args, 'first')
       expect(old).toMatchObject({ success: false, body: { exitCode: 1, state: 'failed' } })
       const file = await tool(r, 'direct_read', { path: 'value' }, 'read')
       const edit = await tool(r, 'direct_edit', { path: 'value', revision: file.body.revision, oldText: '41', newText: '42' }, 'edit')
       expect(edit.body.exitCode).toBe(0)
-      const fresh = await tool(r, 'superagent_shell', args, 'second')
+      const fresh = await tool(r, 'workspace_shell', args, 'second')
       expect(fresh).toMatchObject({ success: true, body: { state: 'completed', exitCode: 0 } })
       expect(fresh.body.id).not.toBe(old.body.id)
-      expect(await tool(r, 'superagent_shell', args, 'first')).toEqual(old)
-      expect(await tool(r, 'superagent_shell', args, 'second')).toEqual(fresh)
-      const changed = await r.onTool!('superagent_shell', { command: 'echo changed' }, 'second')
+      expect(await tool(r, 'workspace_shell', args, 'first')).toEqual(old)
+      expect(await tool(r, 'workspace_shell', args, 'second')).toEqual(fresh)
+      const changed = await r.onTool!('workspace_shell', { command: 'echo changed' }, 'second')
       expect(changed.success).toBe(false)
       return 'verified'
     })
@@ -77,7 +77,7 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
     await f.finish()
     expect(readFileSync(join(f.cwd, 'value'), 'utf8')).toBe('42')
     expect(f.host.work.list()).toHaveLength(3)
-    expect(f.host.permissions.forChat(f.conversation.id).filter(a => a.tool === 'superagent_shell'))
+    expect(f.host.permissions.forChat(f.conversation.id).filter(a => a.tool === 'workspace_shell'))
       .toMatchObject([{ automatic: false, approved: true }, { automatic: false, approved: true }])
   }, 25000)
 
@@ -92,17 +92,17 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
         return 'joined'
       }
       const start = async (command: string, id: string, outputMode?: 'summary') =>
-        (await tool(r, 'superagent_shell', { command, yieldMs: 0, outputMode }, id)).body
+        (await tool(r, 'workspace_shell', { command, yieldMs: 0, outputMode }, id)).body
       const sleeper = await start('while [ ! -f stop-gate ]; do sleep 0.05; done', 'sleep')
       expect(sleeper.state).toMatch(/starting|running/)
       const check = await start('printf ready', 'check')
-      const read = await tool(r, 'superagent_job', { id: sleeper.id, action: 'read' }, 'read')
+      const read = await tool(r, 'job_control', { id: sleeper.id, action: 'read' }, 'read')
       expect(read.body.state).toMatch(/starting|running/)
-      const waited = await tool(r, 'superagent_job', { id: check.id, action: 'wait', yieldMs: 5000 }, 'wait')
+      const waited = await tool(r, 'job_control', { id: check.id, action: 'wait', yieldMs: 5000 }, 'wait')
       expect(waited.body).toMatchObject({ state: 'completed', output: 'ready', exitCode: 0 })
-      const replay = await tool(r, 'superagent_shell', {command:'printf ready',yieldMs:0}, 'check')
+      const replay = await tool(r, 'workspace_shell', {command:'printf ready',yieldMs:0}, 'check')
       expect(replay.body).toMatchObject({id:check.id,state:'completed',output:'ready',exitCode:0})
-      const stop = await tool(r, 'superagent_job', { id: sleeper.id, action: 'stop' }, 'stop')
+      const stop = await tool(r, 'job_control', { id: sleeper.id, action: 'stop' }, 'stop')
       expect(stop.body.state).toBe('cancelled')
       const command = "while [ ! -f join-gate ]; do sleep 0.05; done; node -e \"process.stdout.write('x'.repeat(8000)+'joined')\""
       expect((await start(command, 'join', 'summary')).state).toMatch(/starting|running/)
@@ -128,7 +128,7 @@ it('binds external effects, outstanding decisions and unknown outcomes across ne
     store.put('work', 'w1', { ticketId: 'w', state: 'completed', exitCode: 0 })
     return { success: true, contentItems: [{ type: 'inputText' as const, text: JSON.stringify({ id: 'w1', state: 'completed', exitCode: 0 }) }] }
   }
-  const run = (callId: string) => permissions.run(actor, 'superagent_shell', args, facts, perform, undefined, undefined, callId)
+  const run = (callId: string) => permissions.run(actor, 'workspace_shell', args, facts, perform, undefined, undefined, callId)
   const pending = await run('first')
   const id = JSON.parse(pending.contentItems[0]!.text!).id
   expect(await run('pending-retry')).toEqual(pending)
@@ -136,7 +136,7 @@ it('binds external effects, outstanding decisions and unknown outcomes across ne
   const executed = await run('first')
   expect(await run('second')).toEqual(executed)
   expect(executions).toBe(1)
-  const local = (key: string) => permissions.run(actor, 'superagent_shell', {command:'local'}, {command:'local'}, perform, undefined, undefined, key)
+  const local = (key: string) => permissions.run(actor, 'workspace_shell', {command:'local'}, {command:'local'}, perform, undefined, undefined, key)
   const proposal = await local('local1')
   const lid = JSON.parse(proposal.contentItems[0]!.text!).id
   permissions.decide(lid, false, () => {})
@@ -158,7 +158,7 @@ it('reserves competing calls once, retains legacy receipts, and rolls back a par
     store.put('work',id,{ticketId:'direct:turn',state:'completed',exitCode:0})
     return {success:true,contentItems:[{type:'inputText' as const,text:JSON.stringify({id,state:'completed',exitCode:0})}]}
   }
-  const run = (id?:string) => p.run(actor,'superagent_shell',args,facts,perform,undefined,undefined,id)
+  const run = (id?:string) => p.run(actor,'workspace_shell',args,facts,perform,undefined,undefined,id)
   const legacy = await run()
   expect(await run('legacy-retry')).toEqual(legacy)
   // A failure while writing the successor approval must leave no alias or moved head.
@@ -181,7 +181,7 @@ it('preserves shell invocation aliases and their decisions when restoring a back
   await backupState(config,join(root,'before'))
   const store=new Store(path), permissions=new ChatPermissions(store)
   const actor:PermissionActor={conversationId:'c',runId:'r',triggerId:'r',ticketId:'worker',workerId:'worker',mode:'ask'}
-  const call = () => permissions.run(actor,'superagent_shell',{command:'check'},{command:'check'},async()=>{throw Error('Not approved')},undefined,undefined,'call')
+  const call = () => permissions.run(actor,'workspace_shell',{command:'check'},{command:'check'},async()=>{throw Error('Not approved')},undefined,undefined,'call')
   const pending=await call()
   store.close()
   await expect(restoreState(config,join(root,'before'))).rejects.toThrow('Shell invocation receipts advanced')
@@ -217,7 +217,7 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
         if (!started) {
           started = true
           const shell = async (command: string, requestId: string) => {
-            const res = await tool(r, 'superagent_shell', { command, access: 'write', requestId }, randomUUID())
+            const res = await tool(r, 'workspace_shell', { command, access: 'write', requestId }, randomUUID())
             return res.body
           }
           for (const [command, requestId] of [['cat value','first'],['printf after > value','edit'],['cat value','second'],['cat value','first']] as const) {

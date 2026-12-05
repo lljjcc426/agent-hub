@@ -16,7 +16,7 @@ const config=configSchema.parse({stateDir:join(root,'state'),port:Number(process
 const model={async run(r:ModelRequest){
   const threadId=r.threadId??randomUUID(),turnId=randomUUID();r.onThread?.(threadId);r.onTurn?.(turnId)
   const wait=(ms:number)=>new Promise<void>((resolve,reject)=>{const timer=setTimeout(done,ms);function done(){r.signal?.removeEventListener('abort',stop);resolve()}function stop(){clearTimeout(timer);reject(Error('Fixture cancelled'))}r.signal?.addEventListener('abort',stop,{once:true});if(r.signal?.aborted)stop()})
-  const state=async(phase:string,label:string)=>{const result=await r.onTool!('superagent_status',{phase,label},randomUUID());if(!result.success)throw Error('Status rejected')}
+  const state=async(phase:string,label:string)=>{const result=await r.onTool!('chat_status_update',{phase,label},randomUUID());if(!result.success)throw Error('Status rejected')}
   const data=JSON.parse(r.input),text=String(data.trigger?.text??'')
   const reply=async(text:string)=>{const raw=JSON.stringify({reply:text});r.onOutput?.({id:turnId,type:'start',phase:'answer'});for(let i=0;i<raw.length;i+=80){r.onOutput?.({id:turnId,type:'delta',phase:'answer',text:raw.slice(i,i+80)});await wait(35)}return {threadId,turnId,text:raw}}
   if(r.role==='worker'){

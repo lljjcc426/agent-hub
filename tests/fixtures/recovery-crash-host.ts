@@ -29,7 +29,7 @@ const trace=new ExecutionTrace(()=>host)
 const snapshot=()=>({run:host.store.get('run',owner.ticketId),task:trace.snapshot({ticketId:owner.ticketId}).tasks[0],receipts:host.toolConnections.receipts(owner.ticketId),events:trace.events({ticketId:owner.ticketId,limit:200}).events})
 const send=(type:string,value:unknown)=>process.send?.({type,value})
 let releaseBeforeCall:(()=>void)|undefined
-const call=async()=>{const result=await host.workerTools.call(owner,'superagent_tool',{connection:'fixture',tool:'write',arguments:{text:'fixture effect'},requestId:'stable-request'});send('result',{result,...snapshot()})}
+const call=async()=>{const result=await host.workerTools.call(owner,'connector_tool_call',{connection:'fixture',tool:'write',arguments:{text:'fixture effect'},requestId:'stable-request'});send('result',{result,...snapshot()})}
 process.on('message',async command=>{
  try{
   if(command==='inspect')send('snapshot',snapshot())

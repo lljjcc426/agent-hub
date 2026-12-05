@@ -139,7 +139,7 @@ const fixture = {
     if (r.role === "worker") {
       const existing = fixtureSessions.get(threadId);
       if (existing) {
-        await tool("superagent_browser", {
+        await tool("browser_control", {
           action: "snapshot",
           sessionId: existing,
           requestId: turnId + "-resume",
@@ -157,18 +157,18 @@ const fixture = {
           }),
         };
       }
-      const profiles = await tool("superagent_browser", {
+      const profiles = await tool("browser_control", {
         action: "profiles",
         requestId: turnId + "-profiles",
       });
-      const session = await tool("superagent_browser", {
+      const session = await tool("browser_control", {
         action: "open",
         url: siteUrl + "/dashboard",
         profileId: profiles.profiles[0]?.id,
         requestId: turnId + "-open",
       });
       fixtureSessions.set(threadId, session.id);
-      await tool("superagent_browser", {
+      await tool("browser_control", {
         action: "request_takeover",
         sessionId: session.id,
         requestId: turnId + "-handoff",

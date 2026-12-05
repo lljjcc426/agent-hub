@@ -196,7 +196,7 @@ it.each([false,true])('keeps the approval and resumes the same held task with ex
  expect(continued.activity?.ticketId).toBe(ticketId)
  expect(current.chat.permissionActor(continued.activity!.triggerId!,ticketId)?.mode).toBe('full')
  expect(continued.instructions).not.toMatch(/permission mode|native_permission_decision/)
- expect(continued.tools!.find(tool=>tool.name==='superagent_tool')?.inputSchema.properties).not.toHaveProperty('pendingNotice')
+ expect(continued.tools!.find(tool=>tool.name==='connector_tool_call')?.inputSchema.properties).not.toHaveProperty('pendingNotice')
  expect(continued.threadId).toBeDefined()
  expect(current.store.tickets.get(ticketId)!.assignments.map(item=>item.id)).toEqual([assignment])
  expect(chatFiles.map((item:{relativePath:string})=>item.relativePath)).toEqual([patch,report,installer])

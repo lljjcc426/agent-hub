@@ -81,3 +81,12 @@ export { createHostedToolSurface, type HostedSurfaceOptions } from './tools/host
 export { projectHostedResult, textPage, fitResourcePage, type HostedToolResult } from './tools/hosted-results.js'
 export { HostedApprovalGate, type HostedApproval, type ApprovalClaim } from './tools/hosted-approval.js'
 export { McpSessionPool } from './connectors/session-pool.js'
+
+export { createPagedWorkspace, readSnapshot, fileDigest, type PagedWorkspaceDriver } from './environments/paged-workspace.js'
+export { linePage, searchText, textParts } from './environments/paged-text.js'
+export { terminalInput, terminalRead, terminalFacts, workspaceTerminalTool } from './environments/terminal-contract.js'
+export { TerminalSessions, type TerminalScope, type TerminalProcess, type TerminalDriver } from './environments/terminal-sessions.js'
+export { sandboxCommand, sandboxEnvironment, networkEnvironment, type CommandSpec, type OsSandboxDriver } from './environments/command-launch.js'
+export { workspaceReadDefinitions, validRetainedPath, pathSchema, fileDefinition, listInput, readInput, searchInput } from './environments/workspace-contract.js'
+export { createSnapshotMount } from './environments/paged-workspace.js'
+export { createCommandSnapshot, shellInput, executeWorkspaceShell } from './environments/workspace-command.js'

@@ -54,7 +54,7 @@ export function dependencyBrief(h:Runtime,g:RouterGoal,n:GoalNode){
  if(!reviewNode(n)&&Buffer.byteLength(JSON.stringify(items))<=8192)return items
  return rounds.map(r=>({node:r.nodeId,round:r.id,resource:'goal-evidence/'+r.id,
   files:r.snapshot.evidence.filter(e=>e.kind==='file').map(e=>({path:e.key,resource:'goal-evidence/'+r.id+'/'+e.id})),
-  notice:'Use superagent_read on each file resource for its accepted original contents. The host retains independent review reports at these resources even when the workspace has no physical copy.'}))
+  notice:'Use resource_read on each file resource for its accepted original contents. The host retains independent review reports at these resources even when the workspace has no physical copy.'}))
 }
 export function readDependency(h:Runtime,ticket:string,resource:string){
  const g=h.goals.forTask(ticket),n=g?.nodes?.find(n=>n.ticketId===ticket)

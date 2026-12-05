@@ -367,7 +367,7 @@ it("rejects disabled browser grants at the common WorkerTools entry point", asyn
     agentOptions: { browser: { enabled: false } },
   });
   await expect(
-    host.workerTools.call(owner, "superagent_browser", {
+    host.workerTools.call(owner, "browser_control", {
       action: "profiles",
       requestId: "disabled",
     }),
@@ -902,12 +902,12 @@ it("streams only while watched and reconnects with monotonically increasing fram
 });
 it("records bounded browser action metadata without account arguments", async () => {
   const { host, owner } = await fixture();
-  await host.workerTools.call(owner, "superagent_browser", {
+  await host.workerTools.call(owner, "browser_control", {
     action: "profiles",
     requestId: "catalog",
   });
   expect(
-    host.activity.list().find((c) => c.name === "superagent_browser"),
+    host.activity.list().find((c) => c.name === "browser_control"),
   ).toMatchObject({ action: "browser:profiles", state: "completed" });
 });
 it("marks interrupted receipts uncertain on host recovery and never replays them", async () => {
@@ -1121,7 +1121,7 @@ it('reclaims an unwatched finished browser at capacity without closing a watched
 
 it('returns browser screenshots visually to the Worker and includes noninteractive page text',async()=>{
  const {host,owner,driver}=await fixture(),s=await open(host,owner);
- const output=await host.workerTools.call(owner,'superagent_browser',{action:'screenshot',sessionId:s.id,requestId:'visual-proof'});
+ const output=await host.workerTools.call(owner,'browser_control',{action:'screenshot',sessionId:s.id,requestId:'visual-proof'});
  expect(output.success).toBe(true);
  expect(output.contentItems.map(i=>i.type)).toEqual(['inputText','inputImage']);
  expect(output.contentItems[1]).toMatchObject({imageUrl:'data:image/png;base64,'+screenshotBytes.toString('base64')});

@@ -48,14 +48,14 @@ it('reads the previous task from a new private Chat Worker and Router through th
   if(r.role!=='worker')return {reply:''}
   if(r.activity?.workerId==='builder'){
    runCount++
-   await r.onTool!('superagent_tools',{},'first-catalogue')
+   await r.onTool!('connector_tool_search',{},'first-catalogue')
    return {...settled,state:'blocked',summary:'Push rejected with HTTP 403',reply:'The remote refused the push.',question:'Allow the GitHub connection to push?',askedBy:first}
   }
   try{
-   const read=async(resource:string,options={})=>data(await r.onTool!('superagent_read',{resource,...options},randomUUID()))
+   const read=async(resource:string,options={})=>data(await r.onTool!('resource_read',{resource,...options},randomUUID()))
    const indexed=await read('chat-operations/'+source)
    const permission=indexed.items.find((v:any)=>v.tool==='github_git'&&v.state==='failed')
-   const saved=indexed.items.find((v:any)=>v.kind==='result'&&v.tool==='superagent_tools')
+   const saved=indexed.items.find((v:any)=>v.kind==='result'&&v.tool==='connector_tool_search')
    expect(permission,JSON.stringify(indexed)).toBeDefined()
    expect(saved).toBeDefined()
    const job=indexed.items.find((v:any)=>v.kind==='job')

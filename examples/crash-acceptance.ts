@@ -18,7 +18,7 @@ async function until(api:(p:string)=>Promise<any>,fn:(s:any)=>boolean,ms:number)
 let first:Awaited<ReturnType<typeof start>>|undefined,second:Awaited<ReturnType<typeof start>>|undefined
 try{
  first=await start()
- await first.api('/send',{source:'local',event:{id:'crash-test',thread:'crash',addressed:true,text:'合成重启恢复验收。首次执行仅调用一次 superagent_shell，requestId=once，command 为 printf started\\n >> marker.txt; sleep 60; printf should-not-complete >> late.txt，yieldMs=0。启动后立刻返回 waiting，不要继续等待或查询作业，宿主稍后会重启。如果收到宿主恢复说明，禁止再次运行该命令；只调用 superagent_read 读取 jobs 和 files/marker.txt 资源，不要用 shell 读取，确认旧作业已 interrupted，并最终 reply 包含 recovery-ok 和标记文件原文。禁止子代理和外部联络。'}})
+ await first.api('/send',{source:'local',event:{id:'crash-test',thread:'crash',addressed:true,text:'合成重启恢复验收。首次执行仅调用一次 workspace_shell，requestId=once，command 为 printf started\\n >> marker.txt; sleep 60; printf should-not-complete >> late.txt，yieldMs=0。启动后立刻返回 waiting，不要继续等待或查询作业，宿主稍后会重启。如果收到宿主恢复说明，禁止再次运行该命令；只调用 resource_read 读取 jobs 和 files/marker.txt 资源，不要用 shell 读取，确认旧作业已 interrupted，并最终 reply 包含 recovery-ok 和标记文件原文。禁止子代理和外部联络。'}})
  const before=await until(first.api,s=>s.tickets[0]?.run?.phase==='background'&&s.work.some((w:any)=>w.kind==='shell'&&w.state==='running'),180000),original=before.tickets[0].run.threadId,job=before.work.find((w:any)=>w.kind==='shell')
  await new Promise<void>(r=>{first!.child.once('close',()=>r());first!.child.kill('SIGKILL')})
  second=await start()

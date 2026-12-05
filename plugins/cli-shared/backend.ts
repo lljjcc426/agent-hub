@@ -99,7 +99,7 @@ export function createCliPlugin(driver:CliDriver):BackendPlugin{return {create(r
     let ops:ReturnType<NonNullable<typeof guard>['operations']>
     try{ops=guard?.operations()??[]}catch{return}
     if(ops.some(op=>!openCodeReadOnlyTools.has(op.tool))||turn.tools.some(t=>
-     !t.name.startsWith('opencode/')&&(!t.result||t.name!=='superagent_status'&&!isParallelRead(t.name))))return
+     !t.name.startsWith('opencode/')&&(!t.result||t.name!=='chat_status_update'&&!isParallelRead(t.name))))return
     return {effectFree:true as const,...(ops.length||turn.tools.length?{readOnlyHistory:true as const}:{})}
    }
    const decoder=new StringDecoder('utf8'),errorDecoder=new StringDecoder('utf8')
@@ -138,11 +138,11 @@ export function createCliPlugin(driver:CliDriver):BackendPlugin{return {create(r
      const call={id,name,args} as Turn['tools'][number];turn.tools.push(call);save()
      let result=await request.onTool(name,args,id)
      if(request.requiresChatOpening&&name==='chat_opening'&&result.success)privateFile(join(root,turn.id+'.opening'),'delivered')
-     const reader=request.tools?.find(tool=>tool.name==='router_read'||tool.name==='superagent_read')?.name
+     const reader=request.tools?.find(tool=>tool.name==='router_read'||tool.name==='resource_read')?.name
      // The native summarizer sees only the leading 2,000 characters of an old
      // tool output. Put the host reference ahead of the live result.
      if(nativeCompaction&&reader&&request.retainToolResult&&name!==reader&&
-       !['chat_opening','superagent_status','chat_plan'].includes(name)&&result.contentItems.every(item=>item.type==='inputText')&&
+       !['chat_opening','chat_status_update','chat_plan'].includes(name)&&result.contentItems.every(item=>item.type==='inputText')&&
        (!isParallelRead(name)||protocolBytes(result)>2000)){
       const retained=receiptReference(result,await request.retainToolResult(name+':'+id,result),reader)
       result=request.contextBudget&&protocolBytes([retained.contentItems,result.contentItems])>request.contextBudget.toolReserveBytes
@@ -156,7 +156,7 @@ export function createCliPlugin(driver:CliDriver):BackendPlugin{return {create(r
        })}]}
       }else{
        if(!request.retainToolResult)throw new BackendAdapterError('unsupported')
-       result=receiptReference(result,await request.retainToolResult(id,result),request.tools?.some(t=>t.name==='router_read')?'router_read':'superagent_read')
+       result=receiptReference(result,await request.retainToolResult(id,result),request.tools?.some(t=>t.name==='router_read')?'router_read':'resource_read')
       }
      }
      call.result=result;save();budget('cli-tool-result');wire?.check('native-tool-result',{id,result})

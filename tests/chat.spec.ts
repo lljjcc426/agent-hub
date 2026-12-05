@@ -331,12 +331,12 @@ it('recovers a saved plan and a completed local command without replay before an
    first=false
    const plan={title:'Review existing work',steps:[{id:'review',title:'Review work',state:'running'}]}
    const assigned={action:'assign',id:'research',requestId:'real-assignment',revision:0,text:'Review existing work'}
-   const planResult=await r.onTool!('superagent_plan',plan,'plan')
+   const planResult=await r.onTool!('chat_plan_update',plan,'plan')
    const assignmentResult=await r.onTool!('worker_manage',assigned,'assigned')
    expect(planResult.success&&assignmentResult.success).toBe(true)
    // Both operations committed, but the backend stopped before saving either reply.
    receiptIds=interruptedOpenCode(f.h,r,[
-    {id:'plan',name:'superagent_plan',args:plan},
+    {id:'plan',name:'chat_plan_update',args:plan},
     {id:'assigned',name:'worker_manage',args:assigned},
    ],true).effectIds
    throw new BackendPluginError('cancelled','codex')
@@ -344,7 +344,7 @@ it('recovers a saved plan and a completed local command without replay before an
   if(input.kind==='worker_result')return {reply:''}
   expect(input.trigger.text).toBe('进度如何')
   expect(input.continuity.recovery).toMatchObject({pending:[],confirmed:[
-   {tool:'superagent_plan',success:true},{tool:'worker_manage',success:true},
+   {tool:'chat_plan_update',success:true},{tool:'worker_manage',success:true},
   ]})
   return {reply:'我已核对，正在等证据。'}
  })
@@ -524,7 +524,7 @@ it('keeps the plan through a decision and reuses the latest measured Router inpu
   const {h}=fixture(async r=>{
     const input=JSON.parse(r.input),first=input.trigger.text==='Prepare the guide'
     const stage=first?'running':'completed'
-    await r.onTool!('superagent_plan',{title:'Guide',steps:[{id:'draft',title:'Write the guide',state:stage}]},'plan')
+    await r.onTool!('chat_plan_update',{title:'Guide',steps:[{id:'draft',title:'Write the guide',state:stage}]},'plan')
     if(first)await r.onTool!('chat_request_decision',{question:'Which language?',options:[{label:'English'},{label:'Chinese'}]},'ask')
     r.onUsage?.({id:'earlier',inputTokens:600,outputTokens:40})
     r.onUsage?.({id:'latest',inputTokens:first?321:123,outputTokens:12,contextWindowTokens:2048})
@@ -821,7 +821,7 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('runs full-ac
       worker=request
       const args={command:'printf x >> "'+target+'/once.txt"',writePaths:[target]}
       for(const id of ['first-write','retry-write']){
-        const result=await request.onTool!('superagent_shell',{...args,requestId:id},id)
+        const result=await request.onTool!('workspace_shell',{...args,requestId:id},id)
         expect(result).toMatchObject({success:true})
         expect(result).not.toHaveProperty('permission')
       }
@@ -848,7 +848,7 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('runs full-ac
   const router=f.calls.find(request=>request.role==='router'&&request.activity?.triggerId===runId)!
   for(const request of [router,worker!]){
     expect(request.instructions).not.toMatch(/permission mode|native_permission_decision|Chat approval policy/)
-    expect(request.tools!.find(tool=>tool.name===(request.role==='router'?'worker_manage':'superagent_shell'))?.inputSchema.properties)
+    expect(request.tools!.find(tool=>tool.name===(request.role==='router'?'worker_manage':'workspace_shell'))?.inputSchema.properties)
       .not.toHaveProperty('pendingNotice')
   }
   expect(h.chat.view(c.id,'owner').approvals).toEqual([])
@@ -862,12 +862,12 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux')('resumes a Wo
     const input=JSON.parse(r.input)
     if(r.role==='worker'){
       if(!input.permissionReceipts?.length&&!input.inputs?.some((i:any)=>i.text?.includes('approval_decision'))){
-        const ack=await r.onTool!('superagent_ack',{triggerId:userTrigger,text:'Working on it'},'ack')
+        const ack=await r.onTool!('message_acknowledge',{triggerId:userTrigger,text:'Working on it'},'ack')
         expect(ack.success).toBe(false)
         expect(JSON.parse(ack.contentItems[0]!.text!)).toMatchObject({code:'router_owned',dispatch:'not_dispatched'})
 
-        await r.onTool!('superagent_shell',{command:'printf x >> "'+target+'/receipt.txt"',writePaths:[target],requestId:'write'},'write')
-        const independent=await r.onTool!('superagent_shell',{command:'printf verified > independent.txt',requestId:'local-check'},'local-check')
+        await r.onTool!('workspace_shell',{command:'printf x >> "'+target+'/receipt.txt"',writePaths:[target],requestId:'write'},'write')
+        const independent=await r.onTool!('workspace_shell',{command:'printf verified > independent.txt',requestId:'local-check'},'local-check')
         expect(independent.success).toBe(true)
       }
       return report
@@ -2165,11 +2165,11 @@ it('streams model-authored task status through the current chat activity without
  let request:ModelRequest|undefined, observed:any
  const {h}=fixture(async r=>{
   request=r
-  expect(r.tools?.some(t=>t.name==='superagent_status')).toBe(true)
-  const result=await r.onTool!('superagent_status',{phase:'reviewing',label:'正在审查输入组件'},'status-1')
+  expect(r.tools?.some(t=>t.name==='chat_status_update')).toBe(true)
+  const result=await r.onTool!('chat_status_update',{phase:'reviewing',label:'正在审查输入组件'},'status-1')
   expect(result.success).toBe(true)
   observed=h.chat.view(c.id,'owner')
-  await expect(r.onTool!('superagent_status',{phase:'completed',label:'完成'},'invalid-status')).rejects.toThrow()
+  await expect(r.onTool!('chat_status_update',{phase:'completed',label:'完成'},'invalid-status')).rejects.toThrow()
   return {reply:'Checked the input component.'}
  }),c=h.chat.create('owner')
  send(h,c.id)
@@ -2177,7 +2177,7 @@ it('streams model-authored task status through the current chat activity without
  expect(observed.run.state).toBe('running')
  expect(observed.calls.find((call:any)=>call.kind==='router').status).toMatchObject({phase:'reviewing',label:'正在审查输入组件'})
  const before=h.chat.view(c.id,'owner').calls.find(call=>call.kind==='router')!.status
- expect((await request!.onTool!('superagent_status',{phase:'working',label:'迟到进度'},'late-status')).success).toBe(false)
+ expect((await request!.onTool!('chat_status_update',{phase:'working',label:'迟到进度'},'late-status')).success).toBe(false)
  expect(h.chat.view(c.id,'owner').calls.find(call=>call.kind==='router')!.status).toEqual(before)
 })
 
@@ -2185,8 +2185,8 @@ it('keeps explicit Agent tool selection when offering the Chat status tool',asyn
  const {h,calls}=fixture();h.config.execution.router!.tools=['worker_manage']
  const c=h.chat.create('owner');send(h,c.id)
  await settle(h,()=>h.chat.view(c.id,'owner').run?.state==='completed')
- expect(calls[0]!.tools?.some(t=>t.name==='superagent_status')).toBe(false)
- expect(calls[0]!.instructions).not.toContain('use superagent_status')
+ expect(calls[0]!.tools?.some(t=>t.name==='chat_status_update')).toBe(false)
+ expect(calls[0]!.instructions).not.toContain('use chat_status_update')
 })
 
 
@@ -2528,7 +2528,7 @@ it('keeps every resolved approval on a transcript page containing more than 100 
     for(let i=0;i<101;i++){
       const id='permission-'+String(i).padStart(3,'0')
       h.store.put('chat-permission',id,{id,createdAt,phase:'complete',automatic:false,
-        actor:{conversationId:c.id,workerId:'router',runId},tool:'superagent_shell',args:{},
+        actor:{conversationId:c.id,workerId:'router',runId},tool:'workspace_shell',args:{},
         facts:{command:'historical command contents'},notice:`Approval for operation ${i}.`})
     }
   })
@@ -2544,7 +2544,7 @@ it('pages retained approval history across tied timestamps and looks up older re
   const {h}=fixture(), c=h.chat.create('owner'),foreign=h.chat.create('other')
   const save=(id:string,conversationId:string,createdAt:number)=>{
     h.store.put('chat-permission',id,{id,createdAt,phase:'complete',automatic:false,actor:{conversationId,workerId:'research',runId:'run',ticketId:'ticket'},
-      tool:'superagent_shell',facts:{command:'historical command contents'},args:{},notice:'Review this operation for approval.'})
+      tool:'workspace_shell',facts:{command:'historical command contents'},args:{},notice:'Review this operation for approval.'})
   }
   for(let n=0;n<42;n++)save('record-'+String(n).padStart(2,'0'),c.id,5)
   save('foreign',foreign.id,8)

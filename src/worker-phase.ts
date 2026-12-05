@@ -32,7 +32,7 @@ export function beginWorkerPhase(host:Runtime,g:RouterGoal,n:GoalNode,task:Ticke
   n.ticketId!==task.id||n.workerId!==run.workerId||owner?.state!=='active'||owner.scopeId!==g.scopeId||
   run.webFetchReplay||store.get('task-continuation',task.id)||!host.goals.effectsSettled(task.id)||unsettledTaskEffects(store,task.id,0))return
  const tools=run.agentOptions?.tools??host.config.backends[run.backendId??host.config.execution.roles.worker??host.config.execution.backend]?.defaults?.tools
- if(tools&&!tools.includes('superagent_read'))return
+ if(tools&&!tools.includes('resource_read'))return
  const thread=store.get<PluginThread>('backend-plugin-thread',run.threadId)
  if(thread&&(thread.state!=='completed'||!Array.isArray(thread.effectIds)||thread.effectIds.some(id=>store.get<{state:string}>('backend-plugin-tool',id)?.state!=='complete')))return
  const key=stableDigest([g.id,n.id,task.id,a.id,cause,run.threadId])
@@ -74,7 +74,7 @@ export function retainedPhaseBrief(host:Runtime,task:Ticket,run:Run,g:RouterGoal
   expectedFiles:[...new Set([...(n.outputs??[]),...g.criteria.filter(c=>n.criterionIds.includes(c.id)).flatMap(c=>c.files??[])])],
   priorUserInputs:{total:userInputs.length,recent:latest,all:'ticket/'+task.id+'/inputs'},
   jobs:{total:jobs.length,recent:jobs.slice(0,8),index:'job-index'},
-  notice:'Continue the same assignment and workspace. Use the retained report and job IDs. Check earlier user requirements and the job index when needed. Read original output with superagent_job read and an explicit offset. Reconcile uncertain writes before acting.'}
+  notice:'Continue the same assignment and workspace. Use the retained report and job IDs. Check earlier user requirements and the job index when needed. Read original output with job_control read and an explicit offset. Reconcile uncertain writes before acting.'}
 }
 
 /** A phase note is the original scoped, paged resource. Leave live user input and instructions intact. */

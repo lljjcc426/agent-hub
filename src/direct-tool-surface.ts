@@ -19,19 +19,19 @@ const inline = [
   'direct_search',
   'direct_delegate',
   'direct_connector_read',
-  'superagent_tool',
-  'superagent_tools',
-  'superagent_read',
-  'superagent_job',
+  'connector_tool_call',
+  'connector_tool_search',
+  'resource_read',
+  'job_control',
   'chat_opening',
 ]
 const explicitPages = new Set([
-  'superagent_read',
+  'resource_read',
   'direct_list',
   'direct_search',
   'direct_read',
   'direct_attachment',
-  'superagent_job',
+  'job_control',
   'read_artifact',
 ])
 
@@ -44,8 +44,8 @@ export function withDirectToolSurface(
   if (!onTool || !tools?.length) return request
   const budget = request.contextBudget?.toolReserveBytes ?? 128 * 1024
   const issued = new Set<string>()
-  const scopedReader = !tools.some((t) => t.name === 'superagent_read') && request.readDirectPage
-  const reader = scopedReader ? 'tool_result' : 'superagent_read'
+  const scopedReader = !tools.some((t) => t.name === 'resource_read') && request.readDirectPage
+  const reader = scopedReader ? 'tool_result' : 'resource_read'
   const resource = async (id: string, result: Result) => {
     if (!retainToolResult) throw Error('Missing Direct result store')
     const ref = 'model-tool-receipt/' + (await retainToolResult(id, result))

@@ -542,7 +542,7 @@ export class ApiModel implements Model {
               ? receiptReference(
                   result,
                   await r.retainToolResult(call.id, result),
-                  r.tools?.some((t) => t.name === 'router_read') ? 'router_read' : 'superagent_read',
+                  r.tools?.some((t) => t.name === 'router_read') ? 'router_read' : 'resource_read',
                 )
               : undefined
           presented.set(call.id, reference ?? result)

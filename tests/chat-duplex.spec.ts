@@ -37,7 +37,7 @@ it.each(['pass','failed check','updated input','earlier attempt','legacy','lost 
  const f=fixture(async r=>{
   if(r.role==='worker'){
    const ticketId=r.activity!.ticketId!
-   const result=await r.onTool!('superagent_shell',{command,requestId:'check',yieldMs:10000},'check')
+   const result=await r.onTool!('workspace_shell',{command,requestId:'check',yieldMs:10000},'check')
    expect(result.success).toBe(code===0)
    const job=f.h.work.list(ticketId)[0]!
    jobId=job.id
@@ -472,7 +472,7 @@ it('delivers progress questions to the Router while a dispatched plan runs',asyn
 it('rejects direct execution and confirms an accepted assignment after the Router provider fails',async()=>{
  let started=0
  const work=gate()
- const forbidden=['github_read','github_write','github_git','workspace_browser','chat_deliver_file','code_mode','superagent_shell']
+ const forbidden=['github_read','github_write','github_git','workspace_browser','chat_deliver_file','code_mode','workspace_shell']
  const f=fixture(async r=>{
   if(r.role==='worker'){
    started++
@@ -1050,7 +1050,7 @@ it.each(['applied','read only','ended','reassigned','ends during delivery','ende
       r.onActive?.({interrupt:async()=>{},steer:async(value,ack)=>{
         const notice=JSON.parse(value)
         offered.push(notice);read=ack
-        claim=()=>r.onTool!('superagent_read',{resource:notice.resource},'claim-'+randomUUID())
+        claim=()=>r.onTool!('resource_read',{resource:notice.resource},'claim-'+randomUUID())
       }})
       active=true
       await worker.wait
@@ -1158,13 +1158,13 @@ it.each(['approved write','already applied','new thread','new backend','other Wo
       if(activations===1){
         r.onActive?.({interrupt:async()=>{},steer:async(value,ack)=>{
           ack?.()
-          const claimed=await r.onTool!('superagent_read',{resource:JSON.parse(value).resource},'claim')
+          const claimed=await r.onTool!('resource_read',{resource:JSON.parse(value).resource},'claim')
           expect(claimed.success).toBe(true)
           inputId=JSON.parse(claimed.contentItems[0]!.text!).inputId
         }})
         await resume.wait
       }
-      if(activations===2&&scenario==='approved write')await r.onTool!('superagent_shell',{
+      if(activations===2&&scenario==='approved write')await r.onTool!('workspace_shell',{
         command:'printf checked > checked.txt',access:'write',requestId:'checked',pendingNotice:'Approve writing checked.txt.'
       },'write')
       const ready=activations===3,reported=scenario==='already applied'?activations===1:ready
@@ -1242,7 +1242,7 @@ it('binds a manual write approval to its actual shell job in independent goal ev
   if(r.role==='worker'){
    if(!ran){
     ran=true
-    await r.onTool!('superagent_shell',{command,access:'write',requestId:'write-approved',pendingNotice:'Approve writing the test file.'},'write')
+    await r.onTool!('workspace_shell',{command,access:'write',requestId:'write-approved',pendingNotice:'Approve writing the test file.'},'write')
     return {state:'waiting',summary:'Waiting for the write decision',reply:'',question:null,handbacks:[]}
    }
    return {state:'ready',summary:'The approved write ran',reply:'Wrote approved.txt.',question:null,handbacks:[]}
@@ -1336,7 +1336,7 @@ it.each([
    expect(await result).toMatchObject({status:'worker_input_missed'})
    acknowledge!()
   }
-  const read=await worker!.onTool!('superagent_read',{resource},'claim')
+  const read=await worker!.onTool!('resource_read',{resource},'claim')
   expect(read.success).toBe(received)
   expect(read.contentItems[0]!.text!.includes(trigger.text)).toBe(received)
   expect((await result).status).toBe(received?'worker_input_read':'worker_input_missed')
@@ -1366,9 +1366,9 @@ it.each(['before waiting','during background','two clarifications','after natura
       }})
       if(activations===1){
         await finishFirst.wait
-        await r.onTool!('superagent_shell',{command:"while [ ! -f finish ]; do sleep 0.03; done",access:'workspace',requestId:'fixture',yieldMs:1},'fixture')
-        if(ambiguous)await r.onTool!('superagent_shell',{command:"while [ ! -f finish ]; do sleep 0.04; done",access:'workspace',requestId:'second',yieldMs:1},'second')
-        if(scenario==='approval wait')await r.onTool!('superagent_shell',{command:'touch approved',access:'write',requestId:'approval',pendingNotice:'Allow writing the fixture?'},'approval')
+        await r.onTool!('workspace_shell',{command:"while [ ! -f finish ]; do sleep 0.03; done",access:'workspace',requestId:'fixture',yieldMs:1},'fixture')
+        if(ambiguous)await r.onTool!('workspace_shell',{command:"while [ ! -f finish ]; do sleep 0.04; done",access:'workspace',requestId:'second',yieldMs:1},'second')
+        if(scenario==='approval wait')await r.onTool!('workspace_shell',{command:'touch approved',access:'write',requestId:'approval',pendingNotice:'Allow writing the fixture?'},'approval')
         return {state:'waiting',summary:'Waiting for the fixture',reply:'',question:null,handbacks:[],appliedChatInputs:[]}
       }
       nextRequest=r
@@ -1461,10 +1461,10 @@ it.each(['before waiting','during background','two clarifications','after natura
         const before=store.tickets.get(ticketId)!.inputs
         expect(before.slice(baseInputs.length)).toMatchObject([{kind:'note',text:expect.stringContaining(shell.id)}])
         expect(saved().workerReceipt).toMatchObject({attemptId:nextAttempt,state:'offered',noticeReadAt:expect.any(Number)})
-        const read=await nextRequest!.onTool!('superagent_read',{resource},'claim')
+        const read=await nextRequest!.onTool!('resource_read',{resource},'claim')
         expect(read.success).toBe(true)
         expect(read.contentItems[0]!.text).toContain(clarification)
-        expect((await nextRequest!.onTool!('superagent_read',{resource},'again')).success).toBe(false)
+        expect((await nextRequest!.onTool!('resource_read',{resource},'again')).success).toBe(false)
         await settle(h,()=>statuses.length===2)
         expect(statuses).toEqual(['worker_input_read','worker_input_read'])
         if(scenario==='two clarifications'){

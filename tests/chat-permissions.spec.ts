@@ -164,26 +164,26 @@ it('keeps file and command labels useful without persisting queries, shell argum
   expect(toolTrace('direct_read', {path:'src/readme.md'})).toEqual({kind:'read',label:'readme.md'})
   expect(toolTrace('direct_edit', {path:'src/input.ts',newText:'secret contents'})).toEqual({kind:'resource',label:'input.ts'})
   expect(toolTrace('direct_search', {directory:'src/views',query:'private query'})).toEqual({kind:'search',label:'views'})
-  expect(toolTrace('superagent_read', { resource: 'files/src/test.ts' })).toEqual({
+  expect(toolTrace('resource_read', { resource: 'files/src/test.ts' })).toEqual({
     kind: 'read',
     label: 'test.ts',
   })
-  expect(toolTrace('superagent_shell', { command: "sed -n '4,6p' src/file.ts" })).toEqual({
+  expect(toolTrace('workspace_shell', { command: "sed -n '4,6p' src/file.ts" })).toEqual({
     kind: 'read',
     label: 'file.ts',
   })
-  expect(toolTrace('superagent_shell', { command: 'git status --short' })).toEqual({
+  expect(toolTrace('workspace_shell', { command: 'git status --short' })).toEqual({
     kind: 'command',
     label: 'git status --short',
   })
-  expect(toolTrace('superagent_shell', {command: 'rg -n "private value" src/store.ts'})).toEqual({
+  expect(toolTrace('workspace_shell', {command: 'rg -n "private value" src/store.ts'})).toEqual({
     kind: 'search',
     label: 'store.ts',
   })
-  expect(toolTrace('superagent_shell', {command: 'npm run build'})).toEqual({kind: 'command', label: 'npm run build'})
+  expect(toolTrace('workspace_shell', {command: 'npm run build'})).toEqual({kind: 'command', label: 'npm run build'})
   for (const [name, args] of [
-    ['superagent_shell', { command: 'rg private-value' }],
-    ['superagent_shell', { command: 'node -e private-value' }],
+    ['workspace_shell', { command: 'rg private-value' }],
+    ['workspace_shell', { command: 'node -e private-value' }],
     ['router_read', { resource: 'model-tool-receipt/private-value' }],
   ] as const)
     expect(JSON.stringify(toolTrace(name, args))).not.toContain('private-value')
@@ -215,7 +215,7 @@ it('reads the exit status of historical shell approvals and follows their backgr
   const { store, permissions } = fixture()
   const worker = { ...actor, ticketId: 'ticket', mode: 'full' as const }
   const original = { id: 'job-1', ticketId: 'ticket', state: 'failed', exitCode: 2 }
-  await permissions.run(worker, 'superagent_shell', { command: 'check' }, {}, async () => ({
+  await permissions.run(worker, 'workspace_shell', { command: 'check' }, {}, async () => ({
     success: true, contentItems: [{ type: 'inputText', text: JSON.stringify(original) }],
   }))
   const action = permissions.forChat('chat')[0]!
@@ -234,7 +234,7 @@ it('keeps the first authored notice without changing the approval identity on re
   const { permissions } = fixture()
   const args = {command:'check'}
   for (const notice of ['This check needs approval.', 'Please approve the same check.'])
-    await permissions.run(actor, 'superagent_shell', args, {}, async () => receipt, undefined, notice)
+    await permissions.run(actor, 'workspace_shell', args, {}, async () => receipt, undefined, notice)
   const actions = permissions.forChat('chat')
   expect(actions).toHaveLength(1)
   expect(permissionCard(actions[0]!).notice).toBe('This check needs approval.')

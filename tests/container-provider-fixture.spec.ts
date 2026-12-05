@@ -26,7 +26,7 @@ it('emits a production-schema-valid ready report after the managed shell result'
  expect(result).toMatchObject({state:'ready',reply:'2',question:null,askedBy:null,decision:null,handbacks:[]})
 })
 
-it.each([['container-router','roppo_worker_manage'],['container-worker','roppo_superagent_shell']])('streams the advertised tool to %s',async(model,name)=>{
+it.each([['container-router','roppo_worker_manage'],['container-worker','roppo_workspace_shell']])('streams the advertised tool to %s',async(model,name)=>{
  const {type,body}=await request({model,stream:true,messages:[{role:'user',content:'Verify the file'}],tools:[{function:{name}}]})
  expect(type).toBe('text/event-stream')
  const frames=body.trim().split('\n\n').map(line=>line.slice('data: '.length))

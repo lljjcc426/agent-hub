@@ -36,20 +36,20 @@ export const connectionCallInput = z
 
 export const connectorToolDefinitions = [
   {
-    name: 'superagent_tools',
+    name: 'connector_tool_search',
     description:
-      'Find granted tools by query, page a connection using offset, or supply connection and tool for the exact input schema before calling superagent_tool.',
+      'Find granted tools by query, page a connection using offset, or supply connection and tool for the exact input schema before calling connector_tool_call.',
     validator: connectionCatalogInput,
   },
   {
-    name: 'superagent_tool',
+    name: 'connector_tool_call',
     description:
       'Call a granted MCP tool using its exact schema. Reuse requestId only for the same operation. Uncertain results require reconciliation; never issue a new requestId just to repeat an uncertain write.',
     validator: connectionCallInput,
   },
 ].map((tool) => {
   // JSON arguments on the wire are already JSON. Preserve the compact provider contract.
-  if (tool.name === 'superagent_tool')
+  if (tool.name === 'connector_tool_call')
     return {
       ...tool,
       schema: {

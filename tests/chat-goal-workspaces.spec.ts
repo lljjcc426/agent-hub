@@ -142,15 +142,15 @@ it('lets the independent verifier read the original desktop observation from a C
  const observed:string[]=[]
  const f=fixture(async r=>{
   if(r.role!=='worker')return {reply:'Working.'}
-  expect(await r.onTool!('superagent_desktop',args,'desktop-observation')).toEqual(result)
+  expect(await r.onTool!('desktop_control',args,'desktop-observation')).toEqual(result)
   return ready('Observed the window')
- },{observeReceipt:(tool,content)=>{if(tool==='superagent_desktop')observed.push(content)}})
+ },{observeReceipt:(tool,content)=>{if(tool==='desktop_control')observed.push(content)}})
  const driver=vi.spyOn(f.host.desktop,'call').mockResolvedValue(result)
  const goal=f.start('Inspect the current preference pane')
  await f.until(()=>f.host.goals.get(goal.id)?.state==='completed')
  expect(driver).toHaveBeenCalledTimes(1)
  expect(observed.length).toBeGreaterThan(0)
- for(const content of observed)expect(JSON.parse(content)).toMatchObject({tool:'superagent_desktop',request:args,result})
+ for(const content of observed)expect(JSON.parse(content)).toMatchObject({tool:'desktop_control',request:args,result})
 })
 
 function stageInstaller(cwd:string,archiveRoot:string|undefined){
@@ -177,9 +177,9 @@ it('restores exact installer inputs across an upgrade without reopening the orig
   for(const file of files){
    expect(r.attachments).toContain(file.path)
    expect(createHash('sha256').update(readFileSync(file.path)).digest('hex')).toBe(file.sha256)
-   if(file.relativePath.endsWith('.md'))expect(await tool(r,'superagent_read',{resource:file.resource})).toBeTruthy()
+   if(file.relativePath.endsWith('.md'))expect(await tool(r,'resource_read',{resource:file.resource})).toBeTruthy()
    if(shell&&file.relativePath===installer){
-    const result=await tool(r,'superagent_shell',{command:"/usr/bin/shasum -a 256 '"+file.path+"'",requestId:'read-restored-original'})
+    const result=await tool(r,'workspace_shell',{command:"/usr/bin/shasum -a 256 '"+file.path+"'",requestId:'read-restored-original'})
     expect(JSON.stringify(result)).toContain(file.sha256)
    }
   }
@@ -381,11 +381,11 @@ it('continues the stopped installer goal in its legacy workspace without a file 
   expect(r.cwd).toBe(cwd)
   expect(r.instructions).toContain('previous task’s retained workspace')
   for(const name of installerFiles.slice(0,-1)){
-   const file=await tool(r,'superagent_read',{resource:'files/'+name})
+   const file=await tool(r,'resource_read',{resource:'files/'+name})
    expect(JSON.stringify(file).length).toBeGreaterThan(20)
   }
   if(shell){
-   const receipt=await tool(r,'superagent_shell',{command:"/usr/bin/shasum -a 256 '"+installer+"'",requestId:'verify-original'})
+   const receipt=await tool(r,'workspace_shell',{command:"/usr/bin/shasum -a 256 '"+installer+"'",requestId:'verify-original'})
    expect(JSON.stringify(receipt)).toContain(checked)
   }else{
    expect(createHash('sha256').update(readFileSync(join(r.cwd,installer))).digest('hex')).toBe(checked)
@@ -562,7 +562,7 @@ it('returns invalid desktop inputs to the Worker before permission or native dis
  const f=fixture(async r=>{
   if(r.role==='router')return {reply:''}
   for(const args of [{session:'named desktop'},{steps:[{prompt:true}]}]){
-   const result=await r.onTool!('superagent_desktop',{action:'launch_app',arguments:args,requestId:randomUUID()},randomUUID())
+   const result=await r.onTool!('desktop_control',{action:'launch_app',arguments:args,requestId:randomUUID()},randomUUID())
    results.push(result.success)
    expect(result.contentItems[0]?.text).toContain('Roppo supplies the desktop session')
   }
@@ -663,10 +663,10 @@ it('returns shell preflight rejections to the same Worker and preserves failures
  const f=fixture(async r=>{
   if(r.role==='router')return {reply:''}
   const args={command:'pwd',requestId:'check'}
-  const denied=await r.onTool!('superagent_shell',{...args,writePaths:['relative-directory']},randomUUID())
+  const denied=await r.onTool!('workspace_shell',{...args,writePaths:['relative-directory']},randomUUID())
   expect(denied.success).toBe(false);expect(denied.contentItems[0]?.text).toContain('before submitting')
   expect(shell).not.toHaveBeenCalled()
-  await expect(r.onTool!('superagent_shell',args,randomUUID())).rejects.toThrow('failure after submission')
+  await expect(r.onTool!('workspace_shell',args,randomUUID())).rejects.toThrow('failure after submission')
   expect(shell).toHaveBeenCalledOnce();observed=true
   return ready()
  })
@@ -685,7 +685,7 @@ it.each(['live','restart','question','changed','rejected','pending_effect'] as c
   if(node.instruction==='CAPTURE original index'){
     upstreamRuns++
     writeFileSync(join(request.cwd!,path),'original captured bytes')
-    await tool(request,'superagent_artifact',{path})
+    await tool(request,'artifact_capture',{path})
     if(mode==='pending_effect'){
      const id=f.host.store.list<Run>('run').find(run=>run.cwd===request.cwd)!.threadId!
      f.host.store.put('backend-plugin-thread',id,{id,state:'failed',effectIds:['unresolved']})
@@ -772,11 +772,11 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux').each([false,t
    for(const [index,command] of commands.entries()){
     const args={command,requestId:'before-'+index}
     const callId='shell-'+index
-    const result=await r.onTool!('superagent_shell',args,callId)
+    const result=await r.onTool!('workspace_shell',args,callId)
     expect(result.success).toBe(true)
-    calls.push({id:callId,name:'superagent_shell',args,result})
+    calls.push({id:callId,name:'workspace_shell',args,result})
     const effectId=stableDigest([threadId,turnId,callId]);effectIds.push(effectId)
-    store.put('backend-plugin-tool',effectId,{state:'complete',fingerprint:stableDigest(['superagent_shell',args]),result,
+    store.put('backend-plugin-tool',effectId,{state:'complete',fingerprint:stableDigest(['workspace_shell',args]),result,
      admission:{stage:'admitted',attemptId:current.attemptId,dataRevision:basis.dataRevision}})
    }
    const saved={id:threadId,backendId:'codex',pluginId:'opencode-cli',digest,stateVersion:1,nativeId,cwd:realpathSync(r.cwd),identity,state:'running',effectIds,turnId}
@@ -792,10 +792,10 @@ it.skipIf(process.platform!=='darwin'&&process.platform!=='linux').each([false,t
   expect(r.cwd).toBe(retainedWorkspace)
   expect(r.input).toContain('completedJobs')
   for(const [index,command] of commands.entries()){
-   const reused=await tool<{replayed:boolean}>(r,'superagent_shell',{command,requestId:'new-'+index})
+   const reused=await tool<{replayed:boolean}>(r,'workspace_shell',{command,requestId:'new-'+index})
    expect(reused.replayed).toBe(true)
   }
-  const fresh=await tool<{output?:string}>(r,'superagent_shell',{command:'cat command-one.count command-two.count',requestId:'read-repository'})
+  const fresh=await tool<{output?:string}>(r,'workspace_shell',{command:'cat command-one.count command-two.count',requestId:'read-repository'})
   expect(fresh.output).toContain('xy')
   nextRead=true
   mkdirSync(join(r.cwd,'reports'),{recursive:true})
@@ -860,7 +860,7 @@ it.each([false,true])('keeps review read-only and gives required edits to the or
    expect(r.allowNativeTools).toBe(false)
    expect(r.workerMcp).toBeUndefined()
    expect(r.tools?.map(t=>t.name).sort()).toEqual(['goal_evidence','review_directory','review_file','review_revision'])
-   expect((await r.onTool!('superagent_shell',{command:'write changed result'},'attempt-write')).success).toBe(false)
+   expect((await r.onTool!('workspace_shell',{command:'write changed result'},'attempt-write')).success).toBe(false)
    expect((await r.onTool!('review_file',{path:'../outside'},'outside')).success).toBe(false)
    const files=await tool<{entries:string[]}>(r,'review_directory',{path:'.'})
    expect(files.entries).toContain('result.json');expect(files.entries).not.toContain('.git')

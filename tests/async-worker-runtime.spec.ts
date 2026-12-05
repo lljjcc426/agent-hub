@@ -23,7 +23,7 @@ async function fixture(model:Model){
 }
 async function until(host:Runtime,predicate:()=>boolean){for(let i=0;i<300;i++){if(predicate())return;await host.tick();await new Promise(r=>setTimeout(r,5))}throw Error('Runtime did not settle')}
 it('binds actual callbacks, folds repeated observations and atomically delivers a single internal result across retries',async()=>{
- const model:Model={async run(r){if(r.role==='worker'){for(let i=0;i<10;i++)r.onProgress?.('backend/request');for(let i=0;i<10;i++)await r.onTool!('superagent_progress',{summary:'Working internally'},'progress-'+i);return {threadId:'worker-thread',turnId:'worker-turn',text:report}}return {threadId:'router-thread',turnId:'router-turn',text:'{"reply":""}'}}}
+ const model:Model={async run(r){if(r.role==='worker'){for(let i=0;i<10;i++)r.onProgress?.('backend/request');for(let i=0;i<10;i++)await r.onTool!('task_progress_update',{summary:'Working internally'},'progress-'+i);return {threadId:'worker-thread',turnId:'worker-turn',text:report}}return {threadId:'router-thread',turnId:'router-turn',text:'{"reply":""}'}}}
  const f=await fixture(model),flush=vi.spyOn(f.host,'flush').mockResolvedValue()
  await until(f.host,()=>f.host.store.list<WorkerEventReceipt>('async-worker-event').some(e=>e.kind==='result'))
  flush.mockRestore()
@@ -64,7 +64,7 @@ it('rejects an old root tool callback after its terminal event while the same as
  await until(f.host,()=>f.host.store.list<WorkerEventReceipt>('async-worker-event').some(e=>e.kind==='result'))
  expect(f.host.store.tickets.get(f.ticketId)?.ended).toBeUndefined()
  const shell=vi.spyOn(f.host.work,'shell')
- await expect(captured!.onTool!('superagent_shell',{command:'touch must-not-exist',requestId:'late-effect'},'late-tool')).rejects.toThrow('attempt has ended')
+ await expect(captured!.onTool!('workspace_shell',{command:'touch must-not-exist',requestId:'late-effect'},'late-tool')).rejects.toThrow('attempt has ended')
  expect(shell).not.toHaveBeenCalled();expect(f.host.work.list(f.ticketId)).toEqual([])
 })
 it('rejects a previous root callback after a real second activation in the same assignment starts',async()=>{
@@ -77,7 +77,7 @@ it('rejects a previous root callback after a real second activation in the same 
  expect(f.host.store.tickets.get(f.ticketId)!.assignments.at(-1)!.id).toBe(assignmentId)
  expect(f.host.store.list('async-worker-attempt')).toHaveLength(2)
  const shell=vi.spyOn(f.host.work,'shell')
- try{await expect(requests[0]!.onTool!('superagent_shell',{command:'touch must-not-exist',requestId:'stale-effect'},'stale-tool')).rejects.toThrow('attempt has ended')}finally{release()}
+ try{await expect(requests[0]!.onTool!('workspace_shell',{command:'touch must-not-exist',requestId:'stale-effect'},'stale-tool')).rejects.toThrow('attempt has ended')}finally{release()}
  expect(shell).not.toHaveBeenCalled()
 })
 it.each(['ready','dropped'] as const)('retains result and idle run after a no-follow %s report ends its ticket',async state=>{
@@ -126,7 +126,7 @@ it('rechecks the root attempt after an awaited tool prompt refresh before any sh
  const f=await fixture({async run(r){if(r.role==='worker'){captured=r;await workerGate;return {threadId:'worker',turnId:'done',text:JSON.stringify({state:'waiting',summary:'Waiting',reply:'',question:null,askedBy:null,handbacks:[]})}}return {threadId:'router',turnId:'router',text:'{"reply":""}'}}})
  await until(f.host,()=>!!captured)
  vi.spyOn(f.host,'refreshWork').mockImplementation(async()=>{refreshStarted();await refreshGate})
- const shell=vi.spyOn(f.host.work,'shell'),tool=captured!.onTool!('superagent_shell',{command:'touch must-not-exist',requestId:'refresh-race'},'refresh-tool')
+ const shell=vi.spyOn(f.host.work,'shell'),tool=captured!.onTool!('workspace_shell',{command:'touch must-not-exist',requestId:'refresh-race'},'refresh-tool')
  const rejection=expect(tool).rejects.toThrow('attempt has ended')
  await entered;finish()
  await until(f.host,()=>f.host.store.list<WorkerEventReceipt>('async-worker-event').some(e=>e.kind==='result'))

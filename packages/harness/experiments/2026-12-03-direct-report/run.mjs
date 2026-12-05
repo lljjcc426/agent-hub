@@ -48,7 +48,7 @@ const runtime = new Runtime(config, { model: { async run(request) {
     {role: 'assistant', content: null, tool_calls: [{id: 'delegate', type: 'function',
       function: {name: 'direct_delegate', arguments: JSON.stringify(args)}}]},
     {role: 'tool', tool_call_id: 'delegate', content: initialReceipt}]
-  const spec = request.tools.find(tool => tool.name === 'superagent_job')
+  const spec = request.tools.find(tool => tool.name === 'job_control')
   const tools = [{type: 'function', function: {name: spec.name, description: spec.description, parameters: spec.inputSchema}}]
   async function collect(input, callId) {
     const receipt = await use(spec.name, input, callId)

@@ -42,7 +42,7 @@ export function reconcileRouterCall(store: Store, origin: Origin, call: Recorded
   const parsed = operationArgs(name, call.args)
   if (!parsed) return
   const raw = parsed.args
-  if (name === 'superagent_plan' && publicPlanSchema.safeParse(raw).success) {
+  if (name === 'chat_plan_update' && publicPlanSchema.safeParse(raw).success) {
     const saved = !!(origin.activity && savedChatPlan(store, origin.activity, raw))
     return textResult({ ok: saved }, saved)
   }

@@ -18,7 +18,7 @@ const model={async run(r:ModelRequest){
   const wait=(ms=2800)=>new Promise<void>((resolve,reject)=>{const timer=setTimeout(done,ms);function done(){r.signal?.removeEventListener('abort',stop);resolve()}function stop(){clearTimeout(timer);reject(Error('Fixture cancelled'))}r.signal?.addEventListener('abort',stop,{once:true});if(r.signal?.aborted)stop()})
   const reply=async(text:string)=>{const raw=JSON.stringify({reply:text});r.onOutput?.({id:turnId,type:'start',phase:'answer'});for(let i=0;i<raw.length;i+=9){r.onOutput?.({id:turnId,type:'delta',phase:'answer',text:raw.slice(i,i+9)});await wait(120)}return {threadId,turnId,text:raw}}
   await wait()
-  if(r.role==='worker'){await r.onTool?.('superagent_progress',{summary:'Checked the implementation and regression coverage.'},turnId+'-progress');return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Review complete',reply:'Checked the implementation and regression coverage.',question:null,askedBy:null,handbacks:[]})}}
+  if(r.role==='worker'){await r.onTool?.('task_progress_update',{summary:'Checked the implementation and regression coverage.'},turnId+'-progress');return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Review complete',reply:'Checked the implementation and regression coverage.',question:null,askedBy:null,handbacks:[]})}}
   const data=JSON.parse(r.input)
   if(data.kind==='user_message'){
     const result=await r.onTool!('worker_manage',{action:'list'},'list')

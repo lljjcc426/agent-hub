@@ -47,7 +47,7 @@ type Trace = {
   tools: Spec[]
   steps: { name: string; args: object; reply: string }[]
 }
-const connectorNames = new Set(['superagent_tools', 'superagent_tool', 'direct_connector_read'])
+const connectorNames = new Set(['connector_tool_search', 'connector_tool_call', 'direct_connector_read'])
 async function capture(team: boolean, multipleApps: boolean, route: Route) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'roppo-direct-token-'))),
     cwd = join(root, 'project')
@@ -90,19 +90,19 @@ async function capture(team: boolean, multipleApps: boolean, route: Route) {
         selected = JSON.parse(r.input).suggestedRead
         assert.deepEqual(selected, grant, 'Host did not offer the exact task grant')
       } else if (route === 'search_schema') {
-        const found = await use('superagent_tools', { query: 'pull_get', includeSchema: true })
+        const found = await use('connector_tool_search', { query: 'pull_get', includeSchema: true })
         assert.equal(found[0].connection, grant.connection)
         assert.equal(found[0].tools[0].name, grant.tool)
         assert(found[0].tools[0].inputSchema.required.includes('number'))
       } else {
-        const found = await use('superagent_tools', { query: 'pull_get' })
+        const found = await use('connector_tool_search', { query: 'pull_get' })
         assert(
           found.some(
             (c: { connection: string; tools: { name: string }[] }) =>
               c.connection === grant.connection && c.tools.some((t) => t.name === grant.tool),
           ),
         )
-        const description = await use('superagent_tools', { connection: grant.connection, tool: grant.tool })
+        const description = await use('connector_tool_search', { connection: grant.connection, tool: grant.tool })
         assert(description[0].tools[0].inputSchema.required.includes('number'))
       }
       if (team) {
@@ -116,7 +116,7 @@ async function capture(team: boolean, multipleApps: boolean, route: Route) {
         assert.equal(jobs.length, 2)
         for (const job of jobs) assert.equal(job.result.report, finalText)
       } else {
-        const received = await use('superagent_tool', { ...selected, requestId: 'pull-4017' })
+        const received = await use('connector_tool_call', { ...selected, requestId: 'pull-4017' })
         assert.deepEqual(received, fixture)
       }
     } else {
@@ -267,7 +267,7 @@ async function measure(capture: Capture, mode: Mode) {
       delete input.suggestedRead
       instructions = instructions
         .split('\n')
-        .filter((line) => !line.includes('call superagent_tool with suggestedRead'))
+        .filter((line) => !line.includes('call connector_tool_call with suggestedRead'))
         .join('\n')
     }
     if (eager)
@@ -303,8 +303,8 @@ async function measure(capture: Capture, mode: Mode) {
       rounds.push({ next, promptTokens: tokens.length })
     }
     for (const step of trace.steps) {
-      if (eager && step.name === 'superagent_tools') continue
-      const direct = eager && ['superagent_tool', 'direct_connector_read'].includes(step.name)
+      if (eager && step.name === 'connector_tool_search') continue
+      const direct = eager && ['connector_tool_call', 'direct_connector_read'].includes(step.name)
       const name = direct ? 'github__pull_get' : step.name,
         args = direct ? grant.arguments : step.args
       await record(name)

@@ -2,7 +2,7 @@ import { ConnectorManager, InFlight, feishuReplyUuid, feishuThreadConnection, ty
 import {record,records,recordPages} from '../records.ts'
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {createInterface} from 'node:readline'
-import {imageResource} from '../../src/resources.ts'
+import {imageResource} from '../../src/image-resource.ts'
 import { larkRequest } from './lark-cli.ts'
 import { readFeishuWorkspace, type FeishuWorkspaceRequest } from '../../src/connected-apps/china-feishu.ts'
 import { createHash } from 'node:crypto'

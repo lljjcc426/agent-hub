@@ -8,7 +8,7 @@ export function failedRead(tool:string,error:unknown):ToolResult {
   const unavailable=error instanceof ToolResourceUnavailable
   return {success:false,contentItems:[{type:'inputText',text:JSON.stringify({
     status:unavailable?'resource_unavailable':'read_failed',tool,
-    message:tool==='superagent_browser'&&error&&typeof error==='object'&&'code' in error&&error.code==='browser_session_required'?'Select the current session using its returned sessionId, then read its snapshot.':unavailable?'This receipt is unavailable. Use an exact resource reference returned by the host.':'The read returned no result. Check its arguments or continue with another authorized source.',
+    message:tool==='browser_control'&&error&&typeof error==='object'&&'code' in error&&error.code==='browser_session_required'?'Select the current session using its returned sessionId, then read its snapshot.':unavailable?'This receipt is unavailable. Use an exact resource reference returned by the host.':'The read returned no result. Check its arguments or continue with another authorized source.',
   })}]}
 }
 
@@ -16,7 +16,7 @@ export function failedRead(tool:string,error:unknown):ToolResult {
 // exclusive path, including externally advertised MCP tools and browser input.
 export const toolDescriptionName = 'tool_describe'
 const independentReads = new Set([
-  toolDescriptionName, 'tool_search', 'github__issue_get','direct_connector_read','tool_read', 'read_artifact', 'direct_list', 'direct_read', 'direct_search', 'direct_attachment', 'router_read', 'router_skill', 'superagent_read', 'superagent_tools', 'superagent_knowledge',
+  toolDescriptionName, 'tool_search', 'github__issue_get','direct_connector_read','tool_read', 'read_artifact', 'direct_list', 'direct_read', 'direct_search', 'direct_attachment', 'router_read', 'router_skill', 'resource_read', 'connector_tool_search', 'knowledge_lookup',
   'goal_evidence', 'review_file', 'review_directory', 'review_revision', 'orchestrator_eval_read', 'orchestrator_followup_read', 'backend_recall', 'github_read', 'chat_artifact_find',
 ])
 
@@ -29,7 +29,7 @@ export function isParallelRead(name: string): boolean {
 export function isReadOnlyOperation(name:string,args?:unknown){
   if(name==='workspace_terminal' && typeof args==='object' && args!==null && 'action' in args)
     return args.action==='list'||args.action==='read'
-  return isParallelRead(name)||(name==='superagent_browser'&&typeof args==='object'&&args!==null&&
+  return isParallelRead(name)||(name==='browser_control'&&typeof args==='object'&&args!==null&&
     'action' in args&&args.action==='snapshot')
 }
 

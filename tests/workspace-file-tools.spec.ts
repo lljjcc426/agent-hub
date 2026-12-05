@@ -127,9 +127,9 @@ it.each([
     const root = directory(),
       config = preparePersonalSetup(root).config
     config.execution.workers = [
-      { id: 'builder', backend: 'codex', ...(restricted === 'worker' ? { tools: ['superagent_read'] } : {}) }
+      { id: 'builder', backend: 'codex', ...(restricted === 'worker' ? { tools: ['resource_read'] } : {}) }
     ]
-    if (restricted === 'backend') config.backends.codex!.defaults = { tools: ['superagent_read'] }
+    if (restricted === 'backend') config.backends.codex!.defaults = { tools: ['resource_read'] }
     if (managed) config.sources[0]!.workspace = { mode: 'directory' }
     let observed = false,
       error: unknown
@@ -151,7 +151,7 @@ it.each([
             } else {
               expect(request.tools?.map((t) => t.name)).toEqual(
                 expect.arrayContaining([
-                  'superagent_read',
+                  'resource_read',
                   'direct_read',
                   'direct_list',
                   'direct_search',

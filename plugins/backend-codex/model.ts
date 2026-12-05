@@ -130,7 +130,7 @@ export class CodexModel implements Model {
         try{result=await invoke!(name,args,callId)}catch(error){result={success:false,contentItems:[{type:'inputText',text:String(error).slice(0,1000)}]}}
         if(request.contextBudget&&protocolBytes(result)>request.contextBudget.toolReserveBytes){
           if(!request.retainToolResult)throw Error('A durable receipt store is required for an oversized native tool result')
-          result=receiptReference(result,await request.retainToolResult(callId,result),request.tools?.some(t=>t.name==='router_read')?'router_read':'superagent_read')
+          result=receiptReference(result,await request.retainToolResult(callId,result),request.tools?.some(t=>t.name==='router_read')?'router_read':'resource_read')
         }
         if(pending)context.toolResult(pending,result)
         try{check('tool_receipt')}catch(error){exceeded(error)}
@@ -191,7 +191,7 @@ export class CodexModel implements Model {
       if(request.managed){
         const effective=(await client.call('config/read',{includeLayers:false,cwd:request.cwd})).config
         const mcp=Object.fromEntries(Object.keys(effective.mcp_servers??{}).map(name=>[name,{enabled:false}]))
-        if(request.workerMcp)mcp['superagent-worker']={...request.workerMcp,enabled:true,default_tools_approval_mode:'approve'} as any
+        if(request.workerMcp)mcp['workspace-worker']={...request.workerMcp,enabled:true,default_tools_approval_mode:'approve'} as any
         if(request.threadId&&request.tools?.length&&guardedTool){
           bridge=await codexToolBridge(request.tools,guardedTool,request.signal,request.role==='router'?'roppo-router':'roppo-worker')
           mcp[bridge.name]=bridge.config as any
@@ -232,7 +232,7 @@ export class CodexModel implements Model {
       if(request.managed){
         const status=await client.call('mcpServerStatus/list',{threadId,limit:100})
         const active=(status.data??[]).filter((server:any)=>Object.keys(server.tools??{}).length).map((s:any)=>s.name)
-        if(active.some((name:string)=>name!=='superagent-worker'&&name!==bridge?.name))throw Error('Unexpected MCP capability in managed worker: '+active.join(', '))
+        if(active.some((name:string)=>name!=='workspace-worker'&&name!==bridge?.name))throw Error('Unexpected MCP capability in managed worker: '+active.join(', '))
         if(bridge&&!active.includes(bridge.name))throw Error('Current Agent tools are unavailable in the resumed Codex thread')
         request.onCapabilities?.({mcpServers:active,disabledPlugins:Object.keys((isolated as any).plugins??{}),managed:true})
       }

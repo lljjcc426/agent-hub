@@ -65,7 +65,7 @@ async function scenario(){
     r.onThread?.(threadId);r.onTurn?.(turnId)
     let output:any={reply:''}
     if(r.role==='worker'){
-      const result=await r.onTool!('superagent_workflow',{action:'propose',sourceId:'tracker',target:'ci-issue',stateId:started.id,requestId:'investigate'},'status')
+      const result=await r.onTool!('issue_workflow',{action:'propose',sourceId:'tracker',target:'ci-issue',stateId:started.id,requestId:'investigate'},'status')
       const proposal=JSON.parse((result.contentItems[0] as any).text),done=['applied','observed'].includes(proposal.state)
       if(done)writeFileSync(join(r.cwd,'result.json'),JSON.stringify(proposal.receipt))
       output={state:'ready',summary:done?'CI diagnosis and Linear receipt retained':'Waiting for a status decision',question:null,reply:'',askedBy:null,handbacks:[]}

@@ -189,7 +189,7 @@ it('does not attribute overlapping workspace snapshots to different workers',asy
 
 it.runIf(process.platform==='darwin')('sends deduplicated input to an owned terminal inside the configured sandbox',async()=>{
  const f=fixture(),command='test -t 0 || exit 9; read first; read last; printf "%s/%s" "$first" "$last" > interactive.txt'
- const job=await f.manager.shell(f.owner,command,'interaction',0,undefined,'superagent_shell','terminal')
+ const job=await f.manager.shell(f.owner,command,'interaction',0,undefined,'workspace_shell','terminal')
  await expect(f.manager.sendInput({...f.owner,assignmentId:'other'},job.id,'bad\n',false,'outside')).rejects.toThrow()
  await f.manager.sendInput(f.owner,job.id,'one\n',false,'one')
  await f.manager.sendInput(f.owner,job.id,'one\n',false,'one')

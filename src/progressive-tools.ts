@@ -23,10 +23,10 @@ const describeTool: ToolSpec = {
 }
 
 // These tools start a Chat turn or read a retained receipt, including after compaction.
-const inlineTools = new Set(['chat_opening', 'router_read', 'superagent_read'])
+const inlineTools = new Set(['chat_opening', 'router_read', 'resource_read'])
 // Frequent Worker calls have small, stable schemas. Keep validating them on the host
 // even when the current provider also receives their full definitions.
-const workerInlineTools = new Set(['superagent_shell', 'superagent_status'])
+const workerInlineTools = new Set(['workspace_shell', 'chat_status_update'])
 const deferredInput = { type: 'object', properties: {}, additionalProperties: true }
 const instructions =
   '\nUse the current inline tool definitions directly. For tools with only a summary, call tool_describe when you need their full parameters or instructions. Reuse definitions already read in this activation.'

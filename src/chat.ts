@@ -142,7 +142,7 @@ export type ChatRunState='paused'|'queued'|'running'|'waiting'|'blocked'|'comple
 export function chatToolDetails(name:string,args:unknown):Pick<ExecutionCall,'action'|'target'|'trace'>{
   if(!args||typeof args!=='object')return {}
   const value=args as Record<string,unknown>
-  if (name === 'superagent_browser' || name === 'workspace_browser' || name === 'workspace_terminal') {
+  if (name === 'browser_control' || name === 'workspace_browser' || name === 'workspace_terminal') {
     const action = typeof value.action === 'string' && /^[a-z_]{1,30}$/.test(value.action) ? value.action : undefined
     return { action, trace: toolTrace(name,args) }
   }
@@ -1371,7 +1371,7 @@ export class ChatSessions {
         // Edits also use managed shell internally. Only expose actual shell tool requests.
         const shellActions=new Map<string,PermissionAction[]>()
         for(const action of h.permissions.forChat(id)){
-          if(action.tool!=='superagent_shell'||h.memory.cleanup.blocked('chat-permission',action.id,action))continue
+          if(action.tool!=='workspace_shell'||h.memory.cleanup.blocked('chat-permission',action.id,action))continue
           const group=shellActions.get(action.actor.runId)??[]
           group.push(action)
           shellActions.set(action.actor.runId,group)

@@ -39,11 +39,11 @@ function fixture(kind:'parent'|'child',calls:ModelRequest[]=[],hang=false):Model
   const input=JSON.parse(r.input)
   if(r.role==='worker'){
    expect(r.sandbox).toBe('read-only')
-   expect(r.tools?.some(t=>t.name==='superagent_publish')).toBe(false)
+   expect(r.tools?.some(t=>t.name==='draft_pr_publish')).toBe(false)
    if(hang)await new Promise<void>((resolve,reject)=>{if(r.signal?.aborted)reject(r.signal.reason);else r.signal?.addEventListener('abort',()=>reject(r.signal?.reason),{once:true})})
-   const read=await r.onTool!('superagent_read',{resource:'files/input.txt'},'read-input')
+   const read=await r.onTool!('resource_read',{resource:'files/input.txt'},'read-input')
    expect(read.success).toBe(true)
-   const artifact=await r.onTool!('superagent_artifact',{path:'input.txt'},'capture-input')
+   const artifact=await r.onTool!('artifact_capture',{path:'input.txt'},'capture-input')
    expect(artifact.success).toBe(true)
    expect(JSON.parse((artifact.contentItems[0] as any).text).hex).toBe('320a')
    return {threadId,turnId,text:JSON.stringify(report)}
@@ -398,7 +398,7 @@ it('cannot export host identity even when a broad source directory contains the 
  const b=await start(c,{async run(r){
   if(r.role!=='worker')return base.run(r)
   r.onThread?.('artifact-denial');r.onTurn?.('artifact-denial-turn')
-  await expect(r.onTool!('superagent_artifact',{path:'state/delegation-identity.json'},'private-read')).rejects.toThrow('artifact_private_state')
+  await expect(r.onTool!('artifact_capture',{path:'state/delegation-identity.json'},'private-read')).rejects.toThrow('artifact_private_state')
   denied=true
   return {threadId:'artifact-denial',turnId:'artifact-denial-turn',text:JSON.stringify(report)}
  }})

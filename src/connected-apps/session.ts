@@ -104,7 +104,7 @@ export class AppSession {
     return app
   }
   prepare(connection: string, tool: string) {
-    if (!this.host.direct.toolAllowed(this.owner, 'superagent_tool')) throw rejected()
+    if (!this.host.direct.toolAllowed(this.owner, 'connector_tool_call')) throw rejected()
     const app = this.catalog(connection),
       action = app.actions.get(tool)
     if (!action) throw new ToolNotExecutedError('Action is outside the app grant')

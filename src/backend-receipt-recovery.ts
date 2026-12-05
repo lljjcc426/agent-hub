@@ -86,12 +86,12 @@ function stoppedSession(store: RecoveryStore, thread: PluginThread): Session | u
 // The archived call must also belong to that Chat at execution time. A missing
 // browser receipt by itself says nothing about whether an action ran.
 function refusedSubagentBrowser(store: RecoveryStore, session: Session, input: BrowserToolInput) {
-  if (!session.agentId || !session.ticketId || !session.workerId || !workerRisk('superagent_browser', input)) return false
+  if (!session.agentId || !session.ticketId || !session.workerId || !workerRisk('browser_control', input)) return false
   const work = store.get<WorkItem>('work', session.agentId)
   if (!work?.assignmentId || work.ticketId !== session.ticketId ||
       store.get('browser-receipt', browserReceiptId({...work, agentId:session.agentId}, input.requestId))) return false
   const rows = store.db.prepare(`SELECT id,body FROM records WHERE kind='execution-call'
-    AND json_extract(body,'$.parentId')=? AND json_extract(body,'$.name')='superagent_browser'
+    AND json_extract(body,'$.parentId')=? AND json_extract(body,'$.name')='browser_control'
     AND json_extract(body,'$.action')=?`).all(session.activity, 'browser:'+input.action)
   if (rows.length !== 1) return false
   const call = JSON.parse(String(rows[0]!.body)) as ExecutionCall
@@ -110,7 +110,7 @@ function refusedSubagentBrowser(store: RecoveryStore, session: Session, input: B
 }
 
 function recoverableResult(store: RecoveryStore, session: Session, call: Callback): Recovery | undefined {
-  if (call.name === 'superagent_plan' && !session.ticketId) {
+  if (call.name === 'chat_plan_update' && !session.ticketId) {
     const plan = publicPlanSchema.safeParse(call.args)
     if (!plan.success) return
     // This callback only writes the local Chat plan. Preserve its current
@@ -118,7 +118,7 @@ function recoverableResult(store: RecoveryStore, session: Session, call: Callbac
     const confirmed = !!savedChatPlan(store, session.activity, plan.data)
     return { reason: 'interrupted_chat_plan', confirmed }
   }
-  if (call.name === 'superagent_browser' && session.agentId) {
+  if (call.name === 'browser_control' && session.agentId) {
     const input = browserToolSchema.safeParse(call.args)
     if (input.success && input.data.action === 'snapshot') {
       return { reason: 'interrupted_browser_snapshot', confirmed: false }

@@ -105,7 +105,7 @@ it('retains open-task execution evidence when unrelated review activity exceeds 
  f=fixture({onPlan:async(_r,input)=>{if(input.kind==='goal_plan_review')f.h.store.atomic(()=>{for(let i=0;i<220;i++){const id=f.h.activity.begin('tool','unrelated-read');f.h.activity.finish(id,'completed')}})}})
  f.start();await f.h.goals.advance()
  const ticketId=f.goal().nodes![0]!.ticketId!
- await f.h.activity.tool('superagent_shell',{ticketId},async()=>({success:true}))
+ await f.h.activity.tool('workspace_shell',{ticketId},async()=>({success:true}))
  const retained=f.h.activity.list().find(c=>c.ticketId===ticketId&&c.kind==='tool')!.id
  await until(f,()=>f.plans().some(r=>['applied','stale','errored'].includes(r.state)))
  expect(f.plans()[0]?.state).toBe('applied');expect(f.h.activity.list().some(c=>c.id===retained)).toBe(true)
@@ -248,17 +248,17 @@ it('resumes an interrupted independent review after orderly host shutdown withou
 })
 
 it('supplies the current Worker tools to both planner and independent reviewer',async()=>{
- const f=fixture();f.h.config.execution.workers![0]!.tools=['superagent_read','superagent_shell','superagent_artifact','chat_deliver_file'];f.start()
+ const f=fixture();f.h.config.execution.workers![0]!.tools=['resource_read','workspace_shell','artifact_capture','chat_deliver_file'];f.start()
  await until(f,()=>f.goal().state==='completed')
  const turns=f.calls.filter(r=>['goal_replanning','goal_plan_review'].includes(JSON.parse(r.input).kind))
  expect(turns).toHaveLength(2)
- for(const turn of turns){const input=JSON.parse(turn.input);expect(input.workerCapabilities.find((w:any)=>w.id==='one')).toMatchObject({tools:['superagent_read'],sandboxDriver:'disabled'});expect(turn.instructions).toContain('private host execution ledgers')}
- expect(f.plans()[0]!.snapshot.workerCapabilities?.find(w=>w.id==='one')?.tools).toEqual(['superagent_read'])
+ for(const turn of turns){const input=JSON.parse(turn.input);expect(input.workerCapabilities.find((w:any)=>w.id==='one')).toMatchObject({tools:['resource_read'],sandboxDriver:'disabled'});expect(turn.instructions).toContain('private host execution ledgers')}
+ expect(f.plans()[0]!.snapshot.workerCapabilities?.find(w=>w.id==='one')?.tools).toEqual(['resource_read'])
 })
 
 it('rejects a plan if Worker capabilities change while it is being prepared',async()=>{
  let f!:ReturnType<typeof fixture>,changed=false
- f=fixture({onPlan:async(_r,input)=>{if(input.kind==='goal_replanning'&&!changed){changed=true;f.h.config.execution.workers![0]!.tools=['superagent_shell']}}});f.start()
+ f=fixture({onPlan:async(_r,input)=>{if(input.kind==='goal_replanning'&&!changed){changed=true;f.h.config.execution.workers![0]!.tools=['workspace_shell']}}});f.start()
  await until(f,()=>f.plans()[0]?.state==='stale')
  expect(changed).toBe(true);expect(f.goal().planRevision).toBe(0);expect(f.h.store.list('goal-release')).toHaveLength(0)
 })
@@ -320,7 +320,7 @@ it('rotates only a settled authorized assignment and suppresses late handoffs af
  f.h.store.put('pr-delivery',t.id+':pending',{phase:'uncertain'})
  expect(beginWorkerPhase(f.h,g,node,t,'uncertain')).toBeUndefined()
  f.h.store.db.prepare("DELETE FROM records WHERE kind='pr-delivery' AND id=?").run(t.id+':pending')
- f.h.store.put('run',t.id,{...run,agentOptions:{...run.agentOptions,tools:['superagent_shell']}})
+ f.h.store.put('run',t.id,{...run,agentOptions:{...run.agentOptions,tools:['workspace_shell']}})
  expect(beginWorkerPhase(f.h,g,node,t,'no-paging-tool')).toBeUndefined()
  f.h.store.put('run',t.id,run)
  expect(f.h.store.list('context-handoff')).toEqual(records)

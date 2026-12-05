@@ -117,7 +117,7 @@ try {
         execution: {
           backend: 'local',
           direct: { tools: ['direct_read'] },
-          workers: [{ id: 'reader', backend: 'local', tools: ['superagent_read'] }],
+          workers: [{ id: 'reader', backend: 'local', tools: ['resource_read'] }],
         },
         sources: [
           {
@@ -204,19 +204,19 @@ try {
         id: 'worker-smoke',
         thread: 'worker-smoke',
         addressed: true,
-        text: 'Read worker.txt with superagent_read using resource files/worker.txt. Return the exact file text as the reply in your Worker report. /no_think',
+        text: 'Read worker.txt with resource_read using resource files/worker.txt. Return the exact file text as the reply in your Worker report. /no_think',
       })
       await settle(() => host.store.deliveries().some((d) => d.kind === 'reply' && d.status === 'sent'))
       const reply = host.store.deliveries().find((d) => d.kind === 'reply' && d.status === 'sent')
       assert.ok(reply?.text.includes(workerMarker), reply?.text ?? 'No Worker reply')
       const workerReads = host.activity
         .list()
-        .filter((call) => call.name === 'superagent_read' && call.state === 'completed').length
+        .filter((call) => call.name === 'resource_read' && call.state === 'completed').length
       assert.ok(workerReads)
       console.log(
         JSON.stringify({
           mode: 'runtime-source-router-worker',
-          ...auditForRead('superagent_read'),
+          ...auditForRead('resource_read'),
           reads: workerReads,
           verified: true,
           wallMs: Math.round(performance.now() - workStart),

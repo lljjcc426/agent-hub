@@ -278,7 +278,7 @@ it('blocks managed Worker tools if the rule authority is withdrawn during execut
  h=host(config(),{async run(r){
   if(r.role==='worker'){
    h.updateSettings(0,{acceptMode:'off'})
-   try{const result=await r.onTool!('superagent_progress',{summary:'Must not run'},'progress');denied=!result.success}catch{denied=true}
+   try{const result=await r.onTool!('task_progress_update',{summary:'Must not run'},'progress');denied=!result.success}catch{denied=true}
   }
   return delegate.run(r)
  }})

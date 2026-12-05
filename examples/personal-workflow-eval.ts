@@ -39,7 +39,7 @@ async function measure(count:1|2){
       criteria:[{id:'book',description:'Check the actual failures cell and source range',check:{kind:'xlsx_cell_equals',path:'audited.xlsx',sheet:'Runs',cell:'B902',expected:total,sumRange:'B2:B901'}},{id:'summary',description:'Verify the JSON total',check:{kind:'json_equals',path:'summary.json',pointer:'/failures',expected:total}}],
       nodes:count===1?[{id:'audit',workerId:'one',title:'Audit and report',instruction:workbook+summary+tools,criterionIds:['book','summary']}]:[
         {id:'audit',workerId:'one',title:'Prepare audited workbook',instruction:workbook+tools,criterionIds:['book']},
-        {id:'check',workerId:'two',title:'Independently check the workbook',instruction:'Use superagent_artifact_read on the accepted prerequisite and read the returned file. '+summary+tools,criterionIds:['summary'],dependsOn:['audit']}]},context)
+        {id:'check',workerId:'two',title:'Independently check the workbook',instruction:'Use artifact_open on the accepted prerequisite and read the returned file. '+summary+tools,criterionIds:['summary'],dependsOn:['audit']}]},context)
     while(Date.now()-start<7*60000){
       await host.tick()
       const state=host.goals.get(goal.id)!.state
@@ -56,7 +56,7 @@ async function measure(count:1|2){
     const settled=!busy(),usage=host.usage.summary()
     const publicReplies=host.store.deliveries().filter(m=>m.kind==='reply'&&m.status==='sent'&&!m.channel.address.routerInbox)
     const humanFollowups=host.store.list<import('../src/vendor/dsh-core/index.ts').Trigger>('trigger').filter(t=>t.human&&t.id!==trigger.id&&!t.channel?.address.routerInbox).length
-    const acceptedArtifactReads=host.activity.list().filter(c=>c.kind==='tool'&&c.name==='superagent_artifact_read'&&c.state==='completed').length
+    const acceptedArtifactReads=host.activity.list().filter(c=>c.kind==='tool'&&c.name==='artifact_open'&&c.state==='completed').length
     let verified=false
     if(result.state==='completed'){
       const sheet=XLSX.read(readFileSync(join(cwd,'audited.xlsx')),{type:'buffer'}).Sheets.Runs!

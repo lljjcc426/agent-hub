@@ -48,7 +48,7 @@ it('pages exact definitions within the inline result budget',async()=>{
 
 
 it('supplies granted Worker shell and status contracts within the lookup budget and checks each call',async()=>{
- const shell=workerSpecs.find(tool=>tool.name==='superagent_shell')!
+ const shell=workerSpecs.find(tool=>tool.name==='workspace_shell')!
  const tools=[shell,chatStatusTool,workTool]
  const invoke=vi.fn(async()=>({success:true,contentItems:[]}))
  const worker={...request,managed:true,role:'worker' as const,tools,onTool:invoke}

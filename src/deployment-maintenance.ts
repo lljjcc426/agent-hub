@@ -221,7 +221,7 @@ function heldChatTasks(store:DeploymentStore,goal:RouterGoal,stateDir:string){
   if(refused){
    if(!attempt||!run.threadId||!run.turnId||ticket.attention||ticket.undelivered.length||owner.originEntry!==goal.entryId||
     store.get<{privateActor?:string}>('entry-binding',goal.entryId)?.privateActor!==goal.actor)return
-   for(const call of refused.interrupted)receipts.push({id:call.id,threadId:run.threadId,turnId:run.turnId,tool:'superagent_job'})
+   for(const call of refused.interrupted)receipts.push({id:call.id,threadId:run.threadId,turnId:run.turnId,tool:'job_control'})
    // A wake may run before the initial activation job. The held goal parks
    // that exact pending job; maintenance must leave it and its receipts intact.
    const initial='execute:'+assignment.id+':initial'
@@ -247,9 +247,9 @@ function heldChatTasks(store:DeploymentStore,goal:RouterGoal,stateDir:string){
    if(ack){
     const wakes=retainedInputWakes(store,run)
     if(!wakes||!attempt||ticket.attention||ticket.undelivered.length)return
-    receipts.push({id:ack.callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'superagent_ack'})
+    receipts.push({id:ack.callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'message_acknowledge'})
     jobs.push(...wakes);hasProviderCheckpoint=true
-   }else if(shell)receipts.push({id:shell.callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'superagent_shell'})
+   }else if(shell)receipts.push({id:shell.callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'workspace_shell'})
    else if(paused){
     // The old native writer is stopped and every effect is accounted for. Keep
     // the hold and its original receipts intact for the replacement host.
@@ -261,7 +261,7 @@ function heldChatTasks(store:DeploymentStore,goal:RouterGoal,stateDir:string){
     const wakes=retainedInputWakes(store,run)
     if(!attempt||!wakes)return
     for(const receiptId of provider.settledBatches.keys())receipts.push({id:receiptId,threadId:run.threadId!,turnId:run.turnId!,tool:provider.calls.find(call=>call.effectId===receiptId)?.tool??'code_mode'})
-    for(const callback of provider.undispatched)receipts.push({id:callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'superagent_desktop'})
+    for(const callback of provider.undispatched)receipts.push({id:callback.id,threadId:run.threadId!,turnId:run.turnId!,tool:'desktop_control'})
     jobs.push(...wakes);hasProviderCheckpoint=true
    }
    continue

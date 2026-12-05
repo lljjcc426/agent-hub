@@ -18,7 +18,7 @@ it('keeps status nudges on the live worker and applies substantive follow-ups th
   const chunks:Buffer[]=[]
   for await(const chunk of req)chunks.push(chunk)
   const wire=Buffer.concat(chunks).toString(),input=JSON.parse(wire)
-  const task=input.tools?.some((t:{function:{name:string}})=>t.function.name==='superagent_desktop')
+  const task=input.tools?.some((t:{function:{name:string}})=>t.function.name==='desktop_control')
   if(task){prompts.push(wire);if(prompts.length===1)await responseGate}
   res.writeHead(200,{'content-type':'text/event-stream'})
   const emit=(delta:unknown,reason:string|null)=>res.write('data: '+JSON.stringify({id:'fixture',object:'chat.completion.chunk',
@@ -31,9 +31,9 @@ it('keeps status nudges on the live worker and applies substantive follow-ups th
   const claim=notice&&!(input.messages as {tool_call_id?:string}[]).some(m=>m.tool_call_id==='claim')
   const receipt=input.messages?.find((m:{tool_call_id?:string})=>m.tool_call_id==='claim')
   const result={...(receipt&&typeof receipt.content==='string'?{appliedChatInputs:[JSON.parse(receipt.content).inputId]}:{}),state:'ready',summary:'Window checked',reply:'Window checked',question:null,askedBy:null,handbacks:[],files:[]}
-  emit(call?{role:'assistant',tool_calls:[{index:0,id:'window',type:'function',function:{name:'superagent_desktop',
+  emit(call?{role:'assistant',tool_calls:[{index:0,id:'window',type:'function',function:{name:'desktop_control',
    arguments:JSON.stringify({action:'get_window_state',arguments:{pid:123,window_id:123,include_screenshot:false},requestId:'window'})}}]}:
-   claim?{role:'assistant',tool_calls:[{index:0,id:'claim',type:'function',function:{name:'superagent_read',arguments:JSON.stringify({resource:notice.resource})}}]}:{role:'assistant',content:JSON.stringify(result)},null)
+   claim?{role:'assistant',tool_calls:[{index:0,id:'claim',type:'function',function:{name:'resource_read',arguments:JSON.stringify({resource:notice.resource})}}]}:{role:'assistant',content:JSON.stringify(result)},null)
   emit({},call||claim?'tool_calls':'stop');res.end('data: [DONE]\n\n')
  })
  await new Promise<void>(ok=>server.listen(0,'127.0.0.1',ok))

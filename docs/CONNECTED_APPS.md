@@ -56,7 +56,7 @@ Slack、Gmail、Outlook 的登录凭据按 Roppo 账号保存。GitHub、Linear�
 
 ## 多 Agent 怎么省调用
 
-主 Agent 收到明确且唯一匹配授权对象的 PR 链接、工单编号或页面链接时，宿主直接提供一条已校验参数的候选读取。未知动作通过 `superagent_tools` 搜索，`includeSchema:true` 可以当轮返回最佳匹配的参数契约。通用调用使用 `superagent_tool`，多个独立操作可走现有 Code Mode。已知操作的单模型会话沿用同一入口。
+主 Agent 收到明确且唯一匹配授权对象的 PR 链接、工单编号或页面链接时，宿主直接提供一条已校验参数的候选读取。未知动作通过 `connector_tool_search` 搜索，`includeSchema:true` 可以当轮返回最佳匹配的参数契约。通用调用使用 `connector_tool_call`，多个独立操作可走现有 Code Mode。已知操作的单模型会话沿用同一入口。
 
 两个助手需要独立核对同一对象时，主 Agent 可提交一项带固定 `connectorReads` 的任务并设置 `readers:2`。每个助手只接收自己的读取索引和固定参数，各自有执行回执。同一授权内同时读取相同版本和参数时，Harness 合并在途请求。交回结果或重开历史原件时，宿主仍会复查可见性和内容版本。存储的凭据不进入模型上下文。超时而无法确认的写入保留为结果未知，避免自动重发。
 

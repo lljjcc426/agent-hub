@@ -36,15 +36,15 @@ function callReceipt(call: ChatCall, L: Localize) {
 function operationIcon(call: ChatCall) {
   const kind = call.trace?.kind;
   if (kind === 'command') return TerminalSquare;
-  if (kind === 'search' || /(?:search|superagent_tools)$/.test(call.name)) return Search;
+  if (kind === 'search' || /(?:search|connector_tool_search)$/.test(call.name)) return Search;
   if (kind === 'read' || /(?:_read|_attachment)$/.test(call.name)) return BookOpen;
-  if (call.name === 'superagent_shell' || call.name === 'workspace_terminal') return TerminalSquare;
+  if (call.name === 'workspace_shell' || call.name === 'workspace_terminal') return TerminalSquare;
   if (call.name === 'direct_list') return FolderOpen;
   if (['direct_edit','direct_propose','file_patch'].includes(call.name)) return FilePenLine;
   if (call.name.includes('browser') || call.name.startsWith('opencode/web')) return Globe;
-  if (call.name === 'superagent_tool') return Plug;
+  if (call.name === 'connector_tool_call') return Plug;
   if (call.name === 'code_mode') return Code2;
-  if (call.name === 'direct_delegate' || call.name === 'superagent_spawn') return GitFork;
+  if (call.name === 'direct_delegate' || call.name === 'agent_spawn') return GitFork;
   return call.kind === 'tool' ? Wrench : ListChecks;
 }
 

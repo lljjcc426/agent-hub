@@ -1,3 +1,4 @@
+import { currentToolName } from './tool-names.ts'
 import {z} from 'zod'
 import {parseTree,type ParseError,type Node as JsonNode} from 'jsonc-parser'
 import {stableDigest} from './sources.ts'
@@ -48,7 +49,7 @@ export function readWorkerTemplate(value:unknown):WorkerTemplate{
  return manifest
 }
 const entryKey=(r:{id:string;version:string})=>r.id+'@'+r.version
-const starter=sealWorkerTemplate({apiVersion:1,type:'worker-template',id:'evidence-reviewer',version:'1.0.0',label:'Evidence reviewer',description:'Review a supplied result against explicit acceptance criteria.',instructions:'Review the supplied task artifacts against the user’s acceptance criteria. Cite the evidence used for each conclusion. Identify missing evidence and unresolved questions. Ask before performing any action outside the assigned review.',requirements:{capabilities:['managed','tools','resume','history','contextBudget'],tools:['superagent_read']},examples:[{request:'Review the attached implementation against its acceptance criteria.',expected:'A concise evidence-based assessment with unmet criteria clearly identified.'}],acceptance:['Every conclusion identifies its supporting evidence.','Missing evidence remains explicitly unverified.'],source:{name:'Roppo original starter recipe',url:'https://github.com/pythc/agent-hub',license:'Apache-2.0'}})
+const starter=sealWorkerTemplate({apiVersion:1,type:'worker-template',id:'evidence-reviewer',version:'1.0.0',label:'Evidence reviewer',description:'Review a supplied result against explicit acceptance criteria.',instructions:'Review the supplied task artifacts against the user’s acceptance criteria. Cite the evidence used for each conclusion. Identify missing evidence and unresolved questions. Ask before performing any action outside the assigned review.',requirements:{capabilities:['managed','tools','resume','history','contextBudget'],tools:['resource_read']},examples:[{request:'Review the attached implementation against its acceptance criteria.',expected:'A concise evidence-based assessment with unmet criteria clearly identified.'}],acceptance:['Every conclusion identifies its supporting evidence.','Missing evidence remains explicitly unverified.'],source:{name:'Roppo original starter recipe',url:'https://github.com/pythc/agent-hub',license:'Apache-2.0'}})
 
 const managedCapabilities=['managed','tools','resume','history','contextBudget'] as const
 /** Declaration compatibility only. Tool availability never grants use or blocks
@@ -56,7 +57,7 @@ const managedCapabilities=['managed','tools','resume','history','contextBudget']
 export function evaluateTemplateCompatibility(requirements:WorkerTemplate['requirements'],available:Partial<Record<typeof capabilities[number],boolean>>|undefined,tools:readonly string[]){
  const required=[...new Set([...managedCapabilities,...requirements.capabilities])]
  const checks=required.map(name=>({name,requiredByTemplate:requirements.capabilities.includes(name),requiredByHost:(managedCapabilities as readonly string[]).includes(name),available:available?.[name]===true}))
- return {capabilities:checks,tools:[...new Set(requirements.tools)].map(name=>({name,available:tools.includes(name),requiresAuthorization:true as const})),capabilitiesMet:checks.every(c=>c.available)}
+ return {capabilities:checks,tools:[...new Set(requirements.tools)].map(name=>({name,available:tools.includes(currentToolName(name)),requiresAuthorization:true as const})),capabilitiesMet:checks.every(c=>c.available)}
 }
 export class WorkerTemplates {
  constructor(private readonly runtime:()=>Runtime){}

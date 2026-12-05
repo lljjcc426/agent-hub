@@ -21,13 +21,13 @@ Connector Manager 与 Harness 运行时边界独立，随同一个 npm 包交付
 
 ## Roppo 的入口
 
-**普通模式。** 网页普通会话和 `roppo --mode direct` 使用同一产品入口。宿主从 `execution.direct.toolConnections` 和本轮已授范围中选择启用的 stdio 或 Streamable HTTP 连接。`superagent_tools({query})` 可以本地搜索已授名称，查看某项精确定义时才打开相应服务。远端列表变更会使已打开的目录失效。脚本与普通调用都使用官方 SDK 的会话、分页发现与完整参数校验。[MCP 工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [MCP 传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+**普通模式。** 网页普通会话和 `roppo --mode direct` 使用同一产品入口。宿主从 `execution.direct.toolConnections` 和本轮已授范围中选择启用的 stdio 或 Streamable HTTP 连接。`connector_tool_search({query})` 可以本地搜索已授名称，查看某项精确定义时才打开相应服务。远端列表变更会使已打开的目录失效。脚本与普通调用都使用官方 SDK 的会话、分页发现与完整参数校验。[MCP 工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [MCP 传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
 **审批与恢复。** 宿主保管凭据、记录用户决定。Harness 等待批准、复核绑定、执行调用并记录回执。审批期间换账号、改配置或改变已审工具的定义会使旧决定失效。服务收到写入却丢失确认时，普通会话记录结果待核对，重新打开 SQLite 后保留这一状态。普通会话继续使用既有设置、回执 ID 和表。升级前的回执继续保存在原表中。遇到缺少来源绑定的旧回执时，重复写入会返回该回执的状态，普通会话读取原件时会复核来源。
 
 **GitHub。** 网页 Direct 可配置 `execution.direct.githubIssues`，字段为 `owner`、`account` 和 `repository`。仅匹配会话所有者、已连接账号和网络策略的任务可获得 `github__issue_get({number})`。账号失效或替换会终止该绑定。独立 CLI 可用宿主 profile 连接官方 MCP 的 `get_me` 和 `issue_read(method="get")`。两个入口返回相同的账号、仓库、编号、状态、标题、URL 及可用正文。[GitHub issue 工具](https://github.com/github/github-mcp-server/blob/main/pkg/github/issues.go) · [GitHub 身份工具](https://github.com/github/github-mcp-server/blob/main/pkg/github/context_tools.go)
 
-**多助手。** 网页 `direct_delegate` 的任务和 Worker `superagent_spawn` 均可带 `connectorReads`，每项给出 `connection`、`tool` 和固定 `arguments`。Direct 助手按下标读取固定参数，每个助手拥有自己的任务身份和回执。同一主任务下，授权范围与参数都相同的并发只读请求可合并为一次服务调用。写操作独立执行。获得多个读取请求的助手可通过 Code Mode 提取所需字段。较大的结果保存原件，返回引用；读取时按会话、助手身份及当前连接授权复核。Worker 助手仅能发现和调用记录在任务中的请求，每次读取都复核父级连接及版本。独立 SDK 还支持按角色分配读取动作和固定部分字段。最近调用、父级凭据和写权限都不构成新的转授权。
+**多助手。** 网页 `direct_delegate` 的任务和 Worker `agent_spawn` 均可带 `connectorReads`，每项给出 `connection`、`tool` 和固定 `arguments`。Direct 助手按下标读取固定参数，每个助手拥有自己的任务身份和回执。同一主任务下，授权范围与参数都相同的并发只读请求可合并为一次服务调用。写操作独立执行。获得多个读取请求的助手可通过 Code Mode 提取所需字段。较大的结果保存原件，返回引用；读取时按会话、助手身份及当前连接授权复核。Worker 助手仅能发现和调用记录在任务中的请求，每次读取都复核父级连接及版本。独立 SDK 还支持按角色分配读取动作和固定部分字段。最近调用、父级凭据和写权限都不构成新的转授权。
 
 **飞书。** 飞书来源读取已准入的消息时，通过 Connector Manager 绑定原消息。产品出站队列通过同一框架提交固定收件目标和已批准的正文，在发送前再次校验账号与回复权限。队列 ID 派生稳定 UUID，服务商返回的消息 ID 随队列确认一并写入 SQLite。受控服务测试覆盖真实产品队列的成功回执、确认丢失及重启后的状态。普通会话的对话入口仍要求本地来源。[飞书回复消息接口](https://open.feishu.cn/document/server-docs/im-v1/message/reply)
 

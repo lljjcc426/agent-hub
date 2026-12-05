@@ -44,12 +44,12 @@ const desktopInput = z.object({
 type DesktopInput = z.infer<typeof desktopInput>
 export function desktopObservation(args:unknown){
  const parsed=desktopInput.safeParse(args)
- if(parsed.success&&observations.some(a=>a===parsed.data.action))return {tool:'superagent_desktop',args}
+ if(parsed.success&&observations.some(a=>a===parsed.data.action))return {tool:'desktop_control',args}
 }
 export const desktopNeedsApproval = (action: unknown) => interactions.some(value => value === action) || action === 'start_recording'
 export const desktopToolDefinition = {
-  name:'superagent_desktop',
-  description:'Control native desktop apps using the Roppo desktop runtime. Use superagent_browser for websites. Use schema with arguments.tool to read the installed driver schema first. Omit host-managed fields such as session. A session name does not select a separate OS desktop. Discover apps and windows, then prefer get_window_state with include_screenshot:false for structured observation. For a window PNG set include_screenshot:true; get_desktop_state captures the primary display. Both return a task attachment; set inlineImage only if the model accepts images. Start_recording records the primary display and stops at durationMs (default 60 seconds) or when stopped. Stop_recording returns the finalized MP4 attachment. Verify the visible result after actions. If desktop permissions are missing, direct the user to Settings > Browser > Desktop control. Reuse requestId for identical inputs. Inspect uncertain actions before issuing a new write.',
+  name:'desktop_control',
+  description:'Control native desktop apps using the Roppo desktop runtime. Use browser_control for websites. Use schema with arguments.tool to read the installed driver schema first. Omit host-managed fields such as session. A session name does not select a separate OS desktop. Discover apps and windows, then prefer get_window_state with include_screenshot:false for structured observation. For a window PNG set include_screenshot:true; get_desktop_state captures the primary display. Both return a task attachment; set inlineImage only if the model accepts images. Start_recording records the primary display and stops at durationMs (default 60 seconds) or when stopped. Stop_recording returns the finalized MP4 attachment. Verify the visible result after actions. If desktop permissions are missing, direct the user to Settings > Browser > Desktop control. Reuse requestId for identical inputs. Inspect uncertain actions before issuing a new write.',
   validator:desktopInput,
   schema:{type:'object',additionalProperties:false,required:['action','requestId'],properties:{
     action:{type:'string',enum:actions},

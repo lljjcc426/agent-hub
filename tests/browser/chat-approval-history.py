@@ -34,7 +34,7 @@ with sync_playwright() as pw:
         for n in range(approval_count):
             item = 'permission:' + format(n, '064x')
             action = {'id': item, 'actor': {'conversationId':conversation,'runId':run,'triggerId':run,'workerId':'router','mode':'ask'},
-                      'tool':'superagent_shell','phase':'complete','approved':True,'automatic':False,'createdAt':created,
+                      'tool':'workspace_shell','phase':'complete','approved':True,'automatic':False,'createdAt':created,
                       'args':{},'facts':{'command':f'printf history-detail-{n:02d}'},'notice':f'清理测试目录 {n:02d} 需要你的审批。'}
             db.execute('insert into records values(?,?,?)', ('chat-permission', item, json.dumps(action)))
     page.reload()

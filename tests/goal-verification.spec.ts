@@ -87,17 +87,17 @@ it('still reviews other criteria and partially supplied evidence when a sibling 
 it('lets an independent verifier inspect the original request and rejected file read without a Worker transcription',async()=>{
  const original={id:'missing-prerequisite'},reviewed:string[]=[]
  const f=fixture(async r=>{
-  const result=await r.onTool!('superagent_artifact_read',original,'original-file-read')
+  const result=await r.onTool!('artifact_open',original,'original-file-read')
   expect(result.success).toBe(false)
   return ready('Checked the prerequisite')
  },async(r,input)=>{
   const check=(r.schema as any).properties.checks.items
   expect([...check.required].sort()).toEqual(Object.keys(check.properties).sort())
-  const receipt=input.evidence.find((e:any)=>e.provider?.tool==='superagent_artifact_read')
+  const receipt=input.evidence.find((e:any)=>e.provider?.tool==='artifact_open')
   expect(receipt).toBeDefined()
   const page=await r.onTool!('goal_evidence',{id:receipt.id},'read-file-receipt')
   const body=JSON.parse(JSON.parse(page.contentItems[0]!.text!).content)
-  expect(body).toMatchObject({tool:'superagent_artifact_read',request:original,result:{success:false}})
+  expect(body).toMatchObject({tool:'artifact_open',request:original,result:{success:false}})
   expect(JSON.parse(body.result.contentItems[0].text).code).toBe('artifact_unavailable')
   reviewed.push(receipt.id)
   for(const e of input.evidence)if(e.id!==receipt.id)await r.onTool!('goal_evidence',{id:e.id},'read-'+e.id)
@@ -106,7 +106,7 @@ it('lets an independent verifier inspect the original request and rejected file 
  f.start({criteria:[{id:'sum',description:'Verify how the prerequisite read ended'}]})
  await until(f,()=>f.goal().state==='completed')
  expect(reviewed.length).toBeGreaterThan(0)
- const retained=f.rounds().flatMap(r=>r.snapshot.evidence).find(e=>e.provider?.tool==='superagent_artifact_read')!
+ const retained=f.rounds().flatMap(r=>r.snapshot.evidence).find(e=>e.provider?.tool==='artifact_open')!
  const receipt=f.h.store.get<any>('model-tool-receipt',retained.provider!.id)!
  f.h.store.put('model-tool-receipt',receipt.id,{...receipt,observation:{...receipt.observation,args:{id:'changed'}}})
  expect(f.h.verification.current(f.rounds().at(-1)!,f.goal())).toBe(false)
@@ -151,9 +151,9 @@ it('hands a large versioned workbook to its dependent Worker and keeps earlier r
   }else{
    const dependency=f.rounds().find(round=>round.nodeId==='make'&&round.state==='passed')!
    const ref=dependency.snapshot.evidence.find(e=>e.artifact)!.artifact!
-   const missing=await r.onTool!('superagent_artifact_read',{id:'unverified-artifact'},'open-unavailable-version')
+   const missing=await r.onTool!('artifact_open',{id:'unverified-artifact'},'open-unavailable-version')
    expect(missing).toMatchObject({success:false,contentItems:[{text:expect.stringContaining('artifact_unavailable')}]})
-   const result=await r.onTool!('superagent_artifact_read',{id:ref.id},'open-accepted-version')
+   const result=await r.onTool!('artifact_open',{id:ref.id},'open-accepted-version')
    const attachment=JSON.parse((result.contentItems[0] as any).text);opened=attachment.sha256
    const book=XLSX.read(readFileSync(attachment.path),{type:'buffer'})
    writeFileSync(join(r.cwd,'review.json'),JSON.stringify({verified:book.Sheets.Ledger!.A3!.v}))
@@ -381,11 +381,11 @@ function recordInterruptedRead(store:Store,stateDir:string,run:Run,urls?:string[
  const turnId=run.turnId!,threadId=run.threadId!,nativeId='ses_interrupted'
  const folder=randomUUID(),identity=stableDigest('opencode config'),digest=stableDigest('opencode package')
  const result={success:true,contentItems:[{type:'inputText' as const,text:'read result'}]}
- const status={id:'number:2',name:'superagent_status',args:{message:'Reading the repository'},result}
+ const status={id:'number:2',name:'chat_status_update',args:{message:'Reading the repository'},result}
  const calls=urls?[status]:[status,
   {id:'web-call',name:'opencode/webfetch_batch',args:{},result:{success:true}},
-  {id:'number:3',name:'superagent_read',args:{resource:'catalog'},result},
-  {id:'number:4',name:'superagent_read',args:{resource:'github/directory/',limit:20}},
+  {id:'number:3',name:'resource_read',args:{resource:'catalog'},result},
+  {id:'number:4',name:'resource_read',args:{resource:'github/directory/',limit:20}},
  ]
  const effectIds=calls.filter(call=>!call.name.startsWith('opencode/')).map(call=>{
   const id=stableDigest([threadId,turnId,call.id]),fingerprint=stableDigest([call.name,call.args])
@@ -1218,9 +1218,9 @@ it.each(['default','summary','full','no-reader','missing-tail'])('returns scoped
   if(mode==='missing-tail')f.h.work.outputTail=()=>{throw Object.assign(Error('Log archived'),{code:'ENOENT'})}
   if(mode==='no-reader'){
    const run=f.h.store.get<Run>('run',ticketId)!
-   f.h.store.put('run',ticketId,{...run,agentOptions:{...run.agentOptions,tools:['superagent_shell']}})
+   f.h.store.put('run',ticketId,{...run,agentOptions:{...run.agentOptions,tools:['workspace_shell']}})
   }
-  const tool=await r.onTool!('superagent_shell',{command,requestId:'tests',...(['summary','full'].includes(mode)?{outputMode:mode}:{})},'tests')
+  const tool=await r.onTool!('workspace_shell',{command,requestId:'tests',...(['summary','full'].includes(mode)?{outputMode:mode}:{})},'tests')
   expect(tool.success).toBe(false)
   const preview=JSON.parse(tool.contentItems[0]!.text!)
   if(['no-reader','full','missing-tail'].includes(mode)){
@@ -1232,11 +1232,11 @@ it.each(['default','summary','full','no-reader','missing-tail'])('returns scoped
   expect(preview.reportedFailures).toEqual(['FAIL: test_sum (Suite)'])
   expect(preview.output).toBe(output.slice(0,2048))
   expect(preview.outputTail).toEqual({offset:output.length-2048,text:output.slice(-2048)})
-  const page=await r.onTool!('superagent_job',{id,action:'read',offset:2048,limit:65},'read-raw-page')
+  const page=await r.onTool!('job_control',{id,action:'read',offset:2048,limit:65},'read-raw-page')
   expect(JSON.parse(page.contentItems[0]!.text!)).toMatchObject({output:output.slice(2048,2113),nextOffset:2113})
-  const index=await r.onTool!('superagent_read',{resource:'job-index'},'read-job-index')
+  const index=await r.onTool!('resource_read',{resource:'job-index'},'read-job-index')
   expect(JSON.parse(index.contentItems[0]!.text!).items).toContainEqual(expect.objectContaining({id,exitCode:1}))
-  const read=await r.onTool!('superagent_job',{id,action:'read',limit:100000},'read-full-test-output')
+  const read=await r.onTool!('job_control',{id,action:'read',limit:100000},'read-full-test-output')
   expect(JSON.parse(read.contentItems[0]!.text!)).toMatchObject({command,output,nextOffset:null})
   return ready()
  })

@@ -25,8 +25,8 @@ const called:string[]=[]
 const failures:string[]=[]
 const nativeApp=join(root,'Roppo Desktop Test.app')
 const nativeId='dev.roppo.test.desktop-capture'
-const browser=(action:string, extra:Record<string,unknown>={})=>({name:'superagent_browser',arguments:{action,requestId:action,...extra}})
-const desktop=(action:string, args:Record<string,unknown>={})=>({name:'superagent_desktop',arguments:{action,requestId:action,arguments:args}})
+const browser=(action:string, extra:Record<string,unknown>={})=>({name:'browser_control',arguments:{action,requestId:action,...extra}})
+const desktop=(action:string, args:Record<string,unknown>={})=>({name:'desktop_control',arguments:{action,requestId:action,arguments:args}})
 const previous=(action:string)=>{assert(values.has(action),'Missing tool output for '+action);return values.get(action)}
 const session=()=>previous('open').id
 const ref=(action:string,element:string)=>{
@@ -73,8 +73,8 @@ const api=createServer(async(req,res)=>{
     assert.equal(input.model,'fixture-worker')
     const tools=(input.tools??[]).map((item:any)=>item.name)
     if(tools.length){
-      assert(tools.includes('superagent_browser'))
-      assert(tools.includes('superagent_desktop'))
+      assert(tools.includes('browser_control'))
+      assert(tools.includes('desktop_control'))
     }
     const next=tools.length ? plan[step++]?.() : undefined
     const report=JSON.stringify({state:'ready',summary:'Verified the browser and native desktop',reply:'Verified captures',question:null,askedBy:null,decision:null,handbacks:[],files:[]})

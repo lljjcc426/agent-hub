@@ -311,7 +311,7 @@ export class TerminalLayout {
         c.state === 'running' &&
         (c.runId === view.run?.id || tasks.some((t) => t.id === c.ticketId))
     )
-    const tool = calls.findLast((c) => c.kind === 'tool' && c.name !== 'superagent_status')
+    const tool = calls.findLast((c) => c.kind === 'tool' && c.name !== 'chat_status_update')
     const call =
       tool ??
       calls.filter((c) => c.status).sort((a, b) => b.status!.updatedAt - a.status!.updatedAt)[0] ??

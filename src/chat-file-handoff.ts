@@ -23,9 +23,8 @@ interface Request {
 export interface HandoffMaterial {id:string;kind:'task-handoff';ticketId:string;sourceTicketId:string;name:string;relativePath:string;path:string;bytes:number;sha256?:string}
 interface Delivery {id:string;ticketId:string;name:string}
 
-export const validRetainedPath=(path:string)=>path.length<=1000&&path.split('/').every(
-  part=>part!==''&&part!=='.'&&part!=='..'&&!/[\\:\x00-\x1f\x7f]/.test(part)&&!/^\.(git|env(?:\..*)?|ssh|aws|superagent(?:-.*)?)$/i.test(part)
-)
+import { validRetainedPath } from '#roppo-harness'
+export { validRetainedPath } from '#roppo-harness'
 export const retainedFileHandoffSchema=z.object({
   ticketId:z.string().min(1).max(200),sourceTicketId:z.string().min(1).max(200),
   files:z.array(z.object({

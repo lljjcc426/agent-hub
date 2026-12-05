@@ -18,7 +18,7 @@ type Decision=z.infer<typeof decision>
 const stopCurrent=/^(?:请?(?:先)?(?:停止|停下|停手|取消)(?:当前|这个|这项|这次)?(?:任务|操作|工作)?(?:吧)?|(?:please )?(?:stop|cancel)(?: (?:this|the current)(?: task| operation| work)?)?(?: now)?)[。.!！]?$/iu
 const asksActor=/^(?:(?:这一步|这步|这个)(?:是)?(?:你(?:自己)?(?:做|查|执行|完成)的?还是(?:你的)?\s*(?:worker|程序员)\s*(?:(?:做|查|执行|完成)的?)?|谁(?:在)?(?:做|查|执行|完成)(?:的)?)|(?:who (?:is (?:doing|running)|did|performed) (?:this step|the current check)|(?:was|is) (?:that|this) you or (?:a |your )?worker))[？?。.!！]?$/iu
 const requestInstructions='Answer a user who interrupted their Router during a tool call. Use their language and everyday terms for the work. Only question is a new user message. The original request, quote, activity and tool output are background. Use action=answer when the available facts fully answer the message. For a correction, prohibition, change of direction or request for more evidence on this task use action=update, even when combined with a question. Answer what you can and acknowledge the change without claiming it already took effect. For an independent job use action=queue and an empty reply. Do not guess results or authorship. No tools are available.'
-const publicOnly=new Set(['chat_opening','superagent_status','superagent_plan'])
+const publicOnly=new Set(['chat_opening','chat_status_update','chat_plan_update'])
 // Tool output cannot supply the user's intent to stop. Other phrasings can still steer the original writer.
 const mentionsStopping=/停|取消|终止|别再|不用再|\b(?:stop|cancel|abort|abandon|discontinue|call off)\b/iu
 
@@ -161,7 +161,7 @@ export class ChatToolTurn {
       WHERE t.kind='chat-call' AND json_extract(t.body,'$.conversationId')=? AND json_extract(t.body,'$.runId')=?
       AND json_extract(p.body,'$.conversationId')=? AND json_extract(p.body,'$.runId')=? AND json_extract(p.body,'$.kind')='router'
       AND json_extract(t.body,'$.kind')='tool' AND json_extract(p.body,'$.ticketId') IS NULL
-      AND json_extract(t.body,'$.name') NOT IN ('chat_opening','superagent_status','superagent_plan')
+      AND json_extract(t.body,'$.name') NOT IN ('chat_opening','chat_status_update','chat_plan_update')
       ORDER BY json_extract(t.body,'$.startedAt') DESC,t.rowid DESC LIMIT 6`).all(source.c.id,trigger.id,source.c.id,trigger.id).reverse()
     let result:Decision
     const handoffs=this.dispatches().slice(-4).map(({kind,label})=>({kind,label}))

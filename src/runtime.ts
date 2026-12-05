@@ -371,13 +371,13 @@ export class Runtime {
     this.manager=new WorkerManager(this)
     this.subscriptions=new SubscriptionAccounts(config.stateDir)
     this.chat=new ChatSessions(this)
-    this.terminals=new WorkspaceTerminals(config,s=>this.chat.terminalScope(s.conversation,s.owner),
+    this.terminals=new WorkspaceTerminals(config,s=>s.taskId ? this.direct.taskTerminalScope(s.taskId) : this.chat.terminalScope(s.conversation,s.owner),
       options.workspaceTerminals!==false && config.work.sandboxDriver!=='disabled' && process.platform!=='win32')
     this.direct=new DirectHarness(this,request=>this.runModel(request),connectorJournal(this.store))
     this.heartbeat=new Heartbeat(this,this.clock)
     this.browser=new BrowserManager(this,options.browserDriver)
     this.desktop=new CuaDesktop(this)
-    this.work=new WorkManager(this.store,config,{valid:owner=>this.validWork(owner),attachmentPaths:owner=>isDirectWork(owner.ticketId)?this.direct.attachmentPaths(owner):[],canReadInput:(file,owner)=>this.chat.retained.canReadInput(file,owner),
+    this.work=new WorkManager(this.store,config,{valid:owner=>this.validWork(owner),validChildCommandMount:owner=>this.direct.validChildCommandMount(owner),attachmentPaths:owner=>isDirectWork(owner.ticketId)?this.direct.attachmentPaths(owner):[],canReadInput:(file,owner)=>this.chat.retained.canReadInput(file,owner),
       capturePatches:owner=>isDirectWork(owner.ticketId)?this.direct.valid(owner):this.chat.canDeliverWorkerFiles(owner.ticketId),
       recordPatch:(job,root,raw)=>this.chat.recordWorkerPatch(job.ticketId,'shell:'+job.id+':'+root,raw,root===job.cwd?undefined:root),
       wake:item=>this.workCompleted(item),expired:(owner,killed,remaining)=>{const run=this.store.get<Run>('run',owner.ticketId);if(run?.phase==='background'&&this.validWork(owner)){this.store.put('run',owner.ticketId,{...run,phase:'idle'});this.engine.report(owner.ticketId,{state:'waiting',summary:(run.result??'')+' Background deadline reached. Killed jobs: '+killed.join(', ')+'; remaining subagents: '+remaining.join(', ')})}},agent:(item,signal)=>this.runAgent(item,signal)})
@@ -743,13 +743,13 @@ export class Runtime {
     const onActive=request.onActive
     if(onActive)request.onActive=control=>onActive({...control,...(control.refresh?{refresh:(instructions:string)=>control.refresh!(appendAgentPrompt(instructions,options.prompt,options.persona))}:{})})
     request=this.delegation.restrict(request)
-    if(request.tools?.some(tool=>tool.name===chatStatusTool.name))request={...request,instructions:request.instructions+'\nDuring substantial work, use superagent_status to keep the Chat status concise and current in the user language. Update only when the work stage changes. Lifecycle states are managed by the host.'}
+    if(request.tools?.some(tool=>tool.name===chatStatusTool.name))request={...request,instructions:request.instructions+'\nDuring substantial work, use chat_status_update to keep the Chat status concise and current in the user language. Update only when the work stage changes. Lifecycle states are managed by the host.'}
     let hasNativeTooling=false
     if(request.onTool && request.contextBudget){
       const invoke=request.onTool,scopeLimit=request.contextBudget.toolReserveBytes
       request={...request,onTool:async(name,args,id)=>{
         const result=await invoke(name,args,id)
-        if(['router_read','superagent_read','orchestrator_eval_read','orchestrator_followup_read'].includes(name))return fitResourcePage(result,scopeLimit)
+        if(['router_read','resource_read','orchestrator_eval_read','orchestrator_followup_read'].includes(name))return fitResourcePage(result,scopeLimit)
         return result
       }}
     }
@@ -810,7 +810,7 @@ export class Runtime {
     if(request.onTool&&!request.ephemeral&&['router','worker'].includes(role)&&this.chat.hasContext(context)){
       const invoke=request.onTool
       request={...request,onTool:async(name,args,id)=>{
-        const keep=!['router_read','superagent_read','tool_describe','chat_opening','superagent_status'].includes(name)
+        const keep=!['router_read','resource_read','tool_describe','chat_opening','chat_status_update'].includes(name)
         if(keep&&!chatTools.has(id))chatTools.set(id,{name,saved:false})
         const result=await invoke(name,args,id)
         if(keep)await request.retainToolResult!(id,result)
@@ -829,7 +829,7 @@ export class Runtime {
         if(name!==chatOpeningTool.name&&chatOpeningReady&&!await chatOpeningReady()){
           return {success:false,contentItems:[{type:'inputText',text:'Publish chat_opening before executing this tool, then retry this call.'}]}
         }
-        const mcpRead=name==='superagent_tool'&&directRead?.(name,args)===true
+        const mcpRead=name==='connector_tool_call'&&directRead?.(name,args)===true
         const shared=isParallelRead(name)||mcpRead
         return dispatch.run(shared,()=>{
           signal?.throwIfAborted()
@@ -847,7 +847,7 @@ export class Runtime {
       if(role!=='router')request=withCodeMode(request,toolLimit,true)
       if(request.managed&&(role==='router'||role==='worker')&&this.model instanceof BackendRegistry)request=withProgressiveTools(request)
     }
-    const workerReader=role==='worker'&&context.ticketId&&receiptAssignment&&request.tools?.some(tool=>tool.name==='superagent_read')
+    const workerReader=role==='worker'&&context.ticketId&&receiptAssignment&&request.tools?.some(tool=>tool.name==='resource_read')
     const routerRebuild=request.tools?.some(tool=>tool.name==='router_read')?request.rebuildWorkingInput:undefined
     const inputBudget=request.contextBudget?workingInputBudget(request.contextBudget.maxBytes,protocolBytes({instructions:request.instructions,tools:request.tools,schema:request.schema})):undefined
     const workerInput=request.input
@@ -858,7 +858,7 @@ export class Runtime {
       const id=activity+':worker-input'
       this.store.put('model-tool-receipt',id,{id,activity,...context,scopeId,assignmentId:receiptAssignment,contextId:manifest?.id,at:Date.now(),result:value})
       const latest=value.inputs?.at(-1),current=latest?.event?.text??latest?.text??value.mandate?.scope??value.request??request.title??''
-      const projected=projectWorkingInput(value,'model-tool-receipt/'+id,max-300,'superagent_read',typeof current==='string'?current:'')
+      const projected=projectWorkingInput(value,'model-tool-receipt/'+id,max-300,'resource_read',typeof current==='string'?current:'')
       projected.task={ticketId:context.ticketId,assignmentId:receiptAssignment,resource:'ticket/'+context.ticketId+'/assignment',inputs:'ticket/'+context.ticketId+'/inputs',jobs:'jobs',operations:'model-tool-receipts',toolCalls:'tool-calls'}
       return JSON.stringify(projected)
     }
@@ -1009,15 +1009,15 @@ export class Runtime {
   routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...(this.terminals.enabled?[workspaceTerminalTool]:[]),...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
   availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false,workspaceFiles=false,workspaceWrite=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean;workspaceFiles?:boolean;workspaceWrite?:boolean}={}){
     return workerSpecs.filter(s=>(!workspaceFileNames.has(s.name)||workspaceFiles&&(s.name!=='direct_edit'||workspaceWrite&&this.config.work.sandboxDriver!=='disabled'))&&
-      (this.config.work.sandboxDriver!=='disabled'||s.name!=='superagent_shell')&&
-      (s.name!=='superagent_artifact'||localOutputs||this.delegation.enabled)&&
+      (this.config.work.sandboxDriver!=='disabled'||s.name!=='workspace_shell')&&
+      (s.name!=='artifact_capture'||localOutputs||this.delegation.enabled)&&
       (!s.name.startsWith('github_')||this.config.work.network&&network&&(githubConnector||s.name===githubReadSpec.name)))
       .map(s=>!githubConnector&&s.name===githubReadSpec.name?githubPublicReadSpec:s)
   }
   taskWorkerSpecs(options:{localOutputs:boolean;delegatedTask:boolean;builtInChat:boolean;managedGoal:boolean;workspaceBrowser:boolean;workspaceTerminal?:boolean;githubConnector:boolean;network:boolean;workspaceWrite?:boolean}){
     return this.availableWorkerSpecs({...options,workspaceFiles:options.builtInChat&&!options.delegatedTask}).filter(s=>
-      (s.name!=='superagent_artifact'||options.delegatedTask||options.localOutputs)&&
-      (!['superagent_desktop','chat_artifact_open'].includes(s.name)||options.builtInChat)&&
+      (s.name!=='artifact_capture'||options.delegatedTask||options.localOutputs)&&
+      (!['desktop_control','chat_artifact_open'].includes(s.name)||options.builtInChat)&&
       (s.name!=='chat_deliver_file'||options.builtInChat&&!options.managedGoal)&&
       (s.name!=='workspace_terminal'||options.builtInChat&&options.workspaceTerminal)&&
       (s.name!=='workspace_browser'||options.builtInChat&&options.workspaceBrowser))
@@ -1037,7 +1037,7 @@ export class Runtime {
       const inheritsParent=!this.config.execution.roles.subagent||backendId===parent?.backendId
       const options=inheritsParent?parent?.agentOptions:undefined
       const tools=this.availableWorkerSpecs({githubConnector:false,network:owner.network!==false})
-        .filter(s=>s.name!=='chat_deliver_file'&&s.name!=='workspace_browser'&&s.name!=='workspace_terminal'&&(item.connectorReads?.length||!['superagent_tools','superagent_tool'].includes(s.name)))
+        .filter(s=>s.name!=='chat_deliver_file'&&s.name!=='workspace_browser'&&s.name!=='workspace_terminal'&&(item.connectorReads?.length||!['connector_tool_search','connector_tool_call'].includes(s.name)))
       let result
       try{result=await this.runModel({activity:{ticketId:item.ticketId,agentId:item.id,workerId:parent?.workerId,sourceId:ticket.mandate.actor.source,triggerId:ticket.origin.triggerId},role:'subagent',allowNativeTools:this.config.work.network&&owner.network!==false,backendId,options:options??{},cwd:owner.cwd,sandbox:owner.sandbox,model:threadId?undefined:this.config.models.subagent??(inheritsParent?parent?.model??this.config.models.worker:undefined),threadId,title:'Subagent: '+ticket.title,schema:reportSchema,instructions,input,signal,managed:true,privateState:this.config.stateDir,attachments:this.chat.uploads.taskPaths(ticket.id),archiveOnComplete:true,tools,onTool:(name,args)=>this.workerTools.call(owner,name,args,undefined,undefined,signal,true),onThread:id=>{threadId=id;this.store.put('work',item.id,{...this.store.get<WorkItem>('work',item.id)!,threadId:id})},onCapabilities:cap=>this.store.put('capabilities',item.id,{ticketId:item.ticketId,agentId:item.id,...cap}),onActive:control=>{this.controls.set(key,control);this.controlRevisions.set(key,revision)}})}
       finally{this.controls.delete(key);this.controlRevisions.delete(key)}
@@ -2434,7 +2434,7 @@ export class Runtime {
       const result = await this.runModel({
         activity:{sourceId:source.id,triggerId:candidate.triggers[0]?.id},
         signal: controller.signal, cwd: source.cwd, ephemeral: true, sandbox: 'read-only', schema: candidate.strength==='inferred'?proactiveAssessmentSchema:assessmentSchema,
-        managed:true,privateState:this.config.stateDir,tools:workerSpecs.filter(t=>t.name==='superagent_read'),onTool:async(name,args)=>{if(name!=='superagent_read')throw Error('Router has read-only tools');const result=await this.resources.read(args);return result?.kind==='image'?{success:true,contentItems:[{type:'inputImage',imageUrl:'data:'+result.mimeType+';base64,'+result.data}]}:{success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}},
+        managed:true,privateState:this.config.stateDir,tools:workerSpecs.filter(t=>t.name==='resource_read'),onTool:async(name,args)=>{if(name!=='resource_read')throw Error('Router has read-only tools');const result=await this.resources.read(args);return result?.kind==='image'?{success:true,contentItems:[{type:'inputImage',imageUrl:'data:'+result.mimeType+';base64,'+result.data}]}:{success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}},
         instructions: compose(this.config,'router',{source:source.id,cwd:source.cwd},candidate.policyVersion),
         input: JSON.stringify({ strength: candidate.strength, rules: this.config.rules, triggers: candidate.triggers, connectionCheck:this.connectionCheck(candidate.triggers), existing: candidates.map(t => ({ id: t.id, title: t.title, scope: t.mandate.scope })) }),
       })
@@ -2586,7 +2586,7 @@ export class Runtime {
       const previousInquiries=chatDelivery?unansweredInquiries(this,ticket.id,ticket.inputs,inputs):[]
       const hasInquiry=!!previousInquiries.length||inputs.some(i=>inquiryForInput(this,i))
       const baseSchema=hasInquiry&&chatDelivery?inquiryChatReportSchema:chatDelivery?chatReportSchema:reportSchema
-      const allowsChatSteering=builtInChat&&delegated?.mode==='host'&&!review&&!delegatedTask&&(!fileTools||fileTools.includes('superagent_read'))
+      const allowsChatSteering=builtInChat&&delegated?.mode==='host'&&!review&&!delegatedTask&&(!fileTools||fileTools.includes('resource_read'))
       // Strict structured-output providers require every declared key. A free-form JSON
       // provider can omit the adoption list, which the host records as unconfirmed.
       const optionalAdoption=workerBackend&&'outputFormat' in workerBackend&&workerBackend.outputFormat!=='json-schema'
@@ -2622,7 +2622,7 @@ export class Runtime {
       const handoffs=handoffFiles.length&&projectGoal?goalHandoffEvidence(this,projectGoal,ticket.id,this.goals.context(projectGoal)):[]
       const handoffDigest=handoffs.length?stableDigest(handoffs):undefined
       const handoffInput=handoffDigest?{resource:'chat-file-handoffs',
-        notice:'Original host handoff receipts and any authenticated prior questions and answers. Use them to resolve claims of missing evidence. Read the full resource with superagent_read when needed.',
+        notice:'Original host handoff receipts and any authenticated prior questions and answers. Use them to resolve claims of missing evidence. Read the full resource with resource_read when needed.',
         ...(Buffer.byteLength(JSON.stringify(handoffs))<=Math.min(8192,this.scopes.scope(projectGoal!.scopeId).contextBytes/16)?{handoffs}:{})}:undefined
       const assignedFiles=[],missingChatFiles:ChatWorkerInput[]=[]
       for(const input of delegated?.inputFiles??[]){
@@ -2672,15 +2672,15 @@ export class Runtime {
         model:saved?.threadId?undefined:saved?.rebuild?saved.model:dispatch?.profile.model??(this.config.execution.workers?undefined:this.config.models.worker),
         title: ticket.title, cwd: run.cwd, sandbox: source.sandbox, threadId: saved?.threadId, schema: delegated?.mode==='client'?{...schema,properties:{...schema.properties,handbacks:{...schema.properties.handbacks,maxItems:0}}}:schema,archiveOnComplete:true,
         webFetchReplay:saved?.webFetchReplay,
-        instructions:builtInChat?instructions+(fullAccess?'':'\n'+permissionInstructions+' '+nativePermissionInstructions)+'\nNative questions return empty answers while their card is pending. On a native_question_answer input request that same question to receive the answer without redoing earlier work.\nFor writes outside the task sandbox, use superagent_shell with the exact existing parent directory in writePaths on the initial call. If the OS rejects a plain workspace-only attempt, request that directory through writePaths. Use chatFiles for uploaded originals and read-only files assigned by the Router. Check missingChatFiles for any selected inputs the host could not open. If an input is missing, give the Router its exact file ID or source task and relative path. Use available evidence to continue when possible. Use superagent_shell for binary inputs. Create the final files in the task workspace, check the shell exit status and confirm that each file exists there before returning its relative path in files. This files field is the handoff to Chat; the host retains the exact bytes and publishes them after acceptance. For an image or image with text you explicitly want the user to see during the task, use chat_send_images when available. The Router handles scheduling and other user notifications.':instructions,
+        instructions:builtInChat?instructions+(fullAccess?'':'\n'+permissionInstructions+' '+nativePermissionInstructions)+'\nNative questions return empty answers while their card is pending. On a native_question_answer input request that same question to receive the answer without redoing earlier work.\nFor writes outside the task sandbox, use workspace_shell with the exact existing parent directory in writePaths on the initial call. If the OS rejects a plain workspace-only attempt, request that directory through writePaths. Use chatFiles for uploaded originals and read-only files assigned by the Router. Check missingChatFiles for any selected inputs the host could not open. If an input is missing, give the Router its exact file ID or source task and relative path. Use available evidence to continue when possible. Use workspace_shell for binary inputs. Create the final files in the task workspace, check the shell exit status and confirm that each file exists there before returning its relative path in files. This files field is the handoff to Chat; the host retains the exact bytes and publishes them after acceptance. For an image or image with text you explicitly want the user to see during the task, use chat_send_images when available. The Router handles scheduling and other user notifications.':instructions,
         managed:true,privateState:this.config.stateDir,attachments:[...this.chat.uploads.taskPaths(ticket.id),...handoffFiles.map(file=>file.path),...readableFiles.map(file=>file.path)],tools:specs,onTool:async(name,args)=>{
-          if(!isParallelRead(name)&&name!=='superagent_status')toolInvoked=true
+          if(!isParallelRead(name)&&name!=='chat_status_update')toolInvoked=true
           if(name===chatSendImagesTool.name&&chatDelivery){
             controller.signal.throwIfAborted()
             if(!currentWorkerAttempt(this,attempt)||!this.validWork(owner))throw Error('Assignment authority ended before sending images')
             return this.chat.sendImages({ticketId:ticket.id},run.cwd,args,assignmentId)
           }
-          if(name==='superagent_shell'&&builtInChat&&delegated?.reviewResult&&!projectGoal){
+          if(name==='workspace_shell'&&builtInChat&&delegated?.reviewResult&&!projectGoal){
             // Stamp the request before any async tool processing or permission wait. Inputs
             // offered to this turn but not yet acknowledged cannot vouch for this command.
             const current=this.store.tickets.get(ticket.id)!

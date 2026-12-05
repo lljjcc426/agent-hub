@@ -67,7 +67,7 @@ In the host scope setup, bind the conversation entry and include this Linear sou
 }]
 ```
 
-The Worker lists or inspects `ci-issue` through `superagent_workflow` and can propose one transition. **Needs your attention** shows the verified account, issue and before/after state. An authorized manager can also reply with the displayed approval or decline code in the originating conversation. A signed CI event sends its request back to the conversation that granted its authority.
+The Worker lists or inspects `ci-issue` through `issue_workflow` and can propose one transition. **Needs your attention** shows the verified account, issue and before/after state. An authorized manager can also reply with the displayed approval or decline code in the originating conversation. A signed CI event sends its request back to the conversation that granted its authority.
 
 Approval survives a host restart. Immediately before submitting, the host rechecks the grant and the plugin rereads the issue revision. Linear's mutation and the preceding read are separate requests, so a concurrent edit in that interval can still win. A confirmed receipt includes the issue ID, observed state and Linear revision. An ambiguous write can be reconciled using **Check remote state**, which only reads. Observing the desired state confirms its presence and leaves the writer unattributed.
 

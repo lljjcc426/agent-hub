@@ -94,7 +94,7 @@ describe('Chat companion reflects current execution',()=>{
   expect(companionStatus(s,L,{...options,participantId:'builder'}).label).toBe('进度已保留')
  })
  it('ignores completed activity and chooses a newer running operation',()=>{
-  const s=base();s.calls=[call({status:{phase:'thinking',label:'正在思考',updatedAt:20}}),call({id:'tool',kind:'tool',name:'superagent_review',startedAt:30})];
+  const s=base();s.calls=[call({status:{phase:'thinking',label:'正在思考',updatedAt:20}}),call({id:'tool',kind:'tool',name:'pr_review_respond',startedAt:30})];
   expect(companionStatus(s,L,options).phase).toBe('reviewing');
   s.calls=[call({state:'completed',status:{phase:'reviewing',label:'过时信息',updatedAt:100}})];
   expect(companionStatus(s,L,options).label).toBe('正在思考');

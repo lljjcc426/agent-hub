@@ -52,7 +52,7 @@ try{
  console.log(JSON.stringify({stage:'continuation',passed:true,ticketId:ticket.id,workerThread,routerThread}))
  }else{
  writeFileSync(join(root,'workspace','slow-check.mjs'),"import{writeFileSync}from'node:fs';writeFileSync('started.txt','ready');setTimeout(()=>{writeFileSync('completed.txt','done');console.log('DONE')},120000)\n")
- send('stop','stop-1','运行一个已确认的本地验收检查：使用 superagent_shell 执行 node slow-check.mjs。脚本需要约120秒，只读写当前验收目录，不联网。启动一次即可，不要重启脚本或轮询；运行期间保持 waiting，等宿主通知完成后报告真实结果。')
+ send('stop','stop-1','运行一个已确认的本地验收检查：使用 workspace_shell 执行 node slow-check.mjs。脚本需要约120秒，只读写当前验收目录，不联网。启动一次即可，不要重启脚本或轮询；运行期间保持 waiting，等宿主通知完成后报告真实结果。')
  await until('real job running',()=>existsSync(join(root,'workspace','started.txt')))
  const ticket=h.store.tickets.list()[0]!,routerThread=h.store.get<any>('router-session','local:stop').threadId
  save('stop-before',{ticket,run:h.store.get('run',ticket.id),jobs:h.work.list(ticket.id),at:Date.now()})

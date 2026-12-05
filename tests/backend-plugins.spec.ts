@@ -305,8 +305,8 @@ it('blocks a new native call ID after a host effect becomes uncertain in the sam
 it.each(['receipt-single','receipt-batch'])('finishes a missing receipt read in %s without holding its siblings',async(input)=>{
  const f=await fixture()
  const request=withCodeMode({...f.request,input,role:'worker',allowNativeTools:true,
-  tools:[{type:'function',name:'superagent_read',description:'Read existing receipts',inputSchema:{type:'object'}}],
-  isReadOnlyTool:name=>name==='superagent_read',
+  tools:[{type:'function',name:'resource_read',description:'Read existing receipts',inputSchema:{type:'object'}}],
+  isReadOnlyTool:name=>name==='resource_read',
   workerInputState:()=>({attemptId:'current',dataRevision:9,current:true}),
   onTool:async(_name,args)=>{
    if((args as {resource:string}).resource.endsWith('/1')){

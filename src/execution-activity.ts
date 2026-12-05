@@ -1,3 +1,4 @@
+import { currentToolName } from './tool-names.ts'
 import {toolReceipt, type ToolReceipt, type ToolTrace} from './tool-trace.ts'
 import {randomUUID} from 'node:crypto'
 import type {Store} from './store.ts'
@@ -22,7 +23,8 @@ export class ExecutionActivity {
  constructor(private store:Store){
   for(const call of this.list())if(call.state==='running')this.finish(call.id,'interrupted')
  }
- list(){return this.store.list<ExecutionCall>('execution-call')}
+ list(){return this.store.list<ExecutionCall>('execution-call').map(call=>call.kind==='tool' && call.name.startsWith('superagent_')
+   ? {...call,name:currentToolName(call.name),...(call.action && {action:currentToolName(call.action)})} : call)}
  begin(kind:ExecutionCall['kind'],name:string,context:ExecutionContext={},parentId?:string,details:Pick<ExecutionCall,'action'|'target'|'trace'>={}){
   const call:ExecutionCall={...context,...details,id:randomUUID(),kind,name:name.slice(0,100),parentId,startedAt:Date.now(),state:'running'}
   this.store.put('execution-call',call.id,call)

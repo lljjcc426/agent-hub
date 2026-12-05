@@ -340,7 +340,7 @@ export class ChatWorkerSteering {
         revalidate()
         if(!this.claims.has(resource))return
         return turn.control.steer(JSON.stringify({kind:'chat_task_clarification',resource,
-          instruction:'Call superagent_read with this resource now to claim the current user clarification. Apply it only within your mandate. List its returned inputId in appliedChatInputs only if your work actually used it.'}),()=>markNotice('noticeReadAt'))
+          instruction:'Call resource_read with this resource now to claim the current user clarification. Apply it only within your mandate. List its returned inputId in appliedChatInputs only if your work actually used it.'}),()=>markNotice('noticeReadAt'))
           .then(()=>markNotice('submittedAt'))
       }).catch(miss)
     })

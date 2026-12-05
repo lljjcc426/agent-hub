@@ -63,7 +63,7 @@ function stoppedCallback(h:Runtime,name:string,args:object,role:'router'|'subage
  return {thread,receiptId,receipt,journal,session,native,activity}
 }
 
-function interruptedArtifact(h:Runtime,followingTool='superagent_read'){
+function interruptedArtifact(h:Runtime,followingTool='resource_read'){
  const {store}=h,{stateDir}=h.config,cwd=realpathSync(h.config.sources[0]!.cwd)
  const {triggerId}=h.receive('local','operator',{id:'artifact',thread:'artifact',text:'Open the original artifact',addressed:true}) as {triggerId:string}
  const decision=h.engine.decide(triggerId,{kind:'accept',title:'Open the original artifact',scope:'Check artifact',reason:'Requested',rules:[]})
@@ -81,8 +81,8 @@ function interruptedArtifact(h:Runtime,followingTool='superagent_read'){
  store.put('backend-binding',threadId,{id:'codex',harness:bundledEngineId,harnessDigest:digest})
  const result={success:true,contentItems:[]}
  const calls=[
-  {id:'number:2',name:'superagent_status',args:{label:'Checking an artifact'},result},
-  {id:'number:3',name:'superagent_artifact_read',args:{id:artifactId}},
+  {id:'number:2',name:'chat_status_update',args:{label:'Checking an artifact'},result},
+  {id:'number:3',name:'artifact_open',args:{id:artifactId}},
   {id:'number:4',name:followingTool,args:{resource:'catalog'}},
  ]
  const effectIds=calls.slice(0,2).map(call=>{
@@ -174,7 +174,7 @@ it('rejects unfinished work without pausing or inventing a completed maintenance
 
 it('requires terminal, matching native and host receipts before replacing a cancelled writer',()=>{
  const h=host(),f=interruptedArtifact(h),s=h.store
- const last={id:'number:11',name:'superagent_shell',args:{command:'pwd'},result:{success:true}}
+ const last={id:'number:11',name:'workspace_shell',args:{command:'pwd'},result:{success:true}}
  const effectId=stableDigest([f.thread.id,f.thread.turnId,last.id])
  const receipt={state:'complete',fingerprint:stableDigest([last.name,last.args]),result:{success:true,contentItems:[]}}
  const journal=JSON.parse(readFileSync(f.session,'utf8'))
@@ -197,14 +197,14 @@ it('requires terminal, matching native and host receipts before replacing a canc
 it('requires both a stopped session and uninterrupted host admission history to rule out shell execution',()=>{
  const h=host(),s=h.store
  new ExecutionTrace(()=>h)
- const args={requestId:'locate',command:'pwd'},f=stoppedCallback(h,'superagent_shell',args,'worker')
+ const args={requestId:'locate',command:'pwd'},f=stoppedCallback(h,'workspace_shell',args,'worker')
  const thread=f.thread,model=s.get<{ticketId:string;triggerId:string;sourceId:string;workerId:string}>('model-session',thread.id)!,id=model.ticketId
  const at=Date.now(),assignment={id:'same-assignment',startedAt:new Date(at-500).toISOString()}
  s.put('ticket',id,{id,assignments:[assignment]})
  const run:Run={ticketId:id,assignmentId:assignment.id,cwd:thread.cwd,workerId:'one',backendId:'codex',phase:'uncertain',prepared:true,threadId:thread.id,turnId:thread.turnId}
  const stable=f.native.turns[0]!
  writeFileSync(join(f.journal,thread.turnId+'.ready'),'ready')
- const activity={id:'callback',kind:'tool',name:'superagent_shell',ticketId:id,parentId:f.activity,startedAt:at,
+ const activity={id:'callback',kind:'tool',name:'workspace_shell',ticketId:id,parentId:f.activity,startedAt:at,
   triggerId:model.triggerId,sourceId:model.sourceId,workerId:model.workerId}
  const usage=s.get<object>('model-usage',f.activity)!
  s.put('model-usage',f.activity,{...usage,endedAt:at+1})
@@ -217,7 +217,7 @@ it('requires both a stopped session and uninterrupted host admission history to 
  s.put('work-request',key,'already-admitted')
  expect(check()).toBeUndefined()
  s.db.prepare("DELETE FROM records WHERE kind='work-request' AND id=?").run(key)
- writeFileSync(f.session,JSON.stringify({...f.native,turns:[{...stable,tools:[...stable.tools,{id:'next',name:'superagent_shell',args}]}]}))
+ writeFileSync(f.session,JSON.stringify({...f.native,turns:[{...stable,tools:[...stable.tools,{id:'next',name:'workspace_shell',args}]}]}))
  expect(check()).toBeUndefined()
  writeFileSync(f.session,JSON.stringify(f.native))
  expect(check()?.callback.id).toBe(f.receiptId)
@@ -231,7 +231,7 @@ it('requires both a stopped session and uninterrupted host admission history to 
 })
 
 it('requires matching terminal callbacks and accounted native reads after a provider rejection',()=>{
- const h=host(),s=h.store,f=stoppedCallback(h,'superagent_desktop',{action:'launch_app',requestId:'launch-once'},'worker')
+ const h=host(),s=h.store,f=stoppedCallback(h,'desktop_control',{action:'launch_app',requestId:'launch-once'},'worker')
  const {thread}=f,model=s.get<{ticketId:string}>('model-session',thread.id)!
  const run:Run={ticketId:model.ticketId,assignmentId:'first',workerId:'one',backendId:'codex',cwd:thread.cwd,
   phase:'uncertain',prepared:true,threadId:thread.id,turnId:thread.turnId}
@@ -254,7 +254,7 @@ it('requires matching terminal callbacks and accounted native reads after a prov
  writeFileSync(join(f.journal,thread.turnId+'.ready'),'ready')
  const proof=()=>settledProviderTurn(s,h.config.stateDir,run)
  journal('websearch');expect(proof()).toBeUndefined()
- saveReceipt('complete');expect(proof()?.calls).toMatchObject([{tool:'superagent_desktop',action:'launch_app',requestId:'launch-once',success:true}])
+ saveReceipt('complete');expect(proof()?.calls).toMatchObject([{tool:'desktop_control',action:'launch_app',requestId:'launch-once',success:true}])
  s.put('async-worker-event',event.id,{...event,nativeTurnDigest:stableDigest('another-turn')});expect(proof()).toBeUndefined()
  s.put('async-worker-event',event.id,event)
  saveReceipt('complete',{permission:'uncertain'});expect(proof()).toBeUndefined()
@@ -272,7 +272,7 @@ it('requires matching terminal callbacks and accounted native reads after a prov
  const modelSession=s.get<{activity:string}>('model-session',thread.id)!
  const usage=s.get<object>('model-usage',modelSession.activity)!
  s.put('model-usage',modelSession.activity,{...usage,at:failure.at-3_600_000})
- s.put('execution-call','finished',{parentId:modelSession.activity,ticketId:run.ticketId,kind:'tool',name:'superagent_desktop',state:'completed',endedAt:failure.at-10})
+ s.put('execution-call','finished',{parentId:modelSession.activity,ticketId:run.ticketId,kind:'tool',name:'desktop_control',state:'completed',endedAt:failure.at-10})
  expect(workerCheckpointReady(s,h.config.stateDir,active)).toBe(true)
  saveReceipt('running');expect(workerCheckpointReady(s,h.config.stateDir,active)).toBe(false)
  saveReceipt('complete');s.put('backend-plugin-thread',thread.id,{...thread,lastFailure:timedOut})
@@ -304,7 +304,7 @@ it('preserves proven denied log reads and their original report across a paused 
  const path=root(),h=host(path),f=interruptedArtifact(h),s=h.store
  const journal=JSON.parse(readFileSync(f.session,'utf8')),turn=journal.turns[0]
  const job={id:'old-job',kind:'shell',ticketId:f.ticketId,cwd:f.run.cwd,assignmentId:'previous',state:'completed',endedAt:10}
- const call={id:'number:3',name:'superagent_job',args:{id:job.id,action:'read'}}
+ const call={id:'number:3',name:'job_control',args:{id:job.id,action:'read'}}
  const bind=()=>{
   turn.tools=[turn.tools[0],call]
   writeFileSync(f.session,JSON.stringify(journal))
@@ -468,10 +468,10 @@ it('preserves a held Worker after its completed turn could not be applied, inclu
 
 it('recovers only supported stopped callbacks and leaves the original command fenced after upgrade',async()=>{
  const dir=root(),h=host(dir),plan={title:'Original plan',steps:[{id:'one',title:'Read retained data',state:'running'}]}
- const published=stoppedCallback(h,'superagent_plan',plan,'router')
- const unpublished=stoppedCallback(h,'superagent_plan',plan,'router')
- const snapshot=stoppedCallback(h,'superagent_browser',{action:'snapshot',requestId:'snapshot'},'subagent')
- const shell=stoppedCallback(h,'superagent_shell',{command:'example command',requestId:'shell'},'subagent')
+ const published=stoppedCallback(h,'chat_plan_update',plan,'router')
+ const unpublished=stoppedCallback(h,'chat_plan_update',plan,'router')
+ const snapshot=stoppedCallback(h,'browser_control',{action:'snapshot',requestId:'snapshot'},'subagent')
+ const shell=stoppedCallback(h,'workspace_shell',{command:'example command',requestId:'shell'},'subagent')
  h.store.put('chat-plan','plan',{...plan,id:'plan',activityId:published.activity})
  const original=[published,unpublished,snapshot,shell],journals=original.map(f=>readFileSync(f.session))
  const jobs=h.store.db.prepare('SELECT * FROM jobs ORDER BY id').all()
@@ -480,7 +480,7 @@ it('recovers only supported stopped callbacks and leaves the original command fe
   blockers:[],backendReceipts:expect.arrayContaining([
    expect.objectContaining({id:published.receiptId,recovery:'interrupted_chat_plan'}),
    expect.objectContaining({id:snapshot.receiptId,recovery:'interrupted_browser_snapshot'}),
-   expect.objectContaining({id:shell.receiptId,tool:'superagent_shell'}),
+   expect.objectContaining({id:shell.receiptId,tool:'workspace_shell'}),
   ]),
  })
  await expect(prepare(h,operationId)).resolves.toMatchObject({state:'prepared'})
@@ -504,7 +504,7 @@ it('recovers only supported stopped callbacks and leaves the original command fe
 
 it.each(['live writer','ambiguous thread','mismatched fingerprint','active terminal owner'])(
  'blocks upgrade when receipt evidence has a %s',async reason=>{
-  const h=host(),f=stoppedCallback(h,'superagent_browser',{action:'snapshot',requestId:'snapshot'},'subagent')
+  const h=host(),f=stoppedCallback(h,'browser_control',{action:'snapshot',requestId:'snapshot'},'subagent')
   if(reason==='live writer')writeFileSync(join(f.journal,'writer.lock'),String(process.pid))
   if(reason==='ambiguous thread'){
    const id='plugin:'+randomUUID()
@@ -609,7 +609,7 @@ it('requires a current revision and safely aborts a request that never prepared'
 it('normalizes an explicitly published HTTP default port',()=>{expect(publicOriginSchema.parse('http://127.0.0.1:80')).toBe('http://127.0.0.1');expect(requestHostOrigin('127.0.0.1','http://127.0.0.1:4337','http://127.0.0.1')).toBe('http://127.0.0.1')})
 
 it('preserves a migrated Worker callback only with the completed migration receipt and stopped native writer',async()=>{
- const h=host(),f=stoppedCallback(h,'superagent_shell',{command:'wc -c file',requestId:'size'},'worker')
+ const h=host(),f=stoppedCallback(h,'workspace_shell',{command:'wc -c file',requestId:'size'},'worker')
  const s=h.store,session=s.get<{ticketId:string}>('model-session',f.thread.id)!,ticketId=session.ticketId
  const old:Run={ticketId,assignmentId:'old',workerId:'one',backendId:'codex',cwd:f.thread.cwd,phase:'idle',prepared:true,threadId:f.thread.id,turnId:f.thread.turnId}
  const migrate=(from:Run,key:string):Run=>{
@@ -645,7 +645,7 @@ it('preserves a migrated Worker callback only with the completed migration recei
 })
 
 it('accounts for stopped read batches only within their admitted attempt and leaves writes fenced',()=>{
- const h=host(),s=h.store,f=stoppedCallback(h,'code_mode',{source:'const r=await tools.superagent_read({resource:"catalog"});return await tools.superagent_browser({action:"snapshot",requestId:"inspect-session"})'},'worker')
+ const h=host(),s=h.store,f=stoppedCallback(h,'code_mode',{source:'const r=await tools.resource_read({resource:"catalog"});return await tools.browser_control({action:"snapshot",requestId:"inspect-session"})'},'worker')
  const m=s.get<{ticketId:string}>('model-session',f.thread.id)!
  const run:Run={ticketId:m.ticketId,assignmentId:'assignment',workerId:'one',backendId:'codex',cwd:f.thread.cwd,
   phase:'uncertain',prepared:true,threadId:f.thread.id,turnId:f.thread.turnId}
@@ -657,18 +657,18 @@ it('accounts for stopped read batches only within their admitted attempt and lea
  s.put('backend-plugin-thread',f.thread.id,{...f.thread,lastFailure:{...f.thread.lastFailure,diagnostic:{operation:'run',reason:'exception'}}})
  s.put('task-ownership',m.ticketId,{...basis,state:'active'})
  writeFileSync(join(f.journal,f.thread.turnId+'.ready'),'ready')
- const read={name:'superagent_read',id:'number:1:code:1',state:'running',fingerprint:stableDigest(['superagent_read',{resource:'catalog'}]),admission}
+ const read={name:'resource_read',id:'number:1:code:1',state:'running',fingerprint:stableDigest(['resource_read',{resource:'catalog'}]),admission}
  const set=(child:object)=>s.put('backend-plugin-tool',f.receiptId,{...f.receipt,admission,children:[child]})
  const prove=()=>settledProviderTurn(s,h.config.stateDir,run)
  set(read);expect(prove()?.settledBatches.get(f.receiptId)).toMatchObject({state:'complete',children:[{success:false,state:'complete'}]})
  expect(s.get<PluginToolEffect>('backend-plugin-tool',f.receiptId)?.state).toBe('running')
- const snapshot={...read,name:'superagent_browser',fingerprint:stableDigest(['superagent_browser',{action:'snapshot',requestId:'inspect-session'}])}
+ const snapshot={...read,name:'browser_control',fingerprint:stableDigest(['browser_control',{action:'snapshot',requestId:'inspect-session'}])}
  set(snapshot);expect(prove()?.settledBatches.size).toBe(1)
- set({...snapshot,fingerprint:stableDigest(['superagent_browser',{action:'click',requestId:'inspect-session'}])});expect(prove()).toBeUndefined()
- set({...read,name:'superagent_shell',observation:true});expect(prove()).toBeUndefined()
- set({...read,name:'superagent_browser',observation:true});expect(prove()?.settledBatches.size).toBe(1)
- set({...read,name:'superagent_browser'});expect(prove()).toBeUndefined()
- set({...read,name:'superagent_shell'});expect(prove()).toBeUndefined()
+ set({...snapshot,fingerprint:stableDigest(['browser_control',{action:'click',requestId:'inspect-session'}])});expect(prove()).toBeUndefined()
+ set({...read,name:'workspace_shell',observation:true});expect(prove()).toBeUndefined()
+ set({...read,name:'browser_control',observation:true});expect(prove()?.settledBatches.size).toBe(1)
+ set({...read,name:'browser_control'});expect(prove()).toBeUndefined()
+ set({...read,name:'workspace_shell'});expect(prove()).toBeUndefined()
  set(read);s.put('task-ownership',m.ticketId,{...basis,state:'active',dataRevision:4});expect(prove()).toBeUndefined()
  s.put('task-ownership',m.ticketId,{...basis,state:'active'});s.put('async-worker-revoked','attempt',{at:Date.now()});expect(prove()).toBeUndefined()
 })
@@ -676,7 +676,7 @@ it('accounts for stopped read batches only within their admitted attempt and lea
 
 it('settles a refused delegated Chat browser action only with the original owner and call records',()=>{
  const h=host(),s=h.store,requestId='open-annotations'
- const f=stoppedCallback(h,'superagent_browser',{action:'click',sessionId:randomUUID(),ref:'@e1',revision:2,requestId},'subagent')
+ const f=stoppedCallback(h,'browser_control',{action:'click',sessionId:randomUUID(),ref:'@e1',revision:2,requestId},'subagent')
  const m=s.get<{ticketId:string;agentId:string;triggerId:string}>('model-session',f.thread.id)!
  const owner={ticketId:m.ticketId,agentId:m.agentId,assignmentId:'original'},workerId='one',runId='chat-origin'
  const end=f.thread.lastFailure!.at
@@ -684,7 +684,7 @@ it('settles a refused delegated Chat browser action only with the original owner
  s.put('work',m.agentId,{...s.get<object>('work',m.agentId),...owner})
  s.put('worker-assignment',m.ticketId,{ticketId:m.ticketId,parentTrigger:runId,workerId})
  s.put('chat-run',runId,{id:runId,conversationId:'conversation',createdAt:end-50})
- const call={id:'tool',parentId:f.activity,kind:'tool',name:'superagent_browser',action:'browser:click',state:'failed',
+ const call={id:'tool',parentId:f.activity,kind:'tool',name:'browser_control',action:'browser:click',state:'failed',
   ticketId:m.ticketId,workerId,agentId:m.agentId,triggerId:m.triggerId,startedAt:end-10,endedAt:end}
  const chat={...call,runId,conversationId:'conversation'}
  s.put('execution-call',call.id,call);s.put('chat-call',call.id,chat)
@@ -699,7 +699,7 @@ it('settles a refused delegated Chat browser action only with the original owner
 
 it('accounts for a closed managed browser and a later native request that never reached the host',()=>{
  const h=host(),s=h.store,sessionId=randomUUID(),requestId='navigate-once'
- const f=stoppedCallback(h,'superagent_browser',{sessionId,requestId,action:'navigate',url:'https://example.org'},'worker')
+ const f=stoppedCallback(h,'browser_control',{sessionId,requestId,action:'navigate',url:'https://example.org'},'worker')
  const model=s.get<{ticketId:string}>('model-session',f.thread.id)!,ticketId=model.ticketId,assignmentId='assignment',attemptId='attempt'
  const run:Run={ticketId,assignmentId,workerId:'one',backendId:'codex',cwd:f.thread.cwd,phase:'uncertain',prepared:true,threadId:f.thread.id,turnId:f.thread.turnId}
  const identity={ticketId,assignmentId,attemptId},basis={ownerEpoch:1,dataRevision:3}
@@ -711,11 +711,11 @@ it('accounts for a closed managed browser and a later native request that never 
  s.put('backend-plugin-tool',f.receiptId,{...f.receipt,admission})
  s.put('task-ownership',ticketId,{...basis,state:'active'})
  writeFileSync(join(f.journal,run.turnId+'.ready'),'ready')
- f.native.turns[0]!.tools.push({id:'number:2',name:'superagent_shell',args:{command:'pwd',requestId:'later'}})
+ f.native.turns[0]!.tools.push({id:'number:2',name:'workspace_shell',args:{command:'pwd',requestId:'later'}})
  writeFileSync(f.session,JSON.stringify(f.native))
  s.put('browser-session',sessionId,{id:sessionId,provider:'roppo',active:false,personal:false})
  s.put('browser-receipt','open',{ticketId,assignmentId,action:'open',state:'complete',result:{id:sessionId,updatedAt:at-400}})
- s.put('execution-call','nav',{parentId:f.activity,name:'superagent_browser',action:'browser:navigate',workerId:'one',ticketId,state:'failed',startedAt:at-10,endedAt:at})
+ s.put('execution-call','nav',{parentId:f.activity,name:'browser_control',action:'browser:navigate',workerId:'one',ticketId,state:'failed',startedAt:at-10,endedAt:at})
  const prove=()=>settledProviderTurn(s,h.config.stateDir,run)
  expect(prove()?.cause).toBe('browser_not_dispatched')
  const key=ticketId+':'+assignmentId+':root:later'

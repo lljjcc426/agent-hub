@@ -116,9 +116,9 @@ const model={
     }
     if(text==='Table')return reply('Switched to table.')
     if(text==='English'){
-      await r.onTool!('superagent_plan',{title:'Release guide',steps:[{id:'format',title:'Choose language',state:'completed'},{id:'review',title:'Delegate review',state:'running'}]},'continue')
+      await r.onTool!('chat_plan_update',{title:'Release guide',steps:[{id:'format',title:'Choose language',state:'completed'},{id:'review',title:'Delegate review',state:'running'}]},'continue')
       await r.onTool!('worker_manage',{action:'assign',id:'research',revision:0,requestId:turnId,text:'Verify the layout'},'assign')
-      await r.onTool!('superagent_plan',{title:'Release guide',steps:[{id:'format',title:'Choose language',state:'completed'},{id:'review',title:'Delegate review',state:'completed'}]},'delegate')
+      await r.onTool!('chat_plan_update',{title:'Release guide',steps:[{id:'format',title:'Choose language',state:'completed'},{id:'review',title:'Delegate review',state:'completed'}]},'delegate')
       return reply('Research is reviewing the guide.')
     }
     if(text==='Keep going')return reply('Still here.')
@@ -129,13 +129,13 @@ const model={
     if(text==='Let me review the release notes before delivery.'){
       return assignFile('Draft the release notes for explicit review')
     }
-    await r.onTool!('superagent_plan',{title:'Release guide',steps:[{id:'format',title:'Choose language',state:'running'},{id:'review',title:'Delegate review',state:'pending'}]},'start')
+    await r.onTool!('chat_plan_update',{title:'Release guide',steps:[{id:'format',title:'Choose language',state:'running'},{id:'review',title:'Delegate review',state:'pending'}]},'start')
     await r.onTool!('worker_manage',{action:'list'},'list')
     await r.onTool!('chat_request_decision',{question:'Which language?',pendingNotice:'Before I draft the guide, please answer the language question.',options:[{label:'English'},{label:'Chinese'}]},'decision')
     return {threadId,turnId,text:JSON.stringify({reply:''})}
   }
   await wait()
-  if(r.role==='worker'){await r.onTool?.('superagent_progress',{summary:'Checked the launch scope and milestones.'},turnId+'-progress');return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Review complete',reply:'Checked the launch scope and milestones.',question:null,askedBy:null,handbacks:[]})}}
+  if(r.role==='worker'){await r.onTool?.('task_progress_update',{summary:'Checked the launch scope and milestones.'},turnId+'-progress');return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Review complete',reply:'Checked the launch scope and milestones.',question:null,askedBy:null,handbacks:[]})}}
   const data=JSON.parse(r.input)
   if(data.kind==='user_message'){
     const result=await r.onTool!('worker_manage',{action:'list'},'list')

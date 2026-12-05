@@ -188,7 +188,7 @@ Worker 使用：
 {"action":"wait","ruleId":"release","requestId":"release-wait"}
 ```
 
-工具名为 `superagent_event`，仅向获准使用它的根 Worker 开放。调用立即返回持久等待；Worker 应报告 `waiting` 且不提出人工问题。`read`/重用同一 `wait` 请求读取原订阅，`cancel` 只取消自己的订阅。宿主把消费收件、写入任务输入、标记等待已交付放在同一事务内。目标原始 contract、节点方案、scope/owner epoch 和 assignment 都参与检查。订阅失效后不能自动转交新 assignment。
+工具名为 `event_subscription`，仅向获准使用它的根 Worker 开放。调用立即返回持久等待；Worker 应报告 `waiting` 且不提出人工问题。`read`/重用同一 `wait` 请求读取原订阅，`cancel` 只取消自己的订阅。宿主把消费收件、写入任务输入、标记等待已交付放在同一事务内。目标原始 contract、节点方案、scope/owner epoch 和 assignment 都参与检查。订阅失效后不能自动转交新 assignment。
 
 早到事件先保存在 Inbox，不会抢占启动事件。事件在等待截止前已入库，即使重启恢复时已过截止，也仍可正常消费。没有匹配目标的事件按 `earlyEventSeconds` 过期；已经关联目标的事件不会因为前序阶段较长、暂停或下游尚未订阅而按该 TTL 过期。截止后才到的事件、已完成/取消目标的新事件和已消费事件的重复投递不会重新启动目标。暂停保留等待和已接收事件；只有有效的人为恢复才能继续。撤权会使等待失效。等待超时写入明确的缺失证据通知，不伪造输入；缺少固定事件证据的 `ready` 不能进入完成流程。
 

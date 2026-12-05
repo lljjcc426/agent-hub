@@ -344,11 +344,11 @@ function NativeCard({request:a, archived = false}: {request:Request; archived?:b
   const actionTitles:Record<string,string>={
     workspace_terminal:({open:a.facts.access==='network'?L('Open an agent terminal with network access','为 Agent 新建联网终端'):L('Open an agent terminal','为 Agent 新建终端'),run:L('Run a terminal command','运行终端命令'),
       interrupt:L('Interrupt the terminal command','中断终端命令'),close:L('End the terminal session','结束终端会话')} as Record<string,string>)[a.facts.action??'']??L('Use terminal','使用终端'),
-    superagent_shell:a.facts.target?L('Write to shared directory','写入共享目录'):a.facts.access==='network'?L('Run command with network access','联网运行命令'):L('Run command','运行命令'),
+    workspace_shell:a.facts.target?L('Write to shared directory','写入共享目录'):a.facts.access==='network'?L('Run command with network access','联网运行命令'):L('Run command','运行命令'),
     github_git:a.facts.action==='clone'?L('Clone GitHub repository','克隆 GitHub 仓库'):a.facts.action==='push'?L('Push Git branch','推送 Git 分支'):L('Fetch Git branch','获取 Git 分支'),
-    superagent_publish:L('Publish draft','发布草稿'),superagent_review:L('Submit review','提交评审'),
-    superagent_workflow:L('Change issue status','修改事项状态'),superagent_ack:L('Send reply','发送回复'),
-    superagent_browser:L('Interact with page','操作网页'),workspace_browser:L('Interact with page','操作网页'),
+    draft_pr_publish:L('Publish draft','发布草稿'),pr_review_respond:L('Submit review','提交评审'),
+    issue_workflow:L('Change issue status','修改事项状态'),message_acknowledge:L('Send reply','发送回复'),
+    browser_control:L('Interact with page','操作网页'),workspace_browser:L('Interact with page','操作网页'),
     worker_manage:L('Change Worker','更改 Worker'),router_knowledge:L('Change document','更改文档'),
   }
   const editTitle = editApprovalTitle(a.facts,L)
@@ -480,7 +480,7 @@ function HistoryResults({read,select,query,result}:{read:ReadHistory;select:(id:
         <button type="button" className="history-row" onClick={()=>select(item.id)}>
           <Icon size={17} aria-hidden="true"/>
           <span className="history-row-label">
-            <strong>{item.tool==='workspace_terminal' && (!item.label || item.label===item.tool) ? L('Workspace terminal','工作区终端') : item.label || (item.tool==='superagent_shell'?L('Run command','运行命令'):L('Operation approval','操作审批'))}</strong>
+            <strong>{item.tool==='workspace_terminal' && (!item.label || item.label===item.tool) ? L('Workspace terminal','工作区终端') : item.label || (item.tool==='workspace_shell'?L('Run command','运行命令'):L('Operation approval','操作审批'))}</strong>
             <time dateTime={new Date(item.createdAt).toISOString()}>{time.format(item.createdAt)}</time>
           </span>
           <ApprovalStatus state={item.result} label={resultLabel(item.result,L)}/>

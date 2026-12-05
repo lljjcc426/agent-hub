@@ -45,7 +45,7 @@ const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {da
      }
    }
    if(reviewer){
-     const plan=await r.onTool!('superagent_plan',{title:'复核文件执行计划',steps:[{id:'check',title:'检查文件内容',state:'completed'}]},crypto.randomUUID())
+     const plan=await r.onTool!('chat_plan_update',{title:'复核文件执行计划',steps:[{id:'check',title:'检查文件内容',state:'completed'}]},crypto.randomUUID())
      if(!plan.success)throw Error(JSON.stringify(plan))
      writeFileSync(join(r.cwd,'review.md'),'# 复核记录\n检查完成。')
    }
@@ -55,10 +55,10 @@ const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {da
  else if(JSON.parse(r.input).kind==='user_message'){
    const reviewer=JSON.parse(r.input).trigger?.text?.includes('复核文件')
    if(reviewer){
-     const plan=await r.onTool!('superagent_plan',{title:'发布复核总计划',steps:[{id:'delegate',title:'安排复核',state:'completed'}]},crypto.randomUUID())
+     const plan=await r.onTool!('chat_plan_update',{title:'发布复核总计划',steps:[{id:'delegate',title:'安排复核',state:'completed'}]},crypto.randomUUID())
      if(!plan.success)throw Error(JSON.stringify(plan))
    }
-   await r.onTool!('superagent_status',{phase:'reviewing',label:'检查摘要截断'},crypto.randomUUID())
+   await r.onTool!('chat_status_update',{phase:'reviewing',label:'检查摘要截断'},crypto.randomUUID())
    if(process.env.CHAT_BROWSER_WAIT_FOR_HANDOFF==='1'){
      const until=Date.now()+30000
      while(!existsSync(join(root,'allow-handoff'))){

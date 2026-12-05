@@ -48,7 +48,7 @@ async function fixture(options:{value?:number;legacy?:boolean;workerGate?:Return
   if(r.role==='worker'){
    r.onCapabilities?.({managed:true,mcpServers:[],disabledPlugins:[]})
    expect(r.input).toContain('prerequisiteEvidence')
-   decode(await r.onTool!('superagent_read',{resource:'files/local.json'},'read-local'))
+   decode(await r.onTool!('resource_read',{resource:'files/local.json'},'read-local'))
    return {threadId,turnId,text:JSON.stringify(ready)}
   }
   return {threadId,turnId,text:JSON.stringify({reply:''})}
@@ -58,8 +58,8 @@ async function fixture(options:{value?:number;legacy?:boolean;workerGate?:Return
   const input=JSON.parse(r.input)
   if(r.role==='worker'){
    if(options.workerGate)await waitGate(options.workerGate,r)
-   decode(await r.onTool!('superagent_read',{resource:'files/result.json'},'read-result'))
-   decode(await r.onTool!('superagent_artifact',{path:'result.json'},'capture-result'))
+   decode(await r.onTool!('resource_read',{resource:'files/result.json'},'read-result'))
+   decode(await r.onTool!('artifact_capture',{path:'result.json'},'capture-result'))
    return {threadId,turnId,text:JSON.stringify(ready)}
   }
   if(input.kind==='worker_result'){
@@ -110,7 +110,7 @@ it('schedules a real remote node, independently verifies its bytes, and complete
  expect(remoteEvidence.filter(e=>e.key!=='goal-controller').every(e=>!e.ticketId&&e.delegationId===f.task().id&&e.sourceInstance===f.b.delegation.identity.id)).toBe(true)
  expect(JSON.parse(remoteEvidence.find(e=>e.key==='goal-controller')!.content).creation.action).toBe('router_goal.start')
  expect(remoteEvidence.find(e=>e.kind==='file')?.content).toBe('{"total":42}')
- expect(f.task().remote?.execution?.toolCalls.map(c=>c.name)).toEqual(['superagent_read','superagent_artifact'])
+ expect(f.task().remote?.execution?.toolCalls.map(c=>c.name)).toEqual(['resource_read','artifact_capture'])
  expect(JSON.stringify(f.task().remote?.execution)).not.toContain('unrelated-private-call')
  expect(f.a.delegation.snapshot().goals[0]?.nodes[0]).toMatchObject({kind:'team',delegationId:f.task().id,state:'passed'})
  expect(f.callsA.filter(r=>JSON.parse(r.input).kind==='goal_verification')).toHaveLength(1)

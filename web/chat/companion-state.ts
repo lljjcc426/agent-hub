@@ -83,7 +83,7 @@ export function companionStatus(snapshot:Snapshot|null, L:Localize, options:{par
  const blocked=tasks.some(t=>t.state==='blocked');
  const busy=snapshot.workers.filter(w=>(!participant||w.id===participant)&&w.tasks.some(t=>t.state==='running'));
  const active=activeTasks.size>0||waiting||blocked||!participant&&!!snapshot.reply;
- const calls=snapshot.calls.filter(c=>(c.runId===run.id||!!c.ticketId&&activeTasks.has(c.ticketId)||!participant&&c.runId===snapshot.reply?.runId)&&(!participant||c.workerId===participant)&&c.name!=='superagent_status');
+ const calls=snapshot.calls.filter(c=>(c.runId===run.id||!!c.ticketId&&activeTasks.has(c.ticketId)||!participant&&c.runId===snapshot.reply?.runId)&&(!participant||c.workerId===participant)&&c.name!=='chat_status_update');
  if(participant&&!worker?.tasks.length&&!calls.length)return result('idle',L('Ready when you are','随时待命'));
  if(worker&&!active&&!calls.some(c=>c.state==='running')){
    const last=calls.findLast(c=>c.kind==='worker')
@@ -118,9 +118,9 @@ export function companionStatus(snapshot:Snapshot|null, L:Localize, options:{par
  if(tool){
    const action=tool.action??tool.name;
    if(/review|verify|test|check/.test(action))return result('reviewing',L('Checking the results','正在检查结果'));
-   if(action.startsWith('browser:')||action==='superagent_browser')return result('working',L('Working in the browser','正在操作浏览器'));
-   if(action==='superagent_read'||action==='router_read')return result('reviewing',L('Reading the materials','正在查阅资料'));
-   if(action==='assign'||action==='superagent_spawn')return result('working',L('Coordinating the team','正在协调团队'));
+   if(action.startsWith('browser:')||action==='browser_control')return result('working',L('Working in the browser','正在操作浏览器'));
+   if(action==='resource_read'||action==='router_read')return result('reviewing',L('Reading the materials','正在查阅资料'));
+   if(action==='assign'||action==='agent_spawn')return result('working',L('Coordinating the team','正在协调团队'));
    return result('working',L('Working on your task','正在处理任务'));
  }
  if(reported)return result(reported.phase,reported.label);

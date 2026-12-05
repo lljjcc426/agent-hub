@@ -680,7 +680,7 @@ it('uses one connected Git approval when a Chat worker requests a plain private 
    await call('chat_opening',{text:'I will clone your repository.'})
    await call('worker_manage',{action:'assign',id:'research',revision:0,requestId:'clone',text:'Clone fixture/project'})
   }else if(request.role==='worker'){
-   await call('superagent_shell',{command:'GIT_TERMINAL_PROMPT=0 git clone --branch main -- https://github.com/fixture/project.git project',
+   await call('workspace_shell',{command:'GIT_TERMINAL_PROMPT=0 git clone --branch main -- https://github.com/fixture/project.git project',
     access:'network',requestId:'clone',pendingNotice:'Please approve the repository clone.'})
   }
   return {threadId,turnId,text:request.role==='worker'?JSON.stringify({state:'waiting',summary:'Requested clone',reply:'',question:null,askedBy:null,handbacks:[]}):'{"reply":"Assigned."}'}

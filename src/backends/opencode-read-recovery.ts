@@ -65,7 +65,7 @@ export function isRouterRead(name:string,args:unknown){
   case 'router_journal':return action==='read'
   case 'workspace_terminal':return action==='list'||action==='read'
   case 'workspace_browser':return action==='snapshot'
-  case 'chat_opening':case 'superagent_status':case toolDescriptionName:return true
+  case 'chat_opening':case 'chat_status_update':case toolDescriptionName:return true
   default:return false
  }
 }
@@ -310,8 +310,8 @@ function boundWorkerSession(store:Pick<ThreadStore,'get'>,stateDir:string,run:Ru
 // are hints: the host must match the complete argument fingerprint for a
 // snapshot before considering that child an observation. Never execute source.
 function isRecordedObservation(child:NonNullable<PluginToolEffect['children']>[number],args:unknown){
- if(child.name==='superagent_read'||child.observation&&(isParallelRead(child.name)||child.name==='superagent_browser'))return true
- if(child.name!=='superagent_browser'||!args||typeof args!=='object'||!('source' in args)||typeof args.source!=='string'||args.source.length>16000)return false
+ if(child.name==='resource_read'||child.observation&&(isParallelRead(child.name)||child.name==='browser_control'))return true
+ if(child.name!=='browser_control'||!args||typeof args!=='object'||!('source' in args)||typeof args.source!=='string'||args.source.length>16000)return false
  const ids=args.source.matchAll(/(["'])([a-zA-Z0-9_.:/-]{1,200})\1/g)
  for(const match of ids){
   if(stableDigest([child.name,{action:'snapshot',requestId:match[2]}])===child.fingerprint)return true
@@ -342,7 +342,7 @@ function unstartedBrowserAction(store:Pick<Store,'db'|'get'>,stateDir:string,run
  const callbacks=stoppedOpenCodeCallbacks(store,stateDir,thread)
  if(callbacks.length!==1)return
  const callback=callbacks[0]!,input=browserToolSchema.safeParse(callback.args)
- if(callback.name!=='superagent_browser'||!input.success||!input.data.sessionId||
+ if(callback.name!=='browser_control'||!input.success||!input.data.sessionId||
     !['navigate','click','fill','press','back','forward','reload','scroll','select_tab'].includes(input.data.action))return
  const {sessionId,requestId,action}=input.data
  const tab=store.get<{id:string;active:boolean;personal:boolean;provider:string}>('browser-session',sessionId)
@@ -353,7 +353,7 @@ function unstartedBrowserAction(store:Pick<Store,'db'|'get'>,stateDir:string,run
     AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.assignmentId')=? AND json_extract(body,'$.result.id')=?`).all(run.ticketId,run.assignmentId,sessionId)
  const traces=store.db.prepare(`SELECT json_extract(body,'$.startedAt') AS started,json_extract(body,'$.endedAt') AS ended,
     json_extract(body,'$.state') AS state FROM records WHERE kind='execution-call' AND json_extract(body,'$.parentId')=?
-    AND json_extract(body,'$.name')='superagent_browser' AND json_extract(body,'$.action')=?
+    AND json_extract(body,'$.name')='browser_control' AND json_extract(body,'$.action')=?
     AND json_extract(body,'$.workerId')=? AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.agentId') IS NULL`).all(model.activity,'browser:'+action,run.workerId??'',run.ticketId)
  const opened=opens[0]?.opened,trace=traces[0]
  if(opens.length!==1||typeof opened!=='number'||traces.length!==1||trace?.state!=='failed'||
@@ -419,7 +419,7 @@ function accountedWorkerTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:R
     const effectId=stableDigest([thread.id,turn.id,call.id])
     let record=store.get<PluginToolEffect>('backend-plugin-tool',effectId)
     const registered=effects.delete(effectId)
-    if(!registered&&!record&&!call.result&&mode==='read_batch'&&turn===last&&browserRefusal&&settledBatches.has(browserRefusal)&&call.name==='superagent_shell'){
+    if(!registered&&!record&&!call.result&&mode==='read_batch'&&turn===last&&browserRefusal&&settledBatches.has(browserRefusal)&&call.name==='workspace_shell'){
      // OpenCode can journal a later request before a failed bridge callback ends
      // the turn. The host registers every callback before granting execution.
      const requestId=(call.args as {requestId?:unknown}|null)?.requestId
@@ -455,7 +455,7 @@ function accountedWorkerTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:R
       continue
      }
      if(admission.stage!=='admitted')return
-     if(call.name==='superagent_shell'){
+     if(call.name==='workspace_shell'){
       const command=(call.args as {command?:unknown}|null)?.command
       const returned=record.result?.contentItems.flatMap(item=>{
        try{return item.type==='inputText'?[JSON.parse(item.text??'')]:[]}catch{return []}
@@ -487,12 +487,12 @@ function accountedWorkerTurn(store:Pick<ThreadStore,'get'>,stateDir:string,run:R
      // observation is eligible for the additional chronological proof below.
      const args=z.object({action:z.literal('get_window_state'),requestId:z.string().min(1),
       arguments:z.object({pid:z.number().int().positive(),window_id:z.number().int().positive(),include_screenshot:z.literal(false)}).strict()}).strict().safeParse(call.args)
-     if(!args.success||call!==last.tools.at(-1)||call.name!=='superagent_desktop'||record.state!=='running'||record.result||
+     if(!args.success||call!==last.tools.at(-1)||call.name!=='desktop_control'||record.state!=='running'||record.result||
         record.failure?.operation!=='tool'||record.failure.reason!=='exception'||record.admission)return
      denied.push({id:effectId,receipt:record})
      continue
     }
-    if(mode!=='denied_reads'||turn!==last||call.name!=='superagent_job'||record.state!=='running'||record.result||
+    if(mode!=='denied_reads'||turn!==last||call.name!=='job_control'||record.state!=='running'||record.result||
       record.failure?.operation!=='tool'||record.failure.reason!=='exception')return
     const input=jobInput.safeParse(call.args)
     if(!input.success||input.data.action!=='read')return
@@ -580,7 +580,7 @@ export function archivedWorkerCheckpoint(store:Pick<Store,'get'>,stateDir:string
 function recentWorkerProgress(store:Pick<Store,'db'>,activity:string,ticketId:string,start:number,at:number){
  return start<at&&!!store.db.prepare(`SELECT 1 FROM records WHERE kind='execution-call'
   AND json_extract(body,'$.parentId')=? AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.kind')='tool'
-  AND json_extract(body,'$.state')='completed' AND json_extract(body,'$.name') NOT IN ('superagent_ack','superagent_status','superagent_plan')
+  AND json_extract(body,'$.state')='completed' AND json_extract(body,'$.name') NOT IN ('message_acknowledge','chat_status_update','chat_plan_update')
   AND json_extract(body,'$.endedAt') BETWEEN ? AND ? LIMIT 1`).get(activity,ticketId,start+(at-start)/2,at)
 }
 
@@ -596,9 +596,9 @@ export function workerCheckpointReady(store:Pick<Store,'get'|'db'>,stateDir:stri
 // Old Code Mode cells only stored their outer receipt. Reject transfer if
 // any potentially effectful child is not independently present in the journal.
 function inputEffectKey(name:string,action?:string){
- if(['superagent_status','superagent_read','code_mode','chat_artifact_find',toolDescriptionName].includes(name)||
-    name==='superagent_desktop'&&action==='get_window_state')return
- return name==='superagent_desktop'?name+':'+action:name
+ if(['chat_status_update','resource_read','code_mode','chat_artifact_find',toolDescriptionName].includes(name)||
+    name==='desktop_control'&&action==='get_window_state')return
+ return name==='desktop_control'?name+':'+action:name
 }
 
 function inputHandoff(store:Pick<Store,'db'|'get'>,run:Run,event:WorkerEventReceipt){
@@ -689,10 +689,10 @@ export function settledProviderTurn(store:Pick<Store,'db'|'get'>,stateDir:string
    for(const row of traces){
     const trace=JSON.parse(String(row.body))
     if(trace.ticketId!==run.ticketId||trace.workerId!==model.workerId||!['completed','failed'].includes(trace.state))return
-    const action=trace.name==='superagent_desktop'?trace.action?.replace(/^desktop:/,''):undefined
+    const action=trace.name==='desktop_control'?trace.action?.replace(/^desktop:/,''):undefined
     const key=inputEffectKey(trace.name,action)
     if(key)unmatched.set(key,(unmatched.get(key)??0)-1)
-    if(trace.state==='failed'&&trace.name==='superagent_desktop'&&action==='get_window_state'){
+    if(trace.state==='failed'&&trace.name==='desktop_control'&&action==='get_window_state'){
      if(!(Number(send[0]!.ended)<=trace.startedAt&&trace.startedAt<=trace.endedAt&&trace.endedAt<=at))return
      failedReads++
     }
@@ -715,7 +715,7 @@ export function refusedWorkerJobReads(store:Pick<ThreadStore,'get'>,stateDir:str
 }
 
 /** Bind the one interrupted host call to its stopped writer, complete journal and audit interval. */
-function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,name:'superagent_shell'|'superagent_desktop'|'superagent_ack'){
+function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,name:'workspace_shell'|'desktop_control'|'message_acknowledge'){
  if(run.phase!=='uncertain'||run.waitingForWriter)return
  try{
   const bound=boundWorkerSession(store,stateDir,run)
@@ -745,9 +745,9 @@ function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,
     const id=stableDigest([thread.id,turn.id,call.id]),owned=remaining.delete(id)
     const receipt=store.get<PluginToolEffect>('backend-plugin-tool',id)
     if(!owned&&!receipt&&turn===last&&!call.result&&
-      (call.name===toolDescriptionName||call.name==='superagent_read'&&readSchema.safeParse(call.args).success||
+      (call.name===toolDescriptionName||call.name==='resource_read'&&readSchema.safeParse(call.args).success||
        call.name==='chat_artifact_find'&&findChatArtifactInput.safeParse(call.args).success))continue
-    if(name==='superagent_ack'&&turn===last&&!owned&&!receipt&&!call.result&&call.name==='superagent_shell'&&!remaining.has(callback.id)){
+    if(name==='message_acknowledge'&&turn===last&&!owned&&!receipt&&!call.result&&call.name==='workspace_shell'&&!remaining.has(callback.id)){
      // A sibling can enter the native journal before host admission. A shell
      // request that reached the host would already have a callback entry.
      const requestId=(call.args as {requestId?:unknown}|null)?.requestId
@@ -785,7 +785,7 @@ function stoppedWorkerTool(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run,
 }
 
 export function rejectedWorkerAcknowledgement(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run){
- const proof=stoppedWorkerTool(store,stateDir,run,'superagent_ack')
+ const proof=stoppedWorkerTool(store,stateDir,run,'message_acknowledge')
  if(!proof||proof.callback.receipt.children?.length)return
  const attempt=blockedAttempt(store,run),admission=proof.callback.receipt.admission
  if(!attempt||admission?.stage!=='admitted'||admission.attemptId!==attempt.id||admission.dataRevision!==attempt.basis.dataRevision)return
@@ -805,7 +805,7 @@ export function rejectedWorkerAcknowledgement(store:Pick<Store,'get'|'db'>,state
 
 /** A shell command commits its work row and request key before starting a runner. */
 export function unstartedWorkerShell(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run){
- const proof=stoppedWorkerTool(store,stateDir,run,'superagent_shell')
+ const proof=stoppedWorkerTool(store,stateDir,run,'workspace_shell')
  if(!proof)return
  const {callback,activityId,startSeq,endSeq}=proof
  const args=z.object({requestId:z.string().min(1),command:z.string().min(1),yieldMs:z.number().optional()}).strict().safeParse(callback.args)
@@ -820,13 +820,13 @@ export function unstartedWorkerShell(store:Pick<Store,'get'|'db'>,stateDir:strin
 
 /** Older desktop calls rejected host-owned arguments before creating a desktop receipt or contacting the driver. */
 export function rejectedDesktopCall(store:Pick<Store,'get'|'db'>,stateDir:string,run:Run){
- const proof=stoppedWorkerTool(store,stateDir,run,'superagent_desktop')
+ const proof=stoppedWorkerTool(store,stateDir,run,'desktop_control')
  if(!proof)return
  const input=proof.callback.args
  const parsed=z.object({action:z.literal('launch_app'),requestId:z.string().min(1),arguments:z.record(z.string(),z.unknown())}).strict().safeParse(input)
  if(!parsed.success||typeof parsed.data.arguments.session!=='string')return
  const actions=store.db.prepare(`SELECT body FROM records WHERE kind='chat-permission' AND json_extract(body,'$.actor.ticketId')=?
-  AND json_extract(body,'$.tool')='superagent_desktop' AND json_extract(body,'$.phase')='uncertain'`).all(run.ticketId)
+  AND json_extract(body,'$.tool')='desktop_control' AND json_extract(body,'$.phase')='uncertain'`).all(run.ticketId)
  if(actions.length!==1)return
  const action=JSON.parse(String(actions[0]!.body)) as PermissionAction
  if(!action?.id||!action.approved||action.receipt||!action.actor||action.actor.agentId||action.actor.workerId!==run.workerId||
@@ -864,11 +864,11 @@ export function proveInterruptedOpenCodeRead(store:Pick<ThreadStore,'get'>,state
     const id=stableDigest([thread.id,turn.id,call.id])
     const receipt=store.get<PluginToolEffect>('backend-plugin-tool',id)
     if(!effects.delete(id)||!receipt||receipt.fingerprint!==stableDigest([call.name,call.args]))return
-    const read=call.name==='superagent_read'?readSchema.safeParse(call.args):undefined
+    const read=call.name==='resource_read'?readSchema.safeParse(call.args):undefined
     const githubResource=read?.success&&read.data.resource.startsWith('github/')
-    if(!githubResource&&!(read?.success&&read.data.resource==='catalog')&&call.name!=='superagent_status'&&call.name!==toolDescriptionName&&
+    if(!githubResource&&!(read?.success&&read.data.resource==='catalog')&&call.name!=='chat_status_update'&&call.name!==toolDescriptionName&&
      !(call.name==='github_read'&&githubReadSchema.safeParse(call.args).success))return
-    if(turn===last&&call.name!=='superagent_status'&&call.name!==toolDescriptionName)nativeRead=true
+    if(turn===last&&call.name!=='chat_status_update'&&call.name!==toolDescriptionName)nativeRead=true
     if(receipt.state==='complete'&&call.result&&receipt.result?.success===call.result.success)continue
     if(turn!==last||!githubResource&&call.name!=='github_read'||call.result||receipt.result!==undefined||
      receipt.state!=='running'||receipt.failure?.operation!=='tool'||receipt.failure.reason!=='exception')return
@@ -922,14 +922,14 @@ export function proveInterruptedArtifactRead(store:Pick<ThreadStore,'get'>,state
     }
     const receiptId=stableDigest([thread.id,turn.id,call.id])
     const receipt=store.get<ArtifactReadProof['receipt']>('backend-plugin-tool',receiptId)
-    const scopedRead=call.name==='superagent_status'||call.name===toolDescriptionName
-     ||call.name==='superagent_read'&&readSchema.safeParse(call.args).success
+    const scopedRead=call.name==='chat_status_update'||call.name===toolDescriptionName
+     ||call.name==='resource_read'&&readSchema.safeParse(call.args).success
      ||call.name==='chat_artifact_find'&&findChatArtifactInput.safeParse(call.args).success
     if(turn===last&&proof&&!receipt&&!call.result&&scopedRead&&!remaining.has(receiptId))continue
     if(!remaining.delete(receiptId)||!receipt||receipt.fingerprint!==stableDigest([call.name,call.args]))return
     if(turn===last&&(!scopedRead||proof)){
      const args=artifactReadArgs.safeParse(call.args)
-     if(proof||call.name!=='superagent_artifact_read'||!args.success||call.result||
+     if(proof||call.name!=='artifact_open'||!args.success||call.result||
       receipt.failure?.operation!=='tool'||receipt.failure.reason!=='exception')return
      const marker=receipt.reconciliation
      if(run.phase==='uncertain'){

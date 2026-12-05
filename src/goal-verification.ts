@@ -183,7 +183,7 @@ export class GoalVerification {
    modern.add(r.activity+':'+name)
    add(name,'model-tool-receipt',r.id,r.observation?.args??r.githubRead,stableDigest(r.result),r.contextId,r.activity,r.at,r.result.success)
   }
-  if(!store.db.prepare("SELECT 1 FROM records WHERE kind='execution-call' AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.name') IN ('github_read','superagent_desktop','chat_artifact_find','superagent_artifact_read','chat_artifact_open') LIMIT 1").get(ticketId))return items
+  if(!store.db.prepare("SELECT 1 FROM records WHERE kind='execution-call' AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.name') IN ('github_read','desktop_control','chat_artifact_find','artifact_open','chat_artifact_open') LIMIT 1").get(ticketId))return items
   const sessions=store.db.prepare("SELECT body FROM records WHERE kind='model-session' AND json_extract(body,'$.ticketId')=? AND json_extract(body,'$.agentId') IS NULL ORDER BY id").all(ticketId)
   const task=store.tickets.get(ticketId),assignment=task?.assignments.find(a=>a.id===assignmentId)
   for(const row of sessions){

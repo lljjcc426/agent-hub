@@ -6,7 +6,7 @@ Existing font sizes are retained: desktop message and input 15px, model controls
 
 ## Real task status
 
-`superagent_status` is offered to Chat-bound Router and Worker activations when their explicit tool selection permits it. It accepts a one-line public `label` of at most 48 characters and `phase: thinking | working | reviewing`. The same model activation generates this short description; there is no polling model or separate status-generation request. Existing task/tool events provide fallback text when a model does not report a label.
+`chat_status_update` is offered to Chat-bound Router and Worker activations when their explicit tool selection permits it. It accepts a one-line public `label` of at most 48 characters and `phase: thinking | working | reviewing`. The same model activation generates this short description; there is no polling model or separate status-generation request. Existing task/tool events provide fallback text when a model does not report a label.
 
 The status is retained on its execution call and projected through the existing Chat SSE stream. Duplicate updates do not rewrite it. Ended or aborted activations cannot update the label. Frontend selection filters by the current run and selected Worker; completed activities and older runs are ignored. A newer live tool operation supersedes an older model description.
 

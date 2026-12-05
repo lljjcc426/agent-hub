@@ -626,7 +626,7 @@ export class RouterGoals {
   const note=JSON.stringify({
    instruction:'Continue the same assignment and its original deliverable in the retained workspace. The user has explicitly resumed the task. Inspect the completed job receipts and existing files, then do the next unfinished work with current tools. Never rerun a completed command or clone/download work already present. Earlier reads may be reused as evidence when their source is still authorized.',
    completedJobs:continuation.jobs.map(job=>({id:job.id,resource:'job/'+job.id})),
-   recordedToolResults:'Use superagent_read to inspect model-tool-receipts for this assignment.',
+   recordedToolResults:'Use resource_read to inspect model-tool-receipts for this assignment.',
   })
   if(Buffer.byteLength(note)>this.host.scopes.scope(this.get(continuation.goalId)!.scopeId).contextBytes)throw Error('Checkpoint exceeds the task context budget')
   // Core tickets retain automated notes without delivering them while blocked.
@@ -782,9 +782,9 @@ export class RouterGoals {
   }
   const declared=[...new Set(this.host.verification.criteria(g,n).flatMap(cr=>[...cr.files,...(cr.check?[cr.check.path]:[])]))]
   const continuation=shell?{
-   instruction:'Continue the current reviewed task in the retained workspace. The interrupted shell request never started. Inspect existing work and the accepted prerequisite artifacts. Use superagent_artifact_read with each artifact.id. Preserve prior effects.',unstartedRequestId:shell.requestId,
+   instruction:'Continue the current reviewed task in the retained workspace. The interrupted shell request never started. Inspect existing work and the accepted prerequisite artifacts. Use artifact_open with each artifact.id. Preserve prior effects.',unstartedRequestId:shell.requestId,
   }:{
-   instruction:'Continue the next unfinished step in this same workspace. The previous model turn ended after the listed operations returned. Read only the exact receipt resources listed here for previous results. IDs are opaque. Use the retained child results directly and do not generate or enumerate receipt IDs. Reuse running jobs by ID with superagent_job. Preserve completed operations and the user’s answer. Use superagent_artifact_read with each prerequisite artifact.id.',recordedCalls:callIndex?calls?.slice(-4):calls,
+   instruction:'Continue the next unfinished step in this same workspace. The previous model turn ended after the listed operations returned. Read only the exact receipt resources listed here for previous results. IDs are opaque. Use the retained child results directly and do not generate or enumerate receipt IDs. Reuse running jobs by ID with job_control. Preserve completed operations and the user’s answer. Use artifact_open with each prerequisite artifact.id.',recordedCalls:callIndex?calls?.slice(-4):calls,
    ...(callIndex?{callIndex,recordedCallCount:calls!.length}:{}),
    ...(declared.length?{declaredOutputs:declared,delivery:'Inspect the current declared outputs first. When the requested changes are in place, hand them back for independent acceptance with the stronger evidence already obtained. Report any environment-limited check explicitly. Do not restart an optional diagnostic already shown unavailable. Identify any remaining limitation. Reuse completed tests and receipts for the same version.'}:{}),
    ...(provider?.cause==='browser_not_dispatched'?{browserSession:'The previous managed browser session has closed. Use a fresh session ID for any genuinely new observation. Inspect retained evidence before starting additional work.'}:{}),
@@ -801,7 +801,7 @@ export class RouterGoals {
     store.audit({type:'backend.tool.reconciled',receiptId:callback.id,reason:'shell_not_dispatched',activityId,ticketId:id,confirmed:false})
    }else{
     for(const [receiptId,effect] of provider!.settledBatches){
-     const reconciliation={reason:provider!.calls.find(call=>call.effectId===receiptId)?.tool==='superagent_browser'?'browser_not_dispatched':'settled_read_batch',ticketId:id,assignmentId:run.assignmentId,threadId:run.threadId,turnId:run.turnId,at:this.now()}
+     const reconciliation={reason:provider!.calls.find(call=>call.effectId===receiptId)?.tool==='browser_control'?'browser_not_dispatched':'settled_read_batch',ticketId:id,assignmentId:run.assignmentId,threadId:run.threadId,turnId:run.turnId,at:this.now()}
      store.put('backend-plugin-tool',receiptId,{...effect,reconciliation})
      store.audit({type:'backend.tool.reconciled',receiptId,...reconciliation})
     }

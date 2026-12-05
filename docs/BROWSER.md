@@ -25,7 +25,7 @@
 
 同一会话内的命令串行执行。人工接管先阻止后续 Worker 命令，再等待已开始命令结束；旧控制权代次、旧快照和旧标签页引用会被拒绝。人工控制租约失效后保持暂停，不自动恢复 Worker 写操作。任务结束后保留最终页面，供人工检查和操作。闲置实例按配置回收；达到数量上限时优先回收无人观看、无人控制的已结束实例。只有正在观看的浏览器开启画面流。
 
-`superagent_browser` 是 API 后端和原生 Codex Worker 共用的实际工具，提供 profiles、open、navigate、snapshot、click、fill、press、scroll、标签页、login、request_takeover 和 close 操作。元素操作必须携带最近快照的 revision，标签页使用稳定 `t1` 等 ID。相同 requestId 不重复执行；超时或宿主中断后的未确认写操作不会自动重放。
+`browser_control` 是 API 后端和原生 Codex Worker 共用的实际工具，提供 profiles、open、navigate、snapshot、click、fill、press、scroll、标签页、login、request_takeover 和 close 操作。元素操作必须携带最近快照的 revision，标签页使用稳定 `t1` 等 ID。相同 requestId 不重复执行；超时或宿主中断后的未确认写操作不会自动重放。
 
 ## 密码和安装
 
@@ -37,7 +37,7 @@
 
 在 macOS 的 **设置 → 工作区设置 → 浏览器 → 桌面操作** 点开启。Roppo 准备官方签名的 Cua Driver 组件并打开授权引导。用户在 macOS 中开启辅助功能和屏幕录制，并确认系统实际弹出的直接捕获权限。桌面发行包包含组件，源码运行时如有需要会自动下载及校验。浏览器功能可以直接使用。桌面操作需要登录图形桌面，无桌面的服务容器可继续使用内置浏览器。
 
-Chat Worker 使用 `superagent_browser` 和 `superagent_desktop`。受管 OpenCode 通过现有 Roppo MCP 连接获得这两项工具。
+Chat Worker 使用 `browser_control` 和 `desktop_control`。受管 OpenCode 通过现有 Roppo MCP 连接获得这两项工具。
 
 顶层配置示例（其余配置沿用原文件）：
 

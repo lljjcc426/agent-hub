@@ -1,3 +1,4 @@
+import { currentToolName } from './tool-names.ts'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { directConnectionEnabled } from './connector-config.ts'
 import { environmentRevision } from './connector-transport.ts'
@@ -8,7 +9,7 @@ import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { AssistantPatches, applyArtifactInput, directArtifactReader, reviewDirectProposal, type DirectFileProposal } from './direct-proposals.ts'
-import { HostedApprovalGate, TaskTeam, parseDelegation, scheduleDelegation, withDependencyProposals, InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, searchMatcher, readReportText, ToolNotExecutedError } from '#roppo-harness'
+import { HostedApprovalGate, TaskTeam, parseDelegation, scheduleDelegation, withDependencyProposals, InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, readReportText, ToolNotExecutedError } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
@@ -22,7 +23,7 @@ import { ChatError } from './chat-errors.ts'
 import { terminalFacts, terminalInput, terminalRead, workspaceTerminalTool } from './terminal-contract.ts'
 import { abortable } from './abortable.ts'
 import { textPage } from './context-budget.ts'
-import { searchText } from './workspace-text.ts'
+import { createSnapshotMount, createCommandSnapshot, shellInput, executeWorkspaceShell } from '#roppo-harness'
 import { prepareWorkspace, retainedWorkspace } from './workspace.ts'
 import type { ContextManifest } from './router-memory.ts'
 import { memoryToolSpecs } from './router-memory.ts'
@@ -46,7 +47,6 @@ import {
   listPage,
   editFacts,
   workspaceFileDefinitions,
-  readSnapshot,
   listInput,
   readInput,
   readPage,
@@ -58,14 +58,6 @@ import {
 } from './direct-files.ts'
 
 const pathInput = z.string().refine(validRetainedPath)
-const shellInput = z
-  .object({
-    command: z.string().trim().min(1).max(24000), network: z.boolean().default(false),
-    inputMode: z.enum(['pipe','terminal']).optional(),
-    background: z.boolean().optional().describe('Return a job ID and allow this command to continue after this reply.'),
-    yieldMs: jobInput.shape.yieldMs, outputMode: commandOutputMode.optional()
-  })
-  .strict()
 const directJobInput = jobInput.extend({ action: z.enum([...jobInput.shape.action.options, 'input']),
   text: z.string().max(8192).optional(), eof: z.boolean().optional(), outputMode: commandOutputMode.optional() })
 const assistantJobInput = directJobInput.extend({
@@ -91,6 +83,7 @@ const delegateInput = z
             after: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
             connectorReads:z.array(delegatedRead).max(8).optional(),
             files: z.array(pathInput).max(24).default([]),
+            commands: z.boolean().optional().describe("Grant offline Shell and terminal access to the assigned file snapshot for this task."),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
           })
@@ -105,10 +98,10 @@ const delegateInput = z
 const mcpSpecs = connectorToolDefinitions.map((d) => ({
   type: 'function' as const,
   name: d.name,
-  description: d.name==='superagent_tools'
+  description: d.name==='connector_tool_search'
     ? 'Search granted tools by query, optionally narrowed by connection. Set includeSchema for the first match on the page. Continue with nextOffset as offset and the same query and connection. A page without nextOffset ends the list. Supply connection alone to browse, or connection and tool for an exact schema.'
     : d.description.replace('MCP tool','connector tool'),
-  inputSchema: d.name==='superagent_tools' ? z.toJSONSchema(directConnectionCatalogInput,{target:'draft-7',io:'input'}) : d.schema
+  inputSchema: d.name==='connector_tool_search' ? z.toJSONSchema(directConnectionCatalogInput,{target:'draft-7',io:'input'}) : d.schema
 }))
 const browsing = [
   'open',
@@ -129,7 +122,7 @@ const browsing = [
 ]
 const browserTool: ToolSpec = {
   type: 'function',
-  name: 'superagent_browser',
+  name: 'browser_control',
   description:
     'Use a browser tab for this conversation. Read a snapshot for element refs and revision before interacting.',
   inputSchema: {
@@ -162,49 +155,22 @@ const changeTool: ToolSpec = { type: 'function', name: 'file_change', descriptio
 const stagePatchTool = { ...patchTool, description: patchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
 const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.definition }
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
-const snapshotSearchInput = z.object({
-  path: pathInput.optional(), paths: z.array(pathInput).max(24).optional(), query: z.string().min(1).max(200),
-  regex: z.boolean().optional(), contextLines: z.number().int().min(0).max(3).optional(),
-  offset: z.number().int().nonnegative().default(0),
-  lineOffset: z.number().int().nonnegative().default(0),
-  limit: z.number().int().min(1).max(60).default(12)
-}).strict()
-async function searchSnapshotPage(files: Awaited<ReturnType<typeof sourceText>>[], page: z.infer<typeof snapshotSearchInput>, signal: AbortSignal) {
-  const match = searchMatcher(page.query, page.regex)
-  const groups = []
-  let remaining = page.contextLines ? Math.min(page.limit, 8) : page.limit
-  for (let i = page.offset; i < files.length; i++) {
-    const file = files[i]!
-    const { matches, nextLine } = await searchText([file.text], page.query, i === page.offset ? page.lineOffset : 0,
-      remaining, page.regex || page.contextLines ? { match, radius: page.contextLines ?? 0 } : undefined)
-    signal.throwIfAborted()
-    if (page.path) return response({ path: file.path, revision: file.revision, matches, nextLineOffset: nextLine || null })
-    if (matches.length) groups.push({ path: file.path, revision: file.revision, matches })
-    remaining -= matches.length
-    if (nextLine || (!remaining && i + 1 < files.length))
-      return response({ groups, nextOffset: nextLine ? i : i + 1, nextLineOffset: nextLine })
-  }
-  return response({ groups, nextOffset: null, nextLineOffset: 0 })
-}
-const snapshotSearchTool = spec('direct_search',
-  'Search granted files. Specify path for one file, paths for a subset, or omit both for all. Use regex and contextLines as needed.',
-  snapshotSearchInput)
 const shellTool = spec(
-  'superagent_shell',
-  'Run a workspace command. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with superagent_job. Use outputMode=summary for a log preview or full for its first page.',
+  'workspace_shell',
+  'Run a workspace command. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with job_control. Use outputMode=summary for a log preview or full for its first page.',
   shellInput
 )
 const receiptTool = spec(
-  'superagent_read',
+  'resource_read',
   'Page through the exact model-tool-receipt resource returned for a large result. Continue from nextOffset.',
   receiptInput
 )
 const jobTool = spec(
-  'superagent_job',
+  'job_control',
   'Read, wait, stop or send input to a job from this turn or an explicitly backgrounded command in this conversation. For action=input send text (include a newline) or eof=true. Use offset and limit to page through command output.',
   directJobInput
 )
-const assistantJobTool = spec('superagent_job',
+const assistantJobTool = spec('job_control',
   'Read, wait, stop or send input with text/eof to an interactive command. Use action=report to read up to 2048 Unicode characters of assistant text. Negative offset reads from the end. Use action=read for command output or the full result with proposed edits.',
   assistantJobInput)
 const deliverTool = spec(
@@ -226,7 +192,7 @@ function delegateTool(templates: readonly { id: string }[], connectors=false) {
   return spec('direct_delegate',
     `Start one assistant per tasks entry, up to four. ${delegateFilesHint}` +
     (connectors ? ' For N independent readers of the same app data, supply one task with connectorReads and set top-level readers:N.' : '') +
-    ' For new proposals use createFiles with proposeEdits. Collect background jobs with superagent_job.',
+    ' For new proposals use createFiles with proposeEdits. Collect background jobs with job_control.',
     (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
 }
 type TurnRef = Pick<ModelResult, 'threadId' | 'turnId'>
@@ -286,6 +252,7 @@ type ChildInput = {
   task: string
   materials: Materials
   proposeEdits: boolean
+  commands?: true
   adaptive?: true
   connectorReads?: PinnedRead[]
   upstream?: { taskId: string; report: string }[]
@@ -310,7 +277,7 @@ function assistantResultPage(result: unknown, id: string, full: boolean, offset:
     ...(result.attention && { attention: result.attention }),
     ...(result.evidence?.length && { evidence: result.evidence }),
     ...(result.artifacts?.length ? { artifacts: result.artifacts } : {}),
-    readResult: { tool: 'superagent_job', arguments: { action: 'read', id, offset: 0, limit: 1200 } }
+    readResult: { tool: 'job_control', arguments: { action: 'read', id, offset: 0, limit: 1200 } }
   }
 }
 type Active = {
@@ -344,6 +311,7 @@ const ticket = (id: string) => 'direct:' + id
 
 export class DirectHarness {
   private active = new Map<string, Active>()
+  private childMounts = new Map<string, {owner:WorkOwner; mount:ReturnType<typeof createCommandSnapshot>}>()
   private readonly approvalGate = new HostedApprovalGate()
   private preparing = new Map<string, { task: Promise<string>; controller: AbortController; users: number }>()
   constructor(
@@ -436,11 +404,13 @@ export class DirectHarness {
     try {
       const { conversation, source } = this.context(id),
         root = this.workspace(conversation, source)
-      if (
-        'cwd' in owner &&
-        (root !== owner.cwd || (owner.sandbox === 'workspace-write' && source.sandbox !== 'workspace-write'))
-      )
-        return false
+      if ('cwd' in owner) {
+        const child = owner.agentId ? this.childMounts.get(owner.agentId) : undefined
+        const privateMount = child?.owner.cwd === root && child.mount.cwd === owner.cwd &&
+          owner.sandbox === 'read-only' && owner.network === false
+        if ((owner.cwd !== root && !privateMount) ||
+          (owner.sandbox === 'workspace-write' && source.sandbox !== 'workspace-write')) return false
+      }
       if (owner.agentId) {
         const child = this.host.store.get<WorkItem>('work', owner.agentId)
         return (
@@ -457,8 +427,17 @@ export class DirectHarness {
       return false
     }
   }
+  validChildCommandMount(owner:WorkOwner) {
+    return !!owner.agentId && owner.cwd === this.childMounts.get(owner.agentId)?.mount.cwd && this.toolAllowed(owner,'workspace_shell')
+  }
+  taskTerminalScope(taskId:string) {
+    const grant=this.childMounts.get(taskId)
+    if (!grant || !this.toolAllowed(grant.owner,'workspace_terminal')) throw Error('Terminal task grant expired')
+    const {conversation}=this.context(grant.owner.assignmentId)
+    return {...this.host.chat.terminalScope(conversation.id,conversation.owner), taskId, cwd:grant.mount.cwd, sandbox:'read-only' as const}
+  }
   validBackgroundJob(item: WorkItem) {
-    if (!item.backgroundSession || item.kind !== 'shell' || item.shellTool !== 'superagent_shell' ||
+    if (!item.backgroundSession || item.kind !== 'shell' || currentToolName(item.shellTool ?? '') !== 'workspace_shell' ||
         item.agentId || item.ticketId !== ticket(item.assignmentId)) return false
     try {
       const { run, conversation, source } = this.context(item.assignmentId)
@@ -497,7 +476,7 @@ export class DirectHarness {
     const { run } = this.context(owner.assignmentId)
     const live = this.host.config.execution.direct?.tools
     const granted = run.router?.options?.tools
-    return !run.startPlan && (!live || live.includes(name)) && (!granted || granted.includes(name))
+    return !run.startPlan && (!live || live.some(tool=>currentToolName(tool)===name)) && (!granted || granted.some(tool=>currentToolName(tool)===name))
   }
   connections(owner: WorkOwner) {
     if (owner.agentId || !this.valid(owner)) return []
@@ -672,7 +651,7 @@ export class DirectHarness {
   ) {
     const actor = () => {
       this.assert(owner, signal)
-      const actor = this.host.chat.permissionActor(owner.assignmentId)
+      const actor = this.host.chat.permissionActor(owner.assignmentId,undefined,owner.agentId)
       if (!actor) throw Error('Chat permission expired')
       return actor
     }
@@ -707,10 +686,10 @@ export class DirectHarness {
       this.host.memory.validate(manifest)
     }
     // Historical connector and program outputs have no verifiable binding after an upgrade.
-    if (!row.connectorAccess && (!row.tool || ['superagent_tool', 'direct_connector_read', 'github__issue_get', 'code_mode', 'direct_delegate', 'superagent_job'].includes(row.tool)))
+    if (!row.connectorAccess && (!row.tool || ['connector_tool_call', 'direct_connector_read', 'github__issue_get', 'code_mode', 'direct_delegate', 'job_control'].includes(currentToolName(row.tool))))
       throw Error('Tool receipt has no verifiable connector binding')
     // Earlier projections could omit the binding for an assistant proposal, including inside Code Mode.
-    if (!row.connectorAccessVersion && (row.agentId || !row.tool || ['read_artifact','code_mode','superagent_read','tool_result'].includes(row.tool))) {
+    if (!row.connectorAccessVersion && (row.agentId || !row.tool || ['read_artifact','code_mode','resource_read','tool_result'].includes(currentToolName(row.tool)))) {
       const jobs = this.host.work.list('direct:' + row.triggerId)
       for (const job of jobs) {
         if (row.agentId ? job.id === row.agentId : job.fileProposals?.length)
@@ -799,7 +778,7 @@ export class DirectHarness {
     let tasks=input.tasks
     if(readers){
       const [task]=tasks
-      if(tasks.length!==1 || !task?.connectorReads?.length || task.files.length || task.proposeEdits || task.after?.length || task.createFiles?.length || task.key)
+      if(tasks.length!==1 || !task?.connectorReads?.length || task.files.length || task.proposeEdits || task.commands || task.after?.length || task.createFiles?.length || task.key)
         throw new ToolNotExecutedError('For independent readers supply one connector-only read task.')
       tasks=Array.from({length:readers},()=>task)
     }
@@ -847,6 +826,7 @@ export class DirectHarness {
         task: task.task,
         materials,
         proposeEdits: task.proposeEdits,
+        ...(task.commands && {commands:true as const}),
         template,
         ...(active.adaptive && { adaptive: true }),
       })
@@ -860,6 +840,7 @@ export class DirectHarness {
           index,
           child.task,
           child.proposeEdits,
+          ...(child.commands ? ['snapshot-commands'] : []),
           child.template?.digest,
           ...(child.connectorReads ? [child.connectorReads] : []),
           child.materials.map((f) => [f.path, f.revision]),
@@ -965,88 +946,124 @@ export class DirectHarness {
       return material
     }
     const patches = new AssistantPatches(get)
+    const snapshot = createSnapshotMount(input.materials.map(file=>file.path), path=>patches.read(path))
     const modelCwd = join(this.host.config.stateDir, 'direct-assistants')
     mkdirSync(modelCwd, { recursive: true, mode: 0o700 })
     if (item.appEvidence?.length) await this.authorizeAssistantOutput(owner,item)
-    const result = await this.infer({
-      directTurn: true,
-      directCodeMode: (input.connectorReads?.length ?? 0) > 1,
-      readDirectPage: args => this.readReceipt(owner, args),
-      role: 'subagent',
-      ...this.taskBinding(conversation.id, run.id, item.id),
-      managed: true,
-      sandbox: 'read-only',
-      privateState: this.host.config.stateDir,
-      backendId: conversation.directSession?.backendId,
-      model: conversation.directSession?.model,
-      options: {},
-      schema: {},
-      cwd: modelCwd,
-      signal,
-      activity: { triggerId: run.id, sourceId: conversation.sourceId, agentId: item.id },
-      archiveOnComplete: true,
-      instructions: directAssistantInstructions +
-        (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
-        (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
-        (input.adaptive ? ' ' + reportGuidance : ''),
-      input: JSON.stringify({
-        task: input.task,
-        roleGuidance: input.template?.instructions,
-        ...(input.upstream && {upstream: input.upstream}),
-        ...(input.connectorReads?.length && {assignedReads:input.connectorReads.map(({connection, tool, arguments: args}) =>
-          Buffer.byteLength(JSON.stringify(args)) <= 256 ? {connection, tool, arguments: args} : {connection, tool})}),
-        files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
-      }),
-      tools: [readTool, receiptTool, ...(input.connectorReads?.length?[readAssigned]:[]), ...(input.materials.length ? [snapshotSearchTool] : []),
-        ...(input.proposeEdits ? [stagePatchTool, proposeTool] : [])],
-      onTool: async (name, args,id) => {
-        const callSignal=directCallSignal(signal)
-        this.assert(owner, callSignal)
-        try {
-          if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
-          if (name === readAssigned.name && input.connectorReads?.length)
-            return await this.active
-              .get(owner.assignmentId)!
-              .connectors!.read(input.connectorReads, args, owner, id, callSignal)
-          if (name === receiptTool.name) return await this.readReceipt(owner, args)
-          if (name === 'direct_read') {
-            const page = readInput.parse(args)
-            return response(await readSnapshot(patches.read(page.path),page))
+    const workspaceReads = [listTool, readTool, ...(input.materials.length ? [searchTool] : [])]
+      .filter(tool => this.toolAllowed(owner,tool.name))
+    const driver = this.host.config.work.sandboxDriver
+    const isolated = driver === 'seatbelt' || driver === 'bubblewrap' || (driver === 'codex' && process.platform === 'darwin')
+    const processTools = input.commands && isolated
+      ? [shellTool, jobTool, ...(this.host.terminals.enabled ? [workspaceTerminalTool] : [])].filter(tool => this.toolAllowed(owner,tool.name)) : []
+    const mount = processTools.some(tool => tool !== jobTool)
+      ? createCommandSnapshot(join(this.host.config.stateDir, 'assistant-mounts'),input.materials) : undefined
+    if (mount) this.childMounts.set(item.id,{owner,mount})
+    let result:ModelResult
+    try {
+      result = await this.infer({
+        directTurn: true,
+        directCodeMode: (input.connectorReads?.length ?? 0) > 1,
+        readDirectPage: args => this.readReceipt(owner, args),
+        role: 'subagent',
+        ...this.taskBinding(conversation.id, run.id, item.id),
+        managed: true,
+        sandbox: 'read-only',
+        privateState: this.host.config.stateDir,
+        backendId: conversation.directSession?.backendId,
+        model: conversation.directSession?.model,
+        options: {},
+        schema: {},
+        cwd: modelCwd,
+        signal,
+        activity: { triggerId: run.id, sourceId: conversation.sourceId, agentId: item.id },
+        archiveOnComplete: true,
+        instructions: directAssistantInstructions +
+          (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
+          (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
+          (input.adaptive ? ' ' + reportGuidance : ''),
+        input: JSON.stringify({
+          task: input.task,
+          roleGuidance: input.template?.instructions,
+          ...(input.upstream && {upstream: input.upstream}),
+          ...(input.connectorReads?.length && {assignedReads:input.connectorReads.map(({connection, tool, arguments: args}) =>
+            Buffer.byteLength(JSON.stringify(args)) <= 256 ? {connection, tool, arguments: args} : {connection, tool})}),
+          files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
+        }),
+        tools: [...workspaceReads, receiptTool, ...(mount ? processTools : []), ...(input.connectorReads?.length?[readAssigned]:[]),
+          ...(input.proposeEdits ? [stagePatchTool, proposeTool] : [])],
+        onTool: async (name, args,id) => {
+          const callSignal=directCallSignal(signal)
+          this.assert(owner, callSignal)
+          try {
+            if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
+            if ([listTool,readTool,searchTool].some(tool=>tool.name===name) && !this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
+            if (mount && processTools.some(tool => tool.name === name)) {
+              if (!this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
+              return await this.call({...owner,cwd:mount.cwd},name,args,callSignal,id)
+            }
+            if (name === readAssigned.name && input.connectorReads?.length)
+              return await this.active
+                .get(owner.assignmentId)!
+                .connectors!.read(input.connectorReads, args, owner, id, callSignal)
+            if (name === receiptTool.name) return await this.readReceipt(owner, args)
+            if (name === 'direct_list') return response(await snapshot.listPage('', listInput.parse(args), callSignal))
+            if (name === 'direct_read') {
+              const page = readInput.parse(args)
+              return response(await snapshot.readPage('',page,callSignal))
+            }
+            if (name === 'direct_search') {
+              const page = searchInput.parse(args)
+              for (const path of page.paths ?? []) get(path)
+              if (page.path) get(page.path)
+              const key = JSON.stringify([input.proposeEdits, input.materials.map(({path}) => [path,patches.read(path).revision]), page])
+              const result = await this.active.get(owner.assignmentId)!.searches.read(key, callSignal, async shared => {
+                const hits = await snapshot.searchFiles('',{...page,limit:page.limit ?? 12},shared)
+                // Preserve the snapshot receipt format and existing file/line cursors.
+                if (page.path) return response({path:page.path,revision:patches.read(page.path).revision,
+                  matches:hits.matches.map(({path,...hit})=>hit),nextLineOffset:hits.nextLineOffset || null})
+                const groups=Object.entries(hits.revisions).map(([path,revision])=>({path,revision,
+                  matches:hits.matches.filter(hit=>hit.path===path).map(({path,...hit})=>hit)}))
+                return response({groups,nextOffset:hits.nextOffset,nextLineOffset:hits.nextLineOffset})
+              })
+              this.assert(owner, signal)
+              return structuredClone(result)
+            }
+            if (name === 'file_patch' && input.proposeEdits) {
+              const result = patches.patch(args)
+              mount?.update(patches.read(result.path))
+              return response(result)
+            }
+            if (name === 'direct_propose' && input.proposeEdits) {
+              const edit = editInput.parse(args)
+              const base = get(edit.path)
+              validateEdit(edit, base.revision === 'new' ? undefined : base)
+              if (edits.length >= 12) throw Error('Proposal limit reached')
+              edits.push(edit)
+              return response({ staged: true, path: edit.path })
+            }
+            throw Error('Tool is outside this assistant snapshot')
+          } catch (error) {
+            return response(error instanceof ToolNotExecutedError && error.details ? { error: error.message, ...error.details } : report(error), false)
           }
-          if (name === 'direct_search') {
-            const page = snapshotSearchInput.parse(args)
-            if (page.path && page.paths) throw Error('Supply path or paths for the assigned snapshot.')
-            const selected = page.path ? [page.path] : [...new Set(page.paths?.length ? page.paths : input.materials.map(f => f.path))]
-            const files = selected.map(path => patches.read(path))
-            const key = JSON.stringify([input.proposeEdits, input.materials.map(({path}) => [path,patches.read(path).revision]), page])
-            const result = await this.active.get(owner.assignmentId)!.searches.read(key, callSignal, shared =>
-              searchSnapshotPage(files, page, shared))
-            this.assert(owner, signal)
-            return structuredClone(result)
-          }
-          if (name === 'file_patch' && input.proposeEdits) return response(patches.patch(args))
-          if (name === 'direct_propose' && input.proposeEdits) {
-            const edit = editInput.parse(args)
-            const base = get(edit.path)
-            validateEdit(edit, base.revision === 'new' ? undefined : base)
-            if (edits.length >= 12) throw Error('Proposal limit reached')
-            edits.push(edit)
-            return response({ staged: true, path: edit.path })
-          }
-          throw Error('Tool is outside this assistant snapshot')
-        } catch (error) {
-          return response(error instanceof ToolNotExecutedError && error.details ? { error: error.message, ...error.details } : report(error), false)
+        },
+        onThread: (threadId) => {
+          this.assert(owner, signal)
+          this.host.store.put('work', item.id, {
+            ...this.host.store.get<WorkItem>('work', item.id)!,
+            threadId,
+            modelCwd
+          })
         }
-      },
-      onThread: (threadId) => {
-        this.assert(owner, signal)
-        this.host.store.put('work', item.id, {
-          ...this.host.store.get<WorkItem>('work', item.id)!,
-          threadId,
-          modelCwd
-        })
+      })
+    } finally {
+      if (mount) {
+        try {
+          this.host.terminals.closeTask(item.id)
+          await this.host.work.cancelOwned(item.ticketId,item.assignmentId,item.id,'Assistant finished')
+        } finally { this.childMounts.delete(item.id); mount.close() }
       }
-    })
+    }
     this.assert(owner, signal)
     const { proposals, artifacts } = patches.finish(item.id)
     return { threadId: result.threadId, fileProposals: proposals,
@@ -1162,14 +1179,14 @@ export class DirectHarness {
           this.assert(owner, signal)
           return response(result)
         }
-        case 'superagent_tools': {
+        case 'connector_tool_search': {
           if(!this.toolAllowed(owner,name))throw new ToolNotExecutedError('Tool discovery access ended')
           const selection = directConnectionCatalogInput.parse(args)
           const connectors=this.active.get(owner.assignmentId)!.connectors!
           if (!this.connections(owner).length && !connectors.apps.size) throw Error('No connections were granted')
           return response(await connectors.mcp.catalog(selection,connectors.apps))
         }
-        case 'superagent_tool': {
+        case 'connector_tool_call': {
           const input = connectionCallInput.parse(args)
           if (input.connection.startsWith('app:')) {
             const connectors=this.active.get(owner.assignmentId)!.connectors!
@@ -1202,7 +1219,7 @@ export class DirectHarness {
           const result = info.readOnly
             ? await perform(input.requestId)
             : await this.effect(owner, name, input, facts, signal, async () => {
-                const actor = this.host.chat.permissionActor(owner.assignmentId)
+                const actor = this.host.chat.permissionActor(owner.assignmentId,undefined,owner.agentId)
                 if (!actor) throw new ToolNotExecutedError('Chat permission expired')
                 // Keep the original effect key across upgrades and rollback. Approval uses the full current contract.
                 const operation = permissionActionId(actor, name, input, {...facts,version:info.receiptVersion})
@@ -1212,7 +1229,7 @@ export class DirectHarness {
             await connectors.assertAccess({ connection: input.connection, tool: input.tool, revision: info.revision })
           return result
         }
-        case 'superagent_browser': {
+        case 'browser_control': {
           this.browserPrincipal(owner)
           const input = browserToolSchema.parse(args)
           if (!browsing.includes(input.action) || input.profileId || input.credentialId || input.download)
@@ -1226,9 +1243,9 @@ export class DirectHarness {
             ? await this.effect(owner, name, input, risk, signal, perform)
             : await perform(input.requestId)
         }
-        case 'superagent_read':
+        case 'resource_read':
           return await this.readReceipt(owner, args)
-        case 'superagent_job': {
+        case 'job_control': {
           if (args && typeof args === 'object' && 'action' in args && args.action === 'report') {
             if (!this.context(owner.assignmentId).run.allowSubagents) throw Error('Temporary assistants are disabled on this turn')
             const { id, offset, limit } = assistantJobInput.parse(args)
@@ -1286,44 +1303,37 @@ export class DirectHarness {
           const { conversation } = this.context(owner.assignmentId)
           const invoke = async (operation?: string) => {
             this.assert(owner, signal)
-            const scope = this.host.chat.terminalScope(conversation.id, conversation.owner)
+            const scope = owner.agentId ? this.taskTerminalScope(owner.agentId) : this.host.chat.terminalScope(conversation.id, conversation.owner)
+            if (owner.agentId && input.network) throw Error('Delegated terminal is offline')
             if (scope.cwd !== owner.cwd) throw Error('Terminal workspace changed')
-            return response(await this.host.terminals.agent(scope, input, operation, 'primary', signal))
+            return response(await this.host.terminals.agent(scope, input, operation, owner.agentId ?? 'primary', signal))
           }
           return terminalRead(input.action) ? await invoke()
             : await this.effect(owner, name, input, { ...terminalFacts(input), cwd: owner.cwd }, signal, invoke, callId)
         }
-        case 'superagent_shell':
-        case 'file_patch':
-        case 'direct_edit': {
-          if (this.host.config.work.sandboxDriver === 'disabled')
-            throw Error('Managed commands are disabled on this host')
-          const input = name === 'superagent_shell' ? shellInput.parse(args) :
-            name === 'file_patch' ? patchInput.parse(args) : editInput.parse(args)
-          if ('path' in input && owner.sandbox !== 'workspace-write') throw Error('This workspace is read-only')
-          const network = 'network' in input && input.network
-          if (network && !this.host.config.work.network)
-            throw Error('Network access is disabled on this host')
-          const shellOwner = { ...owner, network }
-          const command = 'command' in input ? input.command : await editCommand(owner.cwd, input)
-          const facts: Record<string, string> =
-            'command' in input
-              ? { command: input.command, cwd: owner.cwd, ...(network ? { access: 'network' } : {}), ...(input.background && {background: 'conversation'}) }
-              : editFacts(input)
-          if ('command' in input) {
-            const { outputMode, ...action } = input
+        case 'workspace_shell': {
+          const net = this.host.config.work.network && !owner.agentId
+          return await executeWorkspaceShell(args,{cwd:owner.cwd, network:net, background:!owner.agentId},async (action,facts,outputMode) => {
             const present = (job: ReturnType<Runtime['work']['read']>) => {
               const commands = this.active.get(owner.assignmentId)!.commands
-              if (!input.background && (job.state === 'starting' || job.state === 'running')) commands.set(job.id, outputMode)
+              if (!owner.agentId && !action.background && (job.state === 'starting' || job.state === 'running')) commands.set(job.id, outputMode)
               else commands.delete(job.id)
-              return response(this.receipt(owner, job, outputMode), !['failed', 'interrupted', 'cancelled'].includes(job.state))
+              return response(this.receipt(owner, job, outputMode), !['failed','interrupted','cancelled'].includes(job.state))
             }
-            return await this.effect(owner, name, action, facts, signal,
-              async id => present(await this.host.work.shell(shellOwner, command, id, input.background ? 0 : input.yieldMs, undefined,
-                'superagent_shell', input.inputMode, input.background ? this.context(owner.assignmentId).conversation.id : undefined)),
-              callId, id => present(this.host.work.read(owner, id)))
-          }
-          return await this.effect(owner, name, input, facts, signal, id => this.runEdit(owner, command, id, signal))
+            return this.effect(owner,name,action,facts,signal,
+              async id => present(await this.host.work.shell({...owner,network:action.network},action.command,id,
+                action.background ? 0 : action.yieldMs, undefined, name, action.inputMode,
+                action.background ? this.context(owner.assignmentId).conversation.id : undefined)),
+              callId, id => present(this.host.work.read(owner,id)))
+          })
+        }
+        case 'file_patch':
+        case 'direct_edit': {
+          if (this.host.config.work.sandboxDriver === 'disabled') throw Error('Managed commands are disabled on this host')
+          if (owner.sandbox !== 'workspace-write') throw Error('This workspace is read-only')
+          const input = name === 'file_patch' ? patchInput.parse(args) : editInput.parse(args)
+          const command = await editCommand(owner.cwd,input)
+          return await this.effect(owner,name,input,editFacts(input),signal,id => this.runEdit(owner,command,id,signal))
         }
         default:
           throw Error('Tool is unavailable for this direct turn')
@@ -1499,14 +1509,14 @@ export class DirectHarness {
       const grant = () => this.assert(owner, signal)
       const quote = message.quote ? this.host.chat.directQuote(conversation, message.quote) : undefined
 
-      const suggestedRead=active.connectors.apps.size && this.toolAllowed(owner,'superagent_tool')
+      const suggestedRead=active.connectors.apps.size && this.toolAllowed(owner,'connector_tool_call')
         ? active.connectors.apps.suggest(message.text) : undefined
       const payload = {
         message: message.text,
         ...(suggestedRead && {suggestedRead}),
         checkpointContext: binding.threadId ? undefined : this.host.chat.forkContext(conversation),
         ...(run.directCheckpoint?.retried ? { recovery: 'Resume the interrupted request. The previous attempt had only performed reads.' } : {}),
-        ...(active.connectors.apps.size && !run.startPlan && this.toolAllowed(owner,'superagent_tools')
+        ...(active.connectors.apps.size && !run.startPlan && this.toolAllowed(owner,'connector_tool_search')
           ? {connectedApps:active.connectors.apps.entries().slice(0,9).map(([id])=>id)} : {}),
         assistantTemplates: templates?.length ? templates : undefined,
         allowSubagents: run.allowSubagents === true,
@@ -1567,7 +1577,7 @@ export class DirectHarness {
         privateState: this.host.config.stateDir,
         instructions: [
           directInstructions(tools, run.startPlan === true, run.skill?.instructions),
-          suggestedRead ? 'For the referenced object, call superagent_tool with suggestedRead and a requestId.'+
+          suggestedRead ? 'For the referenced object, call connector_tool_call with suggestedRead and a requestId.'+
             (run.allowSubagents ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
           active.adaptive ? dispatchGuidance : undefined,
           active.adaptive
@@ -1594,7 +1604,7 @@ export class DirectHarness {
           return result
         },
         isReadOnlyTool: (name, args) => {
-          if (name !== 'superagent_tool' || !this.toolAllowed(owner,name)) return false
+          if (name !== 'connector_tool_call' || !this.toolAllowed(owner,name)) return false
           const input = connectionCallInput.safeParse(args)
           if (!input.success) return false
           if (input.data.connection.startsWith('app:')) {

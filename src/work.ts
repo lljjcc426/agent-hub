@@ -1,3 +1,4 @@
+import { currentToolName } from './tool-names.ts'
 import { stableDigest } from './sources.ts'
 import type {ConnectorAccess} from './direct-mcp.ts'
 import type {PinnedRead} from './connector-read-grants.ts'
@@ -26,7 +27,7 @@ export class WorkItemUnavailable extends Error {constructor(){super('Work item i
 
 export const isDirectWork=(ticketId:string)=>ticketId.startsWith('direct:')
 export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean;reviewBasis?:{attemptId:string;inputDigest:string}}
-type ShellTool = 'superagent_shell' | 'direct_edit'
+type ShellTool = 'workspace_shell' | 'direct_edit'
 export interface WorkItem extends WorkOwner {
   id: string
   kind: 'shell' | 'agent'
@@ -56,6 +57,7 @@ export interface WorkItem extends WorkOwner {
   error?: string
 }
 export interface WorkHooks {
+ validChildCommandMount?(owner:WorkOwner):boolean
  valid(owner:WorkOwner):boolean
  attachmentPaths?(owner:WorkOwner):string[]
  canReadInput?(input:import('./chat-retained-artifacts.ts').OpenedChatArtifact,owner:WorkOwner):boolean
@@ -175,7 +177,7 @@ export class WorkManager {
  shellCommands(ticketId:string){
   const jobs=this.list(ticketId).filter(job=>job.kind==='shell')
   const legacy=new Map(jobs.filter(job=>!job.shellTool).map(job=>[job.id,job]))
-  if(!legacy.size)return jobs.filter(job=>job.shellTool==='superagent_shell')
+  if(!legacy.size)return jobs.filter(job=>currentToolName(job.shellTool ?? '')==='workspace_shell')
   const commands=new Set<string>()
   const requests=this.store.db.prepare("SELECT id,body FROM records WHERE kind='work-request' AND id>=? AND id<?")
   const action=this.store.db.prepare("SELECT json_extract(body,'$.tool') AS tool FROM records WHERE kind='chat-permission' AND id=?")
@@ -187,10 +189,10 @@ export class WorkManager {
    const requestId=key.slice(prefix.length),permission=action.get(requestId)
    // A missing host receipt cannot establish a user command. Raw tool request IDs
    // predate approval-backed shell jobs and remain valid for ordinary commands.
-   const isCommand=permission ? permission.tool==='superagent_shell' : !/^permission:[a-f0-9]{64}$/.test(requestId)
+   const isCommand=permission ? currentToolName(String(permission.tool))==='workspace_shell' : !/^permission:[a-f0-9]{64}$/.test(requestId)
    if(isCommand)commands.add(job.id)
   }
-  return jobs.filter(job=>job.shellTool==='superagent_shell'||commands.has(job.id))
+  return jobs.filter(job=>currentToolName(job.shellTool ?? '')==='workspace_shell'||commands.has(job.id))
  }
  private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string}){
   this.assert(owner)
@@ -207,7 +209,7 @@ export class WorkManager {
      item.command !== body.command ||
      item.prompt !== body.prompt ||
      changedReads ||
-     (item.shellTool && item.shellTool !== body.shellTool)
+     (item.shellTool && currentToolName(item.shellTool) !== body.shellTool)
    )
      throw Error('Work request id reused with different content')
    return {item,fresh:false}
@@ -217,7 +219,11 @@ export class WorkManager {
    this.put(item);this.store.put('work-request',key,item.id);return {item,fresh:true}
   })
  }
- async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='superagent_shell',inputMode?:InputMode,backgroundSession?:string){
+ async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='workspace_shell',inputMode?:InputMode,backgroundSession?:string){
+  const scopedChild=!!owner.agentId && isDirectWork(owner.ticketId)
+  if(scopedChild && (!this.hooks.validChildCommandMount?.(owner) || owner.network !== false ||
+     owner.sandbox !== 'read-only' || writablePaths?.length || backgroundSession))
+    throw Error('Command is outside the assigned snapshot')
   if(inputMode==='terminal'&&!hasSystemTerminal())throw Error('terminal_unavailable: Use inputMode=pipe on this host.')
   if(this.config.work.sandboxDriver==='disabled')throw Error('Managed shell is disabled; configure a sandbox driver before requesting commands')
   if(this.config.work.sandboxDriver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
@@ -245,8 +251,8 @@ export class WorkManager {
    const patchRoots=this.hooks.capturePatches?.(owner)?roots.filter(root=>!item.contendedRoots?.includes(root)):[]
    const spec=join(this.directory,item.id+'.spec.json')
    const gitDirectory=owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
-   const attachments=this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
-   writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
+   const attachments=scopedChild ? [] : this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
+   writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,sandboxDriver:scopedChild && this.config.work.sandboxDriver==='codex' && process.platform==='darwin' ? 'seatbelt' : this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{
     const child=startSandboxRunner(spec,!!inputMode)
     this.runners.set(item.id,child)

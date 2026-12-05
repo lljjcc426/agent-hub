@@ -91,7 +91,7 @@ it('rolls back records, ID reservations and FTS together on failure, then safely
 })
 
 it('rejects removed Wiki commands in both Router and Worker contracts',()=>{
- const worker=workerDefinitions.find(d=>d.name==='superagent_knowledge')!
+ const worker=workerDefinitions.find(d=>d.name==='knowledge_lookup')!
  for(const input of [{action:'links',id:'old'},{action:'list',kind:'wiki'},{action:'put',title:'old',content:'body',slug:'old'}]){
   expect(knowledgeCommandSchema.safeParse(input).success).toBe(false)
   expect(worker.validator.safeParse(input).success).toBe(false)

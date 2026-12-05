@@ -30,7 +30,7 @@ for(const legacy of (process.env.LEGACY_ONLY?[true]:[false,true])){
   }
   return result
  }
- host.receive('local','operator',{id:'resource-test',thread:'resources',addressed:true,text:'合成只读验收：依次调用 superagent_read 读取 image/pixel.png 和 files/marker.txt。确认图片内容由原生图片输入返回。最终 reply 包含文件原文，说明图片是否看到了，并遵守本轮生效的团队提示词。禁止 shell 和子代理，不联系外部系统。'})
+ host.receive('local','operator',{id:'resource-test',thread:'resources',addressed:true,text:'合成只读验收：依次调用 resource_read 读取 image/pixel.png 和 files/marker.txt。确认图片内容由原生图片输入返回。最终 reply 包含文件原文，说明图片是否看到了，并遵守本轮生效的团队提示词。禁止 shell 和子代理，不联系外部系统。'})
  if(seed){
   host.engine.evaluateDue()
   const trigger=host.store.list<any>('trigger')[0],candidate=host.engine.candidate(trigger.id)!
@@ -49,7 +49,7 @@ for(const legacy of (process.env.LEGACY_ONLY?[true]:[false,true])){
    if(run?.phase==='uncertain')throw Error(JSON.stringify(run))
    if(t.ended){
     const cap=host.store.get<any>('capabilities',t.id),uses=host.store.list<any>('prompt-use')
-    if(!calls.includes('image/pixel.png')||!calls.includes('files/marker.txt')||!run.result?.includes(token)||!run.result.includes('resource-evidence-20261104')||!run.result.includes('蓝')||!run.result.includes('红')||!uses.some(u=>u.injected)||legacy&&run.threadId!==seed||legacy&&!cap.mcpServers.includes('superagent-worker'))throw Error('Resource acceptance failed '+JSON.stringify({run,calls,cap,uses}))
+    if(!calls.includes('image/pixel.png')||!calls.includes('files/marker.txt')||!run.result?.includes(token)||!run.result.includes('resource-evidence-20261104')||!run.result.includes('蓝')||!run.result.includes('红')||!uses.some(u=>u.injected)||legacy&&run.threadId!==seed||legacy&&!cap.mcpServers.includes('workspace-worker'))throw Error('Resource acceptance failed '+JSON.stringify({run,calls,cap,uses}))
     evidence[legacy?'legacyMcp':'nativeDynamic']={ticket:t.id,thread:run.threadId,sameSeed:legacy?run.threadId===seed:undefined,calls,result:run.result,capabilities:cap,promptUses:uses}
     writeFileSync('validation/native-resource-hot-update.json',JSON.stringify(evidence,null,2)+'\n')
     break

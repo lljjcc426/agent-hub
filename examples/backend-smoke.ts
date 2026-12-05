@@ -29,15 +29,15 @@ try{
   }
   throw Error('Provider acceptance timed out; inspect retained state')
  }
- host.receive('local','operator',{id:'first',thread:'provider-acceptance',addressed:true,text:'Use superagent_read to read files/acceptance.txt. Reply with the exact marker in that file. This is a read-only acceptance task.'})
+ host.receive('local','operator',{id:'first',thread:'provider-acceptance',addressed:true,text:'Use resource_read to read files/acceptance.txt. Reply with the exact marker in that file. This is a read-only acceptance task.'})
  await wait(1)
  const ticket=host.store.tickets.list()[0]!,first=host.store.get<any>('run',ticket.id)
- host.receive('local','operator',{id:'follow-up',thread:'provider-acceptance',addressed:true,text:'Read files/acceptance.txt again with superagent_read, and reply with its exact marker. Continue the same task.'})
+ host.receive('local','operator',{id:'follow-up',thread:'provider-acceptance',addressed:true,text:'Read files/acceptance.txt again with resource_read, and reply with its exact marker. Continue the same task.'})
  await wait(2)
  const second=host.store.get<any>('run',ticket.id)
  if(first.threadId!==second.threadId)throw Error('Follow-up did not retain its conversation')
  const history=await host.model.history!(second.threadId,cwd)
- if(history.turns.filter((t:any)=>t.status==='completed').length<2||history.turns.filter((t:any)=>t.items.some((i:any)=>i.type==='functionCall'&&i.name==='superagent_read')).length<2)throw Error('Missing real file-tool evidence in both turns')
+ if(history.turns.filter((t:any)=>t.status==='completed').length<2||history.turns.filter((t:any)=>t.items.some((i:any)=>i.type==='functionCall'&&i.name==='resource_read')).length<2)throw Error('Missing real file-tool evidence in both turns')
  const result={at:new Date().toISOString(),kind:backend.kind,model:backend.model,passed:true,realProvider:true,ticketId:ticket.id,threadId:second.threadId,checks:['routing','scoped-file-tool','result-delivery','same-conversation-follow-up'],stateDir:config.stateDir}
  writeFileSync(join(root,'report.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2))
 }finally{await host.close()}

@@ -23,7 +23,7 @@ export function goalShellApprovals(h:Runtime,ticketId:string,context:ScopeContex
  if(!reached.size)return approvals
  const rows=store.db.prepare(`SELECT id,body FROM records WHERE kind='chat-permission'
    AND json_extract(body,'$.actor.conversationId')=? AND json_extract(body,'$.actor.ticketId')=?
-   AND json_extract(body,'$.tool')='superagent_shell' AND json_extract(body,'$.phase')='complete' AND json_extract(body,'$.automatic')=0`).all(chat.id,ticketId)
+   AND json_extract(body,'$.tool')='workspace_shell' AND json_extract(body,'$.phase')='complete' AND json_extract(body,'$.automatic')=0`).all(chat.id,ticketId)
  for(const row of rows){
   const id=String(row.id),action=JSON.parse(String(row.body)) as PermissionAction
   const job=action.jobId&&reached.get(action.jobId)

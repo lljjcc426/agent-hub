@@ -100,7 +100,7 @@ export function withCodeMode(
               return receiptReference(
                 result,
                 await request.retainToolResult(childId, result),
-                request.role === 'router' ? 'router_read' : 'superagent_read',
+                request.role === 'router' ? 'router_read' : 'resource_read',
               ) as unknown as Json
             }
             return dispatch ? dispatch.run(isParallelRead(action), perform) : perform()

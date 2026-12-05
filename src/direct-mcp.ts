@@ -128,7 +128,7 @@ export class DirectMcp {
   }
 
   async prepare(connection: string, tool: string, signal = this.lifetime) {
-    if (!this.host.direct.toolAllowed(this.root, 'superagent_tool'))
+    if (!this.host.direct.toolAllowed(this.root, 'connector_tool_call'))
       throw new ToolNotExecutedError('MCP calls are not granted')
     const config = this.configuration(connection)
     if (!config.allowedTools.includes(tool))

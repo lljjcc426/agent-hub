@@ -69,7 +69,7 @@ const remoteTaskSchema=z.object({
 }).strict()
 const errorText=(e:unknown)=>e instanceof DelegationError?e.code:'delegation_unavailable'
 const terminal=(t:RemoteTask)=>t.state==='ready'||t.state==='cancelled'
-const safeTools=new Set(['superagent_read','superagent_job','superagent_progress','superagent_artifact'])
+const safeTools=new Set(['resource_read','job_control','task_progress_update','artifact_capture'])
 
 /** A durable host-to-host task adapter. It never impersonates a human operator. */
 export class Delegations {
@@ -248,7 +248,7 @@ export class Delegations {
    const id=c.delegationId,thread='remote-'+id,trigger:Trigger={
     id:source.id+':'+id,source:source.id,threads:[{source:source.id,id:thread}],
     actor:{source:source.id,id:peer.id},human:false,addressed:'direct',at:new Date().toISOString(),
-    text:'Delegated objective:\n'+c.text+'\nAcceptance:\n'+c.acceptance+'\nDeclared internal artifacts: '+JSON.stringify(c.artifacts)+'. Workers can use superagent_artifact to capture these files and inspect their actual byte size, SHA-256 and small-file hex. No external upload is needed.',
+    text:'Delegated objective:\n'+c.text+'\nAcceptance:\n'+c.acceptance+'\nDeclared internal artifacts: '+JSON.stringify(c.artifacts)+'. Workers can use artifact_capture to capture these files and inspect their actual byte size, SHA-256 and small-file hex. No external upload is needed.',
     meta:{delegationId:id,scope:thread,originPrincipal:c.principal,contractHash:hash},
     channel:{source:source.id,thread,address:{delegationId:id}},
    }
@@ -317,9 +317,9 @@ export class Delegations {
   const task=this.inboundForTrigger(request.activity?.triggerId)??(request.activity?.ticketId?this.forTicket(request.activity.ticketId):undefined)
   if(!task)return request
   this.authority(task.triggerId)
-  const allowed=(name:string)=>request.role==='router'?name==='worker_manage':safeTools.has(name)||task.contract.permissions.shell&&name==='superagent_shell'||task.contract.permissions.subagents&&name==='superagent_spawn'
+  const allowed=(name:string)=>request.role==='router'?name==='worker_manage':safeTools.has(name)||task.contract.permissions.shell&&name==='workspace_shell'||task.contract.permissions.subagents&&name==='agent_spawn'
   const invoke=request.onTool
-  return {...request,instructions:request.instructions+'\nThis is a service-authorized delegated task. Declared internal artifacts: '+JSON.stringify(task.contract.artifacts)+'. The Worker tool superagent_artifact captures these existing files and returns actual byte evidence; it is an internal handoff, not an external publication. Do not request unavailable public-upload tools. Preserve the original objective and report blocked if evidence is truly unavailable.',sandbox:task.contract.permissions.write?request.sandbox:'read-only',
+  return {...request,instructions:request.instructions+'\nThis is a service-authorized delegated task. Declared internal artifacts: '+JSON.stringify(task.contract.artifacts)+'. The Worker tool artifact_capture captures these existing files and returns actual byte evidence; it is an internal handoff, not an external publication. Do not request unavailable public-upload tools. Preserve the original objective and report blocked if evidence is truly unavailable.',sandbox:task.contract.permissions.write?request.sandbox:'read-only',
    options:{...request.options,toolConnections:[],tools:request.tools?.filter(t=>allowed(t.name)).map(t=>t.name)},
    tools:request.tools?.filter(t=>allowed(t.name)),onTool:invoke?async(name,args,callId)=>{
     this.authority(task.triggerId);requireDelegation(allowed(name),'delegated_tool_forbidden',403)
@@ -341,7 +341,7 @@ export class Delegations {
  guardWorker(ticketId:string,name:string){
   const task=this.forTicket(ticketId);if(!task)return
   this.authority(task.triggerId)
-  requireDelegation(safeTools.has(name)||task.contract.permissions.shell&&name==='superagent_shell'||task.contract.permissions.subagents&&name==='superagent_spawn','delegated_tool_forbidden',403)
+  requireDelegation(safeTools.has(name)||task.contract.permissions.shell&&name==='workspace_shell'||task.contract.permissions.subagents&&name==='agent_spawn','delegated_tool_forbidden',403)
  }
  private project(task:RemoteTask){
   const {execution,...base}=task

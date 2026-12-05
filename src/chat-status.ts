@@ -14,7 +14,7 @@ export function heldDirectLabel(recovery:ChatRecovery|undefined,localize:(en:str
   :localize('Turn interrupted. Review the saved results before continuing.','本轮已中断。请核对已保存的结果后再继续。')
 }
 export const chatStatusTool={
- type:'function',name:'superagent_status',
+ type:'function',name:'chat_status_update',
  description:'Update the short public Chat status for your current work. Use the user language, about 6–12 Chinese characters or 3–7 words, e.g. 正在审查输入组件. Report only an observable task stage, without private reasoning, secrets, or a claim of completion. Call once when starting substantial work and when the stage changes, not for every step. This only updates the interface; it does not send a message or change task state.',
  inputSchema:{type:'object',additionalProperties:false,properties:{phase:{type:'string',enum:['thinking','working','reviewing']},label:{type:'string',minLength:1,maxLength:48}},required:['phase','label']},
 } satisfies ToolSpec

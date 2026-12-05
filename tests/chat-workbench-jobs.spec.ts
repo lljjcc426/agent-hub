@@ -39,7 +39,7 @@ it('returns only retained shell commands for the authenticated Direct conversati
       h.store.put('work-request', ticketId + ':' + run + ':root:' + action, id)
       return id
     }
-    const id = shell('superagent_shell', 'exit 7')
+    const id = shell('workspace_shell', 'exit 7')
     const edit = shell('direct_edit', 'internal edit implementation')
     const output = 'x'.repeat(resourcePage.defaultCharacters) + '结尾'
     writeFileSync(join(h.work.directory, id + '.output'), output)
@@ -86,7 +86,7 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
         editId = (await call('direct_edit', {
           path: 'notes.txt', revision: 'new', oldText: '', newText: 'private edit payload',
         })).id
-        shellId = (await call('superagent_shell', { command, requestId: randomUUID() })).id
+        shellId = (await call('workspace_shell', { command, requestId: randomUUID() })).id
       } catch (error) { problem = error } finally { finished = true }
       return { threadId, turnId, text: JSON.stringify({ state: 'waiting', summary: 'Done', reply: '', question: null, handbacks: [], appliedChatInputs: [] }) }
     } } })
@@ -105,7 +105,7 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
       expect(readFileSync(join(config.sources[0]!.cwd, 'notes.txt'), 'utf8')).toBe('private edit payload')
       const edit = host.store.get<WorkItem>('work', editId)!, shell = host.store.get<WorkItem>('work', shellId)!
       expect(edit.shellTool).toBe('direct_edit')
-      expect(shell.shellTool).toBe('superagent_shell')
+      expect(shell.shellTool).toBe('workspace_shell')
       const url = server.url + '/api/chat/conversations/' + chat.id + '/workbench/jobs'
       const headers = { authorization: 'Bearer ' + readFileSync(server.tokenPath, 'utf8').trim() }
       const assertPage = async () => {

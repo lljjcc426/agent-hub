@@ -100,7 +100,7 @@ const model: Model = {
         const askedBy=input.inputs?.findLast((i:{kind:string;human?:boolean})=>i.kind==='trigger'&&i.human)?.triggerId??input.origin?.findLast((t:{human?:boolean})=>t?.human)?.id??null
         return {threadId,turnId,text:JSON.stringify({state:'blocked',summary:'发布说明已整理，等待确认语言。',question:'这份发布说明使用中文还是英文？',askedBy,reply:'发布说明的初稿已整理好。',handbacks:[],files:[],decision:{target:{label:'发布说明',version:'v1'},recipient:null,amount:null,validForSeconds:604800}})}
       }
-      await request.onTool?.('superagent_progress', { summary: '正在整理发布检查项' }, turnId + '-progress');
+      await request.onTool?.('task_progress_update', { summary: '正在整理发布检查项' }, turnId + '-progress');
       return {
         threadId,
         turnId,

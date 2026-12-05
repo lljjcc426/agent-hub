@@ -49,7 +49,7 @@ function project(chain=false,testCommand='sh verify.sh',onWorker?:(r:Parameters<
    workerDirectories.add(r.cwd)
    await onWorker?.(r)
    const run=async(command:string)=>{
-    const raw=await r.onTool!('superagent_shell',{command,requestId:'shell-'+turnId,yieldMs:10000},turnId)
+    const raw=await r.onTool!('workspace_shell',{command,requestId:'shell-'+turnId,yieldMs:10000},turnId)
     const value=JSON.parse(raw.contentItems[0]!.text!)
     if(!raw.success||value.state!=='completed'||value.exitCode!==0)throw Error('Managed git command failed: '+JSON.stringify(value))
     return value

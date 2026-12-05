@@ -98,7 +98,7 @@ export const configSchema = z.object({
     skills:z.record(z.string().regex(/^[a-z][a-z0-9-]*$/),z.string()).prefault({}),
     overrides:z.record(z.string().refine(id=>id in builtins,'Unknown prompt part'),z.object({text:z.string(),base:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).prefault({}),
   }).strict().prefault({}).superRefine((value,ctx)=>{
-    if(Object.keys(value.skills).some(k=>['superagent','superagent-worker','github','feishu','dsh-superagent-github','dsh-superagent-feishu'].includes(k)))ctx.addIssue({code:'custom',message:'Reserved built-in skill name'})
+    if(Object.keys(value.skills).some(k=>['superagent','superagent-worker','workspace-worker','github','feishu','dsh-superagent-github','dsh-superagent-feishu'].includes(k)))ctx.addIssue({code:'custom',message:'Reserved built-in skill name'})
     if(JSON.stringify(value).length>64000)ctx.addIssue({code:'custom',message:'Prompt configuration exceeds 64000 characters'})
     for(const [part,required] of [['environment',['{variables}']],['runtime/environment',['{variables}']],['policy',['{version}','{mode}','{rules}']],['runtime/policy',['{version}','{mode}','{rules}']],['runtime/policy/none',['{version}','{mode}']]] as const){
       const text=value.overrides[part]?.text

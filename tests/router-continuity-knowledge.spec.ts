@@ -161,11 +161,11 @@ it('pages a long Worker mandate through its assignment and keeps the original pr
   if(r.role!=='worker')return
   activeInput=r.input;instructions=r.instructions
   resource=input.original.resource;ticketId=input.task.ticketId;assignmentId=input.task.assignmentId
-  const index=await tool(r,'superagent_read',{resource:'model-tool-receipts'})
+  const index=await tool(r,'resource_read',{resource:'model-tool-receipts'})
   expect(JSON.parse(index.text)).toContainEqual(expect.objectContaining({resource}))
   let offset:number|null=0
   while(offset!==null){
-   const page=await tool(r,'superagent_read',{resource,offset,limit:11_000})
+   const page=await tool(r,'resource_read',{resource,offset,limit:11_000})
    full+=page.text;offset=page.nextOffset
   }
   return {state:'ready',summary:'Verified MIDDLE-49 and END-713',reply:'Verified',question:null,handbacks:[]}
@@ -216,10 +216,10 @@ it('lets a Worker retrieve scoped knowledge but rejects Worker writes',async()=>
  const f=fixture(async(r,input)=>{
   if(r.role==='router'&&input.kind!=='worker_result'){await tool(r,'worker_manage',{action:'assign',id:'one',text:'Read the provided document and verify it',revision:0,requestId:'read-doc'});return {reply:''}}
   if(r.role==='worker'){
-   const output=await tool(r,'superagent_knowledge',{action:'read',id:docId});expect(output.content).toBe('Worker source 763');read=true
-   await expect(r.onTool!('superagent_knowledge',{action:'links',id:docId},'old-links')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
-   await expect(r.onTool!('superagent_knowledge',{action:'list',kind:'wiki'},'old-wiki')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
-   await expect(r.onTool!('superagent_knowledge',{action:'delete',id:docId,operationId:'forbidden',expectedRevision:1},'write')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
+   const output=await tool(r,'knowledge_lookup',{action:'read',id:docId});expect(output.content).toBe('Worker source 763');read=true
+   await expect(r.onTool!('knowledge_lookup',{action:'links',id:docId},'old-links')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
+   await expect(r.onTool!('knowledge_lookup',{action:'list',kind:'wiki'},'old-wiki')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
+   await expect(r.onTool!('knowledge_lookup',{action:'delete',id:docId,operationId:'forbidden',expectedRevision:1},'write')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
   }
  })
  const input=f.receive(),c=f.context(input);docId=f.put(c,'Worker source 763').id
@@ -359,8 +359,8 @@ it('lets the actual Worker broker recall authorized memory and binds its source 
  const f=fixture(async(r,input)=>{
   if(r.role==='router'&&input.kind!=='worker_result'){await tool(r,'worker_manage',{action:'assign',id:'one',text:'Use the retained project note to answer the local question',revision:0,requestId:'memory-read'});return {reply:''}}
   if(r.role==='worker'){
-   const output=await tool(r,'superagent_memory',{query:'worker memory marker 859'});expect(output.items.some((x:any)=>x.id===memoryId)).toBe(true);read=true
-   await expect(r.onTool!('superagent_memory',{action:'forget',id:memoryId},'write-memory')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
+   const output=await tool(r,'memory_search',{query:'worker memory marker 859'});expect(output.items.some((x:any)=>x.id===memoryId)).toBe(true);read=true
+   await expect(r.onTool!('memory_search',{action:'forget',id:memoryId},'write-memory')).resolves.toMatchObject({success:false,contentItems:[{text:expect.stringContaining('Invalid arguments')}]})
   }
  })
  const input=f.receive(),c=f.context(input),e=f.h.memory.ingest(c)

@@ -59,7 +59,7 @@ export function taskSequence(record:TaskExecutionDetail,L:Localize,agentName:(id
   const calls = new Map(record.calls.map(call => [call.id,call]))
   for (const call of record.calls) {
     // Reported summaries and recovery timestamps are not recorded call/return pairs.
-    if (call.kind !== 'tool' || call.reported || ['chat_opening','superagent_status','superagent_plan'].includes(call.name)) continue
+    if (call.kind !== 'tool' || call.reported || ['chat_opening','chat_status_update','chat_plan_update'].includes(call.name)) continue
     if (call.name==='worker_manage' && call.action==='assign' && handoffs.some(handoff =>
       handoff.kind==='assignment' && handoff.to.id===call.target && handoff.at>=call.startedAt &&
       handoff.at<=(call.endedAt??call.startedAt))) continue

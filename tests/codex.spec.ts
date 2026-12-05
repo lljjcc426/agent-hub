@@ -6,7 +6,7 @@ import {CodexModel,nativeProtocolHistory} from '../src/codex.ts'
 import {workerSpecs} from '../src/worker-tools.ts'
 import {scopeBudget} from '../src/context-budget.ts'
 import type {BackendIssue} from '../src/backends/plugin-contract.ts'
-const readTool=workerSpecs.find(tool=>tool.name==='superagent_read')!
+const readTool=workerSpecs.find(tool=>tool.name==='resource_read')!
 const roots:string[]=[]
 const originalEnvFile=process.env.AGENTHUB_ENV_FILE
 afterEach(()=>{for(const r of roots.splice(0))rmSync(r,{recursive:true,force:true});if(originalEnvFile===undefined)delete process.env.AGENTHUB_ENV_FILE;else process.env.AGENTHUB_ENV_FILE=originalEnvFile})

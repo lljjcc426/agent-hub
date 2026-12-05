@@ -1,3 +1,4 @@
+import { storedToolIdentity, currentToolName } from './tool-names.ts'
 import { HostedApprovalGate, type HostedApproval } from '#roppo-harness'
 import { stableDigest } from './sources.ts'
 import { terminalFacts, terminalInput } from './terminal-contract.ts'
@@ -79,7 +80,7 @@ export function permissionActionId(actor: PermissionActor, tool: string, args: R
   const {requestId, operationId, yieldMs, ...effect} = args
   const {change, ...boundFacts} = facts
   return 'permission:' + stableDigest([
-    actor.conversationId, actor.runId, actor.triggerId, actor.ticketId, actor.workerId, actor.agentId, tool, effect, boundFacts,
+    actor.conversationId, actor.runId, actor.triggerId, actor.ticketId, actor.workerId, actor.agentId, storedToolIdentity(tool), effect, boundFacts,
   ])
 }
 
@@ -220,7 +221,7 @@ export class ChatPermissions {
       // The immutable call binding, decision and claim reach SQLite together.
       const claim = this.store.atomic(() => {
         let id = baseId
-        if (tool === 'superagent_shell' && shellCallId)
+        if (tool === 'workspace_shell' && shellCallId)
           id = this.shellAction(actor, id, shellCallId, !facts.target && facts.access !== 'network' && !args.network && !args.writePaths && args.access !== 'network', expectedId)
         let action = this.get(id)
         // A revised Router may propose the same unexecuted action again. Older approval jobs stay bound to their own decision.
@@ -311,7 +312,7 @@ export class ChatPermissions {
 
 type ShellOutcome = {id?:string; ticketId?:string; state?:string; exitCode?:number; output?:string}
 function shellReceipt(a: PermissionAction): ShellOutcome | undefined {
-  if (a.tool !== 'superagent_shell') return
+  if (currentToolName(a.tool) !== 'workspace_shell') return
   try { return JSON.parse(a.receipt?.contentItems[0]?.text ?? 'null') ?? undefined } catch { return }
 }
 function cloneReceipt(a:PermissionAction){
@@ -327,14 +328,14 @@ function fragmentLineCount(text: string) {
 }
 
 export function permissionCard(a: PermissionAction, store?:Store) {
-  const facts: Record<string,string> = { tool: a.tool, ...a.facts }
+  const facts: Record<string,string> = { tool: currentToolName(a.tool), ...a.facts }
   // The approval identity includes persisted facts. Derive the preview from the original request on read.
   if (a.tool === 'direct_edit' && typeof a.args.oldText === 'string' && typeof a.args.newText === 'string') {
     facts.oldLines = fragmentLineCount(a.args.oldText)
     facts.newLines = fragmentLineCount(a.args.newText)
   }
   let executionState:Phase|'failed' = a.phase === 'complete' && a.receipt?.success === false ? 'failed' : a.phase
-  if (a.phase === 'complete' && a.tool === 'superagent_shell') {
+  if (a.phase === 'complete' && currentToolName(a.tool) === 'workspace_shell') {
     const receipt = shellReceipt(a)
     const jobId = a.jobId ?? receipt?.id
     const job = jobId && store?.get<ShellOutcome>('work',jobId)
@@ -388,10 +389,10 @@ export function actionFacts(tool: string, args: Record<string, unknown>): Record
   const { requestId, operationId, yieldMs, ...argsToShow } = args
   const facts: Record<string, string> = { tool }
   if (typeof args.action === 'string') facts.action = args.action
-  if (tool === 'workspace_browser' || tool === 'superagent_browser') {
+  if (tool === 'workspace_browser' || tool === 'browser_control') {
     for (const field of ['sessionId', 'tabId', 'ref', 'revision', 'key'])
       if (args[field] != null) facts[field] = String(args[field])
-  } else if (tool === 'superagent_desktop') {
+  } else if (tool === 'desktop_control') {
     const target = args.arguments as Record<string,unknown> | undefined
     for (const field of ['app','pid','window_id'])
       if (typeof target?.[field] === 'string' || typeof target?.[field] === 'number') facts[field] = String(target[field])
@@ -405,9 +406,9 @@ export function actionFacts(tool: string, args: Record<string, unknown>): Record
 }
 export function workerRisk(tool: string, args: Record<string, unknown>) {
   if (
-    ['superagent_publish', 'superagent_review'].includes(tool) ||
-    (tool === 'superagent_desktop' && desktopNeedsApproval(args.action)) ||
-    (tool === 'superagent_browser' && interactiveBrowser.has(String(args.action)))
+    ['draft_pr_publish', 'pr_review_respond'].includes(tool) ||
+    (tool === 'desktop_control' && desktopNeedsApproval(args.action)) ||
+    (tool === 'browser_control' && interactiveBrowser.has(String(args.action)))
   )
     return actionFacts(tool, args)
 }

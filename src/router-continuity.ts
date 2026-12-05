@@ -156,7 +156,7 @@ export class RouterContinuity {
      }
      if(!isRouterRead(call.name,call.args)){
       if(evidence.confirmed.length<16)evidence.confirmed.push({tool:call.name,receiptId:call.receiptId,success:result.success,permission:result.permission})
-     }else if(result.success&&!['chat_opening','superagent_status'].includes(call.name)&&evidence.reads.length<16){
+     }else if(result.success&&!['chat_opening','chat_status_update'].includes(call.name)&&evidence.reads.length<16){
       const resource=call.name==='router_read'?readSchema.safeParse(call.args):undefined
       const text=ref.backendIdentity===backendIdentity?result.contentItems.map(item=>item.type==='inputText'?item.text??'':'').join('\n'):''
       const recordedText=Buffer.byteLength(text)<=remaining?text:undefined

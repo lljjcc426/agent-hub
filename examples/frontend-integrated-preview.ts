@@ -29,7 +29,7 @@ if(!runtime.store.tickets.list().length){
   const ticket=runtime.store.tickets.list()[0]
   if(!ticket)throw Error('Fixture task was not created')
   const owner:WorkOwner={ticketId:ticket.id,assignmentId:ticket.assignments.at(-1)!.id,cwd:root,sandbox:'read-only',depth:0}
-  const result=await runtime.workerTools.call(owner,'superagent_tool',{connection:'docs',tool:'echo',arguments:{text:'Local MCP integration verified'},requestId:'frontend-acceptance'})
+  const result=await runtime.workerTools.call(owner,'connector_tool_call',{connection:'docs',tool:'echo',arguments:{text:'Local MCP integration verified'},requestId:'frontend-acceptance'})
   if(!result.success)throw Error('Local MCP fixture failed')
 }
 runtime.pause(true)

@@ -146,7 +146,7 @@ it('opens just the selected original for the assigned Worker and revokes further
   expect(result.success).toBe(true)
   opened=JSON.parse(result.contentItems[0]!.text!)
   expect(readFileSync(opened.path)).toEqual(expected)
-  const replay=await r.onTool!('superagent_artifact_read',{id:input.id},'again')
+  const replay=await r.onTool!('artifact_open',{id:input.id},'again')
   second=JSON.parse(replay.contentItems[0]!.text!)
   return {state:'ready',summary:'Inspected package bytes',reply:'Verified',question:null,handbacks:[]}
  })
@@ -299,7 +299,7 @@ it('rejects undeclared or out-of-Chat paths and reports a missing declared path 
 it('settles a prerequisite rejection as an individual tool result without a confirmation',async()=>{
  const f=fixture(async r=>{
   if(r.role==='worker'){
-   const failed=await r.onTool!('superagent_artifact_read',{id:'evidence-from-another-task'},'denied')
+   const failed=await r.onTool!('artifact_open',{id:'evidence-from-another-task'},'denied')
    expect(failed.success).toBe(false)
    expect(JSON.parse(failed.contentItems[0]!.text!).code).toBe('artifact_dependency_required')
    return {state:'ready',summary:'Continued after rejected read',reply:'完成',question:null,handbacks:[]}

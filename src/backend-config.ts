@@ -1,3 +1,4 @@
+import { currentToolName } from './tool-names.ts'
 import {modelSteps,modelToolCalls,maxOutputTokens,maxTurnMs,maxWireBytes,workerPoolDefault,messageCharacters} from './execution-limits.ts'
 import {nativeToolFor} from './cli-native-tools.ts'
 import {z} from 'zod'
@@ -24,7 +25,7 @@ export const agentOptionsSchema=z.object({
  effort:effortSchema.nullable().optional(),parameters:parametersSchema.optional(),prompt:z.string().max(messageCharacters).optional(),
  maxOutputTokens:z.number().int().min(64).max(maxOutputTokens).optional(),maxSteps:z.number().int().min(1).max(modelSteps.max).optional(),
  maxToolCalls:z.number().int().min(1).max(modelToolCalls.max).optional(),timeoutMs:z.number().int().min(1000).max(maxTurnMs).optional(),
- tools:z.array(z.string().min(1)).optional().describe('Host tool names from worker_manage list. Omit to inherit connection defaults; with no default, all available host tools are enabled. An empty array disables tools.'),
+ tools:z.array(z.string().min(1)).overwrite(names=>names.map(currentToolName)).optional().describe('Host tool names from worker_manage list. Omit to inherit connection defaults; with no default, all available host tools are enabled. An empty array disables tools.'),
  toolConnections:z.array(name).optional().describe('Configured connection IDs granted to this agent. Direct accepts stdio and HTTP MCP connections.'),
  browser:browserOptionsSchema.optional(),
 }).strict()

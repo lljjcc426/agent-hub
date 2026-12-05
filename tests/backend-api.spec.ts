@@ -98,7 +98,7 @@ it('loads Router and Worker built-in definitions on demand through ordinary Chat
  const kind='openai-responses',inspected:string[]=[]
  const wire=await server(body=>{
   if(body.instructions?.includes('Review the Worker report'))return output(kind,'{"reply":"Finished.","decision":"answer","nextStep":""}')
-  const router=body.tools?.some((tool:any)=>tool.name==='worker_manage'),name=router?'worker_manage':'superagent_tools'
+  const router=body.tools?.some((tool:any)=>tool.name==='worker_manage'),name=router?'worker_manage':'connector_tool_search'
   const schema=body.tools?.find((tool:any)=>tool.name===name)?.parameters
   expect(schema).toEqual({type:'object',properties:{},additionalProperties:true})
   const replies=results(kind,body)
@@ -124,13 +124,13 @@ it('loads Router and Worker built-in definitions on demand through ordinary Chat
  }));hosts.push(host)
  const chat=host.chat.create('owner')
  const {runId}=host.chat.send(chat.id,'owner',{clientMessageId:'progressive-chat',text:'Have a Worker inspect its available tool connections.',openingLocale:'en'})
- for(let i=0;i<500&&!host.activity.list().some(call=>call.name==='superagent_tools'&&call.state==='completed');i++){
+ for(let i=0;i<500&&!host.activity.list().some(call=>call.name==='connector_tool_search'&&call.state==='completed');i++){
   await host.tick();await new Promise(resolve=>setTimeout(resolve,5))
  }
- expect(inspected).toEqual(['worker_manage','superagent_tools'])
+ expect(inspected).toEqual(['worker_manage','connector_tool_search'])
  expect(host.chat.opening(runId)).toBeTruthy()
  expect(host.activity.list().filter(call=>call.name==='worker_manage'&&call.state==='completed')).toHaveLength(1)
- expect(host.activity.list().filter(call=>call.name==='superagent_tools'&&call.state==='completed')).toHaveLength(1)
+ expect(host.activity.list().filter(call=>call.name==='connector_tool_search'&&call.state==='completed')).toHaveLength(1)
  expect(host.activity.list().some(call=>call.name==='tool_describe')).toBe(false)
 })
 
@@ -183,7 +183,7 @@ it.each([
    return output(kind,JSON.stringify({state:'ready',summary:'Finished reading.',reply:'',question:null,askedBy:null,decision:null,handbacks:[],files:[]}))
   }
   return output(kind,'',[{id:'script',name:'code_mode',args:{
-   source:'const all=await Promise.all([1,2,3].map(()=>tools.superagent_read({resource:"catalog"}))); return all.map(r=>r.success)',
+   source:'const all=await Promise.all([1,2,3].map(()=>tools.resource_read({resource:"catalog"}))); return all.map(r=>r.success)',
   }}])
  })
  const root=mkdtempSync(join(tmpdir(),'roppo-code-mode-limit-'));roots.push(root)
@@ -198,7 +198,7 @@ it.each([
  for(let i=0;i<500&&host.chat.view(chat.id,'owner').run?.state!=='completed';i++){await host.tick();await new Promise(r=>setTimeout(r,3))}
  expect(host.chat.view(chat.id,'owner').run?.state).toBe('completed')
  expect(observed).toEqual([true,false,false])
- expect(host.activity.list().filter(call=>call.name==='superagent_read'&&call.workerId==='reader'&&call.state==='completed')).toHaveLength(1)
+ expect(host.activity.list().filter(call=>call.name==='resource_read'&&call.workerId==='reader'&&call.state==='completed')).toHaveLength(1)
 })
 
 it.each(kinds)('%s budgets full instructions, tools and provider parameters before HTTP',async kind=>{
@@ -272,7 +272,7 @@ it.each(kinds)('%s directs oversized Router results to its available reader',asy
  const model=new ApiModel('test',definition(kind,f.url),memory(),10000),base=request()
  await model.run({...base,role:'router',tools:[...base.tools!,routerReadSpec],contextBudget:scopeBudget(12000),retainToolResult:()=> 'activity:large-list',onTool:async()=>({success:true,contentItems:[{type:'inputText',text:'catalog '.repeat(1000)}]})})
  expect(JSON.stringify(results(kind,f.requests[1].body))).toContain('with router_read and follow nextOffset')
- expect(JSON.stringify(results(kind,f.requests[1].body))).not.toContain('with superagent_read')
+ expect(JSON.stringify(results(kind,f.requests[1].body))).not.toContain('with resource_read')
 })
 
 it.each(['inline','paged'])('uses a real %s Worker catalog, configures its shared Worker and creates Worker eleven',async mode=>{
@@ -329,7 +329,7 @@ it.each(kinds)('%s recovers a reset connection in the same session without repea
   const b=JSON.parse(raw);bodies.push(b)
   if(bodies.length===3){clock+=30000;req.socket.destroy();return}
   const answer=bodies.length===1?output(kind,JSON.stringify({action:'accept',title:'Read marker',scope:'Read marker.txt',reason:'Requested',rules:[],ruleAssessments:[],targetTicketId:null})):
-   bodies.length===2?output(kind,'',[{id:'read-once',name:'superagent_read',args:{resource:'files/marker.txt'}}]):output(kind,JSON.stringify({state:'ready',summary:'Read',reply:'retained-tool-result',question:null,askedBy:null,handbacks:[],decision:null}))
+   bodies.length===2?output(kind,'',[{id:'read-once',name:'resource_read',args:{resource:'files/marker.txt'}}]):output(kind,JSON.stringify({state:'ready',summary:'Read',reply:'retained-tool-result',question:null,askedBy:null,handbacks:[],decision:null}))
   res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(answer))
  });servers.push(fixture);await new Promise<void>(r=>fixture.listen(0,'127.0.0.1',r))
  const url='http://127.0.0.1:'+(fixture.address() as any).port
@@ -349,7 +349,7 @@ it.each(kinds)('%s recovers a reset connection in the same session without repea
  const ticket=host.status().tickets[0]!,thread=host.store.get<any>('backend-thread',ticket.run!.threadId!)
  expect(Object.keys(thread.effects)).toEqual(['read-once'])
  expect(thread.turns.map((t:any)=>t.status)).toEqual(['failed','completed'])
- expect(host.store.list<any>('execution-call').filter(c=>c.name==='superagent_read')).toHaveLength(1)
+ expect(host.store.list<any>('execution-call').filter(c=>c.name==='resource_read')).toHaveLength(1)
 })
 
 it.each(['request timeout','response reset'])('classifies %s as transient but not a user/turn cancellation',async mode=>{
@@ -550,12 +550,12 @@ it.each(kinds.flatMap(kind=>[{kind,separate:false},{kind,separate:true}]))('$kin
   if(instructions.includes('"targetTicketId"'))return output(kind,JSON.stringify({action:'accept',title:'Delegate',scope:'Delegate reading input.txt',rules:[],ruleAssessments:[],reason:'Synthetic request',targetTicketId:null}))
   const values=results(kind,b).map((r:any)=>{const text=kind==='openai-chat'?r.content:JSON.stringify(kind==='anthropic'?r.content:r.output);try{return JSON.parse(kind==='openai-chat'?text:(kind==='anthropic'?r.content[0].text:r.output[0].text))}catch{return {raw:text}}})
   const ready={state:'ready',summary:'Delegation complete',reply:'delegated-file-marker',question:null,askedBy:null,handbacks:[],decision:null}
-  if(instructions.includes('You are a managed subagent')){childRequests++;expect(b.model).toBe(separate?'child-model':'parent-model');expect(b.parent_option).toBe(separate?undefined:true);return JSON.stringify(values).includes('delegated-file-marker')?output(kind,JSON.stringify(ready)):output(kind,'',[{id:'child-read',name:'superagent_read',args:{resource:'files/input.txt'}}])}
+  if(instructions.includes('You are a managed subagent')){childRequests++;expect(b.model).toBe(separate?'child-model':'parent-model');expect(b.parent_option).toBe(separate?undefined:true);return JSON.stringify(values).includes('delegated-file-marker')?output(kind,JSON.stringify(ready)):output(kind,'',[{id:'child-read',name:'resource_read',args:{resource:'files/input.txt'}}])}
   const job=values.find((v:any)=>v.id&&v.kind==='agent')
-  if(!job)return output(kind,'',[{id:'spawn',name:'superagent_spawn',args:{prompt:'Read input.txt using resources, report its contents.',requestId:'child-one'}}])
+  if(!job)return output(kind,'',[{id:'spawn',name:'agent_spawn',args:{prompt:'Read input.txt using resources, report its contents.',requestId:'child-one'}}])
   const latest=values.filter((v:any)=>v.id===job.id).at(-1)
   if(latest.state==='completed')return output(kind,JSON.stringify(ready))
-  return output(kind,'',[{id:'wait-'+values.length,name:'superagent_job',args:{id:job.id,action:'wait',yieldMs:1000}}])
+  return output(kind,'',[{id:'wait-'+values.length,name:'job_control',args:{id:job.id,action:'wait',yieldMs:1000}}])
  })
  const config=configSchema.parse({stateDir:join(root,'state'),codex:'/missing/codex',execution:{backend:'api',roles:separate?{subagent:'child'}:{},workers:[{id:'one',backend:'api',model:'parent-model',parameters:{parent_option:true}}]},backends:{api:definition(kind,f.url),child:definition(kind,f.url,{model:'child-model'})},work:{sandboxDriver:'disabled'},sources:[{id:'local',kind:'local',cwd,allowedActors:['operator']}]})
  const host=new Runtime(config);hosts.push(host);host.receive('local','operator',{id:'one',thread:'delegation',addressed:true,text:'Delegate reading input.txt to a managed child'})
@@ -569,7 +569,7 @@ it.each(kinds)('%s runs the actual Runtime routing/file/result/follow-up path wi
   const instructions=kind==='anthropic'?b.system:kind==='openai-responses'?b.instructions:b.messages[0].content
   if(instructions.includes('"targetTicketId"'))return output(kind,JSON.stringify({action:'accept',title:'Read',scope:'Read input.txt',rules:[],ruleAssessments:[],reason:'Synthetic human request',targetTicketId:null}))
   if(JSON.stringify(results(kind,b)).includes('api-backend-file-marker'))return output(kind,JSON.stringify({state:'ready',summary:'Read actual file',reply:'api-backend-file-marker',question:null,askedBy:null,handbacks:[],decision:null}))
-  return output(kind,'',[{id:'read-'+Math.random(),name:'superagent_read',args:{resource:'files/input.txt'}}])
+  return output(kind,'',[{id:'read-'+Math.random(),name:'resource_read',args:{resource:'files/input.txt'}}])
  })
  const config=configSchema.parse({stateDir:join(root,'state'),codex:'/missing/codex',execution:{backend:'api'},backends:{api:definition(kind,f.url)},work:{sandboxDriver:'disabled'},sources:[{id:'local',kind:'local',cwd,allowedActors:['operator']}]})
  let host=new Runtime(config);hosts.push(host);expect((await host.setup.check()).status).toBe('ok')
@@ -591,7 +591,7 @@ it.skipIf(!['darwin','linux'].includes(process.platform)).each(kinds)('%s direct
   if(instructions.includes('"targetTicketId"'))return output(kind,JSON.stringify({action:'accept',title:'Command',scope:'Write and read result.txt with a sandboxed command',rules:[],ruleAssessments:[],reason:'Synthetic request',targetTicketId:null}))
   const receipts=JSON.stringify(results(kind,b))
   if(receipts.includes('shell-api-marker'))return output(kind,JSON.stringify({state:'ready',summary:'Command verified',reply:'shell-api-marker',question:null,askedBy:null,handbacks:[],decision:null}))
-  return output(kind,'',[{id:'shell',name:'superagent_shell',args:{command:'printf shell-api-marker > result.txt; cat result.txt',requestId:'one',yieldMs:1000}}])
+  return output(kind,'',[{id:'shell',name:'workspace_shell',args:{command:'printf shell-api-marker > result.txt; cat result.txt',requestId:'one',yieldMs:1000}}])
  })
  const config=configSchema.parse({stateDir:join(root,'state'),codex:'/missing/codex',execution:{backend:'api'},backends:{api:{...definition(kind,f.url),images:true}},work:{sandboxDriver:process.platform==='linux'?'bubblewrap':'seatbelt',network:false},sources:[{id:'local',kind:'local',cwd,sandbox:'workspace-write',allowedActors:['operator']}]})
  const host=new Runtime(config);hosts.push(host);host.receive('local','operator',{id:'one',thread:'shell',addressed:true,text:'Write and read result.txt with a sandboxed command'})

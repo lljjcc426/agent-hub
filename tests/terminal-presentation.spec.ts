@@ -137,7 +137,7 @@ it('uses the active actor, public status and tool trace, ignoring finished and u
       id: 't',
       state: 'running',
       kind: 'tool',
-      name: 'superagent_read',
+      name: 'resource_read',
       workerId: 'w',
       runId: 'r',
       trace: { kind: 'read', label: 'notes.md' },

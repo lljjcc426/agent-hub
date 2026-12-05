@@ -63,7 +63,7 @@ const stateDir = join(root, 'state'),
       execution: {
         backend: 'local',
         direct: {
-          tools: ['superagent_tool', 'superagent_tools', 'direct_delegate', 'direct_connector_read'],
+          tools: ['connector_tool_call', 'connector_tool_search', 'direct_delegate', 'direct_connector_read'],
         },
         workers: [],
       },

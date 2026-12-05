@@ -164,7 +164,7 @@ it('routes a plugin conversation through one Router and four Workers with actual
    }
    return {threadId,turnId,text:JSON.stringify({reply:data.kind==='worker_result'?'Router summary: evidence reviewed':''})}
   }
-  const result=await r.onTool!('superagent_tool',{connection:'docs',tool:'echo',arguments:{text:'evidence'},requestId:r.threadId?'second-read':'first-read'},'tool')
+  const result=await r.onTool!('connector_tool_call',{connection:'docs',tool:'echo',arguments:{text:'evidence'},requestId:r.threadId?'second-read':'first-read'},'tool')
   expect(result.success).toBe(true)
   return {threadId,turnId,text:JSON.stringify({state:'ready',summary:'Evidence read',reply:'PRIVATE WORKER RESULT',question:null,handbacks:[]})}
  }}

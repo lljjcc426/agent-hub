@@ -439,8 +439,8 @@ it.skipIf(process.platform !== 'darwin')('honors a denied terminal command witho
 it('runs independent of the Router and Worker pool, preserves its model session, and fences cleanup', async () => {
   const f = fixture(async (r) => {
     expect(r.tools?.some((t) => t.name === 'direct_delegate')).toBe(true)
-    expect(JSON.stringify(r.tools?.find(t => t.name === 'superagent_job')?.inputSchema)).toContain('"report"')
-    expect((await r.onTool!('superagent_job', { action: 'report', id: 'foreign' }, randomUUID())).success).toBe(false)
+    expect(JSON.stringify(r.tools?.find(t => t.name === 'job_control')?.inputSchema)).toContain('"report"')
+    expect((await r.onTool!('job_control', { action: 'report', id: 'foreign' }, randomUUID())).success).toBe(false)
     return 'Answer ' + JSON.parse(r.input).message
   })
   expect(f.h.chat.readiness().ready).toBe(false)
@@ -481,9 +481,9 @@ it('runs independent of the Router and Worker pool, preserves its model session,
 it('gives parallel assistants snapshots of uncommitted files and returns revision-bound proposals', async () => {
   const f = fixture(async (r) => {
     if (r.role === 'subagent') {
-      expect(r.tools?.map((t) => t.name)).not.toContain('superagent_shell')
+      expect(r.tools?.map((t) => t.name)).not.toContain('workspace_shell')
       expect(r.instructions).toContain('temporary assistant')
-      expect(r.instructions).not.toMatch(/superagent_status|Lifecycle states|multi-agent workspace/)
+      expect(r.instructions).not.toMatch(/chat_status_update|Lifecycle states|multi-agent workspace/)
       const file = await use(r, 'direct_read', { path: 'dirty.txt' })
       expect(file.text).toBe('uncommitted')
       if (r.tools?.some((t) => t.name === 'direct_propose'))
@@ -536,7 +536,7 @@ it('searches only the assigned snapshot and pages a long assistant report throug
       return report
     }
     if (JSON.parse(r.input).message === 'another turn') {
-      await expect(use(r, 'superagent_job', { action: 'report', id: originalId, offset: -7 })).rejects.toThrow('outside')
+      await expect(use(r, 'job_control', { action: 'report', id: originalId, offset: -7 })).rejects.toThrow('outside')
       return 'verified ownership'
     }
     const [job] = await use(r, 'direct_delegate', { tasks: [{ task: 'review', files: ['config'] }] })
@@ -548,7 +548,7 @@ it('searches only the assigned snapshot and pages a long assistant report throug
     expect(job.result.reportCharacters).toBe(chars.length)
     expect(job.result.nextReportOffset).toBe(Array.from(job.result.report).length)
     const page = (offset: number, limit: number) =>
-      use(r, 'superagent_job', { action: 'report', id: job.id, offset, limit }).then(receipt => receipt.result)
+      use(r, 'job_control', { action: 'report', id: job.id, offset, limit }).then(receipt => receipt.result)
     const cursor = job.result.nextReportOffset
     expect((await page(cursor, 5)).text).toBe(chars.slice(cursor, cursor + 5).join(''))
     expect(await page(-7, 7)).toEqual({ text: '观察🍊 END', characters: chars.length, offset: chars.length - 7, nextOffset: null })
@@ -579,7 +579,7 @@ it('consumes a completed background report without an extra parent turn', async 
     if (r.role === 'subagent') return 'BG-OK'
     const [job] = await use(r, 'direct_delegate', { background: true, tasks: [{ task: 'check', files: [] }] })
     await f.wait(() => f.h.work.list().some(item => item.id === job.id && item.state === 'completed'))
-    const read = await use(r, 'superagent_job', { action: 'report', id: job.id, offset: -2 })
+    const read = await use(r, 'job_control', { action: 'report', id: job.id, offset: -2 })
     return read.result.text
   })
   await f.settle(f.send('check in background', true))
@@ -591,7 +591,7 @@ it.runIf(process.platform === 'darwin')(
   async () => {
     const f = fixture(async (r) => {
       if (JSON.parse(r.input).message === 'stop')
-        await use(r, 'superagent_shell', { command: 'touch forbidden' })
+        await use(r, 'workspace_shell', { command: 'touch forbidden' })
       else {
         const file = await use(r, 'direct_read', { path: 'value.txt' })
         const result = await use(r, 'direct_edit', {
@@ -697,8 +697,8 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
       const instructions = body.instructions ?? body.system ?? body.messages[0].content
       expect(instructions).toContain('general-purpose assistant')
       expect(instructions).toContain('DIRECT_PROFILE_CANARY')
-      expect(instructions).not.toMatch(/SHARED_PERSONA_CANARY|TEAM_ROUTER_CANARY|superagent_status|Lifecycle states/)
-      expect(JSON.stringify(body.tools)).not.toContain('superagent_status')
+      expect(instructions).not.toMatch(/SHARED_PERSONA_CANARY|TEAM_ROUTER_CANARY|chat_status_update|Lifecycle states/)
+      expect(JSON.stringify(body.tools)).not.toContain('chat_status_update')
       expect(JSON.stringify(body.tools)).toContain('direct_delegate')
     }
     expect(JSON.stringify(bodies[1].messages ?? bodies[1].input)).toContain('actual file body')
@@ -706,7 +706,7 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
     expect(f.h.chat.chooseDirectModel(f.c.id,'owner',{backendId:'localapi',effort:'high'}).id).toBe(f.c.id)
     await f.settle(f.send('Answer without assistants'))
     const last=bodies.at(-1)
-    expect(JSON.stringify(last.tools)).not.toContain('superagent_status')
+    expect(JSON.stringify(last.tools)).not.toContain('chat_status_update')
     expect(JSON.stringify(last.tools)).toContain('direct_delegate')
     expect(kind==='openai-chat'?last.reasoning_effort:kind==='openai-responses'?last.reasoning?.effort:last.output_config?.effort).toBe('high')
     expect(parseArgs(['--mode', 'direct', '--subagents', '-p', 'inspect'])).toMatchObject({
@@ -737,7 +737,7 @@ it('lets the parent work during a background review and joins the exact snapshot
       background: true,
       tasks: [{ task: 'Check original', template: 'review@1.0.0', files: ['file.txt'] }]
     })
-    expect((await use(r, 'superagent_job', { action: 'read', id: job.id })).state).toBe('running')
+    expect((await use(r, 'job_control', { action: 'read', id: job.id })).state).toBe('running')
     expect(f.h.chat.view(f.c.id, 'owner').assistants[0]).toMatchObject({
       task: 'Check original',
       state: 'running',
@@ -804,7 +804,7 @@ it('stops a selected assistant, enforces turn ownership and allows the parent to
 it('restricts a planning turn, paginates all search matches, and binds a new model in a separate conversation', async () => {
   const f = fixture(async (r) => {
     expect(r.tools?.map((t) => t.name)).not.toContain('direct_edit')
-    expect((await r.onTool!('superagent_shell', { command: 'echo forbidden' }, randomUUID())).success).toBe(
+    expect((await r.onTool!('workspace_shell', { command: 'echo forbidden' }, randomUUID())).success).toBe(
       false
     )
     return 'plan'
@@ -837,15 +837,15 @@ it('uses a granted stdio MCP tool and records its real result once', async () =>
   cleanup.push(() => rmSync(root, { recursive: true, force: true }))
   const f = fixture(
     async (r) => {
-      const tools = await use(r, 'superagent_tools', {})
+      const tools = await use(r, 'connector_tool_search', {})
       expect(JSON.stringify(tools)).toContain('echo')
       const input = { connection: 'docs', tool: 'echo', arguments: { text: 'direct MCP' }, requestId: 'one' }
-      const reply = await r.onTool!('superagent_tool', input, 'first')
+      const reply = await r.onTool!('connector_tool_call', input, 'first')
       expect(reply).toMatchObject({
         success: true,
         contentItems: [{ type: 'inputText', text: 'direct MCP' }, { type: 'inputText' }]
       })
-      expect(await r.onTool!('superagent_tool', input, 'second')).toEqual(reply)
+      expect(await r.onTool!('connector_tool_call', input, 'second')).toEqual(reply)
       return 'MCP replied'
     },
     {
@@ -982,7 +982,7 @@ it('pages retained receipts in the same Chat and refuses another conversation or
   let receipt = ''
   const f = fixture(async (r) => {
     if (r.role === 'subagent') {
-      expect((await r.onTool!('superagent_read', { resource: receipt }, randomUUID())).success).toBe(false)
+      expect((await r.onTool!('resource_read', { resource: receipt }, randomUUID())).success).toBe(false)
     } else if (JSON.parse(r.input).message === 'read') {
       await use(r, 'direct_read', { path: 'value.txt' })
       const row = f.h.store.db
@@ -992,10 +992,10 @@ it('pages retained receipts in the same Chat and refuses another conversation or
         .get()
       receipt = 'model-tool-receipt/' + row!.id
     } else if (JSON.parse(r.input).message === 'follow up') {
-      expect((await use(r, 'superagent_read', { resource: receipt })).text).toContain('same Chat only')
+      expect((await use(r, 'resource_read', { resource: receipt })).text).toContain('same Chat only')
       await use(r, 'direct_delegate', { tasks: [{ task: 'check isolation', files: [] }] })
     } else
-      expect((await r.onTool!('superagent_read', { resource: receipt }, randomUUID())).success).toBe(false)
+      expect((await r.onTool!('resource_read', { resource: receipt }, randomUUID())).success).toBe(false)
     return 'verified'
   })
   writeFileSync(join(f.cwd, 'value.txt'), 'same Chat only')
@@ -1344,7 +1344,7 @@ it.runIf(process.platform === 'darwin')('reviews private patches by ID, applies 
       tasks: [{ task: 'increase level', files: [path], proposeEdits: true }], background: true
     })
     let receipt
-    do { receipt = await use(r, 'superagent_job', {action:'wait', id: job.id, yieldMs:1000}) }
+    do { receipt = await use(r, 'job_control', {action:'wait', id: job.id, yieldMs:1000}) }
     while (['running','starting'].includes(receipt.state))
     expect(receipt.result.partial).toBe(true)
     expect(receipt.result.artifacts).toHaveLength(1)
@@ -1672,18 +1672,18 @@ it.runIf(process.platform==='darwin')('returns a background job ID and reads its
   const f = fixture(async r => {
     const {message} = JSON.parse(r.input)
     if (message === 'start') {
-      const receipt = await use(r,'superagent_shell',{command:'while [ ! -f released ]; do sleep .05; done; echo finished; exit 7',background:true})
+      const receipt = await use(r,'workspace_shell',{command:'while [ ! -f released ]; do sleep .05; done; echo finished; exit 7',background:true})
       jobId = receipt.id
       expect(receipt.state).toBe('running')
       expect(receipt.exitCode ?? null).toBeNull()
       return jobId
     }
     if (message === 'foreign') {
-      const receipt = await r.onTool!('superagent_job',{action:'read',id:jobId},randomUUID())
+      const receipt = await r.onTool!('job_control',{action:'read',id:jobId},randomUUID())
       expect(receipt.success).toBe(false)
       return 'unavailable'
     }
-    const receipt = await use(r,'superagent_job',{action:'wait',id:jobId,yieldMs:3000})
+    const receipt = await use(r,'job_control',{action:'wait',id:jobId,yieldMs:3000})
     expect(receipt).toMatchObject({id:jobId,state:'failed',exitCode:7})
     expect(receipt.output).toContain('finished')
     return 'exit 7'
@@ -1724,12 +1724,12 @@ it('runs Direct without the Worker tool path and coalesces two separately journa
   const read = { connection: 'docs', tool: 'slow_read', arguments: { text: 'shared fact' } }
   const f = fixture(async r => {
     if (r.role === 'subagent') {
-      expect(r.tools?.some(t => t.name === 'superagent_tool')).toBe(false)
+      expect(r.tools?.some(t => t.name === 'connector_tool_call')).toBe(false)
       const observed = await r.onTool!('direct_connector_read', { index: 0 }, 'local-read')
       expect(observed.contentItems[0]?.text).toBe('shared fact')
       return 'observed'
     }
-    await use(r, 'superagent_tools', { query: 'slow_read' })
+    await use(r, 'connector_tool_search', { query: 'slow_read' })
     const jobs = await use(r, 'direct_delegate', { tasks: ['one', 'two'].map(task => ({ task, files: [], connectorReads: [read] })) })
     expect(jobs.map((j: {result: {report:string}}) => j.result.report)).toEqual(['observed', 'observed'])
     return 'complete'
@@ -1751,7 +1751,7 @@ it('holds a reviewed MCP write to the original credential and sends nothing afte
   process.env[key] = 'fixture-a'
   cleanup.push(() => { if (old === undefined) delete process.env[key]; else process.env[key] = old })
   const f = fixture(async r => {
-    const result = await r.onTool!('superagent_tool', { connection:'docs', tool:'write', arguments:{text:'one'}, requestId:'request' }, 'write')
+    const result = await r.onTool!('connector_tool_call', { connection:'docs', tool:'write', arguments:{text:'one'}, requestId:'request' }, 'write')
     expect(result.success).toBe(false)
     return 'held'
   }, cwd => mcpSettings(cwd, [], { FIXTURE_CREDENTIAL: key }))
@@ -1771,17 +1771,17 @@ it('pages projected connector and Code Mode results and withholds both after the
   const raw = '配置记录🚉'.repeat(600)
   const input = { connection:'docs', tool:'echo', arguments:{text:raw}, requestId:'one' }
   const f = fixture(async r => {
-    const first = await use(r, 'superagent_tool', input)
-    const program = await use(r, 'code_mode', { source: 'return (await tools.superagent_tool(' + JSON.stringify({...input,requestId:'two'}) + ')).contentItems[0].text' })
+    const first = await use(r, 'connector_tool_call', input)
+    const program = await use(r, 'code_mode', { source: 'return (await tools.connector_tool_call(' + JSON.stringify({...input,requestId:'two'}) + ')).contentItems[0].text' })
     for (const ref of [first, program]) {
       expect(ref).toMatchObject({status:'retained', resource:expect.stringMatching(/^model-tool-receipt\//)})
-      const page = await use(r, 'superagent_read', {resource:ref.resource,limit:128})
+      const page = await use(r, 'resource_read', {resource:ref.resource,limit:128})
       expect(page.nextOffset).toBeGreaterThan(0)
       expect(f.h.store.get<{connectorAccess:unknown[]}>('model-tool-receipt',ref.resource.slice('model-tool-receipt/'.length))?.connectorAccess).toHaveLength(1)
     }
     f.h.config.toolConnections.docs!.enabled = false
     for (const ref of [first, program])
-      expect((await r.onTool!('superagent_read', {resource:ref.resource}, randomUUID())).success).toBe(false)
+      expect((await r.onTool!('resource_read', {resource:ref.resource}, randomUUID())).success).toBe(false)
     return 'verified'
   }, cwd => mcpSettings(cwd, ['echo']))
   disableWorkerToolPath(f.h)
@@ -1792,10 +1792,10 @@ it('pages projected connector and Code Mode results and withholds both after the
 it('keeps an uncertain Direct write across a restart without a Worker connection manager', async () => {
   const f=fixture(async r=>{
     const op={connection:'docs',tool:'crash',arguments:{text:'lost acknowledgement'},requestId:'original'}
-    const first = await r.onTool!('superagent_tool',op,'one')
+    const first = await r.onTool!('connector_tool_call',op,'one')
     expect(first.success).toBe(false)
     expect(first.contentItems[0]?.text).toContain('uncertain')
-    expect((await r.onTool!('superagent_tool',op,'repeat')).success).toBe(false)
+    expect((await r.onTool!('connector_tool_call',op,'repeat')).success).toBe(false)
     return 'awaiting reconciliation'
   },cwd=>mcpSettings(cwd,[]))
   disableWorkerToolPath(f.h)
@@ -1820,7 +1820,7 @@ it('sends only the batch answer over the Direct model API and keeps both MCP cal
   const source = [
     "const counts = [];",
     "for (const requestId of ['first', 'second']) {",
-    "  const r = await tools.superagent_tool({connection:'docs', tool:'echo', arguments:{text:'x'.repeat(6000)}, requestId});",
+    "  const r = await tools.connector_tool_call({connection:'docs', tool:'echo', arguments:{text:'x'.repeat(6000)}, requestId});",
     "  counts.push(r.contentItems[0].text.length);",
     "}",
     "return counts;",
@@ -1842,12 +1842,12 @@ it('sends only the batch answer over the Direct model API and keeps both MCP cal
   const f = fixture(undefined, cwd => ({
     ...mcpSettings(cwd, ['echo']),
     backends:{api:{kind:'openai-chat',baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture'}},
-    execution:{backend:'api',direct:{toolConnections:['docs'],tools:['superagent_tool','code_mode']},workers:[]},
+    execution:{backend:'api',direct:{toolConnections:['docs'],tools:['connector_tool_call','code_mode']},workers:[]},
   }))
   disableWorkerToolPath(f.h)
   await f.settle(f.send('check the lengths of both records'))
   expect(bodies).toHaveLength(2)
-  expect(bodies[0]!.tools.map(t=>t.function.name)).toEqual(expect.arrayContaining(['code_mode','superagent_tool','tool_result']))
+  expect(bodies[0]!.tools.map(t=>t.function.name)).toEqual(expect.arrayContaining(['code_mode','connector_tool_call','tool_result']))
   expect(bodies[1]!.messages.filter(m=>m.role==='tool').map(m=>m.content)).toEqual(['[6000,6000]'])
   expect(JSON.stringify(bodies[1])).not.toContain('x'.repeat(100))
   expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'complete',tool:'echo'},{state:'complete',tool:'echo'}])
@@ -1858,7 +1858,7 @@ it('sends only the batch answer over the Direct model API and keeps both MCP cal
 it('runs declared MCP reads in parallel inside a program and preserves read-only recovery', async () => {
   const args = {connection:'docs',tool:'slow_read',arguments:{text:'same'},requestId:'one'}
   const f = fixture(async request => {
-    const source = 'const op='+JSON.stringify(args)+'; return (await Promise.all([tools.superagent_tool(op), tools.superagent_tool({...op,requestId:"two"})])).map(r=>r.contentItems[0].text)'
+    const source = 'const op='+JSON.stringify(args)+'; return (await Promise.all([tools.connector_tool_call(op), tools.connector_tool_call({...op,requestId:"two"})])).map(r=>r.contentItems[0].text)'
     expect(await use(request,'code_mode',{source})).toEqual(['same','same'])
     return 'checked'
   }, cwd=>mcpSettings(cwd,['slow_read']))
@@ -1880,7 +1880,7 @@ it('routes native Codex Direct programs to the same scoped stdio action and retu
     request.onTurn?.('native-turn')
     request.onConfiguration?.({requested:{},sent:{model:'native'}})
     const answer = await request.onTool!('code_mode',{
-      source:"const r=await tools.roppo_superagent_tool({connection:'docs',tool:'echo',arguments:{text:'native-proof'},requestId:'native'});return r.contentItems[0].text",
+      source:"const r=await tools.roppo_connector_tool_call({connection:'docs',tool:'echo',arguments:{text:'native-proof'},requestId:'native'});return r.contentItems[0].text",
     },'native-batch')
     expect(answer).toEqual({success:true,contentItems:[{type:'inputText',text:'"native-proof"'}]})
     return {threadId:'native-scoped-mcp',turnId:'native-turn',text:'Native confirmed'}
@@ -1902,7 +1902,7 @@ it('reuses the pre-migration write identity across upgrades and withholds a hist
     const trigger=request.activity!.triggerId!, ticket='direct:'+trigger
     const actor=f.h.chat.permissionActor(trigger)!
     const config=f.h.config.toolConnections.docs!
-    const declared=await use(request,'superagent_tools',{connection,tool})
+    const declared=await use(request,'connector_tool_search',{connection,tool})
     const {$schema,...schema}=declared[0].tools[0].inputSchema
     const version=stableDigest([config,schema])
     function priorId(text:string) {
@@ -1914,12 +1914,12 @@ it('reuses the pre-migration write identity across upgrades and withholds a hist
     const id=priorId('previous')
     f.h.store.put('tool-receipt',id,{id,ticketId:ticket,connection,tool,state:'complete',
       fingerprint:stableDigest([connection,config,tool,input.arguments]),result:{content:[{type:'text',text:'old body'}]}})
-    const old=await request.onTool!('superagent_tool',input,'again')
+    const old=await request.onTool!('connector_tool_call',input,'again')
     expect(old.success).toBe(false)
     expect(JSON.parse(old.contentItems[0]!.text!)).toMatchObject({status:'recorded_before_upgrade',receipt:id,replayed:false})
     expect(JSON.stringify(old)).not.toContain('old body')
     durableId=priorId('new')
-    expect((await request.onTool!('superagent_tool',{...input,arguments:{text:'new'},requestId:'new-wire-id'},'send')).success).toBe(true)
+    expect((await request.onTool!('connector_tool_call',{...input,arguments:{text:'new'},requestId:'new-wire-id'},'send')).success).toBe(true)
     return 'checked upgrade'
   },cwd=>mcpSettings(cwd,[]))
   disableWorkerToolPath(f.h)
@@ -1933,7 +1933,7 @@ it('reuses the pre-migration write identity across upgrades and withholds a hist
 it('stops queued program writes when the first MCP write loses its acknowledgement', async () => {
   const f=fixture(async request=>{
     const source=[
-      "const call=(tool,id)=>tools.superagent_tool({connection:'docs',tool,arguments:{text:id},requestId:id});",
+      "const call=(tool,id)=>tools.connector_tool_call({connection:'docs',tool,arguments:{text:id},requestId:id});",
       "return await Promise.all([call('crash','first'),call('write','second')]);",
     ].join('\n')
     const result=await request.onTool!('code_mode',{source},'program')
@@ -2002,11 +2002,11 @@ it('rechecks the connector binding when a primary agent reads or applies a depen
     const oldId = saved.id + '-earlier'
     f.h.store.put('model-tool-receipt',oldId,{...saved,id:oldId,connectorAccess:[],connectorAccessVersion:undefined})
     const resources = [saved.id,oldId].map(key => ({resource:'model-tool-receipt/'+key}))
-    for (const resource of resources) expect((await use(request,'superagent_read',resource)).text).toContain('internal record')
+    for (const resource of resources) expect((await use(request,'resource_read',resource)).text).toContain('internal record')
     f.h.config.toolConnections.docs!.enabled = false
     for (const [name,args] of [
       ['read_artifact',{id,view:'file'}],['read_artifact',{ids:[id]}],['apply_artifact',{id}],
-      ...resources.map(resource => ['superagent_read', resource] as const),
+      ...resources.map(resource => ['resource_read', resource] as const),
     ] as const) {
       const result = await request.onTool!(name,args,randomUUID())
       expect(result.success).toBe(false)
@@ -2071,11 +2071,11 @@ it('makes an OAuth account discoverable on the next normal chat turn and reads t
     const payload=JSON.parse(request.input)
     if(!payload.connectedApps)return 'before authorization'
     expect(payload.connectedApps).toEqual(['app:github'])
-    const hits=await use(request,'superagent_tools',{query:'github'})
+    const hits=await use(request,'connector_tool_search',{query:'github'})
     expect(hits).toEqual(expect.arrayContaining([expect.objectContaining({connection:'app:github'})]))
-    const repositories=await use(request,'superagent_tool',{connection:'app:github',tool:'repositories_list',arguments:{limit:5},requestId:'list'})
+    const repositories=await use(request,'connector_tool_call',{connection:'app:github',tool:'repositories_list',arguments:{limit:5},requestId:'list'})
     for(const row of repositories.items){
-      const result=await use(request,'superagent_tool',{connection:'app:github',tool:'pull_get',arguments:{repository:row.full_name,number:7},requestId:row.full_name.replace('/','-')})
+      const result=await use(request,'connector_tool_call',{connection:'app:github',tool:'pull_get',arguments:{repository:row.full_name,number:7},requestId:row.full_name.replace('/','-')})
       expect(result.title).toBe(row.full_name)
     }
     return 'two repositories read'
@@ -2103,21 +2103,21 @@ it('discovers app and MCP grants, assigns two fixed app reads, and rechecks the 
   const f=fixture(async request=>{
     const grant={connection:'app:github',tool:'pull_get',arguments:{number:7}}
     if(request.role==='subagent') {
-      expect(request.tools!.map(t=>t.name)).not.toContain('superagent_tools')
+      expect(request.tools!.map(t=>t.name)).not.toContain('connector_tool_search')
       expect(JSON.parse(request.input).assignedReads).toEqual([grant])
       expect((await use(request,'direct_connector_read',{index:0})).title).toBe('Release')
       return 'Release'
     }
     expect(JSON.parse(request.input).connectedApps).toEqual(['app:github'])
     expect(request.tools!.map(t=>t.name)).not.toContain('github__pull_get')
-    const catalog=await use(request,'superagent_tools',{})
+    const catalog=await use(request,'connector_tool_search',{})
     expect(catalog.map((app:{connection:string})=>app.connection).sort()).toEqual(['app:github','docs'])
-    expect((await use(request,'superagent_tools',{connection:grant.connection,tool:grant.tool}))[0].tools[0].inputSchema.required).toContain('number')
+    expect((await use(request,'connector_tool_search',{connection:grant.connection,tool:grant.tool}))[0].tools[0].inputSchema.required).toContain('number')
     const reports=await use(request,'direct_delegate',{tasks:[{task:'Independently verify the PR',connectorReads:[grant]}],readers:2})
     expect(reports,JSON.stringify(reports)).toMatchObject([{result:{report:'Release'}},{result:{report:'Release'}}])
     expect((await request.onTool!('direct_delegate',{tasks:[{task:'forbidden',files:[],connectorReads:[{...grant,tool:'comment_create',arguments:{number:7,body:'hello'}}]}]},'invalid')).success).toBe(false)
     f.h.connectedApps.remove('owner',grant.connection,1)
-    expect((await request.onTool!('superagent_job',{id:reports[0].id,action:'report'},'stale')).success).toBe(false)
+    expect((await request.onTool!('job_control',{id:reports[0].id,action:'report'},'stale')).success).toBe(false)
     return 'verified'
   },cwd=>({...mcpSettings(cwd,['echo']),work:{sandboxDriver:'disabled',network:true}}))
   disableWorkerToolPath(f.h)
@@ -2144,11 +2144,11 @@ it('asks once for a connected app write and releases a replay only while the sel
   cleanup.push(()=>{globalThis.fetch=original})
   const f=fixture(async r=>{
     const input={connection:'app:github',tool:'comment_create',arguments:{number:7,body:'Approved by operator'},requestId:'one'}
-    const first=await use(r,'superagent_tool',input)
+    const first=await use(r,'connector_tool_call',input)
     expect(first).toMatchObject({id:2})
-    expect(await use(r,'superagent_tool',input)).toEqual(first)
+    expect(await use(r,'connector_tool_call',input)).toEqual(first)
     denied=true
-    expect((await r.onTool!('superagent_tool',input,'third')).success).toBe(false)
+    expect((await r.onTool!('connector_tool_call',input,'third')).success).toBe(false)
     return 'verified'
   },{work:{sandboxDriver:'disabled',network:true}})
   disableWorkerToolPath(f.h)
@@ -2173,7 +2173,7 @@ it('resumes the backend thread while the app evidence matches and rotates it aft
   const threads:(string|undefined)[]=[]
   const f=fixture(async r=>{
     threads.push(r.threadId)
-    const result=await use(r,'superagent_tool',{connection:'app:github',tool:'pull_get',arguments:{number:8},requestId:'latest'})
+    const result=await use(r,'connector_tool_call',{connection:'app:github',tool:'pull_get',arguments:{number:8},requestId:'latest'})
     expect(result.title).toBe(title)
     return 'read'
   },{work:{sandboxDriver:'disabled',network:true}})
@@ -2218,7 +2218,7 @@ it('seeds only a single unambiguous authorized resource and can discover and des
   expect(suggestedAppRead('read issue #7 and PR #12',[first])).toBeUndefined()
   const f=fixture(async r=>{
     expect(JSON.parse(r.input).suggestedRead).toEqual({connection:'app:github',tool:'pull_get',arguments:{number:12}})
-    const [selected]=await use(r,'superagent_tools',{query:'pull_get',includeSchema:true})
+    const [selected]=await use(r,'connector_tool_search',{query:'pull_get',includeSchema:true})
     expect(selected).toMatchObject({connection:'app:github',tools:[{name:'pull_get',inputSchema:{properties:{number:{type:'integer'}}}}]})
     return 'ok'
   },{work:{sandboxDriver:'disabled',network:true}})
@@ -2230,19 +2230,19 @@ it('seeds only a single unambiguous authorized resource and can discover and des
 it('continues GitHub tool discovery with the same search and returns the first schema on the next page',async()=>{
   const f=fixture(async r=>{
     const query='github', connection='app:github'
-    const first=await use(r,'superagent_tools',{query})
+    const first=await use(r,'connector_tool_search',{query})
     expect(first).toHaveLength(5)
     expect(first[0]).toMatchObject({connection,nextOffset:5})
     const offset=first[0].nextOffset
-    const second=await use(r,'superagent_tools',{query,offset})
+    const second=await use(r,'connector_tool_search',{query,offset})
     expect(second.length).toBeGreaterThan(0)
     const seen=new Set(first.map((row:{tools:[{name:string}]})=>row.tools[0].name))
     const names=second.map((row:{tools:[{name:string}]})=>row.tools[0].name)
     expect(names.some((name:string)=>seen.has(name))).toBe(false)
-    const [scoped]=await use(r,'superagent_tools',{connection,query,offset,includeSchema:true})
+    const [scoped]=await use(r,'connector_tool_search',{connection,query,offset,includeSchema:true})
     expect(scoped.tools.map((tool:{name:string})=>tool.name)).toEqual(names)
     expect(scoped.tools[0].inputSchema).toMatchObject({type:'object'})
-    const [end]=await use(r,'superagent_tools',{connection,query,offset:first[0].total})
+    const [end]=await use(r,'connector_tool_search',{connection,query,offset:first[0].total})
     expect(end.tools).toEqual([])
     expect(end.nextOffset).toBeUndefined()
     return 'found the next page'
@@ -2274,14 +2274,14 @@ it.each(['app','legacy'] as const)('inherits %s issue evidence in a generated ch
       return 'new context'
     }
     const data=mode==='app'
-      ? await use(r,'superagent_tool',{connection:'app:github',tool:'issue_get',arguments:{number:7},requestId:'read'})
+      ? await use(r,'connector_tool_call',{connection:'app:github',tool:'issue_get',arguments:{number:7},requestId:'read'})
       : await use(r,'github__issue_get',{number:7})
     const [job]=await use(r,'direct_delegate',{tasks:[{task:'Summarize '+data.body,files:['note.txt'],proposeEdits:true}]})
     expect(job.result.report).toContain(row.body)
     const artifact=job.result.artifacts[0].id
     expect(JSON.stringify(await use(r,'read_artifact',{id:artifact}))).toContain('private')
     visible=false
-    expect((await r.onTool!('superagent_job',{id:job.id,action:'report'},'hidden-job')).success).toBe(false)
+    expect((await r.onTool!('job_control',{id:job.id,action:'report'},'hidden-job')).success).toBe(false)
     expect((await r.onTool!('read_artifact',{id:artifact},'hidden-file')).success).toBe(false)
     return 'withheld'
   },{work:{sandboxDriver:'disabled',network:true},execution:{workers:[],direct:{
@@ -2318,13 +2318,13 @@ it('retains native app pages across Code Mode and denies the retained result aft
   cleanup.push(()=>{globalThis.fetch=original})
   const f=fixture(async r=>{
     const grant={connection:'app:github',tool:'pull_get',arguments:{number:12,includeBody:true,limit:6000},requestId:'raw'}
-    const program=await use(r,'code_mode',{source:'const out=await tools.superagent_tool('+JSON.stringify(grant)+');return out.contentItems[0].text'})
+    const program=await use(r,'code_mode',{source:'const out=await tools.connector_tool_call('+JSON.stringify(grant)+');return out.contentItems[0].text'})
     expect(program).toMatchObject({status:'retained',resource:expect.stringContaining('model-tool-receipt/')})
-    const page=await use(r,'superagent_read',{resource:program.resource,limit:1200})
+    const page=await use(r,'resource_read',{resource:program.resource,limit:1200})
     expect(page.text).toContain('release note')
     expect(page.nextOffset).toBeGreaterThan(0)
     f.h.connectedApps.remove('owner',grant.connection,1)
-    expect((await r.onTool!('superagent_read',{resource:program.resource},'after')).success).toBe(false)
+    expect((await r.onTool!('resource_read',{resource:program.resource},'after')).success).toBe(false)
     return 'verified'
   },{work:{sandboxDriver:'disabled',network:true}})
   await bindTestGithub(f.h)
@@ -2339,7 +2339,7 @@ it('keeps a native app write uncertain when its acknowledgement is lost and neve
   const f=fixture(async r=>{
     const input={connection:'app:github',tool:'comment_create',arguments:{number:5,body:'one'},requestId:'once'}
     for(const callId of ['first','repeat']){
-      const result=await r.onTool!('superagent_tool',input,callId)
+      const result=await r.onTool!('connector_tool_call',input,callId)
       expect(result.success).toBe(false)
       expect(result.contentItems[0]?.text).toContain('uncertain')
     }
@@ -2361,7 +2361,7 @@ it('keeps a Slack search live across Direct, Code Mode and two assistants; openi
       expect(result.status).toBe('open_live_view')
       return result.url
     }
-    const program=await use(r,'code_mode',{source:'const out=await tools.superagent_tool('+JSON.stringify({...fixed,requestId:'plan'})+');return out.contentItems[0].text'})
+    const program=await use(r,'code_mode',{source:'const out=await tools.connector_tool_call('+JSON.stringify({...fixed,requestId:'plan'})+');return out.contentItems[0].text'})
     expect(JSON.stringify(program)).toContain('slack-search')
     const children=await use(r,'direct_delegate',{tasks:[{task:'Prepare a private search view for the user',connectorReads:[fixed]}],readers:2})
     expect(children).toHaveLength(2)
@@ -2395,8 +2395,8 @@ it('submits an Outlook calendar invitation only after ordinary chat approval and
     const call={connection:'app:outlook',tool:'event_create',arguments:{
       subject:'Review',when:{start:'2026-12-04T09:00:00+08:00',end:'2026-12-04T09:30:00+08:00'},attendees:['guest@example.test'],
     },requestId:'invite-once'}
-    expect(await use(r,'superagent_tool',call)).toEqual({id:'test-event',status:'created'})
-    expect(await use(r,'superagent_tool',call)).toMatchObject({id:'test-event'})
+    expect(await use(r,'connector_tool_call',call)).toEqual({id:'test-event',status:'created'})
+    expect(await use(r,'connector_tool_call',call)).toMatchObject({id:'test-event'})
     return 'created'
   },{work:{sandboxDriver:'disabled',network:true}})
   disableWorkerToolPath(f.h)
@@ -2413,4 +2413,47 @@ it('submits an Outlook calendar invitation only after ordinary chat approval and
   await f.settle(run)
   expect(posts).toBe(1)
   expect(f.h.store.list('tool-receipt')).toHaveLength(1)
+})
+
+it.runIf(process.platform === 'darwin')('executes granted child commands and isolated PTYs against the paged snapshot only', async () => {
+  let checked = false
+  const f = fixture(async request => {
+    if (request.role === 'subagent') {
+      const listing = await use(request,'direct_list',{limit:1})
+      expect(listing.files).toEqual(['allowed.txt'])
+      expect(listing.nextOffset).toBeNull()
+      const run = await use(request,'workspace_shell',{command:'cat allowed.txt && test ! -e secret.txt'})
+      expect(run.exitCode).toBe(0)
+      expect(run.output).toContain('granted-content')
+      const denied = await request.onTool!('workspace_shell',{command:'cat "'+join(f.cwd,'secret.txt')+'"'},randomUUID())
+      const blocked = JSON.parse(denied.contentItems[0]!.text!)
+      expect(blocked.exitCode).toBeGreaterThan(0)
+      expect(blocked.output).not.toContain('ungranted-content')
+      expect((await request.onTool!('workspace_shell',{command:'true',network:true},randomUUID())).success).toBe(false)
+      expect((await request.onTool!('workspace_shell',{command:'true',background:true},randomUUID())).success).toBe(false)
+      expect((await use(request,'workspace_terminal',{action:'list'})).sessions).toEqual([])
+      const session=await use(request,'workspace_terminal',{action:'open',label:'child'})
+      await use(request,'workspace_terminal',{action:'run',sessionId:session.id,command:'cat allowed.txt'})
+      let text=''
+      for(let i=0;i<8 && !text.includes('granted-content');i++){
+        const screen=await use(request,'workspace_terminal',{action:'read',sessionId:session.id})
+        text=screen.text
+        if(!text.includes('granted-content'))await new Promise(resolve=>setTimeout(resolve,100))
+      }
+      expect(text).toContain('granted-content')
+      checked=true
+      return 'done'
+    }
+    const terminal=await use(request,'workspace_terminal',{action:'open',label:'parent'})
+    const jobs=await use(request,'direct_delegate',{tasks:[{task:'check only the snapshot',files:['allowed.txt'],commands:true}]})
+    expect(jobs[0].state,JSON.stringify(jobs)).toBe('completed')
+    const sessions=await use(request,'workspace_terminal',{action:'list'})
+    expect(sessions.sessions.map((t:{id:string})=>t.id)).toEqual([terminal.id])
+    return 'done'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  writeFileSync(join(f.cwd,'allowed.txt'),'granted-content')
+  writeFileSync(join(f.cwd,'secret.txt'),'ungranted-content')
+  await f.settle(f.send('test',true))
+  expect(checked).toBe(true)
 })

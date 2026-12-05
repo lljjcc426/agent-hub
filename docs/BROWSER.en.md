@@ -25,7 +25,7 @@ When a Worker opens a saved profile, Roppo checks the sharing switch or existing
 
 Commands inside one session run serially. A manual takeover first blocks subsequent Worker commands and then waits for commands that already started to finish; stale control generations, stale snapshots, and stale tab references are rejected. After a manual-control lease expires the browser stays paused, and Worker write operations do not resume automatically. Finished pages are retained for human inspection and operation. Idle instances are reclaimed according to configuration; at capacity an unwatched, uncontrolled finished browser is reclaimed first. Only browsers that are actively being watched open a screen stream.
 
-`superagent_browser` is the actual tool shared by the API backend and native Codex Workers. It provides the `profiles`, `open`, `navigate`, `snapshot`, `click`, `fill`, `press`, `scroll`, tab, `login`, `request_takeover`, and `close` operations. Element operations must carry the revision of the most recent snapshot, and tabs are addressed by stable IDs such as `t1`. A repeated `requestId` is not executed again, and unconfirmed write operations after a timeout or host interruption are not replayed automatically.
+`browser_control` is the actual tool shared by the API backend and native Codex Workers. It provides the `profiles`, `open`, `navigate`, `snapshot`, `click`, `fill`, `press`, `scroll`, tab, `login`, `request_takeover`, and `close` operations. Element operations must carry the revision of the most recent snapshot, and tabs are addressed by stable IDs such as `t1`. A repeated `requestId` is not executed again, and unconfirmed write operations after a timeout or host interruption are not replayed automatically.
 
 ## Passwords and installation
 
@@ -37,7 +37,7 @@ On first use, Roppo prepares the pinned Chromium and recording encoder automatic
 
 On macOS, open **Settings → Workspace settings → Browser → Desktop control** and select **Enable**. Roppo prepares the signed Cua Driver component and opens the system permission guide. Turn on Accessibility and Screen Recording in macOS and accept its direct capture confirmation if shown. The desktop package includes the component. A source installation downloads and verifies it automatically when needed. Native controls need a signed-in graphical session. Headless hosts can use the embedded browser.
 
-The managed OpenCode backend receives both `superagent_browser` and `superagent_desktop` through the existing Roppo MCP connection.
+The managed OpenCode backend receives both `browser_control` and `desktop_control` through the existing Roppo MCP connection.
 
 Top-level configuration example (the rest of the configuration keeps its original values):
 

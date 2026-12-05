@@ -20,7 +20,7 @@ for _ in range(30):
 else:raise AssertionError('Native setup login failed')
 api('/api/browser/sessions/'+s['id']+'/release',{'client':client,'epoch':s['epoch']})
 c=api('/api/chat/conversations',{})
-message='这是本机浏览器验收。请直接使用现有 research 和 review 两个 Worker 并行执行下面相同任务，分别派给他们，不要新建 Worker，不要修改文件：通过 superagent_browser 工具 profiles 获取授权的 Native Browser Lab 浏览器资料，再 open 打开 '+info['site']+'/dashboard（带 profileId 复用登录），确认页面显示 Welcome, Alice。在各自隔离的浏览器里通过 snapshot 返回的元素 ref 和 revision 点击 Add one 一次，随后 snapshot 验证计数为 1。最后调用 request_takeover 保留浏览器让我人工检查，以 waiting 报告具体观察结果。不要自行登录或读取密码，不要调用 shell 绕过浏览器工具。你汇总两个 Worker 结果。'
+message='这是本机浏览器验收。请直接使用现有 research 和 review 两个 Worker 并行执行下面相同任务，分别派给他们，不要新建 Worker，不要修改文件：通过 browser_control 工具 profiles 获取授权的 Native Browser Lab 浏览器资料，再 open 打开 '+info['site']+'/dashboard（带 profileId 复用登录），确认页面显示 Welcome, Alice。在各自隔离的浏览器里通过 snapshot 返回的元素 ref 和 revision 点击 Add one 一次，随后 snapshot 验证计数为 1。最后调用 request_takeover 保留浏览器让我人工检查，以 waiting 报告具体观察结果。不要自行登录或读取密码，不要调用 shell 绕过浏览器工具。你汇总两个 Worker 结果。'
 r=api('/api/chat/conversations/'+c['id']+'/messages',{'text':message,'clientMessageId':str(uuid.uuid4())})
 (root/'check.json').write_text(json.dumps({'conversationId':c['id'],'run':r,'profileId':p['id'],'personalId':s['id']}));print(json.dumps({'started':True,'conversationId':c['id']}),flush=True)
 for n in range(180):
@@ -58,7 +58,7 @@ async def main():
   await page.get_by_role('button',name='Switch to dark mode',exact=True).click();await page.screenshot(path=str(out/'native-router-browser-dark.png'))
   await page.get_by_role('button',name='Return to Worker',exact=True).click()
   for _ in range(90):
-   view=await api('/api/chat/conversations/'+check['conversationId']);new=[c for c in view['calls'] if c['id'] not in old and c.get('workerId')=='research' and c['name']=='superagent_browser' and c['state']=='completed']
+   view=await api('/api/chat/conversations/'+check['conversationId']);new=[c for c in view['calls'] if c['id'] not in old and c.get('workerId')=='research' and c['name']=='browser_control' and c['state']=='completed']
    if new:break
    await asyncio.sleep(1)
   else:raise AssertionError('Native Worker did not resume browser tools after handoff')

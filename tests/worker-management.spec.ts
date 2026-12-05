@@ -38,13 +38,13 @@ it.each([true,false])('lets personal Chat discover and use a configured API desp
  expect(list.connections.find(c=>c.id==='codex')?.unsupportedOptions).toEqual(['maxOutputTokens','maxSteps','maxToolCalls'])
  expect(list.connections.find(c=>c.id==='anthropic')).toMatchObject({options:expect.arrayContaining(['effort'])})
  expect(JSON.stringify(list)).not.toMatch(/private-header|PRIVATE_KEY_NAME|private-endpoint/)
- const profile={id:'dedicated',label:'Researcher',backend:'deepseek',model:'deepseek-test',effort:'low' as const,prompt:'Own the whole task',parameters:{temperature:0.2},maxOutputTokens:1200,maxSteps:8,maxToolCalls:12,timeoutMs:10000,tools:['superagent_read'],toolConnections:[],browser:{enabled:true,maxTabs:3}}
+ const profile={id:'dedicated',label:'Researcher',backend:'deepseek',model:'deepseek-test',effort:'low' as const,prompt:'Own the whole task',parameters:{temperature:0.2},maxOutputTokens:1200,maxSteps:8,maxToolCalls:12,timeoutMs:10000,tools:['resource_read'],toolConnections:[],browser:{enabled:true,maxTabs:3}}
  await h.manager.call({action:'create',requestId:'create',revision:list.revision,profile},context)
  await h.manager.call({action:'set_prompt',requestId:'prompt',revision:1,id:'dedicated',prompt:'Investigate, implement and verify'},context)
  const task=await h.manager.call({action:'assign',requestId:'task',revision:2,id:'dedicated',text:'Produce a verified result'},context)
  for(let i=0;i<300&&!h.store.tickets.get(task.ticketId)?.ended;i++){await h.tick();await new Promise(r=>setTimeout(r,2))}
  expect(h.store.tickets.get(task.ticketId)?.ended).toBeTruthy()
- expect(calls.find(c=>c.role==='worker')).toMatchObject({backendId:'deepseek',model:'deepseek-test',options:{effort:'low',maxOutputTokens:1200,maxSteps:8,maxToolCalls:12,timeoutMs:10000,parameters:{temperature:0.2},tools:['superagent_read'],browser:{enabled:true,maxTabs:3}}})
+ expect(calls.find(c=>c.role==='worker')).toMatchObject({backendId:'deepseek',model:'deepseek-test',options:{effort:'low',maxOutputTokens:1200,maxSteps:8,maxToolCalls:12,timeoutMs:10000,parameters:{temperature:0.2},tools:['resource_read'],browser:{enabled:true,maxTabs:3}}})
  expect(h.chat.view(conversation.id,'owner').messages.slice(0,before.length)).toEqual(before)
  expect(h.config.execution.management?.backends).toEqual(['codex'])
  if(scopes)expect(h.scopes.scope('external')).toEqual(external)
@@ -199,7 +199,7 @@ it('requires the actual personal Chat identity and binding to broaden connection
 it('publishes the same nested Worker options and constraints used by runtime validation',()=>{
  const schema=managementSpecs[0]!.inputSchema as any,validate=new Ajv({strict:false}).compile(schema)
  for(const action of ['create','configure']){
-  const key=action==='create'?'profile':'patch',profile={id:'test',backend:'deepseek',label:'Writer',effort:'high',parameters:{temperature:0.2},tools:['superagent_read'],toolConnections:['docs'],browser:{enabled:true,maxTabs:4},maxOutputTokens:2048,maxSteps:4,maxToolCalls:10,timeoutMs:20000},command={action,[key]:profile}
+  const key=action==='create'?'profile':'patch',profile={id:'test',backend:'deepseek',label:'Writer',effort:'high',parameters:{temperature:0.2},tools:['resource_read'],toolConnections:['docs'],browser:{enabled:true,maxTabs:4},maxOutputTokens:2048,maxSteps:4,maxToolCalls:10,timeoutMs:20000},command={action,[key]:profile}
   expect(validate(command)).toBe(true);expect(workerCommandSchema.safeParse(command).success).toBe(true)
   for(const effort of [null,'max','ultra']){
    const submitted={...command,[key]:{...profile,effort}}

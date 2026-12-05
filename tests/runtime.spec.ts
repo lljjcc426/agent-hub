@@ -62,8 +62,8 @@ describe('source-independent host', () => {
     const model:Model={async run(request){
       if(request.ephemeral)return fixture.run(request)
       request.onThread?.('ack-thread');request.onTurn?.('ack-turn')
-      ack=await request.onTool!('superagent_ack',{triggerId:'trigger/local:ack',text:'Acknowledged'},'ack-call')
-      const refused=await request.onTool!('superagent_ack',{triggerId:'trigger/local:foreign',text:'Forbidden'},'foreign-call')
+      ack=await request.onTool!('message_acknowledge',{triggerId:'trigger/local:ack',text:'Acknowledged'},'ack-call')
+      const refused=await request.onTool!('message_acknowledge',{triggerId:'trigger/local:foreign',text:'Forbidden'},'foreign-call')
       expect(refused.success).toBe(false)
       expect(JSON.parse(refused.contentItems[0]!.text!)).toMatchObject({code:'notReached',dispatch:'not_dispatched'})
       return {threadId:'ack-thread',turnId:'ack-turn',text:JSON.stringify({state:'ready',summary:'done',reply:'done',question:null,handbacks:[]})}
@@ -139,9 +139,9 @@ describe('source-independent host', () => {
     expect(second.store.tickets.list()).toHaveLength(1)
     expect(model.requests.at(-1)!.threadId).toBe('native-2')
     expect(model.requests.at(-1)!.workerMcp).toBeUndefined()
-    expect(model.requests.at(-1)!.tools?.some(t=>t.name==='superagent_tools')).toBe(true)
+    expect(model.requests.at(-1)!.tools?.some(t=>t.name==='connector_tool_search')).toBe(true)
     const changed=JSON.parse(model.requests.at(-1)!.input).toolsChanged
-    expect(changed.tools).toContain('superagent_browser')
+    expect(changed.tools).toContain('browser_control')
   })
   it('quarantines an ambiguous in-flight activation at restart', async () => {
     const config = configuration()
@@ -309,7 +309,7 @@ it.each([false,true])('holds a background slot and reserves the extra slot for a
   if(r.instructions.includes('You are a managed subagent'))return new Promise((resolve,reject)=>{r.signal!.addEventListener('abort',()=>reject(Error('cancelled')),{once:true})})
   const data=JSON.parse(r.input),origin=data.origin?.[0]?.text??'',threadId=r.threadId??(origin==='background'?'background-native':'idle-native')
   r.onThread?.(threadId);r.onTurn?.('turn-'+Date.now());starts.push(origin||threadId)
-  if(origin==='background')await r.onTool!('superagent_spawn',{requestId:'held-child',prompt:'Hold until stopped'},'call')
+  if(origin==='background')await r.onTool!('agent_spawn',{requestId:'held-child',prompt:'Hold until stopped'},'call')
   if(r.threadId==='idle-native')await new Promise<void>(resolve=>{holds.set('human',resolve);r.signal!.addEventListener('abort',()=>resolve(),{once:true})})
   return {threadId,turnId:'turn-'+Date.now(),text:JSON.stringify({state:'waiting',summary:'Waiting',reply:'',question:null,handbacks:[]})}
  }}

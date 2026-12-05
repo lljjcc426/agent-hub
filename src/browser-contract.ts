@@ -173,7 +173,7 @@ export const browserToolSchema = z
   .strict();
 export type BrowserToolInput = z.infer<typeof browserToolSchema>;
 export const browserToolDefinition = {
-  name: "superagent_browser",
+  name: "browser_control",
   description:
     "Operate a Roppo browser session isolated to this assignment when a task needs interaction, authenticated access, or rendering. Use search and fetch for public text. Reuse tabs. Profiles lists granted logins; open loads an authorized profile's state for the requested origin directly. Snapshot returns page refs and revision. Click, fill and press need the latest revision. Login fills a saved sign-in form; inspect before submitting. The action screenshot exports a PNG attachment. Set fullPage for the full page and inlineImage:false for text-only models. Record_start captures the selected tab for up to durationMs (default 60 seconds); record_stop finalizes the MP4 attachment. For login or verification requiring human help, request_takeover with a short reason in the user's language and return waiting. Chat returns control to the same assignment. Refresh the snapshot after takeover. Leave the final page open for inspection. Reuse requestId only for identical input and inspect uncertain results before repeating a write.",
   validator: browserToolSchema,

@@ -76,7 +76,7 @@ it('keeps host Router history and routes Worker output only through that Router'
  h.receive('local','operator',{id:'user',thread:'conversation',text:'Help me',addressed:true})
  await ticks(h,()=>h.store.deliveries().some(d=>d.text==='Router verified the evidence'&&d.status==='sent'))
  expect(calls.map(c=>c.role)).toEqual(['router','worker','router'])
- expect(calls[0]!.instructions).toContain('persistent Router');expect(calls[0]!.instructions).not.toContain('Use only superagent_read')
+ expect(calls[0]!.instructions).toContain('persistent Router');expect(calls[0]!.instructions).not.toContain('Use only resource_read')
  expect(calls[0]!.options?.effort).toBe('medium');expect(calls[2]!.threadId).toBe('native-1')
  expect(h.store.deliveries().filter(d=>!d.channel.address.routerInbox).map(d=>d.text)).toEqual(['Router verified the evidence'])
 })
@@ -115,7 +115,7 @@ it('drains queued delegated work after retire and persists connection edits acro
  expect(restored.manager.list().workers[0]!.state).toBe('retiring')
 })
 it('rejects tools removed from the Agent configuration on an existing native session',async()=>{
- let allowed=false,first=true;const c=config(),h=new Runtime(c,{model:{async run(r){r.onThread?.('persistent');r.onTurn?.('turn');const value=await r.onTool!('superagent_progress',{summary:'check'},'call');allowed=value.success;first=false;return {threadId:'persistent',turnId:'turn',text:JSON.stringify(report)}}}});hosts.push(h)
+ let allowed=false,first=true;const c=config(),h=new Runtime(c,{model:{async run(r){r.onThread?.('persistent');r.onTurn?.('turn');const value=await r.onTool!('task_progress_update',{summary:'check'},'call');allowed=value.success;first=false;return {threadId:'persistent',turnId:'turn',text:JSON.stringify(report)}}}});hosts.push(h)
  await h.manager.call({action:'configure',id:'one',revision:0,requestId:'tools',patch:{tools:[]}})
  const task=await h.manager.call({action:'assign',id:'one',revision:1,requestId:'task',discussion:'main',text:'work'})
  await ticks(h,()=>!first&&!!h.store.tickets.get(task.ticketId)?.ended);expect(allowed).toBe(false)

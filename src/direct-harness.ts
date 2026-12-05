@@ -1059,6 +1059,8 @@ export class DirectHarness {
     } finally {
       if (mount) {
         try {
+          for (const action of this.host.permissions.forChat(conversation.id))
+            if (action.actor.runId === run.id && action.actor.agentId === item.id) this.host.permissions.cancel(action.id)
           this.host.terminals.closeTask(item.id)
           await this.host.work.cancelOwned(item.ticketId,item.assignmentId,item.id,'Assistant finished')
         } finally { this.childMounts.delete(item.id); mount.close() }

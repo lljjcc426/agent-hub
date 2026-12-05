@@ -2457,3 +2457,22 @@ it.runIf(process.platform === 'darwin')('executes granted child commands and iso
   await f.settle(f.send('test',true))
   expect(checked).toBe(true)
 })
+
+it.runIf(process.platform === 'darwin')('revokes a stopped assistant’s pending shell approval', async () => {
+  const f = fixture(async request => {
+    if (request.role === 'subagent') {
+      await use(request,'workspace_shell',{command:'echo child'})
+      return 'done'
+    }
+    await use(request,'direct_delegate',{tasks:[{task:'run a command',commands:true}]})
+    return 'finished'
+  })
+  const run = f.send('delegate',true)
+  const pending = () => f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending' && a.actor.agentId)
+  await f.wait(()=>!!pending())
+  const action=pending()!
+  await f.h.chat.stopAssistant(f.c.id,'owner',run,action.actor.agentId!)
+  await f.settle(run)
+  expect(f.h.permissions.get(action.id)?.phase).toBe('cancelled')
+  expect(f.h.work.list('direct:'+run).filter(item=>item.kind==='shell')).toEqual([])
+})

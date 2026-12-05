@@ -26,10 +26,12 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
   active?: boolean;
   L: Localize;
 }) {
-  const endpoint = '/api/chat/conversations/' + conversation + '/workbench/word/' + summary.attachmentId + '/document?operation=';
+  const resource = '/api/chat/conversations/' + conversation + '/workbench/word/' + summary.attachmentId;
+  const endpoint = resource + '/document?operation=';
   const members=summary.collaborators;
   const copy=summary.shared ? undefined : members?.find(member=>member.phase==='applied'&&member.deliveryId);
-  const original = endpoint + summary.key + '&view=original' + (members?.length ? '&group='+members.map(member=>member.key).join(',') : '');
+  const original = endpoint + summary.key + '&view=original' +
+    (summary.shared ? '&stream=1' : members?.length ? '&group='+members.map(member=>member.key).join(',') : '');
   const finalDocument = summary.phase === 'applying' ? undefined :
     summary.phase === 'applied' ? endpoint+(summary.sharedHead??copy?.key??summary.key) : endpoint+summary.key+'&view=original&final=1';
   const live = useRef({ key: '', animate: false });
@@ -48,7 +50,24 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
   const views = useRef(new Map<string, PreviewView>());
   const switching = useRef<string | undefined>(undefined);
   const [followed, setFollowed] = useState<string>();
+  const [played, setPlayed] = useState<{url:string; keys:Set<string>}>();
   const began = useRef<string | undefined>(undefined);
+  const stream = useRef<{
+    url:string;
+    requested:Set<string>;
+    sent:Map<string,string>;
+    actors:Map<string,Promise<void>>;
+    members:NonNullable<typeof members>;
+  }>({url:original,requested:new Set(),sent:new Map(),actors:new Map(),members:[]});
+  if (stream.current.url!==original)
+    stream.current={url:original,requested:new Set(),sent:new Map(),actors:new Map(),members:[]};
+  stream.current.members=members??[];
+  const pending = summary.shared && members?.some(member=>
+    member.phase!=='failed' && (played?.url!==original || !played.keys.has(member.key)));
+  const markPlayed = (url:string,key:string) => setPlayed(current=>{
+    if (current?.url===url && current.keys.has(key)) return current;
+    return {url,keys:new Set([...(current?.url===url ? current.keys : []),key])};
+  });
 
   useEffect(() => {
     function receive(event: MessageEvent) {
@@ -56,6 +75,10 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
       const url = [...elements.current].find(([, frame]) => frame.contentWindow === event.source)?.[0];
       if (!url) return;
       const message = event.data;
+      if (url===stream.current.url && message?.officePreview==='operationFinished' && typeof message.value==='string') {
+        markPlayed(url,message.value);
+        return;
+      }
       if (!message || !['ready', 'view', 'restored', 'followed'].includes(message.officePreview)) return;
       const value = message.value;
       if (!value || ![value.top, value.left, value.offset, value.page].every(Number.isFinite)) return;
@@ -106,7 +129,7 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
     const first = frames.find(frame => frame.url === original && frame.ready);
     const next = frames.find(frame => frame.url === finalDocument && frame.ready);
     if (next && shown === finalDocument) return;
-    if (wantsOriginal && first && shown !== original && followed !== original && !errors.includes(original)) {
+    if (wantsOriginal && first && shown !== original && (summary.shared ? pending : followed!==original) && !errors.includes(original)) {
       switching.current = undefined;
       setShown(original);
       return;
@@ -115,7 +138,8 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
     // Keep the active document visible until the replacement has decoded its images,
     // settled its page layout and acknowledged the current scroll position.
     if (wantsOriginal && !first && followed!==original && !errors.includes(original)) return;
-    if (first?.cursors && followed !== original) return;
+    if (wantsOriginal && summary.shared && pending && !errors.includes(original)) return;
+    if (!summary.shared && first?.cursors && followed !== original) return;
     let restoreTimeout: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       const view = shown && views.current.get(shown);
@@ -131,26 +155,62 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
       } else setShown(next.url);
     }, 0);
     return () => { clearTimeout(timer); clearTimeout(restoreTimeout); switching.current = undefined; };
-  }, [finalDocument, errors, followed, frames, original, shown, wantsOriginal]);
+  }, [finalDocument, errors, followed, frames, original, shown, wantsOriginal, summary.shared, pending]);
 
   useEffect(() => {
-    if (!shown || shown !== original || paneActive === false || began.current === original) return;
-    const active = members && summary.phase==='applying';
-    if (active && !summary.shared) return;
-    if (!active) began.current = original;
+    if (!shown || shown !== original || paneActive === false || began.current === original ||
+        summary.shared || (members && summary.phase==='applying')) return;
+    began.current = original;
     elements.current.get(original)?.contentWindow?.postMessage({
-      officePreview:active ? 'presence' : 'show', reducedMotion:getMotionPreference().matches,
+      officePreview:'show', reducedMotion:getMotionPreference().matches,
     }, '*');
   }, [original, paneActive, shown, members, summary.phase, summary.shared]);
 
   useEffect(() => {
+    if (!summary.shared || shown!==original || paneActive===false) return;
+    const target = elements.current.get(original)?.contentWindow;
+    if (!target) return;
+    const current = stream.current;
+    for (const member of current.members) {
+      if (current.sent.has(member.key)) {
+        if (current.sent.get(member.key)!==member.phase) {
+          current.sent.set(member.key,member.phase);
+          target.postMessage({officePreview:'operationState',key:member.key,applied:member.phase==='applied'},'*');
+        }
+        continue;
+      }
+      if (member.phase==='failed' || current.requested.has(member.key)) continue;
+      current.requested.add(member.key);
+      const actor = member.actorId??'primary';
+      const response = fetch(resource+'?operation='+member.key).then(async res=>{
+        if (!res.ok) throw Error('Edit preview unavailable');
+        return await res.json() as WordPreview;
+      }).catch(()=>undefined);
+      const work = (current.actors.get(actor)??Promise.resolve()).then(async()=>{
+        const preview = await response;
+        if (stream.current!==current || elements.current.get(original)?.contentWindow!==target) return;
+        const newest = current.members.find(item=>item.key===member.key);
+        if (!preview?.edits.length || !newest || newest.phase==='failed') {
+          markPlayed(original,member.key);
+          return;
+        }
+        current.sent.set(member.key,newest.phase);
+        target.postMessage({officePreview:'operation',key:member.key,
+          edits:preview.edits.map(edit=>({...edit,participant:{id:actor,name:member.actor}})),
+          applied:newest.phase==='applied',reducedMotion:getMotionPreference().matches},'*');
+      });
+      current.actors.set(actor,work);
+    }
+  }, [resource, members, original, paneActive, shown, summary.shared]);
+
+  useEffect(() => {
     setFrames(current => {
-      const kept = current.filter(frame => frame.url === shown || frame.url === original && (!finalDocument || shown !== finalDocument) || frame.url === finalDocument);
+      const kept = current.filter(frame => frame.url === shown || frame.url === original && (summary.shared || !finalDocument || shown !== finalDocument) || frame.url === finalDocument);
       return current.length === kept.length ? current : kept;
     });
     for (const key of views.current.keys())
       if (key !== original && key !== finalDocument && key !== shown) views.current.delete(key);
-  }, [original, finalDocument, shown]);
+  }, [original, finalDocument, shown, summary.shared]);
 
   const downloadable=summary.shared && summary.deliveryId;
   const requested = finalDocument ?? original;

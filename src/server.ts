@@ -904,7 +904,8 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const abort=()=>controller.abort()
         res.on('close',abort)
         try{
-          const {content,policy}=await renderWordPreview(binary,runtime.config.stateDir,bytes,controller.signal,preview,original || preview.phase !== 'applied')
+          const {content,policy}=await renderWordPreview(binary,runtime.config.stateDir,bytes,controller.signal,preview,original || preview.phase !== 'applied',
+            original && !!preview.shared && query.get('stream')==='1')
           if(res.destroyed)return
           requireCurrentOperator(req)
           runtime.chat.wordPreview(word[1]!,owner,word[2]!,key)

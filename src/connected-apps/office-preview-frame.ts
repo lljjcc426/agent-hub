@@ -2,7 +2,7 @@ import type { WordPreview } from './word-preview.ts'
 import type { OfficeKind } from './office-operations.ts'
 
 // Serialized into the isolated preview. Keep all dependencies inside this function.
-export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['edits'], actor: string, original: boolean) {
+export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['edits'], actor: string, original: boolean, ordinals?: Record<string,number> | null) {
   let reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
   const doc = document
   const within = (selector: string, root: ParentNode = doc) => [...root.querySelectorAll<HTMLElement>(selector)]
@@ -73,6 +73,8 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
 
   function targetFor(edit: WordPreview['edits'][number]) {
     const normalized = edit.target.replace('/body/tbl[','/body/table[')
+      .replace(/^\/body\/p\[@paraId=([\da-f]{8})\]/i,(path,id:string)=>
+        ordinals?.[id.toLowerCase()] ? '/body/p['+ordinals[id.toLowerCase()]+']' : path)
     const exact = within('[data-path]').filter(node => node.dataset.path === normalized)
     if (exact.length) {
       if (edit.kind === 'delete_image') return exact.flatMap(node => node.matches('img, svg') ? [node] : within('img, svg', node))
@@ -170,8 +172,12 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     }
   }
 
+  type EditUndo = (revert:()=>void, commit?:()=>void)=>void
   function editRange(anchor: HTMLElement, oldText: string) {
     if (!oldText) return
+    const previous = within('.roppo-suggestion[data-office-committed] > .acu-sug-ins',anchor)
+      .filter(node=>node.textContent===oldText)
+    if (previous.length===1) previous[0]!.parentElement!.replaceWith(doc.createTextNode(oldText))
     const nodes: Text[] = []
     const walker = doc.createTreeWalker(anchor, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -209,11 +215,12 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     }
   }
 
-  function inlineChanges(anchor: HTMLElement, edit: WordPreview['edits'][number]) {
+  function inlineChanges(anchor: HTMLElement, edit: WordPreview['edits'][number], undo?: EditUndo) {
     const selection = editRange(anchor, edit.oldText)
     if (!selection && edit.kind !== 'insert_text' &&
         (edit.kind === 'format' || kind !== 'excel' || edit.oldText !== '(empty)')) {
       anchor.classList.add('roppo-edit-outline')
+      undo?.(()=>anchor.classList.remove('roppo-edit-outline'))
       return anchor
     }
     const marker = doc.createElement('span')
@@ -246,9 +253,13 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
       }
     }
     if (selection) {
-      selection.deleteContents()
+      const previous = selection.extractContents()
       selection.insertNode(marker)
-    } else anchor.append(marker)
+      undo?.(()=>marker.replaceWith(previous),()=>{ marker.dataset.officeCommitted='' })
+    } else {
+      anchor.append(marker)
+      undo?.(()=>marker.remove(),()=>{ marker.dataset.officeCommitted='' })
+    }
     return marker
   }
 
@@ -291,10 +302,11 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
   }
 
   async function showEdit(anchor: HTMLElement, edit: WordPreview['edits'][number], signal: AbortSignal,
-    followAnchor?: (node: HTMLElement) => void) {
+    followAnchor?: (node: HTMLElement) => void, undo?: EditUndo) {
     if (edit.kind === 'insert_image' || edit.kind === 'insert_table') {
       const block = insertBlock(anchor, edit)
       if (block === anchor) return
+      undo?.(()=>block.remove())
       await Promise.allSettled(within('img', block).map(img => (img as HTMLImageElement).decode()))
       block.style.height = ''
       block.style.visibility = ''
@@ -315,6 +327,8 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
         neighbors.push({ node:sibling, top:sibling.getBoundingClientRect().top })
         sibling = sibling.nextElementSibling
       }
+      const previousDisplay = target.style.display
+      undo?.(()=>{ target.style.display=previousDisplay })
       target.classList.add('acu-remove')
       await animateEdit(target, [{ opacity:1, scale:'1' }, { opacity:.8, offset:.32 },
         { opacity:0, scale:'.97', clipPath:'inset(0 0 95% 0)' }], 470, signal)
@@ -327,7 +341,7 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
         animateEdit(node, [{ translate:`0 ${delta}px` }, { translate:'0 0' }], 240, signal)))
       return
     }
-    const marker = inlineChanges(anchor, edit)
+    const marker = inlineChanges(anchor, edit, undo)
     followAnchor?.(marker)
     const removed = marker.querySelector<HTMLElement>('.acu-sug-del')
     const inserted = marker.querySelector<HTMLElement>('.acu-sug-ins')
@@ -360,7 +374,14 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
   const participant = (edit: Marker['edit']) => edit.participant?.id ?? 'primary'
   let ready = false
   let playback: AbortController | undefined
+  let scroll: AbortController | undefined
   let watching = false
+  const tracks = new Map<string,Promise<void>>()
+  const blocks = new WeakMap<HTMLElement,Promise<void>>()
+  const colors = ['#09856e','#316cce','#8953bc','#b3612c','#b94d79']
+  const assignedColors = new Map<string,string>()
+  const operations = new Map<string,{ cancel:AbortController; undo:(()=>void)[]; confirm:(()=>void)[]; applied:boolean; finished:boolean }>()
+
 
   const destination = (anchor: HTMLElement): Point => {
     const rect = anchor.getBoundingClientRect()
@@ -458,113 +479,142 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     })
   }
 
-  function showPresence() {
-    if (reducedMotion) return
-    const colors=['#09856e','#316cce','#8953bc','#b3612c','#b94d79']
-    for (const {anchor,edit} of markers) {
-      const id = participant(edit)
-      if (cursors.has(id)) continue
-      const pointer=createCursor(edit.participant?.name??actor,colors[cursors.size%colors.length]!)
-      pointer.describe(edit)
-      pointer.position(destination(anchor))
-      cursors.set(id,{pointer,anchor,active:false,moving:false})
-      pointer.enter()
-    }
-    position()
+  function cursorFor(id: string, mark: Marker) {
+    const existing = cursors.get(id)
+    if (existing) return existing
+    const color = assignedColors.get(id) ?? colors[assignedColors.size%colors.length]!
+    assignedColors.set(id,color)
+    const pointer = createCursor(mark.edit.participant?.name??actor,color)
+    pointer.position(destination(mark.anchor))
+    pointer.enter()
+    const entry = {pointer,anchor:mark.anchor,active:false,moving:false}
+    cursors.set(id,entry)
+    return entry
   }
 
-  function editGroup(start: number) {
-    const first = markers[start]!
-    const group = [first]
-    const inline = ({edit}: Marker) => !edit.kind ||
-      ['replace_text','insert_text','delete_text','format'].includes(edit.kind)
-    if (kind !== 'word' || !inline(first)) return group
-    const authors = new Set([participant(first.edit)])
-    const blocks = [first.anchor.closest('p,td,th') ?? first.anchor]
-    for (let index = start+1; index<markers.length; index++) {
-      const marker = markers[index]!
-      const id = participant(marker.edit)
-      const block = marker.anchor.closest('p,td,th') ?? marker.anchor
-      // Preserve the edit order where operations share text or move the page layout.
-      if (!inline(marker) || !visibleAnchor(marker.anchor) || authors.has(id) ||
-          blocks.some(prior=>prior.contains(block) || block.contains(prior))) break
-      authors.add(id)
-      blocks.push(block)
-      group.push(marker)
-    }
-    return group
+  async function bringIntoView(anchor: HTMLElement, signal: AbortSignal) {
+    if (visibleAnchor(anchor) || scroll || [...cursors.values()].some(entry=>entry.active && visibleAnchor(entry.anchor))) return
+    const current = new AbortController()
+    scroll = current
+    try { await scrollToAnchor(anchor,AbortSignal.any([signal,current.signal])) }
+    finally { if (scroll===current) scroll=undefined }
   }
 
-  async function animateGroup(group: Marker[], duration: number, signal: AbortSignal) {
-    const moves = group.map(({anchor,edit}) => {
-      const entry = cursors.get(participant(edit))!
-      entry.active = true
-      entry.moving = true
-      entry.pointer.idle(false)
-      entry.pointer.describe(edit)
-      const target = destination(anchor)
-      const from = entry.pointer.point()
-      if (Math.hypot(from.x-target.x,from.y-target.y)<4 || !visibleAnchor(entry.anchor))
-        entry.pointer.position({ x:Math.max(4,target.x-27), y:Math.min(innerHeight-18,target.y+14) })
-      return { anchor, edit, entry }
-    })
-    await Promise.all(moves.map(({anchor,entry})=>glide(entry.pointer,anchor,duration,signal)))
+  async function playMarker(id: string, marker: Marker, signal: AbortSignal, undo?: EditUndo) {
+    const {anchor,edit} = marker
     if (signal.aborted) return
-    for (const {anchor,entry} of moves) {
+    await bringIntoView(anchor,signal)
+    if (signal.aborted) return
+    if (reducedMotion) { await showEdit(anchor,edit,signal,undefined,undo); return }
+    const entry = cursorFor(id,marker)
+    entry.active = true
+    entry.moving = true
+    entry.pointer.idle(false,visibleAnchor(anchor))
+    entry.pointer.describe(edit)
+    const target = destination(anchor)
+    const from = entry.pointer.point()
+    if (Math.hypot(from.x-target.x,from.y-target.y)<4 || !visibleAnchor(entry.anchor))
+      entry.pointer.position({ x:Math.max(4,target.x-27), y:Math.min(innerHeight-18,target.y+14) })
+    try {
+      await glide(entry.pointer,anchor,410,signal)
+      if (signal.aborted) return
       entry.moving = false
       entry.anchor = anchor
       entry.pointer.land()
-    }
-    position()
-    await Promise.all(moves.map(({anchor,edit,entry})=>showEdit(anchor,edit,signal,node=>{
-      entry.anchor = node
       position()
-    })))
-    for (const {entry} of moves) entry.active = false
-    position()
+      await showEdit(anchor,edit,signal,node=>{ entry.anchor=node; position() },undo)
+      await dwell(170,signal)
+    } finally {
+      entry.active = false
+      entry.moving = false
+      position()
+    }
+  }
+
+  function enqueue(id: string, edits: Marker['edit'][], signal: AbortSignal,
+    undo?: EditUndo) {
+    const task = (tracks.get(id)??Promise.resolve()).then(async()=>{
+      for (const edit of edits) {
+        if (signal.aborted) break
+        const [anchor,...ambiguous] = targetFor(edit)
+        if (!anchor || ambiguous.length) continue
+        const block = anchor.closest<HTMLElement>('p,td,th')??anchor
+        const animation = (blocks.get(block)??Promise.resolve()).then(()=>playMarker(id,{anchor,edit},signal,undo))
+        const settled = animation.catch(()=>{})
+        blocks.set(block,settled)
+        try { await animation } finally { if (blocks.get(block)===settled) blocks.delete(block) }
+      }
+    })
+    const tail = task.catch(()=>{})
+    tracks.set(id,tail)
+    return task.finally(async()=>{
+      if (tracks.get(id)!==tail) return
+      tracks.delete(id)
+      const entry = cursors.get(id)
+      if (!entry) return
+      cursors.delete(id)
+      await entry.pointer.leave(reducedMotion)
+    })
+  }
+
+  function receiveOperation(key: string, changes: Marker['edit'][], applied: boolean) {
+    if (operations.has(key)) return
+    const operation = {cancel:new AbortController(),undo:[] as (()=>void)[],confirm:[] as (()=>void)[],applied,finished:false}
+    operations.set(key,operation)
+    void enqueue(participant(changes[0]!),changes,operation.cancel.signal,(action,commit)=>{
+      if (operation.applied) { commit?.(); return }
+      operation.undo.push(action)
+      if (commit) operation.confirm.push(commit)
+    }).catch(()=>{}).finally(()=>{
+      operation.finished=true
+      if (operation.applied) operation.undo.length=0
+      send('operationFinished',key)
+    })
+  }
+
+  function settleOperation(key: string, applied: boolean) {
+    const operation = operations.get(key)
+    if (!operation) { if (!applied) send('operationFinished',key); return }
+    if (applied) {
+      operation.applied=true
+      for (const confirm of operation.confirm) confirm()
+      operation.confirm.length=0
+      operation.undo.length=0
+    } else {
+      operation.cancel.abort()
+      for (const undo of operation.undo.reverse()) undo()
+      operation.undo.length=0
+      operation.confirm.length=0
+      if (operation.finished) send('operationFinished',key)
+    }
   }
 
   async function follow() {
     if (watching) return
     watching = true
-    const first = markers[0]
     playback = new AbortController()
     const { signal } = playback
     try {
-      if (!first) return
-      if (reducedMotion) {
-        scrollToAnchor(first.anchor, signal)
-        for (const { anchor, edit } of markers) {
-          if (signal.aborted) break
-          await showEdit(anchor, edit, signal)
-        }
-        return
+      const byAgent = new Map<string,Marker['edit'][]>()
+      for (const edit of edits) {
+        const id = participant(edit)
+        const actions = byAgent.get(id)??[]
+        actions.push(edit)
+        byAgent.set(id,actions)
       }
-      showPresence()
-      const duration = markers.length > 8 ? 260 : 410
-      const hold = markers.length > 8 ? 85 : 170
-      for (let index = 0; index<markers.length && !signal.aborted;) {
-        await scrollToAnchor(markers[index]!.anchor, signal)
-        if (signal.aborted) break
-        const group = editGroup(index)
-        await animateGroup(group, duration, signal)
-        await dwell(hold, signal)
-        index += group.length
-      }
-      if (!signal.aborted) await dwell(200, signal)
+      await Promise.allSettled([...byAgent].map(([id,actions])=>enqueue(id,actions,signal)))
     } finally {
-      await Promise.all([...cursors.values()].map(({pointer})=>pointer.leave(reducedMotion)))
-      cursors.clear()
       playback = undefined
       report()
-      send('followed', view())
+      send('followed',view())
     }
   }
   const stopFollowing = () => {
-    if (!playback) return
-    playback.abort()
+    playback?.abort()
+    if (!scroll) return
+    scroll.abort()
     const root = scroller()
-    root.scrollTo({ top:root.scrollTop, left:root.scrollLeft, behavior:'instant' })
+    root.scrollTo({ top:root.scrollTop,left:root.scrollLeft,behavior:'instant' })
   }
   window.addEventListener('wheel', stopFollowing, { passive:true })
   window.addEventListener('touchstart', stopFollowing, { passive:true })
@@ -577,10 +627,13 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     if (event.source !== parent) return
     if (event.data?.officePreview === 'status' && ready) send('ready', { ...view(), cursors:markers.length })
     if (event.data?.officePreview === 'restore') { restore(event.data.value); send('restored', view()) }
-    if (event.data?.officePreview === 'presence' && original && ready && !watching) {
-      if (typeof event.data.reducedMotion === 'boolean') reducedMotion = event.data.reducedMotion
-      showPresence()
+    if (ordinals && ready && event.data?.officePreview === 'operation' &&
+        typeof event.data.key==='string' && Array.isArray(event.data.edits) && event.data.edits.length) {
+      if (typeof event.data.reducedMotion==='boolean') reducedMotion=event.data.reducedMotion
+      receiveOperation(event.data.key,event.data.edits,event.data.applied===true)
     }
+    if (ordinals && ready && event.data?.officePreview==='operationState' && typeof event.data.key==='string')
+      settleOperation(event.data.key,event.data.applied===true)
     if (event.data?.officePreview === 'show' && original && !watching) {
       if (typeof event.data.reducedMotion === 'boolean') reducedMotion = event.data.reducedMotion
       void follow()
@@ -616,7 +669,7 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     })
   }
   markPages()
-  if (original && edits.length) {
+  if (original && (edits.length || ordinals)) {
     doc.body.append(outline)
     for (const edit of edits) {
       const [target, ...ambiguous] = targetFor(edit)

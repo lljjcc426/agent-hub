@@ -31,7 +31,7 @@ export interface WordPreview {
   actorId?: string
   shared?: true
   sharedHead?: string
-  collaborators?: { key: string; actor: string; phase: WordPreview['phase']; deliveryId?: string }[]
+  collaborators?: { key: string; actor: string; actorId?: string; phase: WordPreview['phase']; deliveryId?: string }[]
   deliveryId?: string
   sourceDeliveryId?: string
   sourceFilePath?: string
@@ -53,20 +53,24 @@ const localName = (name: string) => name.split(':').at(-1)
 
 // Word renders body paragraphs with ordinal paths even when OfficeCLI reads return
 // stable paraIds. Resolve the alias against the same version as the rendered page.
-function useWordParagraphOrdinals(preview: WordPreview, bytes: Uint8Array) {
-  if (!preview.edits.some(edit => edit.target.startsWith('/body/p[@paraId='))) return preview
+function wordParagraphOrdinals(bytes: Uint8Array) {
+  const positions = new Map<string, number>()
   const part = new openZip(Buffer.from(bytes)).getEntry('word/document.xml')
-  if (!part || part.header.size > maxPreviewBytes) return preview
+  if (!part || part.header.size > maxPreviewBytes) return positions
   const xml = part.getData().toString('utf8')
   const markup = xml.replace(/<([\w:.-]+)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\/>/gu, '<$1$2></$1>')
   const doc = elements(parseFragment(markup)).find(node => localName(node.tagName) === 'document')
   const body = doc && elements(doc).find(node => localName(node.tagName) === 'body')
-  if (!body) return preview
-  const positions = new Map<string, number>()
+  if (!body) return positions
   elements(body).filter(node => localName(node.tagName) === 'p').forEach((paragraph, index) => {
     const id = paragraph.attrs.find(attr => localName(attr.name) === 'paraid')?.value.toLowerCase()
     if (id) positions.set(id, index + 1)
   })
+  return positions
+}
+function useWordParagraphOrdinals(preview: WordPreview, bytes: Uint8Array) {
+  if (!preview.edits.some(edit => edit.target.startsWith('/body/p[@paraId='))) return preview
+  const positions = wordParagraphOrdinals(bytes)
   return { ...preview, edits: preview.edits.map(edit => ({
     ...edit, target: edit.target.replace(/^\/body\/p\[@paraId=([0-9a-fA-F]{8})\]/u, (path, id: string) => {
       const position = positions.get(id.toLowerCase())
@@ -77,7 +81,7 @@ function useWordParagraphOrdinals(preview: WordPreview, bytes: Uint8Array) {
 const excluded = new Set(['script','iframe','frame','frameset','object','embed','base','link','meta','form','input','button','template'])
 const previewCsp = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
 
-export function staticWordHtml(html: string, preview: WordPreview, original: boolean) {
+export function staticWordHtml(html: string, preview: WordPreview, original: boolean, stream?: Record<string,number>) {
   const kind = officeKind(preview.name)
   const nonce = randomBytes(16).toString('hex')
   // OfficeCLI stamps built-in scripts with a random nonce. Only its Word layout
@@ -156,8 +160,8 @@ export function staticWordHtml(html: string, preview: WordPreview, original: boo
     .acu-cursor-flag{position:absolute;inset:0 auto auto 0;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid #ffffffd9;border-radius:10px;background:#fbfefdf5;box-shadow:0 3px 12px #113c3429,0 1px 3px #101e2524;color:#495766;font-size:11.5px;line-height:1.28;white-space:nowrap}
     .acu-cursor-flag strong{color:#152e29;font-weight:660}
   </style>`
-  const escapedArgs = JSON.stringify([kind, original && preview.phase !== 'failed' ? preview.edits : [],
-    preview.actor ?? 'Roppo', original && preview.phase !== 'failed'])
+  const escapedArgs = JSON.stringify([kind, original && !stream && preview.phase !== 'failed' ? preview.edits : [],
+    preview.actor ?? 'Roppo', original && (!!stream || preview.phase !== 'failed'), stream])
     .replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
   const script = (code: string) => '<script nonce="' + nonce + '">' + code + '</script>'
   const policy = previewCsp + "; script-src 'nonce-" + nonce + "'"
@@ -168,7 +172,7 @@ export function staticWordHtml(html: string, preview: WordPreview, original: boo
   return { content, policy }
 }
 
-export async function renderWordPreview(binary: string, stateDir: string, bytes: Uint8Array, signal: AbortSignal, preview: WordPreview, original: boolean) {
+export async function renderWordPreview(binary: string, stateDir: string, bytes: Uint8Array, signal: AbortSignal, preview: WordPreview, original: boolean, stream=false) {
   const parent = join(stateDir, 'office-word')
   await mkdir(parent, { recursive: true, mode: 0o700 })
   const directory = await mkdtemp(join(parent, 'preview-'))
@@ -181,7 +185,8 @@ export async function renderWordPreview(binary: string, stateDir: string, bytes:
     })
     if ((await stat(output)).size > maxPreviewBytes) throw new ChatError('word_preview_large','Office preview exceeds its size limit.',413)
     const inlinePreview = original && officeKind(preview.name) === 'word' ? useWordParagraphOrdinals(preview, bytes) : preview
-    return staticWordHtml(await readFile(output,'utf8'), inlinePreview, original)
+    const ordinals = stream ? Object.fromEntries(wordParagraphOrdinals(bytes)) : undefined
+    return staticWordHtml(await readFile(output,'utf8'), inlinePreview, original, ordinals)
   } catch (error) {
     if (error instanceof ChatError) throw error
     throw new ChatError('word_preview_unavailable','Office preview is unavailable.',422)

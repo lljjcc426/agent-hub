@@ -1347,23 +1347,15 @@ export class ChatSessions {
     for (const { run, preview } of previews) {
       if (documents.has(preview.attachmentId)) continue
       if (preview.shared) {
-        const history = previews.filter(entry=>entry.run.id===run.id && entry.preview.attachmentId===preview.attachmentId &&
-          entry.preview.shared).map(entry=>entry.preview)
-        const members: WordPreview[] = []
-        for (const edit of history) {
-          // A structural change can invalidate the element addresses in the prior render.
-          const stable = edit.edits.every(change=>change.kind==='replace_text' && change.target.includes('[@paraId='))
-          if (members.length && !stable) break
-          members.push(edit)
-          if (!stable || members.length===5) break
-        }
-        members.reverse()
-        const applied=previews.find(entry=>entry.preview.shared && entry.preview.attachmentId===preview.attachmentId &&
-          entry.preview.phase==='applied')?.preview
+        const byKey = new Map(previews.filter(entry=>entry.preview.attachmentId===preview.attachmentId && entry.preview.shared)
+          .map(entry=>[entry.preview.key,entry.preview]))
+        const members = Object.keys(run.wordPreviews??{}).flatMap(key=>byKey.get(key)??[])
+        const applied = [...byKey.values()].filter(edit=>edit.phase==='applied')
+          .sort((a,b)=>(b.appliedCopy?.savedAt??b.startedAt)-(a.appliedCopy?.savedAt??a.startedAt))[0]
         const busy=preview.sourceFilePath && sharedWordBusy(preview.sourceFilePath)
         const phase=busy || members.some(member=>member.phase==='applying') ? 'applying' : applied ? 'applied' : 'failed'
         documents.set(preview.attachmentId,{...members[0]!,phase,sharedHead:applied?.key,deliveryId:applied?.deliveryId,
-          collaborators:members.map(({key,actor,phase,deliveryId})=>({key,actor:actor??'Roppo',phase,deliveryId}))})
+          collaborators:members.map(({key,actor,actorId,phase,deliveryId})=>({key,actor:actor??'Roppo',actorId,phase,deliveryId}))})
         continue
       }
       const sameBase = previews.filter(entry => entry.run.id===run.id && entry.preview.attachmentId===preview.attachmentId &&

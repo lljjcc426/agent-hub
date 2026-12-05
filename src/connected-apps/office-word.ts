@@ -379,12 +379,29 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
           const conversation = host.direct.fileConversation(owner)
           const sharedPath = kind==='word' && 'filePath' in reference &&
             sharedWord(host,conversation.id,reference.filePath) ? reference.filePath : undefined
+          const child=assistant ? host.store.get<WorkItem>('work',ctx.taskId) : undefined
+          const task=child?.prompt ? JSON.parse(child.prompt).task as unknown : undefined
+          const actor=assistant ? (child?.timelineTitle || (typeof task==='string' && task.trim() ? task.trim().slice(0,24) : '助手 '+ctx.taskId.slice(0,4))) : undefined
+          const makePreview = (file: Awaited<ReturnType<typeof loadDocument>>, edits: WordPreview['edits']): WordPreview => ({
+            key:ctx.operationId, attachmentId:file.id, name:file.name,
+            revision:file.sha256, startedAt:Date.now(), phase:'applying', sourceFilePath:file.sourceFilePath,
+            sourceDeliveryId:file.sourceDeliveryId??(assistant || sharedPath ?
+              host.chat.officePreviewSource(owner.assignmentId,file.id,file.sha256,file.name,file.bytes) : undefined),
+            ...(assistant && {actor,actorId:child ? assistantIdentity(child) : ctx.taskId}),
+            ...(sharedPath && {shared:true}),
+            edits,
+          })
+          const textOnly = input.edits.every(edit=>'oldText' in edit)
+          // Announce submitted text intent independently of the document's disk-write queue.
+          const beforeSave = sharedPath && textOnly ? makePreview(await loadDocument(reference,ctx.taskId),
+            input.edits.flatMap(edit=>'oldText' in edit ?
+              [{target:edit.target,kind:'replace_text',oldText:edit.oldText,newText:edit.newText}] : [])) : undefined
+          if (beforeSave) host.chat.setWordPreview(owner.assignmentId,beforeSave)
           const perform = async (): Promise<JsonObject> => {
             ctx.signal.throwIfAborted()
             const source = await loadDocument(reference,ctx.taskId)
             const shared = sharedPath ? sharedWord(host,conversation.id,sharedPath) : undefined
             if (sharedPath && !shared) throw failure('The shared Word copy is unavailable')
-            const textOnly = input.edits.every(edit=>'oldText' in edit)
             const canRebase = shared?.revision===source.sha256 &&
               shared.priorTextRevisions?.includes(input.revision) && textOnly &&
               input.edits.every(edit=>/^\/body\/p\[@paraId=[a-f0-9]{8}\]\/r\[\d+\]$/i.test(edit.target))
@@ -393,23 +410,14 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
             const lockKey = assistant ? ctx.taskId + ':' + source.id : source.id
             if (locks.has(lockKey)) throw failure('An edit is already in progress for this document. Read its revision after it finishes.')
             locks.add(lockKey)
-            let preview: WordPreview | undefined
+            let preview: WordPreview | undefined = beforeSave
             try {
               const { file, output } = await withDocument(source, ctx.signal, async (path, directory, file, original) => {
                 if (file.sha256 !== input.revision && !canRebase) throw failure(label + ' document revision changed. Read it again.')
                 const nodes = await inspect(path, directory, input.edits, ctx.signal)
                 const edits = checkEdits(input.edits, nodes)
                 const images=await imagesFor(edits,ctx.taskId,directory,ctx.signal)
-                const child=assistant ? host.store.get<WorkItem>('work',ctx.taskId) : undefined
-                const task=child?.prompt ? JSON.parse(child.prompt).task as unknown : undefined
-                const actor=assistant ? (child?.timelineTitle || (typeof task==='string' && task.trim() ? task.trim().slice(0,24) : '助手 '+ctx.taskId.slice(0,4))) : undefined
-                preview = {
-                  key: ctx.operationId, attachmentId: file.id, name: file.name,
-                  revision:file.sha256,startedAt:Date.now(),phase:'applying',sourceFilePath:file.sourceFilePath,
-                  sourceDeliveryId:file.sourceDeliveryId??(assistant || shared ?host.chat.officePreviewSource(owner.assignmentId,file.id,file.sha256,file.name,original):undefined),
-                  ...(assistant && { actor,actorId:child ? assistantIdentity(child) : ctx.taskId }),
-                  ...(shared && { shared:true }),
-                  edits: edits.map((edit, index) => ({
+                preview ??= makePreview(file, edits.map((edit, index) => ({
                     target: kind === 'word' ? input.edits[index]!.target : edit.target,
                     kind: edit.kind ?? 'replace_text',
                     ...('format' in edit && { format: edit.format }),
@@ -419,9 +427,8 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
                     oldText: 'oldText' in edit ? edit.oldText : nodes[index]?.text?.slice(0, 1000) ?? '',
                     newText: 'newText' in edit ? edit.newText : edit.kind === 'set_formula' ? edit.formula :
                       edit.kind === 'set_value' ? String(edit.value) : '',
-                  })),
-                }
-                host.chat.setWordPreview(owner.assignmentId,preview)
+                })))
+                if (!beforeSave) host.chat.setWordPreview(owner.assignmentId,preview)
                 const compareTargets = new Intl.Collator('en', { numeric: true })
                 const deletions = edits.filter(isDeletion).sort((a, b) => compareTargets.compare(b.target, a.target))
                 const updates = edits.filter(edit => !isDeletion(edit) && !isInsertion(edit))
@@ -456,7 +463,8 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
                 const copy=host.store.atomic(()=>{
                   recordSharedWordEdit(host,shared,file.sha256,revision,textOnly)
                   const delivery=host.chat.officePreviewVersion(owner.assignmentId,file.name,output)
-                  host.chat.setWordPreview(owner.assignmentId,{...preview!,phase:'applied',deliveryId:delivery.id})
+                  host.chat.setWordPreview(owner.assignmentId,{...preview!,phase:'applied',deliveryId:delivery.id,
+                    appliedCopy:{deliveryId:delivery.id,revision,savedAt:Date.now()}})
                   return delivery
                 })
                 return {filePath:shared.path,name:file.name,revision,sourceRevision:file.sha256,
@@ -488,13 +496,20 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
               return { ...delivery, appliedEdits: input.edits.length, sourceRevision: file.sha256,
                 ...(file.sourceDeliveryId && { sourceDeliveryId: file.sourceDeliveryId }) }
             } catch (error) {
-              if (preview) host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
+              if (preview && !beforeSave) host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
               throw error
             } finally {
               locks.delete(lockKey)
             }
           }
-          return sharedPath ? await queueSharedWord(sharedPath,perform,()=>host.chat.sharedWordDrained(conversation.id)) : await perform()
+          if (!sharedPath) return await perform()
+          return await queueSharedWord(sharedPath,async()=>{
+            try { return await perform() }
+            catch (error) {
+              if (beforeSave) host.chat.setWordPreview(owner.assignmentId,{...beforeSave,phase:'failed'})
+              throw error
+            }
+          },()=>host.chat.sharedWordDrained(conversation.id))
         },
       },
     ],

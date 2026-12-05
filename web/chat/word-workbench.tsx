@@ -27,10 +27,8 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
   L: Localize;
 }) {
   const endpoint = '/api/chat/conversations/' + conversation + '/workbench/word/' + summary.attachmentId + '/document?operation=';
-  const [selectedCopy, selectCopy] = useState<string>();
   const members=summary.collaborators;
-  const copies=summary.shared ? [] : members?.filter(member=>member.phase==='applied'&&member.deliveryId)??[];
-  const copy=copies.find(member=>member.key===selectedCopy)??copies[0];
+  const copy=summary.shared ? undefined : members?.find(member=>member.phase==='applied'&&member.deliveryId);
   const original = endpoint + summary.key + '&view=original' + (members?.length ? '&group='+members.map(member=>member.key).join(',') : '');
   const finalDocument = summary.phase === 'applying' ? undefined :
     summary.phase === 'applied' ? endpoint+(summary.sharedHead??copy?.key??summary.key) : endpoint+summary.key+'&view=original&final=1';
@@ -175,10 +173,6 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
     {downloadable && summary.phase==='applied' && shown===finalDocument &&
       <a className="bench-word-shared-download icon-button" aria-label={L('Download Word','下载 Word')}
         title={L('Download Word','下载 Word')} href={'/api/chat/conversations/'+conversation+'/deliveries/'+downloadable} download><Download size={15}/></a>}
-    {copies.length>1 && followed===original && <div className="bench-word-versions" role="group" aria-label={L('Assistant copies','助手副本')}>
-      {copies.map(member=><button type="button" key={member.key} aria-pressed={copy?.key===member.key}
-        onClick={()=>selectCopy(member.key)}>{member.actor}</button>)}
-    </div>}
     {frames.map(frame => <iframe
       key={frame.url}
       ref={node => {

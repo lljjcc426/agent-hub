@@ -157,7 +157,8 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
           { opacity:0, transform:'scale(1.65)' },
         ], { duration:440, easing:ease })
       },
-      async leave() {
+      async leave(immediate = false) {
+        if (immediate) { cursor.remove(); return }
         const style = getComputedStyle(visual)
         const from = { opacity:style.opacity, transform:style.transform }
         visual.getAnimations().forEach(animation => animation.cancel())
@@ -169,19 +170,52 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     }
   }
 
-  function inlineChanges(anchor: HTMLElement, edit: WordPreview['edits'][number]) {
-    const matches: Text[] = []
+  function editRange(anchor: HTMLElement, oldText: string) {
+    if (!oldText) return
+    const nodes: Text[] = []
     const walker = doc.createTreeWalker(anchor, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const entry = node as Text
-      if (edit.oldText && entry.data.includes(edit.oldText) && !entry.parentElement?.closest('.roppo-suggestion')) matches.push(entry)
+      if (!entry.parentElement?.closest('.roppo-suggestion')) nodes.push(entry)
     }
-    if (matches.length !== 1 && edit.kind !== 'insert_text' &&
+    const matches = nodes.filter(node=>node.data.includes(oldText))
+    if (matches.length === 1) {
+      const node = matches[0]!
+      const start = node.data.indexOf(oldText)
+      if (node.data.indexOf(oldText,start+1) !== -1) return
+      const range = doc.createRange()
+      range.setStart(node,start)
+      range.setEnd(node,start+oldText.length)
+      return range
+    }
+    if (matches.length || kind !== 'word' || anchor.querySelector('.roppo-suggestion')) return
+    // Word can present one run as several styled spans and render spaces as nonbreaking spaces.
+    const normalize = (text: string) => text.replace(/\u00a0/g,' ')
+    const text = normalize(nodes.map(node=>node.data).join(''))
+    const wanted = normalize(oldText)
+    const start = text.indexOf(wanted)
+    if (start<0 || text.indexOf(wanted,start+1)!==-1) return
+    const end = start+wanted.length
+    const range = doc.createRange()
+    let offset = 0
+    for (const node of nodes) {
+      const next = offset+node.length
+      if (start>=offset && start<next) range.setStart(node,start-offset)
+      if (end>offset && end<=next) {
+        range.setEnd(node,end-offset)
+        return range
+      }
+      offset = next
+    }
+  }
+
+  function inlineChanges(anchor: HTMLElement, edit: WordPreview['edits'][number]) {
+    const selection = editRange(anchor, edit.oldText)
+    if (!selection && edit.kind !== 'insert_text' &&
         (edit.kind === 'format' || kind !== 'excel' || edit.oldText !== '(empty)')) {
       anchor.classList.add('roppo-edit-outline')
       return anchor
     }
-    const existing = matches[0]
     const marker = doc.createElement('span')
     marker.className = 'roppo-suggestion'
     if (edit.kind === 'format') {
@@ -198,10 +232,10 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
         if ('fill' in format && format.fill) anchor.style.backgroundColor = format.fill
       }
     } else {
-      if (existing) {
+      if (selection) {
         const del = doc.createElement('del')
         del.className = 'acu-sug-del'
-        del.textContent = edit.oldText
+        del.textContent = selection.toString()
         marker.append(del)
       }
       if (edit.kind !== 'delete_text') {
@@ -211,11 +245,9 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
         marker.append(ins)
       }
     }
-    if (existing) {
-      const start = existing.data.indexOf(edit.oldText)
-      const rest = existing.splitText(start)
-      rest.splitText(edit.oldText.length)
-      rest.replaceWith(marker)
+    if (selection) {
+      selection.deleteContents()
+      selection.insertNode(marker)
     } else anchor.append(marker)
     return marker
   }
@@ -258,13 +290,15 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     signal.removeEventListener('abort', cancel)
   }
 
-  async function showEdit(anchor: HTMLElement, edit: WordPreview['edits'][number], signal: AbortSignal) {
+  async function showEdit(anchor: HTMLElement, edit: WordPreview['edits'][number], signal: AbortSignal,
+    followAnchor?: (node: HTMLElement) => void) {
     if (edit.kind === 'insert_image' || edit.kind === 'insert_table') {
       const block = insertBlock(anchor, edit)
       if (block === anchor) return
       await Promise.allSettled(within('img', block).map(img => (img as HTMLImageElement).decode()))
       block.style.height = ''
       block.style.visibility = ''
+      followAnchor?.(block)
       const height = block.getBoundingClientRect().height
       await animateEdit(block, [
         { height:'0px', opacity:0, transform:'translateY(7px) scale(.985)', clipPath:'inset(0 0 100% 0 round 6px)' },
@@ -287,15 +321,14 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
       target.classList.remove('acu-remove')
       if (signal.aborted) return
       target.style.display = 'none'
-      anchored = undefined
+      position()
       const following = neighbors.map(({ node, top }) => ({ node, delta:top - node.getBoundingClientRect().top }))
       await Promise.all(following.filter(({ delta }) => Math.abs(delta) > 1).map(({ node, delta }) =>
         animateEdit(node, [{ translate:`0 ${delta}px` }, { translate:'0 0' }], 240, signal)))
       return
     }
     const marker = inlineChanges(anchor, edit)
-    anchored = marker
-    position()
+    followAnchor?.(marker)
     const removed = marker.querySelector<HTMLElement>('.acu-sug-del')
     const inserted = marker.querySelector<HTMLElement>('.acu-sug-ins')
     const animations: Promise<void>[] = []
@@ -320,11 +353,12 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
 
   const outline = doc.createElement('div')
   outline.className = 'roppo-cursors'
-  const markers: { anchor: HTMLElement; edit: WordPreview['edits'][number] }[] = []
+  type Marker = { anchor: HTMLElement; edit: WordPreview['edits'][number] }
+  type Cursor = { pointer: ReturnType<typeof createCursor>; anchor: HTMLElement; active: boolean; moving: boolean }
+  const markers: Marker[] = []
+  const cursors = new Map<string, Cursor>()
+  const participant = (edit: Marker['edit']) => edit.participant?.id ?? 'primary'
   let ready = false
-  let cursor: ReturnType<typeof createCursor> | undefined
-  let anchored: HTMLElement | undefined
-  const cursors = new Map<string,{ pointer: ReturnType<typeof createCursor>; anchor: HTMLElement }>()
   let playback: AbortController | undefined
   let watching = false
 
@@ -332,13 +366,17 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     const rect = anchor.getBoundingClientRect()
     return { x:Math.max(4, Math.min(innerWidth - 18, rect.left + 1)), y:Math.max(4, Math.min(innerHeight - 18, rect.top + 2)) }
   }
+  function visibleAnchor(anchor: HTMLElement) {
+    const rect = anchor.getBoundingClientRect()
+    const bounds = getStyleRoot()?.getBoundingClientRect() ?? { top:0, left:0, right:innerWidth, bottom:innerHeight }
+    return rect.width>0 && rect.height>0 && rect.bottom>bounds.top && rect.top<bounds.bottom &&
+      rect.right>bounds.left && rect.left<bounds.right
+  }
   function position() {
-    if (anchored) cursor?.position(destination(anchored))
-    for (const { pointer, anchor } of cursors.values()) {
-      if (pointer===cursor) continue
-      const rect=anchor.getBoundingClientRect()
-      const visible=rect.width>0 && rect.height>0 && rect.bottom>0 && rect.top<innerHeight && rect.right>0 && rect.left<innerWidth
-      pointer.idle(true,visible)
+    for (const { pointer, anchor, active, moving } of cursors.values()) {
+      if (moving) continue
+      const visible = visibleAnchor(anchor)
+      pointer.idle(!active, visible)
       if (visible) pointer.position(destination(anchor))
     }
   }
@@ -424,14 +462,65 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     if (reducedMotion) return
     const colors=['#09856e','#316cce','#8953bc','#b3612c','#b94d79']
     for (const {anchor,edit} of markers) {
-      const id=edit.participant?.id??'primary'
+      const id = participant(edit)
       if (cursors.has(id)) continue
       const pointer=createCursor(edit.participant?.name??actor,colors[cursors.size%colors.length]!)
       pointer.describe(edit)
       pointer.position(destination(anchor))
-      cursors.set(id,{pointer,anchor})
+      cursors.set(id,{pointer,anchor,active:false,moving:false})
       pointer.enter()
     }
+    position()
+  }
+
+  function editGroup(start: number) {
+    const first = markers[start]!
+    const group = [first]
+    const inline = ({edit}: Marker) => !edit.kind ||
+      ['replace_text','insert_text','delete_text','format'].includes(edit.kind)
+    if (kind !== 'word' || !inline(first)) return group
+    const authors = new Set([participant(first.edit)])
+    const blocks = [first.anchor.closest('p,td,th') ?? first.anchor]
+    for (let index = start+1; index<markers.length; index++) {
+      const marker = markers[index]!
+      const id = participant(marker.edit)
+      const block = marker.anchor.closest('p,td,th') ?? marker.anchor
+      // Preserve the edit order where operations share text or move the page layout.
+      if (!inline(marker) || !visibleAnchor(marker.anchor) || authors.has(id) ||
+          blocks.some(prior=>prior.contains(block) || block.contains(prior))) break
+      authors.add(id)
+      blocks.push(block)
+      group.push(marker)
+    }
+    return group
+  }
+
+  async function animateGroup(group: Marker[], duration: number, signal: AbortSignal) {
+    const moves = group.map(({anchor,edit}) => {
+      const entry = cursors.get(participant(edit))!
+      entry.active = true
+      entry.moving = true
+      entry.pointer.idle(false)
+      entry.pointer.describe(edit)
+      const target = destination(anchor)
+      const from = entry.pointer.point()
+      if (Math.hypot(from.x-target.x,from.y-target.y)<4 || !visibleAnchor(entry.anchor))
+        entry.pointer.position({ x:Math.max(4,target.x-27), y:Math.min(innerHeight-18,target.y+14) })
+      return { anchor, edit, entry }
+    })
+    await Promise.all(moves.map(({anchor,entry})=>glide(entry.pointer,anchor,duration,signal)))
+    if (signal.aborted) return
+    for (const {anchor,entry} of moves) {
+      entry.moving = false
+      entry.anchor = anchor
+      entry.pointer.land()
+    }
+    position()
+    await Promise.all(moves.map(({anchor,edit,entry})=>showEdit(anchor,edit,signal,node=>{
+      entry.anchor = node
+      position()
+    })))
+    for (const {entry} of moves) entry.active = false
     position()
   }
 
@@ -451,39 +540,21 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
         }
         return
       }
-      await scrollToAnchor(first.anchor, signal)
-      if (signal.aborted) return
       showPresence()
-      cursor = cursors.get(first.edit.participant?.id??'primary')!.pointer
-      const start = destination(first.anchor)
-      cursor.position({ x:Math.max(4, start.x - 27), y:Math.min(innerHeight - 18, start.y + 14) })
-      position()
       const duration = markers.length > 8 ? 260 : 410
       const hold = markers.length > 8 ? 85 : 170
-      for (const [index, { anchor, edit }] of markers.entries()) {
+      for (let index = 0; index<markers.length && !signal.aborted;) {
+        await scrollToAnchor(markers[index]!.anchor, signal)
         if (signal.aborted) break
-        anchored = undefined
-        const entry=cursors.get(edit.participant?.id??'primary')!
-        const pointer=entry.pointer
-        cursor=pointer
-        pointer.idle(false)
-        pointer.describe(edit)
-        position()
-        if (index > 0) await scrollToAnchor(anchor, signal)
-        await glide(pointer, anchor, duration, signal)
-        if (signal.aborted) break
-        anchored = anchor
-        pointer.land()
-        await showEdit(anchor, edit, signal)
-        entry.anchor=anchored??anchor
+        const group = editGroup(index)
+        await animateGroup(group, duration, signal)
         await dwell(hold, signal)
+        index += group.length
       }
       if (!signal.aborted) await dwell(200, signal)
     } finally {
-      anchored = undefined
-      await Promise.all([...cursors.values()].map(({pointer})=>pointer.leave()))
+      await Promise.all([...cursors.values()].map(({pointer})=>pointer.leave(reducedMotion)))
       cursors.clear()
-      cursor = undefined
       playback = undefined
       report()
       send('followed', view())

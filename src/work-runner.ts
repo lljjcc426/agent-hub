@@ -3,14 +3,14 @@ import {spawn} from 'node:child_process'
 import {readFileSync,writeFileSync,renameSync,openSync,writeSync,closeSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {sandboxCommand,sandboxEnvironment} from './sandbox.ts'
+import {hostShellCommand,sandboxCommand,sandboxEnvironment} from '#roppo-harness'
 import {beginWorkPatch} from './work-patch-capture.ts'
 const spec=JSON.parse(readFileSync(process.argv[2]!,'utf8'))
 const output=openSync(join(spec.directory,spec.id+'.output'),'a',0o600)
 let bytes=0,droppedBytes=0,stopping=false,killTimer:ReturnType<typeof setTimeout>|undefined
 const scratch=mkdtempSync(join(tmpdir(),'agenthub-job-'))
 let launch:ReturnType<typeof sandboxCommand>
-try{launch=sandboxCommand({...spec,scratch})}catch(error){closeSync(output);rmSync(scratch,{recursive:true,force:true});throw error}
+try{launch=spec.hostExecution ? hostShellCommand(spec.command) : sandboxCommand({...spec,scratch})}catch(error){closeSync(output);rmSync(scratch,{recursive:true,force:true});throw error}
 const env=sandboxEnvironment(scratch,launch.developerBin,spec.network)
 const captures=(spec.patchRoots??[]).map(({root,index}:{root:string;index:number})=>({index,capture:beginWorkPatch({...spec,cwd:root})}))
 const run=terminalCommand(launch.command,launch.args,spec.inputMode)

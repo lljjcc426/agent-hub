@@ -6,11 +6,15 @@ export interface CommandSpec {sandboxDriver?:OsSandboxDriver;codex:string;cwd:st
 const canon=(p:string)=>existsSync(p)?realpathSync(p):resolve(p)
 const q=(p:string)=>JSON.stringify(canon(p))
 const nested=(parent:string,p:string)=>{const r=relative(canon(parent),canon(p));return !!r&&r!=='..'&&!r.startsWith('..'+sep)&&!r.startsWith(sep)}
+export function hostShellCommand(command:string,platform=process.platform):{command:string;args:string[];developerBin?:string}{
+ return platform==='win32' ? {command:'cmd.exe',args:['/d','/s','/c',command]} : {command:'/bin/sh',args:['-c',command]}
+}
 export function sandboxCommand(s:CommandSpec,platform=process.platform):{command:string;args:string[];profile?:string;developerBin?:string}{
  const driver=s.sandboxDriver??'codex'
  if(driver==='disabled')throw Error('Managed shell is disabled; configure an installed sandbox driver')
  if(lstatSync(s.cwd).isSymbolicLink())throw Error('Sandbox workspace root was replaced with a symbolic link')
- const shell=platform==='win32'?['cmd.exe','/d','/s','/c',s.command]:['/bin/sh','-c',s.command]
+ const launch=hostShellCommand(s.command,platform)
+ const shell=[launch.command,...launch.args]
  let developerDir:string|undefined
  if(platform==='darwin'&&(driver==='seatbelt'||driver==='codex')){
   // Apple's /usr/bin tools load libraries from the system-selected CLT or Xcode installation.

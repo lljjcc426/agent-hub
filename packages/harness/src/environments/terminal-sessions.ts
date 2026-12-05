@@ -24,6 +24,7 @@ interface TerminalScreen {
   dispose():void
 }
 export interface TerminalDriver {
+  available?(scope:TerminalScope): boolean
   network(): boolean
   error(code:string, message:string, status?:number):Error
   screen(cols:number,rows:number):{terminal:TerminalScreen; serialize:()=>string}
@@ -33,7 +34,7 @@ export interface TerminalDriver {
     command:string; args:string[]; env:Record<string,string>
   }
 }
-export interface TerminalScope { taskId?: string; conversation: string; owner: string; source: string; cwd: string; sandbox: 'read-only'|'workspace-write' }
+export interface TerminalScope { taskId?: string; localCommands?:boolean; conversation: string; owner: string; source: string; cwd: string; sandbox: 'read-only'|'workspace-write' }
 type Author = 'user' | 'agent'
 type Session = {
   id: string; scope: TerminalScope; author: Author; agentKey?: string; label?: string; request: string; number: number; shell: string
@@ -41,7 +42,7 @@ type Session = {
   tail: string; cursor: number; pending: number; ready: boolean; startupInput: string; released: boolean; ended?: number
   writes: Set<string>; waiters: Set<() => void>
 }
-const equalScope = (a: TerminalScope, b: TerminalScope) => a.taskId === b.taskId && a.conversation === b.conversation && a.owner === b.owner && a.source === b.source && a.cwd === b.cwd && a.sandbox === b.sandbox
+const equalScope = (a: TerminalScope, b: TerminalScope) => a.taskId === b.taskId && a.localCommands === b.localCommands && a.conversation === b.conversation && a.owner === b.owner && a.source === b.source && a.cwd === b.cwd && a.sandbox === b.sandbox
 const tailSize = 128 * 1024
 // OSC 133 B identifies the end of a shell prompt and occupies no screen columns.
 const promptReady = '\x1b]133;B\x07'
@@ -68,10 +69,13 @@ export class TerminalSessions {
   private view(scope: TerminalScope) {
     return [...this.sessions.values()].filter(s => equalScope(s.scope, scope))
   }
+  available(scope: TerminalScope) {
+    return this.enabled && !this.stopped && (this.driver.available?.(scope) ?? true)
+  }
   list(scope: TerminalScope) {
     const sessions = this.view(scope)
     const selected = sessions.find(s => s.id === this.selected.get(scope.taskId ?? scope.conversation)) ?? sessions[0]
-    return { enabled: this.enabled, directory: basename(scope.cwd), selectedId: selected?.id, sessions: sessions.map(info) }
+    return { enabled: this.available(scope), directory: basename(scope.cwd), selectedId: selected?.id, sessions: sessions.map(info) }
   }
   private get(scope: TerminalScope, id?: string) {
     const s = this.sessions.get(id ?? this.list(scope).selectedId ?? '')
@@ -80,7 +84,7 @@ export class TerminalSessions {
   }
   private wake(s: Session) { for (const wake of [...s.waiters]) wake() }
   open(scope: TerminalScope, author: Author, request: string, agentKey?: string, label?: string, network = author === 'user' && this.driver.network()) {
-    if (!this.enabled || this.stopped) throw this.driver.error('terminal_disabled', 'Interactive terminals are unavailable on this host.')
+    if (!this.available(scope)) throw this.driver.error('terminal_disabled', 'Interactive terminals are unavailable on this host.')
     if (network && !this.driver.network()) throw this.driver.error('terminal_network_disabled', 'Network access is disabled on this host.',403)
     const sessions = this.view(scope)
     const duplicate = sessions.find(s => s.author === author && s.agentKey === agentKey && s.request === request)

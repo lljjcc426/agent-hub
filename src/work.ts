@@ -27,6 +27,8 @@ export class WorkItemUnavailable extends Error {constructor(){super('Work item i
 
 export const isDirectWork=(ticketId:string)=>ticketId.startsWith('direct:')
 export interface WorkOwner {ticketId:string;assignmentId:string;cwd:string;sandbox:'read-only'|'workspace-write';agentId?:string;depth:number;network?:boolean;reviewBasis?:{attemptId:string;inputDigest:string}}
+export const directHostCommandsAllowed=(work:Config['work'], sandbox:WorkOwner['sandbox'])=>
+ sandbox==='workspace-write' && work.network
 type ShellTool = 'workspace_shell' | 'direct_edit'
 export interface WorkItem extends WorkOwner {
   id: string
@@ -220,14 +222,21 @@ export class WorkManager {
   })
  }
  async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='workspace_shell',inputMode?:InputMode,backgroundSession?:string){
-  const scopedChild=!!owner.agentId && isDirectWork(owner.ticketId)
-  if(scopedChild && (!this.hooks.validChildCommandMount?.(owner,shellTool) || owner.network !== false ||
-     writablePaths?.length || backgroundSession))
-    throw Error('Command is outside the assigned snapshot')
+  const hostExecution=isDirectWork(owner.ticketId)
+  const scopedChild=!!owner.agentId && hostExecution
+  if(scopedChild && (!this.hooks.validChildCommandMount?.(owner,shellTool) || writablePaths?.length || backgroundSession))
+    throw Error('Command is outside the assigned workspace')
   if(inputMode==='terminal'&&!hasSystemTerminal())throw Error('terminal_unavailable: Use inputMode=pipe on this host.')
-  if(this.config.work.sandboxDriver==='disabled')throw Error('Managed shell is disabled; configure a sandbox driver before requesting commands')
-  if(this.config.work.sandboxDriver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
-  if(this.config.work.sandboxDriver==='bubblewrap'&&process.platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
+  if(hostExecution){
+   if(owner.sandbox!=='workspace-write')throw Error('Host commands require a writable workspace')
+   if(shellTool==='workspace_shell' && (!directHostCommandsAllowed(this.config.work,owner.sandbox) || owner.network!==true))
+    throw Error('Host commands require a network-enabled workspace')
+  }else{
+   const driver=this.config.work.sandboxDriver
+   if(driver==='disabled')throw Error('Managed shell is disabled; configure a sandbox driver before requesting commands')
+   if(driver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
+   if(driver==='bubblewrap'&&process.platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
+  }
   const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool,inputMode,...(backgroundSession && {backgroundSession})})
   if(fresh){
    const allRoots=[...new Set([...(owner.sandbox==='workspace-write'?[owner.cwd]:[]),...(writablePaths??[])].map(p=>resolve(p)))]
@@ -252,7 +261,7 @@ export class WorkManager {
    const spec=join(this.directory,item.id+'.spec.json')
    const gitDirectory=scopedChild || owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
    const attachments=scopedChild ? [] : this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
-   writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,sandboxDriver:scopedChild && this.config.work.sandboxDriver==='codex' && process.platform==='darwin' ? 'seatbelt' : this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
+   writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,hostExecution,sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{
     const child=startSandboxRunner(spec,!!inputMode)
     this.runners.set(item.id,child)

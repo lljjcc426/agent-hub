@@ -25,7 +25,7 @@ function direct(model: (request: ModelRequest) => Promise<string>) {
   mkdirSync(cwd)
   const config = configSchema.parse({
     stateDir: join(root, 'state'), port: 0, execution: { router: { mode: 'assessment' }, workers: [] },
-    work: { sandboxDriver: process.platform === 'darwin' ? 'seatbelt' : 'bubblewrap', network: false },
+    work: { sandboxDriver: 'disabled', network: true },
     sources: [{ id: 'local', kind: 'local', cwd, allowedActors: ['operator'], sandbox: 'workspace-write', workspace: { mode: 'source' } }]
   })
   const host = new Runtime(config, { model: { async run(request) {

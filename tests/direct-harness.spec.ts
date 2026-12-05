@@ -48,7 +48,7 @@ function fixture(
     stateDir: join(root, 'state'),
     port: 0,
     execution: { router: { mode: 'assessment' }, workers: [] },
-    work: { sandboxDriver: process.platform === 'darwin' ? 'seatbelt' : 'disabled', network: false },
+    work: { sandboxDriver: 'disabled', network: true },
     sources: [
       {
         id: 'local',
@@ -1127,7 +1127,7 @@ it.each(['read', 'effect', 'new epoch', 'new tool grant', 'legacy', 'second cras
     if (scenario === 'new epoch') first.h.chat.setApprovalMode('owner', 'full')
     if (scenario === 'new tool grant') {
       const settings = first.h.settings
-      settings.save(settings.current().revision, { work: { ...first.h.config.work, network: true } })
+      settings.save(settings.current().revision, { work: { ...first.h.config.work, network: false } })
     }
     if (scenario === 'legacy') {
       const run = first.h.store.get<import('../src/chat.ts').ChatRun>('chat-run', id)!
@@ -1372,7 +1372,7 @@ it.runIf(process.platform === 'darwin')('reviews private patches by ID, applies 
   expect(readFileSync(join(f.cwd,path),'utf8')).toBe('level=four\n')
 })
 
-it.runIf(process.platform === 'darwin')('rechecks a proposal base in the sandbox after approval', async () => {
+it.runIf(process.platform === 'darwin')('rechecks a proposal base in the workspace after approval', async () => {
   const path='target.txt'
   const f = fixture(async r => {
     if (r.role === 'subagent') {
@@ -2415,40 +2415,23 @@ it('submits an Outlook calendar invitation only after ordinary chat approval and
   expect(f.h.store.list('tool-receipt')).toHaveLength(1)
 })
 
-it.runIf(process.platform === 'darwin')('executes granted child commands and isolated PTYs against the paged snapshot only', async () => {
-  let checked = false
-  const f = fixture(async request => {
-    if (request.role === 'subagent') {
-      const listing = await use(request,'direct_list',{limit:1})
-      expect(listing.files).toEqual(['allowed.txt'])
-      expect(listing.nextOffset).toBeNull()
-      const run = await use(request,'workspace_shell',{command:'cat allowed.txt && test ! -e secret.txt'})
-      expect(run.exitCode).toBe(0)
-      expect(run.output).toContain('granted-content')
-      const denied = await request.onTool!('workspace_shell',{command:'cat "'+join(f.cwd,'secret.txt')+'"'},randomUUID())
-      const blocked = JSON.parse(denied.contentItems[0]!.text!)
-      expect(blocked.exitCode).toBeGreaterThan(0)
-      expect(blocked.output).not.toContain('ungranted-content')
-      expect((await request.onTool!('workspace_shell',{command:'true',network:true},randomUUID())).success).toBe(false)
-      expect((await request.onTool!('workspace_shell',{command:'true',background:true},randomUUID())).success).toBe(false)
-      expect((await use(request,'workspace_terminal',{action:'list'})).sessions).toEqual([])
-      const session=await use(request,'workspace_terminal',{action:'open',label:'child'})
-      await use(request,'workspace_terminal',{action:'run',sessionId:session.id,command:'cat allowed.txt'})
-      let text=''
-      for(let i=0;i<8 && !text.includes('granted-content');i++){
-        const screen=await use(request,'workspace_terminal',{action:'read',sessionId:session.id})
-        text=screen.text
-        if(!text.includes('granted-content'))await new Promise(resolve=>setTimeout(resolve,100))
+it.skipIf(process.platform === 'win32')('keeps explicit file grants within scoped tools while the parent uses a host terminal', async () => {
+  let checked=false
+  const f=fixture(async request=>{
+    if (request.role==='subagent') {
+      expect((await use(request,'direct_list',{})).files).toEqual(['allowed.txt'])
+      expect((await use(request,'direct_read',{path:'allowed.txt'})).text).toBe('granted-content')
+      for (const [name,args] of [['workspace_shell',{command:'echo denied'}],['workspace_terminal',{action:'open'}]] as const) {
+        expect(request.tools?.some(tool=>tool.name===name)).toBe(false)
+        expect((await request.onTool!(name,args,randomUUID())).success).toBe(false)
       }
-      expect(text).toContain('granted-content')
       checked=true
       return 'done'
     }
     const terminal=await use(request,'workspace_terminal',{action:'open',label:'parent'})
-    const jobs=await use(request,'direct_delegate',{tasks:[{task:'check only the snapshot',files:['allowed.txt'],commands:true}]})
-    expect(jobs[0].state,JSON.stringify(jobs)).toBe('completed')
-    const sessions=await use(request,'workspace_terminal',{action:'list'})
-    expect(sessions.sessions.map((t:{id:string})=>t.id)).toEqual([terminal.id])
+    const [job]=await use(request,'direct_delegate',{tasks:[{task:'check only the snapshot',files:['allowed.txt'],commands:true}]})
+    expect(job.state).toBe('completed')
+    expect((await use(request,'workspace_terminal',{action:'list'})).sessions.map((t:{id:string})=>t.id)).toEqual([terminal.id])
     return 'done'
   })
   f.h.chat.setApprovalMode('owner','full')
@@ -2464,7 +2447,7 @@ it.runIf(process.platform === 'darwin')('revokes a stopped assistant’s pending
       await use(request,'workspace_shell',{command:'echo child'})
       return 'done'
     }
-    await use(request,'direct_delegate',{tasks:[{task:'run a command',commands:true}]})
+    await use(request,'direct_delegate',{tasks:[{task:'run a command',workspaceTask:'execute'}]})
     return 'finished'
   })
   const run = f.send('delegate',true)
@@ -2535,15 +2518,14 @@ it('preserves a file ceiling on a queued turn saved by an earlier version', asyn
   expect(checked).toBe(true)
 })
 
-it.runIf(process.platform === 'darwin')('keeps project exploration commands read-only', async () => {
+it('keeps project exploration read-only through scoped file tools', async () => {
   let checked = false
   const f = fixture(async r => {
     if (r.role === 'subagent') {
       expect(r.tools?.some(tool => tool.name === 'file_patch')).toBe(false)
-      const read = await use(r, 'workspace_shell', {command:'cat related.txt'})
-      expect(read.output).toContain('work in progress')
-      const write = await r.onTool!('workspace_shell', {command:'echo changed > related.txt'}, randomUUID())
-      expect(write.success).toBe(false)
+      expect((await use(r,'direct_read',{path:'related.txt'})).text).toBe('work in progress')
+      expect(r.tools?.some(tool=>tool.name==='workspace_shell')).toBe(false)
+      expect((await r.onTool!('workspace_shell',{command:'echo changed > related.txt'},randomUUID())).success).toBe(false)
       checked = true
       return 'checked'
     }
@@ -2604,29 +2586,40 @@ it.runIf(process.platform==='darwin')('forks the dirty project and Git index, ed
   expect(checked).toBe(true)
 })
 
-it.runIf(process.platform==='darwin')('seeds an executable file grant only from the selected snapshots',async()=>{
-  let checked=false
-  const f=fixture(async r=>{
-    if(r.role==='subagent'){
-      expect((await use(r,'direct_list',{})).files).toEqual(['only.txt'])
-      const command=await use(r,'workspace_shell',{command:"cat only.txt > built.txt && test ! -e private.txt"})
-      expect(command.exitCode).toBe(0)
-      expect((await use(r,'direct_read',{path:'built.txt'})).text).toBe('current')
-      const denied=await r.onTool!('workspace_shell',{command:'cat "'+join(f.cwd,'private.txt')+'"'},randomUUID())
-      expect(denied.success).toBe(false)
-      expect(denied.contentItems[0]?.text).not.toContain('sibling-secret')
+it('seeds a private file grant from only the selected snapshots',async()=>{
+  const f=fixture(async request=>{
+    if(request.role==='subagent'){
+      expect((await use(request,'direct_list',{})).files).toEqual(['only.txt'])
+      expect(request.tools?.some(tool=>tool.name==='workspace_shell')).toBe(false)
+      const file=await use(request,'direct_read',{path:'only.txt'})
+      await use(request,'file_patch',{path:'only.txt',revision:file.revision,edits:[{oldText:'current',newText:'private copy'}]})
       return 'done'
     }
-    const [job]=await use(r,'direct_delegate',{tasks:[{task:'build from granted files',files:['only.txt'],workspaceTask:'execute'}]})
+    const [job]=await use(request,'direct_delegate',{tasks:[{task:'edit granted files',files:['only.txt'],workspaceTask:'execute'}]})
     expect(job.state,JSON.stringify(job)).toBe('completed')
-    expect((await use(r,'job_control',{action:'workspace',id:job.id,path:'built.txt'})).text).toBe('current')
-    expect(existsSync(join(f.cwd,'built.txt'))).toBe(false)
-    checked=true
+    expect((await use(request,'job_control',{action:'workspace',id:job.id,path:'only.txt'})).text).toBe('private copy')
     return 'done'
   })
   writeFileSync(join(f.cwd,'only.txt'),'current')
   writeFileSync(join(f.cwd,'private.txt'),'sibling-secret')
   f.h.chat.setApprovalMode('owner','full')
-  await f.settle(f.send('build'))
-  expect(checked).toBe(true)
+  await f.settle(f.send('edit'))
+  expect(readFileSync(join(f.cwd,'only.txt'),'utf8')).toBe('current')
+})
+
+it.each(['offline','read-only'] as const)('withholds host commands for %s Direct workspaces',async mode=>{
+  const f=fixture(async request=>{
+    expect(request.tools?.some(tool=>['workspace_shell','workspace_terminal'].includes(tool.name))).toBe(false)
+    expect((await request.onTool!('workspace_shell',{command:'echo denied'},randomUUID())).success).toBe(false)
+    expect((await use(request,'direct_read',{path:'note.txt'})).text).toBe('visible')
+    return 'checked'
+  },cwd=>({
+    work:{sandboxDriver:'disabled',network:mode!=='offline'},
+    sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:mode==='read-only'?'read-only':'workspace-write',workspace:{mode:'source'}}]
+  }))
+  writeFileSync(join(f.cwd,'note.txt'),'visible')
+  await f.settle(f.send('read'))
+  const scope=f.h.chat.terminalScope(f.c.id,'owner')
+  expect(f.h.terminals.list(scope).enabled).toBe(false)
+  expect(()=>f.h.terminals.open(scope,'user',randomUUID())).toThrow('unavailable')
 })

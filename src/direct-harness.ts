@@ -14,16 +14,16 @@ import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
 import type { SourceConfig } from './config.ts'
-import { jobInput, linkedGitDirectory, type WorkItem, type WorkOwner } from './work.ts'
+import { directHostCommandsAllowed, jobInput, type WorkItem, type WorkOwner } from './work.ts'
 import { assistantReport, dispatchGuidance, needsParent, reportGuidance, type AssistantReport } from './direct-coordination.ts'
 import { ownedCommandReceipt, commandOutputMode, type CommandOutputMode } from './command-receipt.ts'
 import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
 import { ChatError } from './chat-errors.ts'
-import { terminalFacts, terminalInput, terminalRead, workspaceTerminalTool } from './terminal-contract.ts'
+import { terminalFacts, terminalInput, terminalRead, workspaceTerminalTool as terminalDefinition } from './terminal-contract.ts'
 import { abortable } from './abortable.ts'
 import { textPage } from './context-budget.ts'
-import { populateProjectFork, createSnapshotMount, createCommandSnapshot, shellInput, executeWorkspaceShell } from '#roppo-harness'
+import { populateProjectFork, createSnapshotMount, shellInput, executeWorkspaceShell } from '#roppo-harness'
 import { prepareWorkspace, retainedWorkspace } from './workspace.ts'
 import type { ContextManifest } from './router-memory.ts'
 import { memoryToolSpecs } from './router-memory.ts'
@@ -86,8 +86,8 @@ const delegateInput = z
             connectorReads:z.array(delegatedRead).max(8).optional(),
             startingPaths: z.array(pathInput).max(24).optional().describe('Optional leads for discovery in the parent workspace. The assistant may explore other paths.'),
             files: z.array(pathInput).max(24).optional().describe('Restrict this assistant to snapshots of exactly these files. An empty array grants no existing files. Use either files or startingPaths.'),
-            workspaceTask: z.enum(['explore','execute']).optional().describe('Use execute for edits, builds or tests in a private writable copy. Explore searches the authorized scope.'),
-            commands: z.boolean().optional().describe("Request offline commands within this task’s authorized workspace. For builds, tests or edits use workspaceTask=execute."),
+            workspaceTask: z.enum(['explore','execute']).optional().describe('Use execute for edits, builds or tests in a private writable copy. Host commands require a writable project grant and network access. Explore uses file tools.'),
+            commands: z.boolean().optional().describe("Legacy flag. Use workspaceTask=execute for a project build or test."),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
           })
@@ -159,10 +159,14 @@ const changeTool: ToolSpec = { type: 'function', name: 'file_change', descriptio
 const stagePatchTool = { ...patchTool, description: patchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
 const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.definition }
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
+const directShellInput = shellInput.extend({network:z.literal(true).optional()})
+const workspaceTerminalTool = {...terminalDefinition, description:
+  'List and read terminals for this chat, or open an agent shell with the host account and network. ' +
+  'Run, interrupt and close only your own session. Use the returned cursor as after to read new output.'}
 const shellTool = spec(
   'workspace_shell',
-  'Run a workspace command. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with job_control. Use outputMode=summary for a log preview or full for its first page.',
-  shellInput
+  'Run a command from the workspace with the host account and network. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Read, wait for, or stop the returned job with job_control. Use outputMode=summary for a log preview or full for its first page.',
+  directShellInput
 )
 const receiptTool = spec(
   'resource_read',
@@ -321,7 +325,7 @@ const ticket = (id: string) => 'direct:' + id
 
 export class DirectHarness {
   private active = new Map<string, Active>()
-  private childMounts = new Map<string, {owner:WorkOwner; mount:{cwd:string}; sandbox:WorkOwner['sandbox']}>()
+  private childMounts = new Map<string, {owner:WorkOwner; mount:{cwd:string}; sandbox:WorkOwner['sandbox']; commands:boolean}>()
   private readonly approvalGate = new HostedApprovalGate()
   private preparing = new Map<string, { task: Promise<string>; controller: AbortController; users: number }>()
   constructor(
@@ -418,7 +422,7 @@ export class DirectHarness {
       if ('cwd' in owner) {
         const child = owner.agentId ? this.childMounts.get(owner.agentId) : undefined
         const privateMount = child?.owner.cwd === root && child.mount.cwd === owner.cwd &&
-          owner.sandbox === child.sandbox && owner.network === false
+          owner.sandbox === child.sandbox && (owner.network !== true || child.commands)
         if ((owner.cwd !== root && !privateMount) ||
           (owner.sandbox === 'workspace-write' && !privateMount && (source.sandbox !== 'workspace-write' || !!owner.agentId))) return false
       }
@@ -440,13 +444,15 @@ export class DirectHarness {
   }
   validChildCommandMount(owner:WorkOwner, tool:'workspace_shell'|'direct_edit'='workspace_shell') {
     const grant=owner.agentId ? this.childMounts.get(owner.agentId) : undefined
-    return !!grant && owner.cwd === grant.mount.cwd && owner.sandbox === grant.sandbox && this.toolAllowed(owner,tool==='direct_edit'?'file_patch':tool)
+    return !!grant && owner.cwd === grant.mount.cwd && owner.sandbox === grant.sandbox &&
+      (tool==='direct_edit' || grant.commands) && this.toolAllowed(owner,tool==='direct_edit'?'file_patch':tool)
   }
   taskTerminalScope(taskId:string) {
     const grant=this.childMounts.get(taskId)
     if (!grant || !this.toolAllowed(grant.owner,'workspace_terminal')) throw Error('Terminal task grant expired')
     const {conversation}=this.context(grant.owner.assignmentId)
-    return {...this.host.chat.terminalScope(conversation.id,conversation.owner), taskId, cwd:grant.mount.cwd, sandbox:grant.sandbox}
+    const scope=this.host.chat.terminalScope(conversation.id,conversation.owner)
+    return {...scope, taskId, cwd:grant.mount.cwd, sandbox:grant.sandbox, localCommands:!!scope.localCommands && grant.commands}
   }
   validBackgroundJob(item: WorkItem) {
     if (!item.backgroundSession || item.kind !== 'shell' || currentToolName(item.shellTool ?? '') !== 'workspace_shell' ||
@@ -455,7 +461,7 @@ export class DirectHarness {
       const { run, conversation, source } = this.context(item.assignmentId)
       return item.backgroundSession === conversation.id && this.workspace(conversation, source) === item.cwd &&
         (item.sandbox !== 'workspace-write' || source.sandbox === 'workspace-write') &&
-        (!item.network || this.host.config.work.network) && this.host.config.work.sandboxDriver !== 'disabled' &&
+        (!item.network || this.host.config.work.network) &&
         this.host.chat.currentPermissionEpoch(conversation.owner, run.permissionEpoch)
     } catch { return false }
   }
@@ -530,7 +536,7 @@ export class DirectHarness {
     const appBindings=this.host.connectedApps.checkpoint(conversation.owner)
     return stableDigest({
       session, actor: conversation.actor, source: source.id, sandbox: source.sandbox,
-      driver: config.work.sandboxDriver, network: config.work.network,
+      commandExecution: 'host', network: config.work.network,
       browser: config.browser.enabled && direct?.browser?.enabled !== false,
       ...(run.allowSubagents && !run.startPlan && direct?.assistantScheduling === 'adaptive' && { assistantScheduling: 'adaptive' }),
       backend: session?.backendId && config.backends[session.backendId],
@@ -986,17 +992,14 @@ export class DirectHarness {
     const writable=input.workspaceTask==='execute'
     const workspaceReads = [listTool, readTool, ...(input.materials.length || input.project || writable ? [searchTool] : [])]
       .filter(tool => this.toolAllowed(owner,tool.name))
-    const driver = this.host.config.work.sandboxDriver
-    const isolated = driver === 'seatbelt' || driver === 'bubblewrap' || (driver === 'codex' && process.platform === 'darwin')
-    const processTools = input.commands && isolated
+    const commands = !!input.project && writable &&
+      directHostCommandsAllowed(this.host.config.work,this.context(item.assignmentId).source.sandbox)
+    const processTools = commands
       ? [shellTool, jobTool, ...(this.host.terminals.enabled ? [workspaceTerminalTool] : [])].filter(tool => this.toolAllowed(owner,tool.name)) : []
-    if(writable && (!isolated || !processTools.some(tool=>tool!==jobTool))) throw Error('Isolated execution needs an authorized Shell or terminal and an installed sandbox driver')
-    const scratchParent=join(this.host.config.stateDir,'assistant-mounts')
-    const taskRoot=join(realpathSync(this.host.config.stateDir),'assistant-workspaces',item.id)
-    let snapshotMount:ReturnType<typeof createCommandSnapshot> | undefined
+    const stateDir=realpathSync(this.host.config.stateDir)
+    const taskRoot=join(stateDir,'assistant-workspaces',item.id)
     let mount:{cwd:string} | undefined
-    const projectCopy = input.project && (processTools.some(tool => tool !== jobTool) ||
-      (!!input.upstream?.length && input.materials.length > 0))
+    const projectCopy = input.project && !!input.upstream?.length && input.materials.length > 0
     const childSandbox=writable?'workspace-write':'read-only'
     const projectPatches = new Map<string,Materials[number]>()
     let result:ModelResult
@@ -1007,18 +1010,14 @@ export class DirectHarness {
         mkdirSync(taskRoot,{mode:0o700})
         mount={cwd:taskRoot}
         if(input.project){
-          await populateProjectFork({cwd:owner.cwd,sandboxDriver:driver,codex:this.host.config.codex,privateState:this.host.config.stateDir,
-            privatePaths:hostPrivateFiles(),gitDirectory:linkedGitDirectory(owner.cwd)},taskRoot,signal)
+          await populateProjectFork({cwd:owner.cwd,privatePaths:[stateDir,...hostPrivateFiles()]},taskRoot,signal)
         }else{
           for(const file of input.materials) await writePrivateMaterial(taskRoot,file)
         }
         // Dependent tasks may inherit a staged version from an earlier assistant.
         if(input.project && input.upstream?.length)for(const file of input.materials)await writePrivateMaterial(taskRoot,file)
-      }else if(processTools.some(tool=>tool!==jobTool)){
-        snapshotMount=createCommandSnapshot(scratchParent,input.materials)
-        mount=snapshotMount
       }
-      if(mount)this.childMounts.set(item.id,{owner,mount,sandbox:childSandbox})
+      if(mount)this.childMounts.set(item.id,{owner,mount,sandbox:childSandbox,commands})
       this.assert(owner,signal)
       const readRoot=mount?.cwd??owner.cwd
       const processOwner:WorkOwner={...owner,cwd:readRoot,sandbox:childSandbox}
@@ -1042,7 +1041,8 @@ export class DirectHarness {
         instructions: (input.project
           ? 'You are a temporary assistant. Explore the granted project and follow relevant files beyond the optional starting paths. Report findings and file paths.'
           : writable ? 'You are a temporary assistant working from the assigned file snapshots.' : directAssistantInstructions) +
-          (writable ? ' Your private writable workspace contains the assigned material. Build or test there and report output paths. Use file_patch for edits the parent should review.' : '') +
+          (writable ? ' Your private writable workspace contains the assigned material. Use file_patch for edits the parent should review.' +
+            (commands ? ' Build or test in that directory and report output paths. Commands inherit the host account and network.' : '') : '') +
           (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (input.adaptive ? ' ' + reportGuidance : ''),
@@ -1110,7 +1110,6 @@ export class DirectHarness {
             }
             if (name === 'file_patch' && !writable && input.proposeEdits && this.toolAllowed(owner,name)) {
               const result = patches.patch(args)
-              snapshotMount?.update(patches.read(result.path))
               return response(result)
             }
             if (name === 'direct_propose' && (input.proposeEdits || writable) && this.toolAllowed(owner,name)) {
@@ -1145,7 +1144,7 @@ export class DirectHarness {
             if (action.actor.runId === run.id && action.actor.agentId === item.id) this.host.permissions.cancel(action.id)
           this.host.terminals.closeTask(item.id)
           await this.host.work.cancelOwned(item.ticketId,item.assignmentId,item.id,'Assistant finished')
-        } finally { this.childMounts.delete(item.id); snapshotMount?.close(); if(mount.cwd===taskRoot && (!writable || !completed))rmSync(taskRoot,{recursive:true,force:true}) }
+        } finally { this.childMounts.delete(item.id); if(!writable || !completed)rmSync(taskRoot,{recursive:true,force:true}) }
       }
     }
     this.assert(owner, signal)
@@ -1226,7 +1225,7 @@ export class DirectHarness {
           await this.authorizeAssistantOutput(owner, file.author)
           const { source, proposal } = file
           const preview = reviewDirectProposal(input.id, source, proposal, {})
-          if (owner.sandbox !== 'workspace-write' || this.host.config.work.sandboxDriver === 'disabled')
+          if (owner.sandbox !== 'workspace-write')
             throw Error('This workspace does not allow edits')
           const facts = { path: source.path, revision: source.revision, proposedRevision: proposal.revision,
             change: JSON.stringify(preview.change ?? preview.hunks) }
@@ -1388,7 +1387,7 @@ export class DirectHarness {
           return response(this.receipt(jobOwner, view, explicitPage ? 'full' : input.outputMode, input.offset, input.limit))
         }
         case 'file_change': {
-          if (owner.sandbox !== 'workspace-write' || this.host.config.work.sandboxDriver === 'disabled') throw Error('This workspace does not allow edits')
+          if (owner.sandbox !== 'workspace-write') throw Error('This workspace does not allow edits')
           const change = parseFileChange(args as JsonObject)
           for (const path of [change.path, change.to]) {
             if (path && (!visibleWorkbenchPath(path) || isHostPrivateFile(join(owner.cwd, path)))) throw Error('File is unavailable')
@@ -1408,11 +1407,14 @@ export class DirectHarness {
         }
         case 'workspace_terminal': {
           const input = terminalInput.parse(args)
+          if (input.action==='open') {
+            if (input.network===false) throw Error('Host terminals cannot run offline')
+            input.network=true
+          }
           const { conversation } = this.context(owner.assignmentId)
           const invoke = async (operation?: string) => {
             this.assert(owner, signal)
             const scope = owner.agentId ? this.taskTerminalScope(owner.agentId) : this.host.chat.terminalScope(conversation.id, conversation.owner)
-            if (owner.agentId && input.network) throw Error('Delegated terminal is offline')
             if (scope.cwd !== owner.cwd) throw Error('Terminal workspace changed')
             return response(await this.host.terminals.agent(scope, input, operation, owner.agentId ?? 'primary', signal))
           }
@@ -1420,16 +1422,18 @@ export class DirectHarness {
             : await this.effect(owner, name, input, { ...terminalFacts(input), cwd: owner.cwd }, signal, invoke, callId)
         }
         case 'workspace_shell': {
-          const net = this.host.config.work.network && !owner.agentId
-          return await executeWorkspaceShell(args,{cwd:owner.cwd, network:net, background:!owner.agentId},async (action,facts,outputMode) => {
+          if (!directHostCommandsAllowed(this.host.config.work,owner.sandbox))
+            throw Error('Host commands require a writable, network-enabled workspace')
+          const input = directShellInput.parse(args)
+          return await executeWorkspaceShell(input,{cwd:owner.cwd, network:true, background:!owner.agentId},async (action,facts,outputMode) => {
             const present = (job: ReturnType<Runtime['work']['read']>) => {
               const commands = this.active.get(owner.assignmentId)!.commands
               if (!owner.agentId && !action.background && (job.state === 'starting' || job.state === 'running')) commands.set(job.id, outputMode)
               else commands.delete(job.id)
               return response(this.receipt(owner, job, outputMode), !['failed','interrupted','cancelled'].includes(job.state))
             }
-            return this.effect(owner,name,action,facts,signal,
-              async id => present(await this.host.work.shell({...owner,network:action.network},action.command,id,
+            return this.effect(owner,name,action,{...facts,execution:'host account and network'},signal,
+              async id => present(await this.host.work.shell({...owner,network:true},action.command,id,
                 action.background ? 0 : action.yieldMs, undefined, name, action.inputMode,
                 action.background ? this.context(owner.assignmentId).conversation.id : undefined)),
               callId, id => present(this.host.work.read(owner,id)))
@@ -1437,7 +1441,6 @@ export class DirectHarness {
         }
         case 'file_patch':
         case 'direct_edit': {
-          if (this.host.config.work.sandboxDriver === 'disabled') throw Error('Managed commands are disabled on this host')
           if (owner.sandbox !== 'workspace-write') throw Error('This workspace is read-only')
           const input = name === 'file_patch' ? patchInput.parse(args) : editInput.parse(args)
           const command = await editCommand(owner.cwd,input)
@@ -1591,13 +1594,13 @@ export class DirectHarness {
         run.router?.options?.browser?.enabled !== false
       )
         tools.push(browserTool)
-      if (this.host.config.work.sandboxDriver !== 'disabled') {
+      if (directHostCommandsAllowed(this.host.config.work,source.sandbox)) {
         tools.push(shellTool)
         if (this.host.terminals.enabled) tools.push(workspaceTerminalTool)
-        if (source.sandbox === 'workspace-write') {
-          tools.push(editTool, patchTool, changeTool)
-          if (run.allowSubagents) tools.push(applyArtifactTool)
-        }
+      }
+      if (source.sandbox === 'workspace-write') {
+        tools.push(editTool, patchTool, changeTool)
+        if (run.allowSubagents) tools.push(applyArtifactTool)
       }
       const templates = run.allowSubagents
         ? store

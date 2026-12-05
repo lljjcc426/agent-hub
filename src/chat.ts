@@ -55,7 +55,7 @@ import {setupWorkspace} from './onboarding.ts'
 import {managedWorkspacePath} from './workspace.ts'
 import {projectWorkspace} from './project-code.ts'
 import {openWorkbenchFile,unavailableFile,withinWorkspace} from './chat-workbench-files.ts'
-import {isDirectWork,type WorkItem} from './work.ts'
+import {directHostCommandsAllowed,isDirectWork,type WorkItem} from './work.ts'
 import {splitWorkerPatch,type WorkerFilePatch} from './worker-patch.ts'
 export type {WorkerFilePatch} from './worker-patch.ts'
 import {commitRepository,localCommitHistory,type ChatCommitHistory} from './chat-commit-trail.ts'
@@ -1350,7 +1350,8 @@ export class ChatSessions {
     const c=this.get(id,owner), entry=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)
     if(c.archived || !entry || entry.actor!==c.actor || !entry.source.capabilities.events)
       throw new ChatError('terminal_unavailable','This conversation no longer has access to a terminal.',403)
-    return {conversation:id, owner, source:entry.source.id, cwd:this.workbenchRoot(id,owner), sandbox:entry.source.sandbox}
+    return {conversation:id, owner, source:entry.source.id, cwd:this.workbenchRoot(id,owner), sandbox:entry.source.sandbox,
+      ...(c.executionMode==='direct' && {localCommands:directHostCommandsAllowed(this.host.config.work,entry.source.sandbox)})}
   }
   async prepareTerminal(id:string, owner:string) {
     this.terminalScope(id,owner)

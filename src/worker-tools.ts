@@ -196,7 +196,7 @@ export class WorkerTools {
    return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(this.host.chat.deliverText(trigger,input.args))}]}
   }
   if(name===workspaceTerminalTool.name){
-   if(owner.agentId || !actor || !this.host.terminals.enabled)throw Error('Terminal access requires an explicit local Chat assignment.')
+   if(owner.agentId || !actor || !this.host.terminals.sandboxedEnabled)throw Error('Terminal access requires an explicit local Chat assignment.')
    const action=terminalInput.parse(input.args)
    if(action.network && owner.network===false)throw Error('Network is unavailable for this task.')
    const origin=this.host.chat.explicitWorkspaceTask(owner.ticketId)

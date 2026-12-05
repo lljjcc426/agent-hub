@@ -1,4 +1,4 @@
-// Executed inside the read-only source sandbox. Only the private destination and scratch are writable.
+// Copy only approved source paths into a separate working tree.
 const fs = require('node:fs')
 const path = require('node:path')
 const {execFileSync} = require('node:child_process')
@@ -11,7 +11,7 @@ function remember(file) {
   copied.set(file,[dev,ino,ctimeNs])
 }
 const inside = (base, file) => file === base || file.startsWith(base + path.sep)
-const allowed = file => inside(root, file) && !protectedPaths.has(file) &&
+const allowed = file => inside(root, file) && ![...protectedPaths].some(entry=>inside(entry,file)) &&
   !path.relative(root, file).split(path.sep).includes('.git')
 function copy(directory, target) {
   remember(directory)
@@ -45,7 +45,7 @@ copy(root, destination)
 if (fs.existsSync('.git') && !privateFiles.some(file => inside(root,file))) {
   const scratch = process.env.TMPDIR
   const env = {...process.env, GIT_CONFIG_GLOBAL:'/dev/null', GIT_CONFIG_NOSYSTEM:'1',
-    GIT_ATTR_NOSYSTEM:'1', GIT_OPTIONAL_LOCKS:'0', GIT_TERMINAL_PROMPT:'0'}
+    GIT_ATTR_NOSYSTEM:'1', GIT_OPTIONAL_LOCKS:'0', GIT_TERMINAL_PROMPT:'0', GIT_NO_LAZY_FETCH:'1'}
   const git = (cwd, args, options={}) => execFileSync('git',
     ['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',...args],
     {cwd,env,maxBuffer:128*1024*1024,...options})

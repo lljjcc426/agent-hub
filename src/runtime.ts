@@ -372,7 +372,7 @@ export class Runtime {
     this.subscriptions=new SubscriptionAccounts(config.stateDir)
     this.chat=new ChatSessions(this)
     this.terminals=new WorkspaceTerminals(config,s=>s.taskId ? this.direct.taskTerminalScope(s.taskId) : this.chat.terminalScope(s.conversation,s.owner),
-      options.workspaceTerminals!==false && config.work.sandboxDriver!=='disabled' && process.platform!=='win32')
+      options.workspaceTerminals!==false && process.platform!=='win32')
     this.direct=new DirectHarness(this,request=>this.runModel(request),connectorJournal(this.store))
     this.heartbeat=new Heartbeat(this,this.clock)
     this.browser=new BrowserManager(this,options.browserDriver)
@@ -1006,7 +1006,7 @@ export class Runtime {
       this.chatSteering.shellCompleted(item,note.id)
     }
   }
-  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...(this.terminals.enabled?[workspaceTerminalTool]:[]),...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
+  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...(this.terminals.sandboxedEnabled?[workspaceTerminalTool]:[]),...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
   availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false,workspaceFiles=false,workspaceWrite=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean;workspaceFiles?:boolean;workspaceWrite?:boolean}={}){
     return workerSpecs.filter(s=>(!workspaceFileNames.has(s.name)||workspaceFiles&&(s.name!=='direct_edit'||workspaceWrite&&this.config.work.sandboxDriver!=='disabled'))&&
       (this.config.work.sandboxDriver!=='disabled'||s.name!=='workspace_shell')&&
@@ -1547,7 +1547,7 @@ export class Runtime {
     if(browserRun&&scoped&&admittedMandate?.strength==='explicit'&&!permissionId&&!fileReviewId&&!teamResultId)this.revalidateChatWorkerHolds(scoped)
     const replyPreferences = browserOwner ? chatReplyPreferences(this.store,browserOwner) : undefined
     const tools=(followups?followupSpecs:[...(candidates?candidateSpecs:[]),...managementSpecs,routerReadSpec,...artifactTools,
-      ...(browserRun && browserOwner && this.terminals.enabled && permissionActor() ? [workspaceTerminalTool] : []),
+      ...(browserRun && browserOwner && this.terminals.sandboxedEnabled && permissionActor() ? [workspaceTerminalTool] : []),
       ...(chatBinding?[chatReactionSpec,decisionTool,chatSendImagesTool]:[]),...(this.config.execution.teamTargets?.length?teamSpecs:[]),
       ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]:[])])
       .map(fullAccess?withoutPendingNotice:withPendingNotice)
@@ -2595,7 +2595,7 @@ export class Runtime {
       const localNode=projectGoal?.nodes?.find(n=>n.ticketId===ticket.id)
       const localOutputs=!!localNode?.derivedFrom&&!!localNode.outputs?.length&&this.artifacts.canCapture(projectGoal)
       const specs=this.taskWorkerSpecs({localOutputs,delegatedTask:!!delegatedTask,builtInChat,managedGoal:!!projectGoal?.managed,workspaceWrite:owner.sandbox==='workspace-write',
-        workspaceTerminal:this.terminals.enabled&&builtInChat&&!delegatedTask&&!projectGoal?.managed&&!!this.chat.explicitWorkspaceTask(ticket.id),
+        workspaceTerminal:this.terminals.sandboxedEnabled&&builtInChat&&!delegatedTask&&!projectGoal?.managed&&!!this.chat.explicitWorkspaceTask(ticket.id),
         workspaceBrowser:builtInChat&&!!this.chat.taskWorkspaceBrowser(ticket.id),githubConnector:!!chatActor&&(this.github.taskConnection()?.state==='ready'),
         network:owner.network!==false&&!delegatedTask}).filter(s=>!workspaceFileNames.has(s.name)||!fileTools||fileTools.includes(s.name))
       if(chatDelivery)specs.push(chatSendImagesTool)

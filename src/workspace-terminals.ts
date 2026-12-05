@@ -4,7 +4,7 @@ import { TerminalSessions, type TerminalProcess, type TerminalScope } from '#rop
 import type { Config } from './config.ts'
 import { ChatError } from './chat-errors.ts'
 import { hostPrivateFiles } from './private-files.ts'
-import { sandboxCommand, sandboxEnvironment } from './sandbox.ts'
+import { hostShellCommand, sandboxCommand, sandboxEnvironment } from '#roppo-harness'
 import { linkedGitDirectory } from './work.ts'
 export type { TerminalScope } from '#roppo-harness'
 function endShell(pty: TerminalProcess) {
@@ -24,7 +24,8 @@ function endShell(pty: TerminalProcess) {
 }
 
 export class WorkspaceTerminals extends TerminalSessions {
-  constructor(config: Config, current:(scope:TerminalScope)=>TerminalScope, enabled:boolean) {
+  get sandboxedEnabled() { return this.enabled && this.config.work.sandboxDriver!=='disabled' }
+  constructor(private config: Config, current:(scope:TerminalScope)=>TerminalScope, enabled:boolean) {
     const require = createRequire(import.meta.url)
     super({
       screen(cols,rows) {
@@ -38,13 +39,17 @@ export class WorkspaceTerminals extends TerminalSessions {
       spawn(command,args,options) {
         return (require('node-pty') as typeof import('node-pty')).spawn(command,args,options)
       },
+      available:scope=>scope.localCommands ?? config.work.sandboxDriver!=='disabled',
       network:()=>config.work.network, kill:endShell,
       error:(code,message,status)=>new ChatError(code,message,status),
       launch(scope,scratch,network,shell,isZsh,isBash) {
-        const launch = sandboxCommand({ sandboxDriver: config.work.sandboxDriver === 'codex' && process.platform === 'darwin' ? 'seatbelt' : config.work.sandboxDriver, codex: config.codex,
-        cwd: scope.cwd, scratch, sandbox: scope.sandbox, network, interactive: true,
-        privateState: config.stateDir, privatePaths: hostPrivateFiles(), gitDirectory: scope.taskId ? undefined : linkedGitDirectory(scope.cwd),
-        command: 'exec ' + shell + (isZsh ? ' -d' : isBash ? ' --noprofile --rcfile "$HOME/.bashrc"' : '') + ' -i' })
+        const command = 'exec ' + shell + (isZsh ? ' -d' : isBash ? ' --noprofile --rcfile "$HOME/.bashrc"' : '') + ' -i'
+        if (scope.localCommands !== undefined && (!scope.localCommands || !network || !config.work.network))
+          throw new ChatError('terminal_unavailable', 'Host terminals require a writable, network-enabled workspace.',403)
+        const launch = scope.localCommands ? hostShellCommand(command) : sandboxCommand({
+          sandboxDriver: config.work.sandboxDriver === 'codex' && process.platform === 'darwin' ? 'seatbelt' : config.work.sandboxDriver,
+          codex:config.codex,cwd:scope.cwd,scratch,sandbox:scope.sandbox,network,interactive:true,
+          privateState:config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory:linkedGitDirectory(scope.cwd),command })
         return {...launch, env:sandboxEnvironment(scratch, launch.developerBin, network)}
       }
     }, current, enabled)

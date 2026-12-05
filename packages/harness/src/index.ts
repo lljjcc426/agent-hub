@@ -86,7 +86,7 @@ export { createPagedWorkspace, readSnapshot, fileDigest, type PagedWorkspaceDriv
 export { linePage, searchText, textParts } from './environments/paged-text.js'
 export { terminalInput, terminalRead, terminalFacts, workspaceTerminalTool } from './environments/terminal-contract.js'
 export { TerminalSessions, type TerminalScope, type TerminalProcess, type TerminalDriver } from './environments/terminal-sessions.js'
-export { sandboxCommand, sandboxEnvironment, networkEnvironment, type CommandSpec, type OsSandboxDriver } from './environments/command-launch.js'
+export { hostShellCommand, sandboxCommand, sandboxEnvironment, networkEnvironment, type CommandSpec, type OsSandboxDriver } from './environments/command-launch.js'
 export { workspaceReadDefinitions, validRetainedPath, pathSchema, fileDefinition, listInput, readInput, searchInput } from './environments/workspace-contract.js'
 export { createSnapshotMount } from './environments/paged-workspace.js'
 export { createCommandSnapshot, shellInput, executeWorkspaceShell } from './environments/workspace-command.js'

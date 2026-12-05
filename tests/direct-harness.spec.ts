@@ -99,6 +99,9 @@ function fixture(
   }
   return { h, c, source:cwd, get cwd(){const path=h.direct.workspaces.manager.path(c.id);return existsSync(path)?path:cwd}, calls, send, settle, wait, state, close }
 }
+function projectFixture(perform?: Parameters<typeof fixture>[0], extra?: Parameters<typeof fixture>[1]) {
+  return fixture(perform,extra,true)
+}
 async function use(r: ModelRequest, name: string, args: unknown) {
   const result = await r.onTool!(name, args, randomUUID())
   if (!result.success) throw Error(result.contentItems[0]?.text)
@@ -218,7 +221,7 @@ it('delivers ordinary siblings once, and certifies exact quotes against their gr
   const gate = gateForSibling()
   const contents = 'Signed: Inez approved 12 percent.'
   let delivered = false
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     if (r.role === 'subagent') {
       const input = JSON.parse(r.input)
       if (input.task === 'second') { await gate.promise; return 'second normal result' }
@@ -401,7 +404,7 @@ it.skipIf(process.platform !== 'darwin')('reads the selected terminal and opens 
 })
 
 it.skipIf(process.platform === 'win32')('prepares one managed workspace when the terminal opens before the first direct turn', async () => {
-  const f=fixture(async r=>{
+  const f=projectFixture(async r=>{
     const file=await use(r,'direct_read',{path:'prepared.txt'})
     expect(file.text).toContain('prepared once')
     return 'Workspace checked.'
@@ -480,7 +483,7 @@ it('runs independent of the Router and Worker pool, preserves its model session,
   expect(f.h.store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(26)
 })
 it('gives parallel assistants snapshots of uncommitted files and returns revision-bound proposals', async () => {
-  const f = fixture(async (r) => {
+  const f = projectFixture(async (r) => {
     if (r.role === 'subagent') {
       expect(r.tools?.map((t) => t.name)).not.toContain('workspace_shell')
       expect(r.instructions).toContain('temporary assistant')
@@ -525,7 +528,7 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
 it('searches only the assigned snapshot and pages a long assistant report through its original job', async () => {
   const report = 'Finding: timeout is configured here. ' + '观察🍊'.repeat(800) + ' END'
   let originalId: string
-  const f = fixture(async (r) => {
+  const f = projectFixture(async (r) => {
     if (r.role === 'subagent') {
       const hit = await use(r, 'direct_search', { path: 'config', query: 'timeout', limit: 1 })
       expect(hit.matches).toEqual([{ line: 2, text: 'timeout = 2' }])
@@ -590,7 +593,7 @@ it('consumes a completed background report without an extra parent turn', async 
 it.runIf(process.platform === 'darwin')(
   'holds a real sandbox mutation for approval, delivers immutable bytes and cancels a pending approval',
   async () => {
-    const f = fixture(async (r) => {
+    const f = projectFixture(async (r) => {
       if (JSON.parse(r.input).message === 'stop')
         await use(r, 'workspace_shell', { command: 'touch forbidden' })
       else {
@@ -683,7 +686,7 @@ it.each(['openai-chat', 'openai-responses', 'anthropic'] as const)(
         })
     )
     const port = (server.address() as { port: number }).port
-    const f = fixture(undefined, {
+    const f = projectFixture(undefined, {
       backends: { localapi: { kind, baseUrl: 'http://127.0.0.1:' + port + '/v1', model: 'fixture', defaults: { prompt: 'SHARED_PERSONA_CANARY' } } },
       execution: { backend: 'localapi', direct: { prompt: 'DIRECT_PROFILE_CANARY' }, router: { mode: 'client', prompt: 'TEAM_ROUTER_CANARY' }, workers: [] }
     })
@@ -722,7 +725,7 @@ it('lets the parent work during a background review and joins the exact snapshot
   const gate = new Promise<void>((resolve) => {
     unblock = resolve
   })
-  const f = fixture(async (r) => {
+  const f = projectFixture(async (r) => {
     if (r.role === 'subagent') {
       await gate
       expect(JSON.parse(r.input).roleGuidance).toBe('Report the original version')
@@ -803,7 +806,7 @@ it('stops a selected assistant, enforces turn ownership and allows the parent to
   expect(f.h.chat.view(f.c.id, 'owner').assistants[0]?.state).toBe('cancelled')
 })
 it('restricts a planning turn, paginates all search matches, and binds a new model in a separate conversation', async () => {
-  const f = fixture(async (r) => {
+  const f = projectFixture(async (r) => {
     expect(r.tools?.map((t) => t.name)).not.toContain('direct_edit')
     expect((await r.onTool!('workspace_shell', { command: 'echo forbidden' }, randomUUID())).success).toBe(
       false
@@ -908,7 +911,7 @@ it('holds interrupted turns and prevents an offline restore from reviving an ear
 it.runIf(process.platform === 'darwin')(
   'compares the actual file again after approval and preserves the concurrent edit',
   async () => {
-    const f = fixture(async (r) => {
+    const f = projectFixture(async (r) => {
       const { revision } = await use(r, 'direct_read', { path: 'value.txt' })
       const edit = await r.onTool!(
         'direct_edit',
@@ -932,7 +935,7 @@ it.runIf(process.platform === 'darwin')(
 )
 it('resumes a managed Git worktree, keeping the user checkout and uncommitted files independent', async () => {
   const dirs: string[] = []
-  const f = fixture(
+  const f = projectFixture(
     async (r) => {
       dirs.push(r.cwd)
       const file = await use(r, 'direct_read', { path: 'tracked.txt' })
@@ -982,7 +985,7 @@ it('resumes a managed Git worktree, keeping the user checkout and uncommitted fi
 })
 it('pages retained receipts in the same Chat and refuses another conversation or an assistant', async () => {
   let receipt = ''
-  const f = fixture(async (r) => {
+  const f = projectFixture(async (r) => {
     if (r.role === 'subagent') {
       expect((await r.onTool!('resource_read', { resource: receipt }, randomUUID())).success).toBe(false)
     } else if (JSON.parse(r.input).message === 'read') {
@@ -1073,6 +1076,7 @@ it('holds pre-crash queued turns of the interrupted session once and accepts a n
     request.signal!.throwIfAborted()
     return ''
   })
+  await first.h.chat.prepareWorkbench(first.c.id,'owner')
   writeFileSync(join(first.cwd, 'note.txt'), 'saved')
   const active = first.send('deliver the file')
   await first.wait(() => delivered)
@@ -1124,6 +1128,7 @@ it.each(['read', 'effect', 'new epoch', 'new tool grant', 'legacy', 'second cras
       request.signal!.throwIfAborted()
       return ''
     })
+    await first.h.chat.prepareWorkbench(first.c.id,'owner')
     writeFileSync(join(first.cwd, 'note.txt'), 'evidence')
     const id = first.send('check the file')
     await first.wait(() => started)
@@ -1197,6 +1202,7 @@ it('continues the stored API transcript after a host restart following a real fi
     backends: { api: {kind: 'openai-chat', baseUrl: 'http://127.0.0.1:' + port + '/v1', model:'fixture'} },
     execution: { backend:'api', workers:[] }
   })
+  await first.h.chat.prepareWorkbench(first.c.id,'owner')
   writeFileSync(join(first.cwd, 'note.txt'), 'retained original')
   const id = first.send('inspect the note')
   await first.wait(() => bodies.length === 2)
@@ -1234,6 +1240,7 @@ it('publishes the exact completed API turn after restart without another inferen
     backends:{api:{kind:'openai-chat',baseUrl:'http://127.0.0.1:'+port+'/v1',model:'fixture'}},
     execution:{backend:'api',workers:[]}
   })
+  await first.h.chat.prepareWorkbench(first.c.id,'owner')
   writeFileSync(join(first.cwd,'note.txt'),'evidence')
   const infer = first.h.model.run.bind(first.h.model)
   let receipt: Awaited<ReturnType<typeof infer>> | undefined
@@ -1272,6 +1279,7 @@ it.each(['Codex final', 'commentary only', 'other turn', 'other thread', 'later 
       await new Promise<void>(resolve => request.signal!.addEventListener('abort', () => resolve(), {once:true}))
       throw request.signal!.reason
     })
+    await first.h.chat.prepareWorkbench(first.c.id,'owner')
     writeFileSync(join(first.cwd,'note.txt'),'evidence')
     const id = first.send('inspect the note')
     await first.wait(() => ready)
@@ -1319,7 +1327,7 @@ it.each(['Codex final', 'commentary only', 'other turn', 'other thread', 'later 
 it.runIf(process.platform === 'darwin')('reviews private patches by ID, applies them once and fences later turns', async () => {
   let artifact = ''
   const path = 'levels.txt'
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     if (r.role === 'subagent') {
       const { revision } = await use(r, 'direct_read', { path })
       const patch = (file: string, at: string, from: string, to: string) =>
@@ -1377,7 +1385,7 @@ it.runIf(process.platform === 'darwin')('reviews private patches by ID, applies 
 
 it.runIf(process.platform === 'darwin')('rechecks a proposal base in the workspace after approval', async () => {
   const path='target.txt'
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     if (r.role === 'subagent') {
       await use(r, 'file_patch', {path, revision:fileDigest('old'), edits:[{oldText:'old',newText:'new'}]})
       return 'staged'
@@ -1429,7 +1437,7 @@ it('keeps proposal bytes valid and withdraws a patch reverted to its original te
 it('reviews Direct proposal batches in order, isolates invalid IDs and reads each work item once', async () => {
   const paths = ['alpha.conf', 'beta.conf']
   let previous = ''
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     if (r.role === 'subagent') {
       for (const path of paths)
         await use(r, 'file_patch', { path, revision:fileDigest(path === paths[0] ? 'v=0' : 'value=0'), edits:[{oldText:'0',newText:'1'}] })
@@ -1488,7 +1496,7 @@ it('reviews Direct proposal batches in order, isolates invalid IDs and reads eac
 
 it.runIf(process.platform === 'darwin')('grants a new assistant file, reviews by ID and version-checks move and delete through Direct', async () => {
   const source = 'unique\nsame\nend\nsame\n'
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     if (r.role === 'subagent') {
       const manifest = JSON.parse(r.input).files
       expect(manifest.find((f: {path:string}) => f.path === 'source')).toMatchObject({text:source,revision:fileDigest(source)})
@@ -1606,7 +1614,7 @@ it('binds a real API session to consecutive chat runs and every assistant to its
   await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve))
   cleanup.push(() => new Promise<void>(resolve => {server.closeAllConnections();server.close(()=>resolve())}))
   const address = server.address() as {port:number}
-  const f = fixture(undefined,{codex:'/uninstalled/codex',backends:{api:{kind:'openai-chat',model:'fixture',
+  const f = projectFixture(undefined,{codex:'/uninstalled/codex',backends:{api:{kind:'openai-chat',model:'fixture',
     baseUrl:'http://127.0.0.1:'+address.port+'/v1'}},execution:{backend:'api',workers:[]}})
   writeFileSync(join(f.cwd,'note.txt'),'fixture note')
   const first = f.send('answer directly')
@@ -1635,7 +1643,7 @@ it('binds a real API session to consecutive chat runs and every assistant to its
 
 it('schedules an explicit review after a private proposal and reports failed branches without a business gate', async () => {
   let sawReview = false
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     const input = JSON.parse(r.input)
     if (input.task === 'edit') {
       const file = await use(r,'direct_read',{path:'note.txt'})
@@ -1982,7 +1990,7 @@ it('hands connector-derived reports to a dependent assistant only within its pin
 
 it('rechecks the connector binding when a primary agent reads or applies a dependent file proposal', async () => {
   const read = {connection:'docs',tool:'echo',arguments:{text:'internal record'}}
-  const f = fixture(async request => {
+  const f = projectFixture(async request => {
     const input = JSON.parse(request.input)
     if (input.task === 'fetch') {
       const result = await request.onTool!('direct_connector_read',{index:0},randomUUID())
@@ -2029,7 +2037,7 @@ it('rechecks the connector binding when a primary agent reads or applies a depen
 
 it.runIf(process.platform === 'darwin')('rechecks a proposal connector after the approval dialog closes', async () => {
   const read = {connection:'docs',tool:'echo',arguments:{text:'proposed value'}}
-  const f = fixture(async request => {
+  const f = projectFixture(async request => {
     if (request.role === 'subagent') {
       const result = await request.onTool!('direct_connector_read',{index:0},randomUUID())
       await use(request,'file_patch',{path:'note.txt',revision:fileDigest('before'),
@@ -2265,7 +2273,7 @@ it.each(['app','legacy'] as const)('inherits %s issue evidence in a generated ch
     return visible?Response.json(row):Response.json({}, {status:404})
   }
   cleanup.push(()=>{globalThis.fetch=original})
-  const f=fixture(async r=>{
+  const f=projectFixture(async r=>{
     const input=JSON.parse(r.input)
     if(r.role==='subagent'){
       expect(input.task).toContain(row.body)
@@ -2421,7 +2429,7 @@ it('submits an Outlook calendar invitation only after ordinary chat approval and
 
 it.skipIf(process.platform === 'win32')('keeps explicit file grants within scoped tools while the parent uses a host terminal', async () => {
   let checked=false
-  const f=fixture(async request=>{
+  const f=projectFixture(async request=>{
     if (request.role==='subagent') {
       expect((await use(request,'direct_list',{})).files).toEqual(['allowed.txt'])
       expect((await use(request,'direct_read',{path:'allowed.txt'})).text).toBe('granted-content')
@@ -2490,6 +2498,7 @@ it('lets the parent choose project discovery and file snapshots per task in one 
     expect([...jobs, ...remaining].map(job => job.state)).toEqual(Array(4).fill('completed'))
     return 'done'
   })
+  await f.h.chat.prepareWorkbench(f.c.id,'owner')
   writeFileSync(join(f.cwd, 'start.ts'), 'see other')
   writeFileSync(join(f.cwd, 'other.ts'), 'implementation')
   expect(f.c.project).toBeUndefined()
@@ -2499,7 +2508,7 @@ it('lets the parent choose project discovery and file snapshots per task in one 
 
 it('preserves a file ceiling on a queued turn saved by an earlier version', async () => {
   let checked = false
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     if (r.role === 'subagent') {
       expect((await use(r,'direct_list',{})).files).toEqual(['only.txt'])
       checked = true
@@ -2524,7 +2533,7 @@ it('preserves a file ceiling on a queued turn saved by an earlier version', asyn
 
 it('keeps project exploration read-only through scoped file tools', async () => {
   let checked = false
-  const f = fixture(async r => {
+  const f = projectFixture(async r => {
     if (r.role === 'subagent') {
       expect(r.tools?.some(tool => tool.name === 'file_patch')).toBe(false)
       expect((await use(r,'direct_read',{path:'related.txt'})).text).toBe('work in progress')
@@ -2547,7 +2556,7 @@ it('keeps project exploration read-only through scoped file tools', async () => 
 it.runIf(process.platform==='darwin')('forks the dirty project and Git index, edits and builds privately and returns its outputs',async()=>{
   const git=(...args:string[])=>execFileSync('git',args,{cwd:f.cwd,encoding:'utf8'}).trim()
   let checked=false
-  const f=fixture(async r=>{
+  const f=projectFixture(async r=>{
     if(r.role==='subagent'){
       const run=await use(r,'workspace_shell',{command:'git status --porcelain && git show :entry.ts && cat entry.ts && cat new.txt > output.txt && test ! -e gone'})
       expect(run.exitCode,run.output).toBe(0)
@@ -2591,7 +2600,7 @@ it.runIf(process.platform==='darwin')('forks the dirty project and Git index, ed
 })
 
 it('seeds a private file grant from only the selected snapshots',async()=>{
-  const f=fixture(async request=>{
+  const f=projectFixture(async request=>{
     if(request.role==='subagent'){
       expect((await use(request,'direct_list',{})).files).toEqual(['only.txt'])
       expect(request.tools?.some(tool=>tool.name==='workspace_shell')).toBe(false)
@@ -2612,7 +2621,7 @@ it('seeds a private file grant from only the selected snapshots',async()=>{
 })
 
 it.each(['offline','read-only'] as const)('withholds host commands for %s Direct workspaces',async mode=>{
-  const f=fixture(async request=>{
+  const f=projectFixture(async request=>{
     expect(request.tools?.some(tool=>['workspace_shell','workspace_terminal'].includes(tool.name))).toBe(false)
     expect((await request.onTool!('workspace_shell',{command:'echo denied'},randomUUID())).success).toBe(false)
     expect((await use(request,'direct_read',{path:'note.txt'})).text).toBe('visible')
@@ -2628,8 +2637,8 @@ it.each(['offline','read-only'] as const)('withholds host commands for %s Direct
   expect(()=>f.h.terminals.open(scope,'user',randomUUID())).toThrow('unavailable')
 })
 
-it('allocates a Git project on demand, keeps two ordinary sessions separate, and reuses each session across turns',async()=>{
-  const f=fixture(async r=>{
+it('keeps two ordinary sessions on the same explicit Git project separate across turns',async()=>{
+  const f=projectFixture(async r=>{
     const {message}=JSON.parse(r.input)
     if(message==='hello')return 'hello'
     const file=await use(r,'direct_read',{path:'same'})
@@ -2639,7 +2648,6 @@ it('allocates a Git project on demand, keeps two ordinary sessions separate, and
   const git=(...args:string[])=>execFileSync('git',args,{cwd:f.source})
   git('init','-q');writeFileSync(join(f.source,'same'),'base');git('add','same')
   git('-c','user.name=test','-c','user.email=test@localhost','commit','-qm','initial')
-  await f.settle(f.send('hello'))
   const manager=f.h.direct.workspaces.manager
   expect(manager.get(f.c.id)).toBeUndefined()
   expect(existsSync(manager.path(f.c.id))).toBe(false)
@@ -2658,7 +2666,7 @@ it('allocates a Git project on demand, keeps two ordinary sessions separate, and
 
 it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests the merged candidate and recovers across ordinary turns',async()=>{
   let changeId='',published=false
-  const f=fixture(async r=>{
+  const f=projectFixture(async r=>{
     if(r.role==='subagent'){
       const shell=await use(r,'workspace_shell',{command:"node -e \"process.exit(require('fixture-module') === 42 ? 0 : 1)\" && echo 'module.exports=0' > node_modules/fixture-module/index.js && cat shared > worker.txt && echo worker >> worker.txt"})
       expect(shell.exitCode,shell.output).toBe(0)
@@ -2898,3 +2906,88 @@ it.runIf(srtTestHost)('cancels the running shell and terminal processes of a san
     return processes.includes(terminalTag) || processes.includes(shellTag)
   },{timeout:6000}).toBe(false)
 },35000)
+
+const readOnlyProject=(cwd:string)=>({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'read-only',workspace:{mode:'source'}}]})
+
+it('starts blank Direct chats lazily, isolates their files and forks four coding assistants from the dirty session',async()=>{
+  const children=['alpha','beta','gamma','delta']
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      const name=input.task
+      expect(children).toContain(name)
+      const shell=await use(r,'workspace_shell',{command:'git show :parent.txt && cat parent.txt'})
+      expect(shell.exitCode,shell.output).toBe(0)
+      expect(shell.output).toContain('staged\nworking')
+      await use(r,'file_patch',{path:name+'.txt',revision:'new',edits:[{oldText:'',newText:name}]})
+      return name
+    }
+    if(input.message==='chat')return 'hello'
+    if(input.message==='other')return JSON.stringify((await use(r,'direct_list',{})).files)
+    if(input.message==='resume')return (await use(r,'direct_read',{path:'parent.txt'})).text
+    expect((await use(r,'direct_list',{})).files).toEqual([])
+    const init=await use(r,'workspace_shell',{command:'git init -q && printf "staged\\n" > parent.txt && git add parent.txt && printf "working\\n" > parent.txt'})
+    expect(init.exitCode,init.output).toBe(0)
+    const jobs=await use(r,'direct_delegate',{tasks:children.map(task=>({task,workspaceTask:'execute'}))})
+    expect(jobs.map((j:{state:string})=>j.state)).toEqual(children.map(()=>'completed'))
+    return 'built'
+  },cwd=>{writeFileSync(join(cwd,'source-only'),'host');return readOnlyProject(cwd)})
+  const manager=f.h.direct.workspaces.manager
+  await f.settle(f.send('chat'))
+  expect(manager.get(f.c.id)).toBeUndefined()
+  expect(existsSync(manager.path(f.c.id))).toBe(false)
+  expect(f.h.chat.terminalScope(f.c.id,'owner')).toMatchObject({sandbox:'workspace-write',commandMode:'srt',localCommands:true})
+  f.h.chat.setApprovalMode('owner','full')
+  const run=f.send('build',true)
+  await f.settle(run)
+  const jobs=f.h.work.list('direct:'+run).filter(j=>j.kind==='agent')
+  const forks=jobs.map(j=>manager.child(f.c.id,j.id))
+  expect(forks).toHaveLength(4)
+  expect(new Set(forks.map(c=>c.cwd)).size).toBe(4)
+  expect(new Set(forks.map(c=>c.base)).size).toBe(1)
+  for(const child of forks){
+    expect(children.filter(n=>existsSync(join(child.cwd,n+'.txt')))).toHaveLength(1)
+    expect(child.cwd).not.toBe(f.cwd)
+  }
+  expect(children.some(n=>existsSync(join(f.cwd,n+'.txt')))).toBe(false)
+  await f.settle(f.send('resume'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('working\n')
+  const other=f.h.chat.create('owner',undefined,'direct')
+  await f.settle(f.h.chat.send(other.id,'owner',{text:'other',clientMessageId:randomUUID()}).runId)
+  expect(f.h.chat.view(other.id,'owner').messages.at(-1)?.text).toBe('[]')
+  expect(manager.get(other.id)?.cwd).not.toBe(f.cwd)
+  expect(existsSync(join(f.source,'.git'))).toBe(false)
+  expect(f.h.chat.skillProject('owner',f.c.id)).toBe(f.cwd)
+},30000)
+
+it.each(['opened project','legacy unselected session'] as const)('keeps a read-only %s within its original source grant',async kind=>{
+  const f=fixture(async r=>{
+    expect((await use(r,'direct_read',{path:'source-only'})).text).toBe('host')
+    expect(r.tools?.some(t=>t.name==='workspace_shell'||t.name==='file_patch')).toBe(false)
+    const answer=await r.onTool!('direct_delegate',{tasks:Array.from({length:4},()=>({task:'write',workspaceTask:'execute'}))},randomUUID())
+    expect(answer.success).toBe(false)
+    expect(answer.contentItems[0]?.text).toContain('primary workspace does not allow writes')
+    return 'read'
+  },readOnlyProject,kind==='opened project')
+  if(kind==='legacy unselected session'){
+    const c=f.h.store.get<import('../src/chat.ts').ChatConversation>('chat-conversation',f.c.id)!
+    delete c.directWorkspaceOrigin
+    f.h.store.put('chat-conversation',c.id,c)
+  }
+  writeFileSync(join(f.source,'source-only'),'host')
+  f.h.chat.setApprovalMode('owner','full')
+  expect(f.h.chat.directProjects()).toEqual([{id:'local',label:expect.any(String),cwd:f.source,sandbox:'read-only'}])
+  const opened=f.h.chat.openDirectProject('owner','local')
+  expect(opened.project).toBe(f.source)
+  expect(f.h.chat.terminalScope(opened.id,'owner').sandbox).toBe('read-only')
+  expect(()=>f.h.chat.openDirectProject('owner',f.source)).toThrow('project is unavailable')
+  const run=f.send('inspect',true)
+  await f.settle(run)
+  expect(f.h.chat.terminalScope(f.c.id,'owner')).toMatchObject({sandbox:'read-only',localCommands:false})
+  expect(f.h.work.list('direct:'+run).filter(job=>job.kind==='agent')).toHaveLength(0)
+  const point=f.h.chat.checkpoints(f.c.id,'owner').records.find(p=>p.tool?.name==='direct_read')!
+  const fork=await f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,randomUUID())
+  const dir=await f.h.chat.prepareWorkbench(fork.id,'owner')
+  expect(readFileSync(join(dir,'source-only'),'utf8')).toBe('host')
+  expect(f.h.chat.terminalScope(fork.id,'owner').sandbox).toBe('read-only')
+})

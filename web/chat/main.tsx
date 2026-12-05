@@ -81,7 +81,7 @@ import '../ui/transitions.css';
 import './workflow.css';
 import { StudioRail, General } from "./studio-navigation.tsx";
 import { ChatFloatEndToolbar, ChatFloatStartToolbar } from "./chat-float-toolbar.tsx";
-import { WorkspaceRail, type WorkspaceThreadItem } from "./workspace-rail.tsx";
+import { WorkspaceRail, type DirectProject, type WorkspaceThreadItem } from "./workspace-rail.tsx";
 import { DirectModelPicker } from "./direct-model.tsx";
 import "./lumina/lumina-kit.css";
 import { ThinkingActivityCard } from "./lumina/ThinkingActivityCard.tsx";
@@ -1834,15 +1834,14 @@ function Chat(p: ChatProps) {
   const isDirect = snapshot?.conversation.executionMode
     ? snapshot.conversation.executionMode === 'direct'
     : surface === 'direct';
-  const startNewDirectThread = async () => {
+  const startNewDirectThread = async (project?:string) => {
     if (switchingMode || sending) return;
     setSwitchingMode(true);
     setError('');
     try {
-      const endpoint = snapshot?.conversation.project && id
-        ? '/conversations?mode=direct&from=' + id
-        : '/conversations?mode=direct';
-      const next = await api<Snapshot['conversation']>(endpoint, {}, 'POST');
+      const next = project
+        ? await api<Snapshot['conversation']>('/projects', {sourceId:project}, 'POST')
+        : await api<Snapshot['conversation']>('/conversations?mode=direct', {}, 'POST');
       if (next?.id) {
         await openConversation(next.id, 'direct');
         requestAnimationFrame(() => threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus());
@@ -1970,7 +1969,8 @@ function Chat(p: ChatProps) {
               threads={threads}
               switching={switchingMode}
               user={boot?.user?.displayName || L('Local account', '本地账户')}
-              onNewDirectThread={() => void startNewDirectThread()}
+              onNewDirectThread={project => void startNewDirectThread(project)}
+              onListProjects={() => api<DirectProject[]>('/projects')}
               onOpenRoppoHub={() => void openRoppoHub()}
               onSelectThread={selectThread}
               onRenameThread={async (target, title) => {

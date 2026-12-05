@@ -34,7 +34,7 @@ function direct(model: (request: ModelRequest) => Promise<string>) {
     return { threadId, turnId: randomUUID(), text: await model(request) }
   } } })
   cleanups.push(() => host.close())
-  const conversation = host.chat.create('owner', undefined, 'direct')
+  const conversation = host.chat.create('owner', {cwd, sourceId:'local'}, 'direct')
   async function finish() {
     const { runId } = host.chat.send(conversation.id, 'owner', { text: 'check', clientMessageId: randomUUID() })
     const saved = () => host.store.db.prepare('SELECT state,error FROM jobs WHERE id=?').get('direct:' + runId)

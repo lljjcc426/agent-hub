@@ -870,6 +870,13 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const input=z.object({operationId:z.string().uuid()}).strict().parse(await body(req))
         send(res,202,runtime.chat.reset(owner,input.operationId));return
       }
+      if(path==='/api/chat/projects'){
+        if(req.method==='GET'){send(res,200,runtime.chat.directProjects());return}
+        if(req.method==='POST'){
+          const {sourceId}=z.object({sourceId:z.string().min(1)}).strict().parse(await operatorBody(req))
+          send(res,201,runtime.chat.openDirectProject(owner,sourceId));return
+        }
+      }
       if(path==='/api/chat/conversations'){
         if(req.method==='GET'){send(res,200,{conversations:runtime.chat.list(owner,query.get('archived')==='true')});return}
         if(req.method==='POST'){const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined);const from=query.get('from');send(res,201,from?runtime.chat.createRelated(owner,z.string().uuid().parse(from),mode??'team'):runtime.chat.create(owner,undefined,mode));return}

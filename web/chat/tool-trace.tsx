@@ -79,6 +79,14 @@ export function toolLabel(c: Pick<ExecutionCall, 'trace' | 'action' | 'name'>, L
       run:['Run terminal command','运行终端命令'],interrupt:['Interrupt command','中断终端命令'],close:['End terminal session','结束终端会话']} as Record<string,[string,string]>)[c.action??'']
     return title?L(...title):L('Use workspace terminal','使用工作区终端')
   }
+  if (c.name === 'job_control' && c.action) {
+    const labels: Record<string, [string, string]> = {
+      read: ['Read job output', '读取任务结果'], wait: ['Wait for job', '等待任务'], stop: ['Stop job', '停止任务'],
+      input: ['Send job input', '发送任务输入'], report: ['Read assistant report', '读取助手报告'],
+      workspace: ['Inspect assistant files', '查看助手文件'], integrate: ['Merge changes', '合并改动'], recover: ['Recover changes', '恢复改动'],
+    }
+    if (Object.hasOwn(labels,c.action)) return L(...labels[c.action]!)
+  }
   const key = c.action?.replace(/^browser:/, '') ?? c.name
   const label = Object.hasOwn(enZh,key) ? enZh[key] : undefined
   return label ? L(...label) : L('Tool call', '调用工具')

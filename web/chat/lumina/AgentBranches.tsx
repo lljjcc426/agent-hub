@@ -1,19 +1,22 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, GitFork, Square } from 'lucide-react'
 import type { ChatSessions } from '../../../src/chat.ts'
 import type { DirectAssistant } from '../../../src/direct-harness.ts'
 import { shortAssistantTitle, type AssistantStage } from '../../../src/assistant-timeline.ts'
 import type { Localize } from '../composer-commands.tsx'
 import type { CompanionPhase } from '../companion-state.ts'
+import { toolLabel } from '../tool-trace.tsx'
 import { RoppoCharacter } from '../roppo-character.tsx'
 import { timelineWindowMs, useTimelineMotion, useTimelineViewport } from './use-timeline-viewport.ts'
 import { useTimelineReadings } from './use-timeline-readings.ts'
+import { leadTimeline, type LeadCall, type LeadPeriod } from './lead-timeline.ts'
 import './agent-branches.css'
 
 type Team = ReturnType<ChatSessions['teamContext']>
 type ContextReading = Pick<Team[number], 'inputTokens' | 'cachedInputTokens' | 'capacity'>
 type AgentBranchesProps = {
   assistants: DirectAssistant[]
+  calls?: readonly LeadCall[]
   start?: number
   end?: number
   running: boolean
@@ -34,6 +37,16 @@ const stageTitle = (stage: AssistantStage, L: Localize) => 'title' in stage ? st
   edit: L('Prepare changes', '整理改动'), command: L('Run command', '运行命令'), connector: L('Read connected data', '读取连接数据'),
 })[stage.activity]
 
+function leadTitle(period: LeadPeriod, L: Localize) {
+  if (period.kind === 'plan') return L('Break down task', '拆解任务')
+  if (period.kind === 'summarize') return L('Summarize results', '汇总结果')
+  const [call] = period.calls
+  if (period.calls.length > 1) return L('Parallel tool calls', '并行调用工具')
+  if (call.trace?.kind === 'command' || call.name === 'workspace_shell') return L('Run command', '运行命令')
+  if (call.name === 'apply_artifact' || call.name === 'file_patch') return L('Apply changes', '应用改动')
+  return toolLabel({ name: call.name, action: call.action }, L)
+}
+
 function status(assistant: DirectAssistant, L: Localize): { phase: CompanionPhase; label: string } {
   switch (assistant.state) {
     case 'starting': return { phase: 'waiting', label: L('Waiting', '等待中') }
@@ -45,7 +58,7 @@ function status(assistant: DirectAssistant, L: Localize): { phase: CompanionPhas
   }
 }
 
-export default function AgentBranches({ assistants, start, end, running, primaryUsage, loadTeam, teamRevision, onStop, L }: AgentBranchesProps) {
+export default function AgentBranches({ assistants, calls, start, end, running, primaryUsage, loadTeam, teamRevision, onStop, L }: AgentBranchesProps) {
   const [width, setWidth] = useState(0)
   const [reviewAt, setReviewAt] = useState<number>()
   const [selectedId, setSelectedId] = useState<string>()
@@ -55,7 +68,8 @@ export default function AgentBranches({ assistants, start, end, running, primary
   const team = useTimelineReadings(hasAssistants ? loadTeam : undefined, teamRevision)
   const motion = useTimelineMotion()
   const follow = running && reviewAt === undefined && motion && hasAssistants
-  const { track, ruler, world, epoch } = useTimelineViewport(follow, width)
+  const { track, ruler, world, epoch, windowed } = useTimelineViewport(follow, width, reviewAt === undefined)
+  const leadPeriods = useMemo(() => leadTimeline(assistants, calls ?? [], start, end), [assistants, calls, start, end])
   const entries = useRef(new Map<string, boolean>())
   for (const row of assistants) if (!entries.current.has(row.id)) entries.current.set(row.id, running)
 
@@ -82,23 +96,25 @@ export default function AgentBranches({ assistants, start, end, running, primary
     ...status(assistant, L),
   }))
   const selected = rows.find(row => row.id === selectedId)
-  const earliest = Math.min(start ?? Infinity, ...rows.map(row => row.createdAt))
+  const earliest = Math.min(start ?? Infinity, ...rows.map(row => row.createdAt), ...leadPeriods.map(period => period.start))
   const latest = Math.max(earliest, end ?? 0, running ? reviewAt ?? Date.now() : 0,
-    ...rows.map(row => Math.max(row.collectedAt ?? 0, row.endedAt ?? 0, row.startedAt ?? 0, row.createdAt)))
-  const span = Math.max(1, latest - earliest)
+    ...rows.map(row => Math.max(row.collectedAt ?? 0, row.endedAt ?? 0, row.startedAt ?? 0, row.createdAt)),
+    ...leadPeriods.map(period => period.end ?? period.start))
+  const viewportEnd = reviewAt ?? latest
+  const span = Math.max(1, viewportEnd - earliest)
   const elapsed = latest - earliest
   const inset = 7
-  const origin = follow ? epoch - timelineWindowMs : earliest
-  const horizon = follow ? epoch + timelineWindowMs * 2 : latest
-  const worldWidth = follow ? width * 3 : width
-  const x = (at: number) => follow ? (at - origin) * width / timelineWindowMs
+  const origin = windowed ? epoch - timelineWindowMs : earliest
+  const horizon = windowed ? epoch + timelineWindowMs * 2 : viewportEnd
+  const worldWidth = windowed ? width * 3 : width
+  const x = (at: number) => windowed ? (at - origin) * width / timelineWindowMs
     : inset + Math.max(0, width - 2 * inset) * ((at - earliest) / span)
   const visible = (at: number) => at >= origin && at <= horizon
   const tickCount = width >= 440 ? 5 : width >= 230 ? 4 : 3
-  const tickStep = Math.max(1, Math.ceil((follow ? timelineWindowMs : span) / 1000 / tickCount))
-  const firstTick = follow ? Math.max(0, Math.ceil((origin - earliest) / 1000 / tickStep) * tickStep) : 0
-  const ticks = Array.from({ length: follow ? tickCount * 3 + 1 : tickCount }, (_, index) => firstTick + index * tickStep)
-    .filter(seconds => follow ? visible(earliest + seconds * 1000) : seconds * 1000 < span * 0.8)
+  const tickStep = Math.max(1, Math.ceil((windowed ? timelineWindowMs : span) / 1000 / tickCount))
+  const firstTick = windowed ? Math.max(0, Math.ceil((origin - earliest) / 1000 / tickStep) * tickStep) : 0
+  const ticks = Array.from({ length: windowed ? tickCount * 3 + 1 : tickCount }, (_, index) => firstTick + index * tickStep)
+    .filter(seconds => windowed ? visible(earliest + seconds * 1000) : seconds * 1000 < span * 0.8)
   const height = (rows.length + 1) * laneHeight
   const readings = new Map<string, ContextReading>()
   for (const reading of team) {
@@ -125,7 +141,7 @@ export default function AgentBranches({ assistants, start, end, running, primary
         <span className="rp-branch__ruler-left">{L('Roppo crew', 'Roppo 编队')}</span>
         <div className="rp-branch__ruler-right">
           <div className="rp-branch__ruler-strip" ref={ruler} aria-hidden="true">
-            {ticks.map(seconds => <span className="rp-branch__tick" key={seconds} data-start={!follow&&seconds===0||undefined}
+            {ticks.map(seconds => <span className="rp-branch__tick" key={seconds} data-start={!windowed&&seconds===0||undefined}
               style={{ left: x(earliest + seconds * 1000) }}>{clock(seconds)}</span>)}
           </div>
           {running && motion ? <button type="button" className="rp-branch__now-badge"
@@ -133,6 +149,8 @@ export default function AgentBranches({ assistants, start, end, running, primary
             title={follow ? L('Review the full timeline','查看完整时间线') : L('Follow the live timeline','返回实时时间线')}>
             {follow ? L('Live', '实时') : L('Back to live','返回实时')}
           </button>
+            : windowed && !running ? <button type="button" className="rp-branch__now-badge"
+              onClick={() => setReviewAt(latest)}>{L('View full timeline', '查看全程')}</button>
             : <span className="rp-branch__elapsed">{elapsed < 1000 ? elapsed + 'ms' : clock(Math.floor(elapsed / 1000))}</span>}
         </div>
       </div>
@@ -166,7 +184,7 @@ export default function AgentBranches({ assistants, start, end, running, primary
               {ticks.map(seconds => <i key={seconds} style={{ left: x(earliest + seconds * 1000) }} />)}
             </div>
             <svg className="rp-branch__lines" width={worldWidth} height={height} viewBox={`0 0 ${worldWidth} ${height}`} aria-hidden="true">
-              <line className="rp-branch__rail" data-tone="blue" x1={x(Math.max(origin,earliest))} x2={x(horizon)} y1={leadY} y2={leadY} />
+              <line className="rp-branch__rail" data-tone="blue" x1={x(Math.max(origin,earliest))} x2={x(running ? horizon : Math.min(horizon, latest))} y1={leadY} y2={leadY} />
               {rows.map(row => {
                 const y = leadY + (row.index + 1) * laneHeight
                 const fork = x(row.createdAt)
@@ -195,6 +213,22 @@ export default function AgentBranches({ assistants, start, end, running, primary
                 style={{ left:x(at),top:leadY }}>
                 <Check size={9} strokeWidth={2.6} aria-hidden="true" />
               </span>)}
+            </div>
+            <div className="rp-branch__lane" data-lead="" style={{ top: 0, height: laneHeight }}
+              data-faded={hoveredId ? '' : undefined}>
+              {leadPeriods.map(period => {
+                const stop = period.end ?? (running ? horizon : latest)
+                if (stop < origin || period.start > horizon || stop < period.start) return null
+                const left = Math.max(0, x(period.start))
+                const right = Math.min(worldWidth, x(stop))
+                const title = leadTitle(period, L)
+                return <span key={period.id} className="rp-branch__block" data-tone="blue" title={title}
+                  data-live={running && period.end === undefined ? '' : undefined}
+                  data-failed={period.kind === 'tool' && period.calls.every(call => call.state === 'failed') ? '' : undefined}
+                  style={{ left, width: Math.max(2, right - left) }}>
+                  <span className="rp-branch__block-label">{title}</span>
+                </span>
+              })}
             </div>
             {rows.map(row => {
               const end = row.endedAt ?? horizon

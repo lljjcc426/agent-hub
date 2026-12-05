@@ -155,6 +155,10 @@ export function chatToolDetails(name:string,args:unknown):Pick<ExecutionCall,'ac
     const action = typeof value.action === 'string' && /^[a-z_]{1,30}$/.test(value.action) ? value.action : undefined
     return { action, trace: toolTrace(name,args) }
   }
+  if (name === 'job_control' && typeof value.action === 'string' &&
+    ['read','wait','stop','input','report','workspace','integrate','recover'].includes(value.action)) {
+    return { action: value.action, trace: toolTrace(name,args) }
+  }
   if(name!=='worker_manage')return {trace:toolTrace(name,args)}
   return {...(typeof value.action==='string'&&['list','inspect','create','clone','configure','set_prompt','assign','send','pause','resume','cancel','retire','destroy','result','migrate'].includes(value.action)?{action:value.action}:{}),...(typeof value.id==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(value.id)?{target:value.id}:{})}
 }

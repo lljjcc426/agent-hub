@@ -3,16 +3,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 export const timelineWindowMs = 24_000
 const windowStart = (time: number) => Math.floor(time / timelineWindowMs) * timelineWindowMs
 
-export function useTimelineViewport(follow: boolean, width: number) {
+export function useTimelineViewport(follow: boolean, width: number, keepPosition: boolean) {
   const ruler = useRef<HTMLDivElement>(null)
   const world = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const [epoch, setEpoch] = useState(() => windowStart(Date.now()))
+  const lastPaint = useRef<number | undefined>(undefined)
+  const windowed = follow || (keepPosition && lastPaint.current !== undefined)
+
   useLayoutEffect(() => {
     const elements = [ruler.current, world.current]
-    const reset = () => { for (const element of elements) if (element) element.style.transform = '' }
-    if (!follow || !width) {
-      reset()
+    const position = (time?: number) => {
+      const offset = time === undefined ? undefined : width - 7 - (time - epoch + timelineWindowMs) * width / timelineWindowMs
+      for (const element of elements) if (element) element.style.transform = offset === undefined ? '' : `translateX(${offset}px)`
+    }
+    if (!windowed || !width) {
+      position()
+      return
+    }
+    if (!follow) {
+      position(lastPaint.current)
       return
     }
     let frame = 0
@@ -22,9 +32,8 @@ export function useTimelineViewport(follow: boolean, width: number) {
       const now = anchor + stamp
       const next = windowStart(now)
       if (next !== requested) { requested = next; setEpoch(next) }
-      const offset = width - 7 - (now - epoch + timelineWindowMs) * width / timelineWindowMs
-      const transform = `translateX(${offset}px)`
-      for (const element of elements) if (element) element.style.transform = transform
+      position(now)
+      lastPaint.current = now
       if (!document.hidden) frame = requestAnimationFrame(paint)
     }
     const visibility = () => {
@@ -36,10 +45,9 @@ export function useTimelineViewport(follow: boolean, width: number) {
     return () => {
       cancelAnimationFrame(frame)
       document.removeEventListener('visibilitychange', visibility)
-      reset()
     }
-  }, [follow, width, epoch])
-  return { ruler, world, track, epoch }
+  }, [follow, windowed, width, epoch])
+  return { ruler, world, track, epoch, windowed }
 }
 
 export function useTimelineMotion() {

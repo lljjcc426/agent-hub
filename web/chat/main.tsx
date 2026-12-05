@@ -1326,6 +1326,7 @@ function Chat(p: ChatProps) {
     : snapshot?.messages.findLast(message => message.role === 'user' && message.assistants?.length)?.assistants ?? [];
   const branchRunId = branchAssistants[0]?.runId;
   const branchCall = snapshot?.calls.findLast(call => call.kind === 'direct' && call.runId === branchRunId);
+  const branchTiming = run?.id === branchRunId ? run : branchCall;
   const arrivals = p.arrivals;
   if (snapshot && arrivals.current.conversationId !== snapshot.conversation.id) arrivals.current = {
     conversationId:snapshot.conversation.id, since:Date.now(), seen:new Set(snapshot.messages.map(m=>m.id)),
@@ -2334,7 +2335,8 @@ function Chat(p: ChatProps) {
                 checkpoints={{load:loadCheckpoints, fork:forkCheckpoint, open:openConversation, revision:snapshot, lang}}
                 sessionTools={isDirect ? {
                   branches:active=>active && <Suspense fallback={null}>
-                    <AgentBranches key={branchRunId} assistants={branchAssistants} start={branchCall?.startedAt} end={branchCall?.endedAt}
+                    <AgentBranches key={branchRunId} assistants={branchAssistants} calls={snapshot?.calls}
+                      start={branchTiming?.startedAt ?? branchCall?.startedAt} end={branchTiming?.endedAt ?? branchCall?.endedAt}
                       running={!!branchRunId && run?.id===branchRunId && running}
                       primaryUsage={rootCall?.runId===branchRunId ? usage.data : undefined}
                       loadTeam={id ? loadTeamContext : undefined} teamRevision={teamUsageRevision} L={L}

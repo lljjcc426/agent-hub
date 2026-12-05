@@ -72,7 +72,7 @@ Word、Excel 和 PowerPoint 工具可用 `filePath` 打开绝对路径或工作�
 
 在 `toolConnections` 中配置服务，在 `execution.direct.toolConnections` 中列出允许普通模式使用的连接 ID。主 Agent 可按名称查找动作，按需读取完整参数说明。需要多次调用时，可以在 `code_mode` 中筛选或统计结果，只把需要的值送回模型。长结果附原件引用，可用工具提示中的读取入口分页查看。
 
-要让助手核对外部资料，先把动作列入连接的 `readOnlyTools`，再在本次派工的 `connectorReads` 中给出连接名、工具名和固定参数。助手用下标读取对应请求。多个助手同时读取相同的已授权资料时可以共享一次上游调用，各自的回执独立记录。写入按 Chat 当前审批模式执行。服务端已收到写入但客户端未拿到确认时，回执会标为待核对。架构与迁移细节见[连接器运行说明](CONNECTOR_RUNTIME.md)。
+要让助手核对外部资料，先把动作列入连接的 `readOnlyTools`，再在本次派工的 `connectorReads` 中给出连接名、工具名和固定参数。助手用下标读取对应请求。对于网页搜索这类可让助手自行填写参数的动作，部署配置可再将其列入 `assistantReadTools`，派工时使用 `arguments: "assistant"`。多个助手同时读取相同的已授权资料时可以共享一次上游调用，各自的回执独立记录。写入按 Chat 当前审批模式执行。服务端已收到写入但客户端未拿到确认时，回执会标为待核对。架构与迁移细节见[连接器运行说明](CONNECTOR_RUNTIME.md)。
 
 ### SSH 远程命令
 

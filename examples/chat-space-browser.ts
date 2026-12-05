@@ -21,9 +21,12 @@ if(presentation){
  mkdirSync(workspace,{recursive:true})
  writeFileSync(join(workspace,'checklist.md'),'# Release checklist\nVerify navigation and tool receipts.\n')
 }
-const config=configSchema.parse({stateDir:join(root,'state'),port:0,...(presentation?{model:'fixture-direct'}:{}),officeCliPath,work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':'报告必须分为结论、证据和待确认。'}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
+const releaseReviewInstructions='报告必须分为结论、证据和待确认。'
+const releaseReviewReply='结论：已核对。\n\n证据：发布清单。\n\n待确认：复核时间。'
+const config=configSchema.parse({stateDir:join(root,'state'),port:0,...(presentation?{model:'fixture-direct'}:{}),officeCliPath,work:{sandboxDriver:'disabled'},prompts:{skills:{'release-review':releaseReviewInstructions}},execution:{router:{mode:'host'},management:{enabled:true},workers:[{id:'developer',label:'开发 Worker',backend:'codex'},{id:'reviewer',label:'复核 Worker',backend:'codex'}]},sources:[{id:'local',kind:'local',cwd:workspace,workspace:{mode:'source'},allowedActors:['alice']}]})
 const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {data:[{model:'fixture-direct',supportedReasoningEfforts:['low','medium','high'].map(reasoningEffort=>({reasoningEffort}))}]}},async run(r){const threadId=r.threadId??crypto.randomUUID();r.onThread?.(threadId);r.onTurn?.(crypto.randomUUID());let result;
  if(presentation && r.role==='router' && JSON.parse(r.input).trigger?.text==='模拟连接中断')throw Error('Fixture model disconnected')
+ if(r.directTurn && r.instructions.includes(releaseReviewInstructions))return {threadId,turnId:crypto.randomUUID(),text:releaseReviewReply}
  if(presentation && r.tools?.some(tool=>tool.name==='direct_list')){
    const input=JSON.parse(r.input)
    if(cacheFixture && ['打开文档缓存检查','更新文档缓存检查'].includes(input.message)){
@@ -106,7 +109,7 @@ const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {da
      writeFileSync(join(r.cwd,'review.md'),'# 复核记录\n检查完成。')
    }
    result={...(reviewer?{files:['review.md']}:{}),state:'ready',summary:'已确认摘要按 Unicode 码点截断。',reply:'摘要截断已修改，A😀B 在限制三个字时保持完整。回归验证通过。',question:null,askedBy:null,handbacks:[]}}
- else if(JSON.parse(r.input).selectedSkill?.instructions==='报告必须分为结论、证据和待确认。')result={reply:'结论：已核对。\n\n证据：发布清单。\n\n待确认：复核时间。'}
+ else if(JSON.parse(r.input).selectedSkill?.instructions===releaseReviewInstructions)result={reply:releaseReviewReply}
  else if(JSON.parse(r.input).trigger?.text==='你好')result={reply:'你好！'}
  else if(JSON.parse(r.input).kind==='user_message'){
    const reviewer=JSON.parse(r.input).trigger?.text?.includes('复核文件')

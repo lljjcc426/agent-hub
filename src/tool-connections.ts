@@ -40,9 +40,10 @@ export class ToolConnections {
     const assigned=this.assignedReads(owner)
     return grants.filter(id=>assigned.some(read=>read.connection===id))
   }
-  private assignedReads(owner:WorkOwner):PinnedRead[] {
+  private assignedReads(owner:WorkOwner) {
     const work=owner.agentId&&this.host.store.get<WorkItem>('work',owner.agentId)
-    return work&&work.ticketId===owner.ticketId&&work.assignmentId===owner.assignmentId&&work.state==='running'?work.connectorReads??[]:[]
+    if(!work||work.ticketId!==owner.ticketId||work.assignmentId!==owner.assignmentId||work.state!=='running')return []
+    return (work.connectorReads??[]).filter((read):read is AssignedRead & {revision:string}=>read.arguments!=='assistant')
   }
   async pinRead(owner:WorkOwner,read:AssignedRead):Promise<PinnedRead> {
     const match=owner.agentId?this.assignedReads(owner).find(item=>item.tool===read.tool&&item.connection===read.connection&&stableDigest(item.arguments)===stableDigest(read.arguments)):undefined

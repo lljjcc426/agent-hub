@@ -74,11 +74,9 @@ with sync_playwright() as playwright:
                 message.querySelector('.message-surface').getBoundingClientRect().bottom - 1
             )""")
             page.mouse.move(1, 1)
-            expect(page.locator('.assistant-message .message-actions').last).to_have_css('opacity', '0')
+            expect(page.locator('.assistant-message .message-actions').last).to_have_css('opacity', '1')
             if width == 390:
                 reply = page.locator('.assistant-message').filter(has_text=answer).first
-                reply.locator('.message-surface').tap()
-                expect(reply.locator('.message-actions')).to_have_css('opacity', '1')
                 reply.get_by_role('button',name='引用回复').tap()
                 expect(page.locator('.composer-quote')).to_contain_text(answer)
                 page.get_by_role('button',name='取消引用').tap()

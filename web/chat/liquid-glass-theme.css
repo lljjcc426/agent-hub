@@ -39,9 +39,6 @@
   --lg-rose: #e11d48;
   --lg-rose-soft: #fdebf0;
 
-  --lg-user-bubble-bg: linear-gradient(180deg, #e8f3ff 0%, #ddeeff 100%);
-  --lg-user-bubble-rim: #c4ddff;
-
   --lg-cta-bg: linear-gradient(180deg, #272c36 0%, #11141a 100%);
   --lg-cta-hover: linear-gradient(180deg, #323846 0%, #191d26 100%);
   --lg-cta-ink: #ffffff;
@@ -157,9 +154,6 @@
   --lg-amber-border: #594420;
   --lg-rose: #fb7185;
   --lg-rose-soft: #331922;
-
-  --lg-user-bubble-bg: linear-gradient(180deg, #1d3454 0%, #172b47 100%);
-  --lg-user-bubble-rim: #2c4c78;
 
   --lg-cta-bg: linear-gradient(180deg, #ffffff 0%, #e5e8f0 100%);
   --lg-cta-hover: linear-gradient(180deg, #ffffff 0%, #d8dde8 100%);
@@ -697,13 +691,8 @@ select.rp-select-field:not([multiple]) {
  * ========================================================================== */
 
 .user-bubble {
-  background: var(--lg-user-bubble-bg) !important;
-  border: 1px solid var(--lg-user-bubble-rim);
   border-radius: 20px 20px 6px 20px !important;
   padding: 10px 16px !important;
-  box-shadow: inset 0 1px 0 var(--lg-specular), 0 4px 14px -4px rgba(0, 122, 255, 0.14);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .assistant-body pre {

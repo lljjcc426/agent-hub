@@ -1,5 +1,6 @@
 import {
   ConnectorManager,
+  ToolNotExecutedError,
   githubIssueConnection,
   type ConnectorScope,
   type JsonObject,
@@ -16,17 +17,23 @@ import type { connectorJournal } from './connector-records.ts'
 import { observeDirectAccess } from './direct-tool-results.ts'
 import { stableDigest } from './sources.ts'
 
-import type { AssignedRead, PinnedRead } from './connector-read-grants.ts'
+import { readArguments, type AssignedRead, type DirectAssignedRead, type PinnedRead } from './connector-read-grants.ts'
 
 const readIndex = z.object({ index: z.number().int().nonnegative() }).strict()
+const assignedCall = readIndex.extend({ arguments: readArguments.optional() })
 export const readAssigned: ToolSpec = {
   type: 'function',
   name: 'direct_connector_read',
   description: 'Read the assigned connection request at its zero-based index.',
   inputSchema: z.toJSONSchema(readIndex, { target: 'draft-7' }),
 }
+export const readWithAssistantArguments: ToolSpec = {
+  ...readAssigned,
+  description: 'Call an assigned read by index. For arguments="assistant", pass your own arguments using that read’s inputSchema. For fixed reads pass only the index.',
+  inputSchema: z.toJSONSchema(assignedCall, { target: 'draft-7' }),
+}
 
-/** Host-owned, one activation. A child holds fixed read requests and never acquires the parent's account or connection catalog. */
+/** Host-owned for one activation. A child receives individual read grants. */
 export class DirectConnectors {
   readonly apps: AppSession
   readonly mcp: DirectMcp
@@ -79,21 +86,42 @@ export class DirectConnectors {
       })) ?? []
     )
   }
-  async pin(read: AssignedRead): Promise<PinnedRead> {
+  private async assistantReadBinding(read: DirectAssignedRead, signal?: AbortSignal) {
+    const binding = await this.mcp.prepare(read.connection, read.tool, signal)
+    if (!binding.readOnly || !binding.config.assistantReadTools?.includes(read.tool))
+      throw new ToolNotExecutedError('This connector tool requires a fixed request from the parent')
+    return binding
+  }
+  async pin(read: DirectAssignedRead, signal?: AbortSignal): Promise<PinnedRead> {
     this.current()
-    if (read.connection.startsWith('app:')) return this.apps.pin(read)
+    const args = read.arguments
+    if (args === 'assistant') {
+      const { revision } = await this.assistantReadBinding(read, signal)
+      return { ...read, revision }
+    }
+    if (read.connection.startsWith('app:')) return this.apps.pin({ ...read, arguments: args })
     if (read.connection === 'github' && read.tool === 'issue_get' && this.github) {
       this.github.assertCurrent()
-      const args = z
+      const issue = z
         .object({ number: z.number().int().positive().max(2147483647) })
         .strict()
-        .parse(read.arguments)
-      return { ...read, arguments: args, revision: this.revision! }
+        .parse(args)
+      return { ...read, arguments: issue, revision: this.revision! }
     }
-    const binding = await this.mcp.prepare(read.connection, read.tool)
-    if (!binding.readOnly || !binding.session.actions.get(read.tool)!.accepts(read.arguments))
+    const binding = await this.mcp.prepare(read.connection, read.tool, signal)
+    if (!binding.readOnly || !binding.session.actions.get(read.tool)!.accepts(args))
       throw Error('Only a valid, host-declared read may be delegated')
     return { ...read, revision: binding.revision }
+  }
+  async describeRead(read: PinnedRead, signal: AbortSignal) {
+    const { connection, tool, arguments: args } = read
+    if (args !== 'assistant')
+      return Buffer.byteLength(JSON.stringify(args)) <= 256 ? { connection, tool, arguments: args } : { connection, tool }
+    this.current()
+    const binding = await this.assistantReadBinding(read, signal)
+    if (binding.revision !== read.revision) throw new ToolNotExecutedError('Assigned connection changed')
+    const { description, inputSchema } = binding.session.actions.get(tool)!.definition
+    return { connection, tool, arguments: args, description, inputSchema }
   }
   private context(owner: WorkOwner, id: string, signal: AbortSignal): ToolContext {
     return {
@@ -110,14 +138,14 @@ export class DirectConnectors {
     owner: WorkOwner,
     id: string,
     signal: AbortSignal,
-    assigned?: PinnedRead,
+    assigned?: AssignedRead,
   ): Promise<ToolResult> {
     this.current()
     if (!this.github) throw Error('GitHub binding ended')
     try { this.github.assertCurrent() } catch { throw Error('GitHub binding ended') }
     const scope = assigned
       ? this.github.narrow([
-          { connection: 'github', tool: 'issue_get', where: assigned.arguments as JsonObject },
+          { connection: 'github', tool: 'issue_get', where: assigned.arguments },
         ])
       : this.github
     const data = await scope.tools[0]!.execute(args, this.context(owner, id, signal))
@@ -162,17 +190,23 @@ export class DirectConnectors {
     id: string,
     signal: AbortSignal,
   ): Promise<ToolResult> {
-    const read = reads[readIndex.parse(args).index]
+    const requested = assignedCall.parse(args)
+    const read = reads[requested.index]
     if (!read || !owner.agentId || !this.host.direct.valid(owner)) throw Error('Read outside assistant grant')
-    const pinned = await this.pin(read)
+    const exact = read.arguments === 'assistant' ? undefined : read.arguments
+    const argsForTool = exact ?? requested.arguments
+    if (argsForTool === undefined) throw new ToolNotExecutedError('Supply arguments for this read grant')
+    if (exact && requested.arguments !== undefined) throw new ToolNotExecutedError('This read has fixed arguments')
+    const pinned = await this.pin(read, signal)
     if (pinned.revision !== read.revision) throw Error('Assigned connection changed')
     const ctx = this.context(owner, id, signal)
+    const input = { connection: read.connection, tool: read.tool, arguments: argsForTool, requestId: ctx.operationId }
     const result = read.connection.startsWith('app:')
-      ? await this.callApp(owner,{...read,requestId:ctx.operationId},read.revision,signal,read.arguments)
+      ? await this.callApp(owner,input,read.revision,signal,exact)
       : read.connection === 'github' && read.tool === 'issue_get' && this.github
-        ? await this.issue(read.arguments as JsonObject, owner, id, signal, read)
-        : await this.callMcp(owner, { ...read, requestId: ctx.operationId }, read.revision, signal, read.arguments)
-    if (!this.host.direct.valid(owner) || (await this.pin(read)).revision !== read.revision)
+        ? await this.issue(input.arguments, owner, id, signal, input)
+        : await this.callMcp(owner, input, read.revision, signal, exact)
+    if (!this.host.direct.valid(owner) || (await this.pin(read, signal)).revision !== read.revision)
       throw Error('Assigned connection ended')
     return result
   }

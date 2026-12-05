@@ -284,6 +284,12 @@ function Timestamp({ at, receipt }: { at: Date | number; receipt?: 'sending' | '
   const status=receipt==='sending'?L('Sending','发送中'):receipt==='read'?L('Read','已读'):undefined;
   return <MessageTimestamp at={at} lang={lang} L={L} status={status}/>;
 }
+function MessageFooter({id,at,receipt}:{id:string;at:Date;receipt?:'sending'|'read'}){
+  return <div className="message-footer">
+    <MessageActions id={id}/>
+    <Timestamp at={at} receipt={receipt}/>
+  </div>
+}
 function MessageSkill({skill}:{skill?:ChatSkillRef}){
   return skill?<span className="message-skill"><Box size={13}/><span>/{skill.name}</span></span>:null;
 }
@@ -316,10 +322,9 @@ function UserMessage() {
               {hasText && <div data-message-body><MessagePrimitive.Parts components={{Text:Markdown}}/></div>}
             </div>}
           </div>
-          <MessageActions id={id}/>
+          <MessageFooter id={id} at={createdAt} receipt={submission==='preparing'?'sending':readReceipt?'read':undefined}/>
         </div>
         <Reactions id={id}/>
-        <Timestamp at={createdAt} receipt={submission==='preparing'?'sending':readReceipt?'read':undefined}/>
       </MessagePrimitive.Root>
       <WorkflowCards anchor={id}/>
     </>
@@ -414,17 +419,16 @@ function AssistantMessage() {
           <div className="message-stack">
             <MessageAttachments files={attachments??[]} L={L} onPreview={previewFile}/>
             {(hasText||hasCard||assignment||recipient?.kind==='worker'||!attachments?.length)&&
-              <div className={hasCard?"message-surface":"message-surface assistant-bubble"}>
+              <div className="message-surface">
                 {recipient?.kind==='worker' ? <div className="addressed-message">
                   <button type="button" className="chat-mention" onClick={()=>openAgent(recipient.id)}>@{recipient.label}</button>{' '}{body}
                 </div> : body}
               </div>}
           </div>
-          <MessageActions id={id}/>
         </div>
         {!!workerReports?.length && <WorkerFileDiffCard reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/>}
         <Reactions id={id}/>
-        <Timestamp at={createdAt}/>
+        <MessageFooter id={id} at={createdAt}/>
       </div>
     </MessagePrimitive.Root><WorkflowCards anchor={id}/></>
   );

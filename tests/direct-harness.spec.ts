@@ -168,6 +168,18 @@ it('exchanges a question at the depth limit and projects team progress without a
   expect(calls).toHaveLength(1);expect(seen).toEqual(['which code?','private Q17'])
   expect(saved.letters.map((l:any)=>l.state)).toEqual(['entered','entered'])
   expect(saved.letters[0].answered).toBe(true)
+  const [client, api] = f.h.chat.view(f.c.id,'owner').assistants
+  expect(client!.peerEvents).toEqual([{id:calls[0],sequence:0,sourceActivation:client!.id,senderName:'Client',to:api!.id,recipientName:'API',targetActivation:api!.id,
+    sentAt:expect.any(Number),deliveredAt:expect.any(Number),kind:'question',state:'entered'}])
+  expect(api!.peerEvents?.[0]).toMatchObject({sequence:1,to:client!.id,kind:'reply',state:'entered'})
+  expect(JSON.stringify(api!.peerEvents)).not.toContain('private Q17')
+  // Before addressing metadata was recorded the order and direction were known, but the send time was not.
+  const record = f.h.store.get<any>('direct-team',run)!
+  for (const letter of record.team.letters) { delete letter.sentAt; delete letter.deliveredAt; delete letter.targetActivation }
+  f.h.store.put('direct-team',run,record)
+  expect(f.h.direct.assistants(run)[0]!.peerEvents).toEqual([{
+    id:calls[0],sequence:0,sourceActivation:client!.id,senderName:'Client',to:api!.id,recipientName:'API',kind:'question',state:'entered',
+  }])
 })
 
 it('rejects peer text with incompatible file grants even if the recipient ID is known',async()=>{
@@ -221,6 +233,9 @@ it('wakes an idle teammate under its original parent and combines questions into
   const resumed=work.find(w=>w.assistantId===api)!
   expect(resumed.agentId).toBeUndefined()
   expect(resumed.threadId).toBe(work.find(w=>w.id===api)!.threadId)
+  const peerEvents=f.h.direct.assistants(run).flatMap(row=>row.peerEvents??[])
+  expect(peerEvents.find(e=>e.kind==='question')?.targetActivation).toBe(resumed.id)
+  expect(peerEvents.find(e=>e.kind==='reply')?.sourceActivation).toBe(resumed.id)
 })
 
 it('restores an unread informational message from disk only for the explicitly resumed assistant',async()=>{
@@ -250,6 +265,9 @@ it('restores an unread informational message from disk only for the explicitly r
     for(let i=0;i<2;i++){
       const id=host.chat.send(f.c.id,'owner',{clientMessageId:randomUUID(),text:'continue',resumeAssistantId:target}).runId
       await vi.waitFor(async()=>{await host.tick();expect(host.store.db.prepare('select state from jobs where id=?').get('direct:'+id)?.state).toBe('done')})
+      const [resumed]=host.direct.assistants(id)
+      if(i===0)expect(resumed!.peerEvents).toMatchObject([{targetActivation:resumed!.id,kind:'message',state:'entered'}])
+      else expect(resumed!.peerEvents).toBeUndefined()
     }
     expect(delivered).toBe(1)
     expect(host.direct.peers.room(run).pending(target)).toEqual([])
@@ -280,6 +298,9 @@ it('runs three Direct assistant layers in normal and plan turns with downward-on
     const jobs=f.h.work.list('direct:'+run).filter(j=>j.kind==='agent')
     expect(jobs.map(j=>j.depth)).toEqual([0,1,2])
     expect(jobs.map(j=>j.agentId)).toEqual([undefined,jobs[0]!.id,jobs[1]!.id])
+    const lanes = f.h.chat.view(f.c.id,'owner').assistants
+    expect(lanes.map(j=>j.delegationDepth)).toEqual([1,2,3])
+    expect(lanes.map(j=>j.parentTaskId)).toEqual([run,jobs[0]!.id,jobs[1]!.id])
     expect(jobs.map(j=>j.result)).toEqual(Array(3).fill(expect.objectContaining({report:'AC-73'})))
   }
 })

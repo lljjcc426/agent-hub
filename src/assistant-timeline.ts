@@ -1,3 +1,19 @@
+import type { PeerLetter } from '#roppo-harness'
+
+export interface AssistantPeerEvent {
+  id: string
+  sequence: number
+  sourceActivation: string
+  senderName?: string
+  to: string
+  targetActivation?: string
+  recipientName?: string
+  sentAt?: number
+  deliveredAt?: number
+  kind: 'question' | 'reply' | 'message'
+  state: PeerLetter['state']
+}
+
 export type AssistantStage = { id: string; at: number } & ({ title: string; blocked?: true } | { activity: AssistantActivity })
 
 const activities = {

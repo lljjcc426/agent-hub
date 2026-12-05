@@ -1,5 +1,6 @@
 import type { DirectAssistant } from '../../../src/direct-harness.ts'
 import type { ExecutionCall } from '../../../src/execution-activity.ts'
+import { delegatedByLead } from './assistant-lanes.ts'
 
 export type LeadCall = Pick<ExecutionCall, 'id' | 'kind' | 'agentId' | 'name' | 'action' | 'trace' | 'startedAt' | 'endedAt' | 'state'> & { runId: string }
 
@@ -9,7 +10,7 @@ export type LeadPeriod = (Period & { kind: 'plan' }) | (Period & { kind: 'summar
 type Event = { at: number; kind: 'collect' | 'fork' } | { at: number; kind: 'tool'; call: LeadCall }
 
 export function leadTimeline(
-  assistants: readonly Pick<DirectAssistant, 'createdAt' | 'collectedAt' | 'runId'>[],
+  assistants: readonly (Pick<DirectAssistant, 'createdAt' | 'collectedAt' | 'runId' | 'parentAssistantId' | 'delegationDepth'> & {parentTaskId?: string})[],
   calls: readonly LeadCall[],
   start?: number,
   end?: number,
@@ -17,7 +18,8 @@ export function leadTimeline(
   const runId = assistants[0]?.runId
   if (!runId) return []
   const events: Event[] = []
-  for (const assistant of assistants) {
+  const direct = assistants.filter(delegatedByLead)
+  for (const assistant of direct) {
     events.push({ kind: 'fork', at: assistant.createdAt })
     if (assistant.collectedAt !== undefined) events.push({ kind: 'collect', at: assistant.collectedAt })
   }
@@ -32,7 +34,7 @@ export function leadTimeline(
   events.sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind])
 
   const periods: LeadPeriod[] = []
-  let phase: 'plan' | 'summarize' | undefined = start === undefined ? undefined : 'plan'
+  let phase: 'plan' | 'summarize' | undefined = start === undefined || !direct.length ? undefined : 'plan'
   let cursor = start ?? -Infinity
   let busyUntil = cursor
   let previousTool: ToolPeriod | undefined

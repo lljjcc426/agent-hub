@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { leadTimeline, type LeadCall } from '../web/chat/lumina/lead-timeline.ts'
+import { assistantLanes, branchPoints, timelinePeerLinks } from '../web/chat/lumina/assistant-lanes.ts'
+import type { DirectAssistant } from '../src/direct-harness.ts'
 
 const call = (name: string, startedAt: number, endedAt?: number, scope?: Partial<LeadCall>): LeadCall => ({
   id: name + ':' + startedAt, kind: 'tool', name, runId: 'run', startedAt, endedAt,
@@ -37,6 +39,15 @@ describe('lead agent timeline', () => {
       .toEqual([['summarize', 18, 21]])
   })
 
+  it('keeps nested forks and collections off the lead lane', () => {
+    const rows = [
+      {...assistant(2, 16), parentTaskId: 'run'},
+      {...assistant(4, 6), parentTaskId: 'child'},
+      {...assistant(7, 9), parentTaskId: 'run', parentAssistantId: 'previous-parent'},
+    ]
+    expect(intervals(leadTimeline(rows, [], 0, 20))).toEqual([['plan', 0, 2], ['summarize', 16, 20]])
+  })
+
   it('combines overlapping lead tool calls and preserves their end times', () => {
     const calls = [call('direct_list', 21, 24), call('direct_read', 21, 26)]
     const periods = leadTimeline([assistant(7, 20)], calls, 0, 28)
@@ -45,4 +56,38 @@ describe('lead agent timeline', () => {
     ])
     expect(periods[2]).toMatchObject({ calls })
   })
+})
+
+const lane = (id: string, parentTaskId: string, extra: Partial<DirectAssistant> = {}): DirectAssistant => ({
+  id, taskId: id, parentTaskId, runId: 'run', createdAt: 10, collectedAt: 30, state: 'completed', task: id, ...extra,
+})
+
+it('groups three delegation depths and same-millisecond forks and returns under each actual parent', () => {
+  const rows = assistantLanes([lane('a','run'), lane('b','run'), lane('leaf','a1'), lane('a1','a'), lane('a2','a')])
+  expect(rows.map(row => [row.id, row.depth, row.parentIndex])).toEqual([
+    ['a',1,-1], ['a1',2,0], ['leaf',3,1], ['a2',2,0], ['b',1,-1],
+  ])
+  for (const field of ['createdAt','collectedAt'] as const)
+    expect(branchPoints(rows,field).map(p => [p.parent,p.count])).toEqual([[-1,2],[0,2],[1,1]])
+  const resumed = assistantLanes([lane('wake','run',{parentAssistantId:'earlier',delegationDepth:3})])
+  expect(resumed[0]).toMatchObject({depth:3, parentIndex:undefined})
+  expect(branchPoints(resumed,'createdAt')).toEqual([])
+})
+
+it('keeps separate peer activations, letter order and untimed historical contacts', () => {
+  const old = lane('a','run',{peerEvents:[
+    {id:'untimed',sequence:0,sourceActivation:'a',to:'b',kind:'question',state:'entered'},
+  ]})
+  const b = lane('b','run',{peerEvents:[
+    {id:'answer',sequence:1,sourceActivation:'b',to:'a',targetActivation:'a',sentAt:20,kind:'reply',state:'entered'},
+    {id:'external',sequence:3,sourceActivation:'b',to:'a',targetActivation:'elsewhere',sentAt:40,kind:'message',state:'queued'},
+  ]})
+  const wake = lane('new-a','run',{assistantId:'a',peerEvents:[
+    {id:'last',sequence:2,sourceActivation:'new-a',to:'b',targetActivation:'b',sentAt:35,kind:'message',state:'held'},
+    {id:'inbound',sequence:4,sourceActivation:'previous-run',to:'a',targetActivation:'new-a',sentAt:45,kind:'message',state:'entered'},
+  ]})
+  const links = timelinePeerLinks(assistantLanes([old,wake,b]))
+  expect(links.map(l => [l.id,l.sourceIndex,l.targetIndex,l.sentAt])).toEqual([
+    ['untimed',0,2,undefined],['answer',2,0,20],['last',1,2,35],['external',2,undefined,40],['inbound',undefined,1,45],
+  ])
 })

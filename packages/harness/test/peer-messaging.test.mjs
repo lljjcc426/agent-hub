@@ -54,6 +54,22 @@ test('uncertain native admission stays held; an explicit closed turn falls back 
   assert.deepEqual(room.board(previous).members.map(m=>m.id).sort(), ['a','b'])
 })
 
+test('pins a queued letter to the activation that actually admits it, including after a wake', () => {
+  const room = team()
+  room.send({id:'q',from:'a',to:'b',text:'question',question:true})
+  const queued = room.pending('b')[0]
+  assert.equal(queued.targetActivation,'b0')
+  assert.equal(typeof queued.sentAt,'number')
+  room.record({id:'b',parent:'lead',activation:'b1',state:'running'})
+  room.transition(['q'],'queued','entering')
+  room.transition(['q'],'entering','entered')
+  const admitted = room.due('b')[0]
+  assert.equal(admitted.targetActivation,'b1')
+  assert.equal(admitted.sourceActivation,'a0')
+  assert.equal(admitted.sentAt,queued.sentAt)
+  assert.equal(typeof admitted.deliveredAt,'number')
+})
+
 test('rechecks permission at consumption and refuses a saturated mailbox', async () => {
   const room = team()
   for(let i=0;i<8;i++)room.send({id:String(i),from:'a',to:'b',text:'restricted'})

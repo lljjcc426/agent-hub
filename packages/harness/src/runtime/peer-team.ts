@@ -17,6 +17,9 @@ export interface PeerLetter {
   from: string
   sourceActivation?: string
   to: string
+  targetActivation?: string
+  sentAt?: number
+  deliveredAt?: number
   text: string
   question?: true
   replyTo?: string
@@ -119,7 +122,7 @@ export class PeerTeam {
       .map(({id, name, state}) => ({id, ...(name && {name}), state}))
   }
   board(since = 0) { return peerBoard(this.read(), since) }
-  send(letter: Omit<PeerLetter, 'state' | 'answered' | 'sourceActivation'>) {
+  send(letter: Pick<PeerLetter, 'id' | 'from' | 'to' | 'text' | 'question' | 'replyTo'>) {
     return this.edit((state, touch) => {
       const from = memberOf(state, letter.from), to = memberOf(state, letter.to)
       if (!from || from.state !== 'running' || !to || from.id === to.id || from.parent !== to.parent)
@@ -146,7 +149,7 @@ export class PeerTeam {
           letters.filter(l => l.to === to.id && (l.state === 'queued' || l.state === 'entering')).length >= 8)
         throw Error('Team message budget reached; combine remaining information in the task report')
       if (original) original.answered = true
-      const entry: PeerLetter = {...letter, sourceActivation: from.activation, state: 'queued'}
+      const entry: PeerLetter = {...letter, sourceActivation: from.activation, targetActivation: to.activation, sentAt: Date.now(), state: 'queued'}
       letters.push(entry)
       touch(from.id)
       touch(to.id)
@@ -165,6 +168,11 @@ export class PeerTeam {
     this.edit((state, touch) => {
       for (const l of state.letters) if (ids.includes(l.id) && l.state === from) {
         l.state = to
+        if (to === 'entering' || from === 'queued' && to === 'entered') {
+          // A retained recipient may have been woken in a new activation since enqueue.
+          l.targetActivation = memberOf(state, l.to)?.activation
+        }
+        if (to === 'entered') l.deliveredAt = Date.now()
         touch(l.from)
         touch(l.to)
       }

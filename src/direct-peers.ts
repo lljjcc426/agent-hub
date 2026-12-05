@@ -4,6 +4,13 @@ import { assistantIdentity } from './direct-assistant-sessions.ts'
 import { stableDigest } from './sources.ts'
 import type { WorkItem } from './work.ts'
 import type { PinnedRead } from './connector-read-grants.ts'
+import type { AssistantPeerEvent } from './assistant-timeline.ts'
+
+type BoardMember = ReturnType<typeof peerBoard>['members'][number]
+interface TeamTimeline {
+  members: Map<string, BoardMember & {activation: string}>
+  events: AssistantPeerEvent[]
+}
 
 interface PeerGrant {
   binding?:string
@@ -51,17 +58,50 @@ export class DirectPeers {
       atomic:fn=>this.store.atomic(fn),
     })
   }
-  boards(runIds: string[]) {
-    const boards = new Map<string, ReturnType<typeof peerBoard>>()
-    if (!runIds.length) return boards
-    const rows = this.store.db.prepare(`
-      SELECT r.id, json_extract(t.body,'$.board') AS board
-        FROM records r JOIN records t ON t.kind='direct-team'
-         AND t.id=coalesce(json_extract(r.body,'$.peerTeamId'),r.id)
-       WHERE r.kind='chat-run' AND r.id IN (SELECT value FROM json_each(?))
-    `).all(JSON.stringify(runIds))
-    for (const row of rows) if (typeof row.board === 'string') boards.set(String(row.id), JSON.parse(row.board))
-    return boards
+  timelines(runIds: string[]) {
+    const timelines = new Map<string, TeamTimeline>()
+    if (!runIds.length) return timelines
+    const runs = JSON.stringify(runIds)
+    const teams = `WITH teams AS (
+      SELECT r.id AS run, t.body AS team FROM records r JOIN records t ON t.kind='direct-team'
+        AND t.id=coalesce(json_extract(r.body,'$.peerTeamId'),r.id)
+      WHERE r.kind='chat-run' AND r.id IN (SELECT value FROM json_each(?))
+    )`
+    const members = this.store.db.prepare(teams + `
+      SELECT run, team ->> '$.board.members' AS board,
+        (SELECT json_group_object(m.key,m.value ->> '$.activation') FROM json_each(team,'$.team.members') m) AS activations
+      FROM teams
+    `).all(runs)
+    for (const row of members) {
+      const activations = JSON.parse(String(row.activations)) as Record<string, string>
+      const board: BoardMember[] = JSON.parse(String(row.board ?? '[]'))
+      timelines.set(String(row.run), {
+        members: new Map(board.map(member => [member.id, {...member, activation: activations[member.id]!}])),
+        events: [],
+      })
+    }
+    // Project only addressing, timing and delivery metadata into chat snapshots.
+    const letters = this.store.db.prepare(teams + `
+      SELECT run, l.key AS sequence, l.value ->> '$.id' AS id, l.value ->> '$.from' AS sender,
+        coalesce(l.value ->> '$.sourceActivation', l.value ->> '$.from') AS sourceActivation,
+        l.value ->> '$.to' AS recipient, l.value ->> '$.targetActivation' AS target,
+        l.value ->> '$.sentAt' AS sentAt, l.value ->> '$.deliveredAt' AS deliveredAt,
+        CASE WHEN l.value ->> '$.replyTo' IS NOT NULL THEN 'reply' WHEN l.value ->> '$.question' THEN 'question' ELSE 'message' END AS kind,
+        l.value ->> '$.state' AS state
+      FROM teams, json_each(team,'$.team.letters') l ORDER BY run, l.key
+    `).all(runs)
+    for (const row of letters) {
+      const team = timelines.get(String(row.run))!
+      const to = String(row.recipient), recipientName = team.members.get(to)?.name
+      const senderName = team.members.get(String(row.sender))?.name
+      team.events.push({id: String(row.id), sequence: Number(row.sequence), sourceActivation: String(row.sourceActivation), to,
+        ...(senderName && {senderName}), ...(recipientName && {recipientName}),
+        ...(typeof row.target === 'string' && {targetActivation: row.target}),
+        ...(typeof row.sentAt === 'number' && {sentAt: row.sentAt}),
+        ...(typeof row.deliveredAt === 'number' && {deliveredAt: row.deliveredAt}),
+        kind: row.kind as AssistantPeerEvent['kind'], state: row.state as AssistantPeerEvent['state']})
+    }
+    return timelines
   }
   attach(runId:string){const team=this.room(runId);this.active.set(this.scope(runId),team);return team}
   detach(runId:string){this.active.delete(this.scope(runId))}

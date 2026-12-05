@@ -19,7 +19,7 @@ import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
 import type { SourceConfig } from './config.ts'
 import { directHostCommandsAllowed, jobInput, type WorkItem, type WorkOwner } from './work.ts'
 import { assistantReport, dispatchGuidance, needsParent, reportGuidance, type AssistantReport } from './direct-coordination.ts'
-import { assistantActivity, shortAssistantTitle, type AssistantStage } from './assistant-timeline.ts'
+import { assistantActivity, shortAssistantTitle, type AssistantPeerEvent, type AssistantStage } from './assistant-timeline.ts'
 import { ownedCommandReceipt, commandOutputMode, type CommandOutputMode } from './command-receipt.ts'
 import { DirectAssistantSessions, assistantIdentity, intersectTools, type AssistantRole } from './direct-assistant-sessions.ts'
 import { CapabilityLibrary } from './capability-library.ts'
@@ -310,6 +310,8 @@ export interface DirectAssistant {
   creationGroup?: string
   taskId: string
   parentTaskId: string
+  parentAssistantId?: string
+  delegationDepth?: number
   assistantId?: string
   runId: string
   id: string
@@ -321,6 +323,7 @@ export interface DirectAssistant {
   collected?: true
   dependencies?: string[]
   waitingFor?: string[]
+  peerEvents?: AssistantPeerEvent[]
   blocked?: boolean
   title?: string
   stages?: AssistantStage[]
@@ -701,6 +704,7 @@ export class DirectHarness {
     if (!runIds.size) return groups
     const rows = this.host.store.db.prepare(`
       SELECT id, json_extract(body,'$.agentId') AS parent, json_extract(body,'$.assistantId') AS identity, json_extract(body,'$.ticketId') AS ticketId, json_extract(body,'$.state') AS state,
+        json_extract(body,'$.assistantParentId') AS parentIdentity, json_extract(body,'$.depth') AS ownerDepth,
         json_extract(body,'$.createdAt') AS createdAt, json_extract(body,'$.startedAt') AS startedAt,
         json_extract(body,'$.endedAt') AS endedAt, json_extract(body,'$.collectedAt') AS collectedAt,
         json_extract(body,'$.notify') AS notify, json_extract(body,'$.dependencies') AS dependencies, json_extract(body,'$.creationGroup') AS creationGroup,
@@ -716,6 +720,8 @@ export class DirectHarness {
       group.push({
         ...(typeof row.creationGroup==='string' && {creationGroup:row.creationGroup}),
         id: String(row.id), taskId: String(row.id), parentTaskId: String(row.parent ?? runId), ...(row.identity && {assistantId:String(row.identity)}) , runId, state: String(row.state), createdAt: Number(row.createdAt),
+        ...(typeof row.parentIdentity === 'string' && {parentAssistantId: row.parentIdentity}),
+        ...(typeof row.ownerDepth === 'number' && {delegationDepth: row.ownerDepth + 1}),
         startedAt: row.startedAt == null ? undefined : Number(row.startedAt),
         endedAt: row.endedAt == null ? undefined : Number(row.endedAt),
         collectedAt: row.collectedAt == null ? undefined : Number(row.collectedAt),
@@ -728,13 +734,21 @@ export class DirectHarness {
       })
       groups.set(runId, group)
     }
-    const boards=this.peers.boards([...groups.keys()])
-    for(const [runId,rows] of groups){
-      const members=new Map((boards.get(runId)?.members ?? []).map(m=>[m.id,m]))
-      for(const row of rows){
-        const m=members.get(row.assistantId??row.id)
-        if(m?.waitingFor?.length)row.waitingFor=m.waitingFor
-        if(m?.blocked)row.blocked=true
+    const timelines = this.peers.timelines([...groups.keys()])
+    for (const [runId, rows] of groups) {
+      const team = timelines.get(runId)
+      if (!team) continue
+      const activations = new Map(rows.map(row => [row.id, row]))
+      for (const event of team.events) {
+        // A queued message can be admitted by a resumed recipient in a later run.
+        const row = activations.get(event.sourceActivation) ?? (event.targetActivation && activations.get(event.targetActivation))
+        if (row) (row.peerEvents ??= []).push(event)
+      }
+      for (const row of rows) {
+        const member = team.members.get(row.assistantId ?? row.id)
+        if (member?.activation !== row.id) continue
+        if (member.waitingFor?.length) row.waitingFor = member.waitingFor
+        if (member.blocked) row.blocked = true
       }
     }
     return groups

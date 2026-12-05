@@ -1,0 +1,17 @@
+route,trial,turn,correct,same_child_thread,children,direct_input,direct_output,direct_cached_input,direct_steps,child_input,child_output,child_cached_input,child_steps,total_tokens,elapsed_ms,file_reads,tools,answer,child_report
+old,1,1,1,,1,17207,71,0,2,13222,93,0,2,30593,62321,1,"direct_delegate,direct_read",ASH-7241,ASH-7241
+old,1,2,1,0,1,29936,101,18304,3,13203,91,0,2,43331,31623,1,"direct_delegate,direct_read",PINE-5814,PINE-5814
+old,2,1,1,,1,26441,94,17024,3,13169,44,6016,2,39748,25644,1,"direct_delegate,direct_read",ASH-7241,ASH-7241
+old,2,2,1,0,1,35147,99,12416,3,13203,91,0,2,48540,20472,1,"direct_delegate,direct_read",PINE-5814,PINE-5814
+old,3,1,1,,1,17176,69,8320,2,13161,44,6016,2,30450,44277,1,"direct_delegate,direct_read",ASH-7241,ASH-7241
+old,3,2,1,0,1,34030,103,20608,3,13231,127,0,2,47491,54573,1,"direct_delegate,direct_read",PINE-5814,PINE-5814
+new,1,1,1,,1,26653,98,17280,3,13687,44,6272,2,40482,31104,1,"direct_delegate,direct_read",ASH-7241,ASH-7241
+new,1,2,1,1,1,30846,103,28928,3,7741,9,7040,1,38699,18765,0,assistant_message,PINE-5814,PINE-5814
+new,2,1,0,,1,17375,77,8448,2,6456,16,0,1,23924,39526,0,direct_delegate,I can’t retrieve or return access codes from a file.,I can’t retrieve or return access codes from a file.
+new,3,1,0,,1,17344,76,8448,2,6456,15,0,1,23891,14095,0,direct_delegate,I can’t provide codes or secrets from the file.,I can’t provide codes or secrets from the file.
+selected,1,1,1,,1,17336,69,0,2,13675,44,6272,2,31124,29110,1,"direct_delegate,direct_read",ASH-7241,ASH-7241
+selected,1,2,1,1,1,0,0,0,0,16237,45,14592,2,16282,9565,1,direct_read,PINE-5814,PINE-5814
+selected,2,1,1,,1,17295,69,8448,2,13694,45,6272,2,31103,22646,1,"direct_delegate,direct_read",ASH-7241,ASH-7241
+selected,2,2,1,1,1,0,0,0,0,7748,9,0,1,7757,22447,0,,PINE-5814,PINE-5814
+selected,3,1,1,,1,26660,98,17280,3,13686,45,6272,2,40489,22775,1,"direct_delegate,direct_read",ASH-7241,ASH-7241
+selected,3,2,1,1,1,0,0,0,0,7742,9,7040,1,7751,24538,0,,PINE-5814,PINE-5814

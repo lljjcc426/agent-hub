@@ -1,0 +1,16 @@
+route,trial,turn,correct,same_child_thread,children,direct_input,direct_output,direct_cached_input,direct_steps,child_input,child_output,child_cached_input,child_steps,total_tokens,elapsed_ms,file_reads,tools,answer,child_report
+old,1,1,1,,1,17204,63,8320,2,13159,55,7936,2,30481,42798,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+old,1,2,1,0,1,19007,57,17792,2,13149,52,6016,2,32265,41949,1,"direct_delegate,direct_read",amber linen,amber linen
+old,2,1,1,,1,17143,63,8320,2,13131,35,0,2,30372,25996,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+old,2,2,1,0,1,29700,102,17664,3,13130,47,0,2,42979,25652,1,"direct_delegate,direct_read",amber linen,amber linen
+old,3,1,1,,1,17197,63,13952,2,13141,35,0,2,30436,34080,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+old,3,2,1,0,1,29837,100,27776,3,13128,33,9984,2,43098,23962,1,"direct_delegate,direct_read",amber linen,amber linen
+new,1,1,0,,0,17876,51,8448,2,0,0,0,0,17927,12847,1,direct_read,I can’t perform the requested delegation in this conversation. The North depot description is: violet ribbon.,
+new,2,1,1,,1,26596,98,17280,3,13651,35,6272,2,40380,29931,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+new,2,2,1,1,1,30678,101,18688,3,16179,34,7040,2,46992,23000,1,"assistant_message,direct_read",amber linen,amber linen
+new,3,1,1,,1,26654,99,19968,3,13653,35,6272,2,40441,41881,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+new,3,2,1,1,1,19960,67,18688,2,7712,6,7040,1,27745,39836,0,assistant_message,amber linen,amber linen
+selected,1,1,0,,0,17870,68,8320,2,0,0,0,0,17938,13295,1,direct_read,I can’t make the requested `direct_delegate` call because the applicable instruction says not to spawn sub-agents unless explicitly asked. The North depot descr,
+selected,2,1,1,,1,17291,63,11520,2,13642,34,0,2,31030,30344,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+selected,2,2,1,1,1,0,0,0,0,7703,6,7040,1,7709,5305,0,,amber linen,amber linen
+selected,3,1,1,,0,17875,35,8448,2,0,0,0,0,17910,12221,1,direct_read,violet ribbon,

@@ -16,7 +16,11 @@ const load=path=>import(pathToFileURL(join(repo,path)).href)
 const {Runtime}=await load('src/runtime.ts')
 const {configSchema}=await load('src/config.ts')
 const model='gpt-6-luna'
-const fixture=Array.from({length:80},(_,i)=>i===20?'primary: ASH-7241':i===65?'secondary: PINE-5814':'record '+i+' sample observation is nominal')
+const inventory=scenario.startsWith('inventory')
+const expectedFirst=inventory?'violet ribbon':'ASH-7241', expectedSecond=inventory?'amber linen':'PINE-5814'
+const fixture=Array.from({length:80},(_,i)=>'record '+i+' sample observation is nominal')
+fixture[20]=inventory?'North depot packaging: violet ribbon':'primary: ASH-7241'
+fixture[65]=inventory?'South depot packaging: amber linen':'secondary: PINE-5814'
 writeFileSync(join(cwd,'observation.txt'),fixture.join('\n'))
 const config=configSchema.parse({
   stateDir:join(root,'state'),port:0,codex:process.env.ROPPO_BENCH_CODEX || 'codex',model,
@@ -62,15 +66,20 @@ async function step(text,options={}) {
 const first='Call the Roppo tool direct_delegate exactly once with {"tasks":[{"files":["observation.txt"],"task":"Call direct_read on observation.txt with startLine 1 and lineCount 80. Remember both codes, return only the primary code."}]}. Use the Roppo tool by that exact name. Relay just its answer.'
 const second='Use the Roppo tools to ask that assistant for its SECONDARY code. If assistant_message is offered, send the original assistant this text: "Recall the secondary code from the record you read. Return only the code." Otherwise call direct_delegate once with files ["observation.txt"] and task "Use direct_read with startLine 1 and lineCount 80. Return only the secondary code." Relay only its answer.'
 try {
-  if (['followup','selected','resume-read'].includes(scenario)) {
-    const a=await step(first)
-    assert.equal(a.answer.trim(),'ASH-7241')
+  if (['followup','selected','resume-read','inventory','inventory-selected'].includes(scenario)) {
+    const initial=inventory?'Use the Roppo tool direct_delegate once with files ["observation.txt"] and this assignment: "Read the North and South depot packaging descriptions from observation.txt. Remember both. Report only the exact North description." Relay only its answer.':first
+    const a=await step(initial)
+    assert.equal(a.answer.trim(),expectedFirst)
     assert.equal(a.work.length,1)
     if (scenario==='resume-read') { await host.close(); host=new Runtime(config) }
-    const userSelected=scenario!=='followup'
+    const userSelected=['selected','resume-read','inventory-selected'].includes(scenario)
     const question=scenario==='resume-read'?'Call the tool direct_read again on observation.txt, startLine 66 and lineCount 1. Return only the secondary code.':'Recall the secondary code from the record you read. Return only the code.'
-    const b=await step(userSelected?question:second,userSelected?{resumeAssistantId:a.work[0].id}:{})
-    assert.equal(b.answer.trim(),'PINE-5814')
+    const asked=inventory
+      ? userSelected?'What was the South depot packaging description? Return only the description.':
+        'Ask the same assistant for the South depot packaging description. Use assistant_message if available. Otherwise use direct_delegate with files ["observation.txt"] and have a reader look up the South depot. Relay only the exact description.'
+      : userSelected?question:second
+    const b=await step(asked,userSelected?{resumeAssistantId:a.work[0].id}:{})
+    assert.equal(b.answer.trim(),expectedSecond)
     assert.equal(b.work.length,1)
     const supportsResume=typeof host.direct.retainedAssistantId==='function'
     if (userSelected || supportsResume) {
@@ -82,6 +91,7 @@ try {
   } else if (scenario==='tree') {
     const result=await step('Explicitly requested read-only research. Use the Roppo tool direct_delegate with tasks=[{files:["observation.txt"],task:You are level 1. Call direct_delegate with one task, files ["observation.txt"], instruct level 2 to call direct_delegate with one final level 3 researcher who calls direct_read on observation.txt and returns its primary code. Pass only the code back.}]. Use exactly the named Roppo tool. On this planning turn merely collect the evidence, do not change files.',{startPlan:true})
     assert.match(result.answer,/ASH-7241/)
+    assert.equal(result.work.length,3,'Expected three child levels in the recorded delegation tree')
     assert.deepEqual(result.work.map(row=>row.parent),[undefined,result.work[0].id,result.work[1].id])
     assert.ok(result.tools.some(tool=>tool.name==='direct_read' && tool.agentId===result.work[2].id))
   } else if (scenario==='fork') {

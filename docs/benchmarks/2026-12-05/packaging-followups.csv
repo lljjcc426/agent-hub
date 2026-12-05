@@ -1,0 +1,19 @@
+route,trial,turn,correct,same_child_thread,children,direct_input,direct_output,direct_cached_input,direct_steps,child_input,child_output,child_cached_input,child_steps,total_tokens,elapsed_ms,file_reads,tools,answer,child_report
+old,1,1,1,,1,17204,63,8320,2,13159,55,7936,2,30481,42798,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+old,1,2,1,0,1,19007,57,17792,2,13149,52,6016,2,32265,41949,1,"direct_delegate,direct_read",amber linen,amber linen
+old,2,1,1,,1,17143,63,8320,2,13131,35,0,2,30372,25996,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+old,2,2,1,0,1,29700,102,17664,3,13130,47,0,2,42979,25652,1,"direct_delegate,direct_read",amber linen,amber linen
+old,3,1,1,,1,17197,63,13952,2,13141,35,0,2,30436,34080,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+old,3,2,1,0,1,29837,100,27776,3,13128,33,9984,2,43098,23962,1,"direct_delegate,direct_read",amber linen,amber linen
+new,1,1,1,,1,17322,63,0,2,13583,35,6272,2,31003,51779,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+new,1,2,1,1,1,19183,62,17024,2,7671,6,7040,1,26922,17626,0,assistant_message,amber linen,amber linen
+new,2,1,1,,1,17338,63,14208,2,13582,34,6272,2,31017,28941,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+new,2,2,1,1,1,19217,67,15104,2,7671,6,7040,1,26961,24828,0,assistant_message,amber linen,amber linen
+new,3,1,1,,1,17343,69,14208,2,13580,30,6272,2,31022,40372,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+new,3,2,1,1,1,19230,76,14336,2,7676,6,0,1,26988,19072,0,assistant_message,amber linen,amber linen
+selected,1,1,1,,1,17339,63,8448,2,13584,34,6272,2,31020,29038,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+selected,1,2,1,1,1,0,0,0,0,7677,6,7040,1,7683,5648,0,,amber linen,amber linen
+selected,2,1,1,,1,17341,69,5760,2,13592,34,6272,2,31036,18712,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+selected,2,2,1,1,1,0,0,0,0,16114,33,14592,2,16147,6727,1,direct_read,amber linen,amber linen
+selected,3,1,1,,1,17350,63,8448,2,13592,34,6272,2,31039,30215,1,"direct_delegate,direct_read",violet ribbon,violet ribbon
+selected,3,2,1,1,1,0,0,0,0,7682,6,7040,1,7688,5808,0,,amber linen,amber linen

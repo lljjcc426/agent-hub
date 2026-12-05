@@ -60,10 +60,17 @@ export class ApiModel implements Model {
   })}
   catch(error){signal.throwIfAborted();throw new ApiNetworkFailure(timeout?.aborted||error instanceof Error&&(error.name==='TimeoutError'||(error.cause as any)?.code==='UND_ERR_CONNECT_TIMEOUT')?'connection_timeout':'connection_network_failed')}
   if(!response.ok){try{throw await apiResponseError(response,[credential??'',...Object.values(headers)],requestSignal)}catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');throw error}}
+  const contentType=response.headers.get('content-type')
+  const subscriptionInference=Boolean(d.subscription&&body)
+  // The subscription endpoint can omit Content-Type on successful Responses streams.
+  const eventStream=contentType?.includes('text/event-stream')||(subscriptionInference&&!contentType)
+  if(subscriptionInference&&!eventStream){
+   await response.body?.cancel()
+   throw Error('Subscription response must be an event stream')
+  }
   const reader=response.body?.getReader();if(!reader)throw Error('Backend response is empty')
   try{
-   if(response.headers.get('content-type')?.includes('text/event-stream'))return await (d.kind==='anthropic'?readAnthropicStream(reader,d.maxContextBytes,requestSignal,onOutput,'anthropic',onUsage):d.kind==='openai-chat'?readChatStream(reader,d.maxContextBytes,requestSignal,onOutput,'chat',onUsage):readResponsesStream(reader,d.maxContextBytes,requestSignal,onOutput,onUsage))
-   if(d.subscription&&body)throw Error('Subscription response must be an event stream')
+   if(eventStream)return await (d.kind==='anthropic'?readAnthropicStream(reader,d.maxContextBytes,requestSignal,onOutput,'anthropic',onUsage):d.kind==='openai-chat'?readChatStream(reader,d.maxContextBytes,requestSignal,onOutput,'chat',onUsage):readResponsesStream(reader,d.maxContextBytes,requestSignal,onOutput,onUsage))
    const chunks:Uint8Array[]=[];let bytes=0
    const abort=()=>{void reader.cancel().catch(()=>{})};requestSignal.addEventListener('abort',abort,{once:true})
    try{for(;;){

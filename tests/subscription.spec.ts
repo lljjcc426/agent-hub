@@ -89,9 +89,9 @@ it('runs ordinary Chat with a subscription credential and returns namespaced too
  vi.stubGlobal('fetch',async(url:URL|string,init:RequestInit)=>{
   requests.push({url:String(url),authorization:new Headers(init.headers).get('authorization'),body:JSON.parse(String(init.body))})
   const output=requests.length===1?[call]:[{type:'message',role:'assistant',content:[{type:'output_text',text:'I read the subscription fixture.'}]}]
-  return new Response('data: '+JSON.stringify({type:'response.completed',response:{status:'completed',output}})+'\n\n',{
-   headers:{'content-type':'text/event-stream'},
-  })
+  const frame=new TextEncoder().encode('data: '+JSON.stringify({type:'response.completed',response:{status:'completed',output}})+'\n\n')
+  // Real subscription responses sometimes omit this header. A byte body preserves its absence.
+  return new Response(frame,requests.length===1?undefined:{headers:{'content-type':'text/event-stream'}})
  })
  try {
   const chat=host.chat.chooseDirectModel(undefined,'owner',{backendId:'plan'})

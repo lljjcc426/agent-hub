@@ -1686,6 +1686,32 @@ it('schedules an explicit review after a private proposal and reports failed bra
   expect(blocked.startedAt).toBeUndefined()
 })
 
+it('publishes two live phases for one assistant and keeps timeline labels out of child input', async () => {
+  const release = gateForSibling()
+  const f = fixture(async request => {
+    if(request.role==='subagent'){
+      expect(JSON.parse(request.input)).not.toHaveProperty('title')
+      const id=randomUUID()
+      expect((await request.onTool!('assistant_progress',{title:'检索鉴权入口'},id)).success).toBe(true)
+      expect((await request.onTool!('assistant_progress',{title:'重放不会新增阶段'},id)).success).toBe(true)
+      await release.promise
+      await use(request,'assistant_progress',{title:'核对刷新测试'})
+      return 'verified'
+    }
+    await use(request,'direct_delegate',{tasks:[{title:'检查鉴权',task:'Inspect auth and verify refresh tests.',files:[]}]})
+    return 'finished'
+  })
+  const run=f.send('Check auth with an assistant',true)
+  const assistant=()=>f.h.chat.view(f.c.id,'owner').assistants[0]
+  try{
+    await f.wait(()=>assistant()?.stages?.length===1)
+    expect(assistant()).toMatchObject({title:'检查鉴权', state:'running', stages:[{title:'检索鉴权入口'}]})
+  }finally{release.resolve()}
+  await f.settle(run)
+  expect(assistant()).toMatchObject({state:'completed',stages:[{title:'检索鉴权入口'},{title:'核对刷新测试'}]})
+  expect(assistant()!.stages![1]!.at).toBeGreaterThanOrEqual(assistant()!.stages![0]!.at)
+})
+
 it.runIf(process.platform==='darwin')('returns a background job ID and reads its actual exit in the same chat on a later run', async () => {
   let jobId = ''
   const f = fixture(async r => {

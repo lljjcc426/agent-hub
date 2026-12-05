@@ -279,7 +279,7 @@ export function WorkspaceWorkbenchCard({
       else sessionStorage.removeItem(key);
     }
   },[conversation,open,active]);
-  const needsFiles = open && (active === 'home' || active === 'files');
+  const needsFiles = open && (active === 'files' || active === 'home' && (!request || request.kind === 'resume'));
   useEffect(() => {
     if (!needsFiles || !conversation) {
       setLoading(false);
@@ -330,6 +330,7 @@ export function WorkspaceWorkbenchCard({
       id="chat-workbench"
       className="chat-workbench"
       data-open={open}
+      data-pane={active}
       data-expanded={expanded}
       role={overlay && open ? 'dialog' : undefined}
       aria-modal={overlay && open ? true : undefined}

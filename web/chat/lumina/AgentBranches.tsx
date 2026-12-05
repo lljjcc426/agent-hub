@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Check, GitFork, Square } from 'lucide-react'
 import type { ChatSessions } from '../../../src/chat.ts'
 import type { DirectAssistant } from '../../../src/direct-harness.ts'
+import { shortAssistantTitle, type AssistantStage } from '../../../src/assistant-timeline.ts'
 import type { Localize } from '../composer-commands.tsx'
 import type { CompanionPhase } from '../companion-state.ts'
 import { RoppoCharacter } from '../roppo-character.tsx'
+import { timelineWindowMs, useTimelineMotion, useTimelineViewport } from './use-timeline-viewport.ts'
+import { useTimelineReadings } from './use-timeline-readings.ts'
 import './agent-branches.css'
 
 type Team = ReturnType<ChatSessions['teamContext']>
@@ -26,6 +29,10 @@ const leadY = laneHeight / 2
 const tones = ['teal', 'purple', 'amber', 'emerald', 'rose'] as const
 const clock = (seconds: number) => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 const compact = (number: number) => number >= 1000 ? (number / 1000).toFixed(number >= 100_000 ? 0 : 1) + 'K' : String(number)
+const stageTitle = (stage: AssistantStage, L: Localize) => 'title' in stage ? stage.title : ({
+  list: L('List files', '查看目录'), search: L('Search project', '搜索项目'), read: L('Read material', '读取材料'),
+  edit: L('Prepare changes', '整理改动'), command: L('Run command', '运行命令'), connector: L('Read connected data', '读取连接数据'),
+})[stage.activity]
 
 function status(assistant: DirectAssistant, L: Localize): { phase: CompanionPhase; label: string } {
   switch (assistant.state) {
@@ -39,14 +46,18 @@ function status(assistant: DirectAssistant, L: Localize): { phase: CompanionPhas
 }
 
 export default function AgentBranches({ assistants, start, end, running, primaryUsage, loadTeam, teamRevision, onStop, L }: AgentBranchesProps) {
-  const track = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
-  const [now, setNow] = useState(Date.now)
+  const [reviewAt, setReviewAt] = useState<number>()
   const [selectedId, setSelectedId] = useState<string>()
   const [hoveredId, setHoveredId] = useState<string>()
   const [stopping, setStopping] = useState<string>()
-  const [team, setTeam] = useState<Team>([])
   const hasAssistants = assistants.length > 0
+  const team = useTimelineReadings(hasAssistants ? loadTeam : undefined, teamRevision)
+  const motion = useTimelineMotion()
+  const follow = running && reviewAt === undefined && motion && hasAssistants
+  const { track, ruler, world, epoch } = useTimelineViewport(follow, width)
+  const entries = useRef(new Map<string, boolean>())
+  for (const row of assistants) if (!entries.current.has(row.id)) entries.current.set(row.id, running)
 
   useLayoutEffect(() => {
     const element = track.current
@@ -56,20 +67,7 @@ export default function AgentBranches({ assistants, start, end, running, primary
     measure()
     observer.observe(element)
     return () => observer.disconnect()
-  }, [hasAssistants])
-  useEffect(() => {
-    if (!running) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [running])
-  useEffect(() => {
-    if (!loadTeam || !hasAssistants) return
-    const controller = new AbortController()
-    loadTeam(controller.signal).then(rows => {
-      if (!controller.signal.aborted) setTeam(rows)
-    }, () => {})
-    return () => controller.abort()
-  }, [loadTeam, teamRevision, hasAssistants])
+  }, [hasAssistants, track])
 
   if (!hasAssistants) return <div className="bench-reader-idle">
     <GitFork size={25} aria-hidden="true" />
@@ -80,20 +78,27 @@ export default function AgentBranches({ assistants, start, end, running, primary
   const rows = assistants.map((assistant, index) => ({
     ...assistant, index, tone: tones[index % tones.length],
     name: assistant.template || L('Assistant', '助手') + ' ' + (index + 1),
+    shortTitle: assistant.title || shortAssistantTitle(assistant.task) || L('Assistant task', '助手任务'),
     ...status(assistant, L),
   }))
   const selected = rows.find(row => row.id === selectedId)
   const earliest = Math.min(start ?? Infinity, ...rows.map(row => row.createdAt))
-  const latest = Math.max(earliest, end ?? 0, running ? now : 0,
+  const latest = Math.max(earliest, end ?? 0, running ? reviewAt ?? Date.now() : 0,
     ...rows.map(row => Math.max(row.collectedAt ?? 0, row.endedAt ?? 0, row.startedAt ?? 0, row.createdAt)))
   const span = Math.max(1, latest - earliest)
   const elapsed = latest - earliest
   const inset = 7
-  const x = (at: number) => inset + Math.max(0, width - 2 * inset) * ((at - earliest) / span)
+  const origin = follow ? epoch - timelineWindowMs : earliest
+  const horizon = follow ? epoch + timelineWindowMs * 2 : latest
+  const worldWidth = follow ? width * 3 : width
+  const x = (at: number) => follow ? (at - origin) * width / timelineWindowMs
+    : inset + Math.max(0, width - 2 * inset) * ((at - earliest) / span)
+  const visible = (at: number) => at >= origin && at <= horizon
   const tickCount = width >= 440 ? 5 : width >= 230 ? 4 : 3
-  const tickStep = Math.max(1, Math.ceil(span / 1000 / tickCount))
-  const ticks = Array.from({ length: tickCount }, (_, index) => index * tickStep)
-    .filter(seconds => seconds * 1000 < span * 0.8)
+  const tickStep = Math.max(1, Math.ceil((follow ? timelineWindowMs : span) / 1000 / tickCount))
+  const firstTick = follow ? Math.max(0, Math.ceil((origin - earliest) / 1000 / tickStep) * tickStep) : 0
+  const ticks = Array.from({ length: follow ? tickCount * 3 + 1 : tickCount }, (_, index) => firstTick + index * tickStep)
+    .filter(seconds => follow ? visible(earliest + seconds * 1000) : seconds * 1000 < span * 0.8)
   const height = (rows.length + 1) * laneHeight
   const readings = new Map<string, ContextReading>()
   for (const reading of team) {
@@ -109,32 +114,25 @@ export default function AgentBranches({ assistants, start, end, running, primary
     measured.every(row => row.inputTokens != null && row.cachedInputTokens != null)
     ? Math.round(measured.reduce((sum, row) => sum + row.cachedInputTokens!, 0) / totalInput * 100) : undefined
 
-  const returns: { position: number; count: number }[] = []
-  const observedTimes = rows.flatMap(row => row.collectedAt === undefined ? [] : [row.collectedAt]).sort((a,b) => a-b)
-  for (const at of observedTimes) {
-    const position = Math.max(15, Math.min(width - 17, x(at)))
-    const previous = returns.at(-1)
-    if (previous && position - previous.position < 30) previous.count++
-    else returns.push({ position, count: 1 })
-  }
-  const forkCount = new Map<number, number>()
-  const forkStems = new Map<string, number>()
-  for (const row of rows) {
-    const fork = x(row.createdAt)
-    const slot = Math.round(fork / 8)
-    const prior = forkCount.get(slot) ?? 0
-    forkCount.set(slot, prior + 1)
-    forkStems.set(row.id, Math.min(Math.max(inset, width - 13), fork + Math.min(prior, 5) * (width >= 300 ? 6 : 3)))
-  }
+  const returns = new Map<number, number>()
+  for (const row of rows) if (row.collectedAt !== undefined && visible(row.collectedAt))
+    returns.set(row.collectedAt, (returns.get(row.collectedAt) ?? 0) + 1)
   const canStop = selected && onStop && (selected.state === 'starting' || selected.state === 'running')
 
   return <section className="rp-branch" aria-label={L('Agent collaboration timeline', 'Agent 协作时间线')}>
     <div className="rp-branch__body">
-      <div className="rp-branch__ruler" aria-hidden="true">
+      <div className="rp-branch__ruler">
         <span className="rp-branch__ruler-left">{L('Roppo crew', 'Roppo 编队')}</span>
         <div className="rp-branch__ruler-right">
-          {ticks.map(seconds => <span className="rp-branch__tick" key={seconds} style={{ left: x(earliest + seconds * 1000) }}>{clock(seconds)}</span>)}
-          {running ? <span className="rp-branch__now-badge">{L('Live', '实时')}</span>
+          <div className="rp-branch__ruler-strip" ref={ruler} aria-hidden="true">
+            {ticks.map(seconds => <span className="rp-branch__tick" key={seconds} data-start={!follow&&seconds===0||undefined}
+              style={{ left: x(earliest + seconds * 1000) }}>{clock(seconds)}</span>)}
+          </div>
+          {running && motion ? <button type="button" className="rp-branch__now-badge"
+            onClick={()=>setReviewAt(reviewAt===undefined ? Date.now() : undefined)}
+            title={follow ? L('Review the full timeline','查看完整时间线') : L('Follow the live timeline','返回实时时间线')}>
+            {follow ? L('Live', '实时') : L('Back to live','返回实时')}
+          </button>
             : <span className="rp-branch__elapsed">{elapsed < 1000 ? elapsed + 'ms' : clock(Math.floor(elapsed / 1000))}</span>}
         </div>
       </div>
@@ -149,6 +147,7 @@ export default function AgentBranches({ assistants, start, end, running, primary
             </span>
           </div>
           {rows.map(row => <button type="button" key={row.id} data-tone={row.tone} aria-expanded={selectedId === row.id}
+            data-enter={entries.current.get(row.id) ? '' : undefined}
             className={'rp-branch__dock-item' + (row.state === 'running' ? ' is-busy' : '') + (hoveredId === row.id || selectedId === row.id ? ' is-hot' : '')}
             title={row.task} onMouseEnter={() => setHoveredId(row.id)} onMouseLeave={() => setHoveredId(undefined)}
             onFocus={() => setHoveredId(row.id)} onBlur={() => setHoveredId(undefined)}
@@ -161,54 +160,69 @@ export default function AgentBranches({ assistants, start, end, running, primary
             </span>
           </button>)}
         </div>
-        <div className="rp-branch__track" ref={track} style={{ height }}>
-          <div className="rp-branch__grid" aria-hidden="true">
-            {ticks.map(seconds => <i key={seconds} style={{ left: x(earliest + seconds * 1000) }} />)}
-          </div>
-          {!!width && <div className="rp-branch__clip">
-            <svg className="rp-branch__lines" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-              <line className="rp-branch__rail" data-tone="blue" x1={x(earliest)} x2={x(latest)} y1={leadY} y2={leadY} />
+        <div className="rp-branch__track" ref={track} style={{ height }} data-following={follow || undefined}>
+          {!!width && <div className="rp-branch__clip" ref={world} style={{width:worldWidth}}>
+            <div className="rp-branch__grid" aria-hidden="true">
+              {ticks.map(seconds => <i key={seconds} style={{ left: x(earliest + seconds * 1000) }} />)}
+            </div>
+            <svg className="rp-branch__lines" width={worldWidth} height={height} viewBox={`0 0 ${worldWidth} ${height}`} aria-hidden="true">
+              <line className="rp-branch__rail" data-tone="blue" x1={x(Math.max(origin,earliest))} x2={x(horizon)} y1={leadY} y2={leadY} />
               {rows.map(row => {
                 const y = leadY + (row.index + 1) * laneHeight
-                const fork = forkStems.get(row.id) ?? x(row.createdAt)
-                const activeStart = x(row.startedAt ?? row.endedAt ?? latest)
-                const activeEnd = x(row.endedAt ?? latest)
-                const join = row.collectedAt === undefined ? undefined : x(row.collectedAt)
+                const fork = x(row.createdAt)
+                const activeStart = x(row.startedAt ?? row.endedAt ?? horizon)
+                const activeEnd = x(row.endedAt ?? horizon)
+                const join = row.collectedAt === undefined || !visible(row.collectedAt) ? undefined : x(row.collectedAt)
                 return <g className="rp-branch__g" key={row.id} data-tone={row.tone}
+                  data-enter={entries.current.get(row.id) ? '' : undefined}
                   data-hot={hoveredId === row.id || selectedId === row.id ? '' : undefined}
                   data-faded={hoveredId && hoveredId !== row.id ? '' : undefined}>
-                  <path className="rp-branch__curve" pathLength={1} d={`M ${fork} ${leadY} V ${y - 8} Q ${fork} ${y} ${fork + 6} ${y}`} />
-                  <line className="rp-branch__rail" data-wait="" x1={fork + 6} x2={Math.max(fork + 6, activeStart)} y1={y} y2={y} />
-                  {activeEnd > activeStart && <line className="rp-branch__rail" x1={activeStart} x2={activeEnd} y1={y} y2={y} />}
-                  {join !== undefined && <path className="rp-branch__curve" pathLength={1}
-                    d={`M ${activeEnd} ${y} H ${Math.max(activeEnd,join - 6)} Q ${join} ${y} ${join} ${y - 8} V ${leadY}`} />}
+                  {visible(row.createdAt) && <path className="rp-branch__curve" d={`M ${fork} ${leadY} V ${y - 8} Q ${fork} ${y} ${fork + 6} ${y}`} />}
+                  {activeStart >= 0 && <line className="rp-branch__rail" data-wait="" x1={Math.max(0,fork + 6)} x2={Math.max(0,fork + 6,activeStart)} y1={y} y2={y} />}
+                  {activeEnd > Math.max(0,activeStart) && <line className="rp-branch__rail" x1={Math.max(0,activeStart)} x2={activeEnd} y1={y} y2={y} />}
+                  {join !== undefined && <path className="rp-branch__curve rp-branch__return-path"
+                    d={`M ${Math.max(0,activeEnd)} ${y} H ${Math.max(0,activeEnd,join - 6)} Q ${join} ${y} ${join} ${y - 8} V ${leadY}`} />}
+                  {row.endedAt !== undefined && visible(row.endedAt) && <circle className="rp-branch__end" cx={activeEnd} cy={y} r={3}
+                    data-result={row.state} />}
                 </g>
               })}
             </svg>
             <div className="rp-branch__markers">
-              {[...new Set(rows.map(row => row.createdAt))].map(at =>
+              {[...new Set(rows.map(row => row.createdAt))].filter(visible).map(at =>
                 <span key={at} className="rp-branch__fork-node" data-tone="blue" style={{ left: x(at), top: leadY }} aria-hidden="true" />)}
-              {returns.map(({position, count}) => <span key={position} className="rp-branch__join" data-joined=""
-                title={L('Returned', '已回传') + ' ' + count} style={{ left: position, top: leadY }}>
-                <Check size={9.5} strokeWidth={2.6} aria-hidden="true" />{count}
+              {[...returns].map(([at,count]) => <span key={at} className="rp-branch__return-dot"
+                title={L('Collected by the lead agent','主 Agent 已读取') + ' · ' + count}
+                style={{ left:x(at),top:leadY }}>
+                <Check size={9} strokeWidth={2.6} aria-hidden="true" />
               </span>)}
             </div>
             {rows.map(row => {
-              const left = Math.min(x(row.startedAt ?? row.createdAt), Math.max(0, width - 28))
-              const wide = Math.max(28, x(row.endedAt ?? latest) - left)
+              const end = row.endedAt ?? horizon
+              if(row.startedAt===undefined)return null
+              const start = row.startedAt
+              const stages = (row.stages ?? []).filter(stage=>stage.at>=start && stage.at<=end)
+              const segments = [{id:'assignment',at:start,title:row.shortTitle},...stages.map(stage=>({...stage,title:stageTitle(stage,L)}))]
               return <div className="rp-branch__lane" key={row.id}
+                data-enter={entries.current.get(row.id) ? '' : undefined}
                 data-faded={hoveredId && hoveredId !== row.id ? '' : undefined}
                 style={{ top: (row.index + 1) * laneHeight, height: laneHeight }}>
-                <span className="rp-branch__block" data-tone={row.tone} title={row.task}
-                  data-live={row.state === 'running' ? '' : undefined}
-                  data-failed={row.state === 'failed' ? '' : undefined}
-                  style={{ left, width: wide }}>
-                  <span className="rp-branch__block-label">{row.task}</span>
-                </span>
+                {segments.map((segment,index)=>{
+                  const stop=segments[index+1]?.at??end
+                  if(stop<origin||segment.at>horizon||stop===segment.at&&index<segments.length-1)return null
+                  if(index===0&&segments.length>1&&(stop-segment.at<120||segment.title===segments[1]!.title))return null
+                  const left=Math.max(0,x(segment.at))
+                  const right=Math.min(worldWidth,x(stop))
+                  return <span key={segment.id} className="rp-branch__block" data-tone={row.tone} title={segment.title}
+                    data-live={row.state==='running' && index===segments.length-1 ? '' : undefined}
+                    data-failed={row.state==='failed' && index===segments.length-1 ? '' : undefined}
+                    style={{left,width:Math.max(2,right-left)}}>
+                    <span className="rp-branch__block-label">{segment.title}</span>
+                  </span>
+                })}
               </div>
             })}
           </div>}
-          {running && <div className="rp-branch__now-line" aria-hidden="true" />}
+          {follow && <div className="rp-branch__now-line" aria-hidden="true" />}
         </div>
       </div>
     </div>
@@ -217,6 +231,7 @@ export default function AgentBranches({ assistants, start, end, running, primary
       {selected.dependencies?.length ? <p>{L('Depends on', '前置任务')} {selected.dependencies
         .map(id => rows.find(row => row.id === id)?.name).filter(Boolean).join(L(', ', '、'))}</p> : null}
       <p>{selected.label}</p>
+      {!!selected.stages?.length && <ol>{selected.stages.map(stage=><li key={stage.id}>{stageTitle(stage,L)}</li>)}</ol>}
       {selected.report && <p>{selected.report}</p>}
       {selected.error && <p>{selected.error}</p>}
       {canStop && <button type="button" disabled={stopping === selected.id} onClick={async () => {
@@ -234,12 +249,13 @@ export default function AgentBranches({ assistants, start, end, running, primary
       </div>
       <ul className="rp-branch__ctx-grid">
         {contexts.map(({ id, name, tone, usage }) => {
-          const fill = usage?.inputTokens != null && usage.capacity ? Math.min(100, usage.inputTokens / usage.capacity * 100) : 0
+          const knownCapacity = !!usage?.capacity && usage.capacity > 0
+          const fill = usage?.inputTokens == null ? 0 : knownCapacity ? Math.min(1, usage.inputTokens / usage.capacity!) : 1
           return <li key={id} data-tone={tone} data-faded={hoveredId && hoveredId !== id ? '' : undefined}>
             <span className="rp-branch__ctx-swatch" aria-hidden="true" />
             <span className="rp-branch__ctx-name" title={name}>{name}</span>
-            <span className="rp-branch__ctx-bar" aria-hidden="true"><i style={{ width: fill + '%' }} /></span>
-            <span className="rp-branch__ctx-num" data-full={fill >= 85 ? '' : undefined}
+            <span className="rp-branch__ctx-bar" aria-hidden="true"><i style={{ transform: `scaleX(${fill})` }} /></span>
+            <span className="rp-branch__ctx-num" data-full={knownCapacity && fill >= .85 ? '' : undefined}
               title={usage?.inputTokens == null ? L('Usage not reported', '尚未上报用量') : String(usage.inputTokens)}>
               {usage?.inputTokens == null ? '—' : compact(usage.inputTokens)}
             </span>

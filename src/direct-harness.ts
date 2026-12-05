@@ -16,6 +16,7 @@ import type { ModelRequest, ModelResult, ToolSpec } from './model.ts'
 import type { SourceConfig } from './config.ts'
 import { directHostCommandsAllowed, jobInput, type WorkItem, type WorkOwner } from './work.ts'
 import { assistantReport, dispatchGuidance, needsParent, reportGuidance, type AssistantReport } from './direct-coordination.ts'
+import { assistantActivity, shortAssistantTitle, type AssistantStage } from './assistant-timeline.ts'
 import { ownedCommandReceipt, commandOutputMode, type CommandOutputMode } from './command-receipt.ts'
 import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
@@ -83,15 +84,16 @@ const delegateInput = z
       .array(
         z
           .object({
-            task: z.string().trim().min(1).max(8000).describe('Self-contained assignment with the exact requested result. Assistants cannot see the user message.'),
+            task: z.string().trim().min(1).max(8000).describe('Assignment and deliverable. The assistant cannot see the user message.'),
+            title: z.string().trim().min(1).max(80).optional().describe('Short sidebar title in the user’s language.'),
             template: z.string().max(130).optional(),
             key: z.string().trim().min(1).max(64).optional(),
             after: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
             connectorReads:z.array(delegatedRead).max(8).optional(),
-            startingPaths: z.array(pathInput).max(24).optional().describe('Optional leads for discovery in the parent workspace. The assistant may explore other paths.'),
-            files: z.array(pathInput).max(24).optional().describe('Restrict this assistant to snapshots of exactly these files. An empty array grants no existing files. Use either files or startingPaths.'),
+            startingPaths: z.array(pathInput).max(24).optional().describe('Starting points for project discovery.'),
+            files: z.array(pathInput).max(24).optional().describe('Exact file snapshots. [] grants no files. Use files or startingPaths.'),
             localFileAccess: z.boolean().optional().describe('Allow reads outside the workspace.'),
-            workspaceTask: z.enum(['explore','execute']).optional().describe('Use execute for edits, builds or tests in a private writable copy. Host commands require a writable project grant and network access. Explore uses file tools.'),
+            workspaceTask: z.enum(['explore','execute']).optional().describe('Execute edits, builds or tests in a private writable copy. Host commands require an authorized writable project and network.'),
             commands: z.boolean().optional().describe("Legacy flag. Use workspaceTask=execute for a project build or test."),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
@@ -147,6 +149,8 @@ function spec(name: string, description: string, schema: z.ZodType): ToolSpec {
   const { $schema, ...inputSchema } = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' })
   return { type: 'function', name, description, inputSchema }
 }
+const assistantProgressInput = z.object({ title: z.string().trim().min(1).max(80) }).strict()
+const assistantProgressTool = spec('assistant_progress', 'Mark the start of a distinct phase of your task with a short user-facing title. Use only when changing phases, and omit for a single-step task.', assistantProgressInput)
 const {
   list: { spec: listTool },
   read: { spec: readTool },
@@ -333,6 +337,8 @@ export interface DirectAssistant {
   collectedAt?: number
   collected?: true
   dependencies?: string[]
+  title?: string
+  stages?: AssistantStage[]
   task: string
   template?: string
   report?: string
@@ -673,6 +679,7 @@ export class DirectHarness {
         json_extract(body,'$.createdAt') AS createdAt, json_extract(body,'$.startedAt') AS startedAt,
         json_extract(body,'$.endedAt') AS endedAt, json_extract(body,'$.collectedAt') AS collectedAt,
         json_extract(body,'$.notify') AS notify, json_extract(body,'$.dependencies') AS dependencies,
+        json_extract(body,'$.timelineTitle') AS title, json_extract(body,'$.timelineStages') AS stages,
         json_extract(body,'$.prompt') ->> '$.task' AS task, json_extract(body,'$.prompt') ->> '$.template.id' AS template,
         json_extract(body,'$.result.report') AS report, json_extract(body,'$.error') AS error
       FROM records WHERE kind='work' AND json_extract(body,'$.ticketId') IN (SELECT value FROM json_each(?))
@@ -688,6 +695,8 @@ export class DirectHarness {
         collectedAt: row.collectedAt == null ? undefined : Number(row.collectedAt),
         collected: row.notify === 'collected' ? true : undefined,
         dependencies: typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) as string[] : undefined,
+        title: typeof row.title === 'string' ? row.title : undefined,
+        stages: typeof row.stages === 'string' ? JSON.parse(row.stages) as AssistantStage[] : undefined,
         task: String(row.task ?? ''), template: row.template ? String(row.template) : undefined,
         report: row.report ? String(row.report) : undefined, error: row.error ? String(row.error) : undefined
       })
@@ -945,6 +954,7 @@ export class DirectHarness {
     const requests = captured.map((child, index) => ({
       prompt: JSON.stringify(child),
       connectorReads: child.connectorReads,
+      timelineTitle: shortAssistantTitle(tasks[index]?.title ?? '') || undefined,
       requestId: stableDigest(
         JSON.stringify([
           index,
@@ -1117,6 +1127,10 @@ export class DirectHarness {
       this.assert(owner,signal)
       const readRoot=mount?.cwd??owner.cwd
       const processOwner:WorkOwner={...owner,cwd:readRoot,sandbox:childSandbox}
+      const tools = [assistantProgressTool, ...workspaceReads, ...officeTools, receiptTool, ...(mount ? processTools : []),
+        ...(input.connectorReads?.length ? [readAssigned] : []),
+        ...(input.proposeEdits || writable ? [stagePatchTool, proposeTool].filter(tool=>this.toolAllowed(owner,tool.name)) : [])]
+      const allowedTools = new Set(tools.map(tool=>tool.name))
       result = await this.infer({
         directTurn: true,
         directCodeMode: (input.connectorReads?.length ?? 0) > 1 || !!officeTools.length,
@@ -1155,13 +1169,19 @@ export class DirectHarness {
             Buffer.byteLength(JSON.stringify(args)) <= 256 ? {connection, tool, arguments: args} : {connection, tool})}),
           files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
         }),
-        tools: [...workspaceReads, ...officeTools, receiptTool, ...(mount ? processTools : []), ...(input.connectorReads?.length?[readAssigned]:[]),
-          ...(input.proposeEdits || writable ? [stagePatchTool, proposeTool].filter(tool=>this.toolAllowed(owner,tool.name)) : [])],
+        tools,
         onTool: async (name, args,id) => {
           const callSignal=directCallSignal(signal)
           this.assert(owner, callSignal)
           try {
             if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
+            if (name===assistantProgressTool.name) {
+              const title=shortAssistantTitle(assistantProgressInput.parse(args).title)
+              if(title)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),title})
+              return response({ recorded: true })
+            }
+            const activity = allowedTools.has(name) ? assistantActivity(name) : undefined
+            if(activity)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),activity})
             if ([listTool,readTool,searchTool].some(tool=>tool.name===name) && !this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
             if (mount && [...processTools,...officeTools].some(tool => tool.name === name)) {
               if (!this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')

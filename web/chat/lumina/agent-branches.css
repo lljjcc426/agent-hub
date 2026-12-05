@@ -71,7 +71,10 @@
 .rp-branch__ruler-right {
   position: relative;
   height: 100%;
+  overflow: hidden;
 }
+
+.rp-branch__ruler-strip { position: absolute; inset: 0; }
 
 .rp-branch__tick {
   position: absolute;
@@ -82,6 +85,7 @@
   color: var(--rpb-faint);
   white-space: nowrap;
 }
+.rp-branch__tick[data-start] { transform: none; }
 
 .rp-branch__now-badge {
   position: absolute;
@@ -107,7 +111,6 @@
 .rp-branch__dock {
   display: flex;
   flex-direction: column;
-  transition: height 360ms var(--rpb-ease);
 }
 
 .rp-branch__dock-item {
@@ -219,7 +222,6 @@
   border-radius: 8px;
   background-color: var(--rpb-stage);
   border: 1px solid var(--rpb-line);
-  transition: height 360ms var(--rpb-ease);
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0,
@@ -287,9 +289,6 @@
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-  animation: ui-abrc-draw 320ms var(--rpb-ease) both;
   transition: stroke 160ms ease;
 }
 
@@ -297,9 +296,8 @@
   stroke: var(--tone);
 }
 
-@keyframes ui-abrc-draw {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
+.rp-branch__return-path {
+  stroke-dasharray: 3 3;
 }
 
 /* Fork Diamond & Join Pill */
@@ -320,34 +318,27 @@
   transform: translate(-50%, -50%) rotate(45deg);
 }
 
-.rp-branch__join {
+.rp-branch__return-dot {
   position: absolute;
   transform: translate(-50%, -50%);
-  height: 17px;
-  padding: 0 5px;
+  width: 13px;
+  height: 13px;
   border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  background: var(--rpb-surface);
-  color: var(--rpb-muted);
-  border: 1px solid var(--rpb-line);
+  display: grid;
+  place-items: center;
   pointer-events: auto;
-  transition: opacity 180ms ease;
-}
-
-.rp-branch__join[data-joined] {
-  background: color-mix(in srgb, #3ea87b 14%, var(--rpb-surface));
+  background: color-mix(in srgb, #3ea87b 17%, var(--rpb-surface));
   color: #2f8560;
-  border-color: color-mix(in srgb, #3ea87b 36%, transparent);
+  border: 1px solid color-mix(in srgb, #3ea87b 36%, transparent);
 }
 
-[data-theme='dark'] .rp-branch__join[data-joined] {
+[data-theme='dark'] .rp-branch__return-dot {
   color: #77d1a8;
 }
+
+.rp-branch__end { fill: var(--rpb-surface); stroke: var(--tone); stroke-width: 1.6; }
+.rp-branch__end[data-result='failed'] { stroke: var(--rpb-danger); }
+.rp-branch__end:is([data-result='cancelled'],[data-result='interrupted']) { stroke: var(--rpb-muted); }
 
 /* Lanes & Roppo Left-Accented Architectural Task Blocks */
 .rp-branch__lane {
@@ -395,32 +386,22 @@
   box-shadow: inset -2px 0 0 var(--tone);
 }
 
-.rp-branch__block[data-live]::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.34) 50%,
-    transparent 100%
-  );
-  animation: rpb-shimmer 2000ms ease-in-out infinite;
-  pointer-events: none;
+.rp-branch :is(.rp-branch__dock-item,.rp-branch__lane,.rp-branch__g)[data-enter] {
+  animation: rp-branch-enter 220ms var(--rpb-ease) both;
 }
 
-[data-theme='dark'] .rp-branch__block[data-live]::after {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.14) 50%,
-    transparent 100%
-  );
+@keyframes rp-branch-enter {
+  from { transform: translateY(5px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
 }
 
-@keyframes rpb-shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
+.rp-branch__block[data-live] {
+  animation: rp-branch-step 180ms var(--rpb-ease) both;
+}
+
+@keyframes rp-branch-step {
+  from { transform: translateX(-3px); opacity: .45; }
+  to { transform: translateX(0); opacity: 1; }
 }
 
 .rp-branch__block[data-failed] {
@@ -549,6 +530,8 @@
   height: 100%;
   border-radius: 2px;
   background: var(--tone);
+  transform-origin: left;
+  transition: transform 220ms var(--rpb-ease);
 }
 
 .rp-branch__ctx-num {
@@ -603,6 +586,11 @@
 .rp-branch__details p {
   margin: 3px 0;
   white-space: pre-wrap;
+}
+
+.rp-branch__details ol {
+  margin: 4px 0;
+  padding-inline-start: 20px;
 }
 
 .rp-branch__details button {
@@ -663,9 +651,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rp-branch__block[data-live]::after,
-  .rp-branch__dock-sprite,
-  .rp-branch__curve {
-    animation: none !important;
-  }
+  .rp-branch :is([data-enter],.rp-branch__block[data-live],.rp-branch__dock-sprite) { animation: none; }
+  .rp-branch__ctx-bar > i { transition: none; }
 }
+
+:root[data-appearance-motion=on] .rp-branch :is([data-enter],.rp-branch__block[data-live],.rp-branch__dock-sprite) { animation:none; }
+:root[data-appearance-motion=on] .rp-branch__ctx-bar > i { transition:none; }

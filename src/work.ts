@@ -14,6 +14,7 @@ import {randomUUID,createHash} from 'node:crypto'
 import {openSync,readSync,closeSync,fstatSync,mkdirSync,readFileSync,writeFileSync,existsSync,lstatSync,realpathSync,rmSync} from 'node:fs'
 import {dirname,join,resolve,sep} from 'node:path'
 import {startSandboxRunner,stopWindowsProcessTree} from './sandbox.ts'
+import type {AssistantStage} from './assistant-timeline.ts'
 import type {Store} from './store.ts'
 import type {Config} from './config.ts'
 import {projectWorkspace} from './project-code.ts'
@@ -50,6 +51,8 @@ export interface WorkItem extends WorkOwner {
   endedAt?: number
   collectedAt?: number
   dependencies?: string[]
+  timelineTitle?: string
+  timelineStages?: AssistantStage[]
   pid?: number
   command?: string
   prompt?: string
@@ -63,6 +66,7 @@ export interface WorkItem extends WorkOwner {
   error?: string
 }
 export interface WorkHooks {
+ agentChanged?(item:WorkItem):void
  directApprovalMode?(owner:WorkOwner):import('./chat-permissions.ts').ApprovalMode|undefined
  validChildCommandMount?(owner:WorkOwner,tool:ShellTool):boolean
  valid(owner:WorkOwner):boolean
@@ -174,6 +178,7 @@ export class WorkManager {
  }
  private put(item:WorkItem){
   this.store.put('work',item.id,item)
+  if(item.kind==='agent' && isDirectWork(item.ticketId))this.hooks.agentChanged?.(item)
   if(item.kind==='agent' && terminal(item))this.agentCompletions.emit(item.id)
   return item
  }
@@ -205,7 +210,7 @@ export class WorkManager {
   }
   return jobs.filter(job=>currentToolName(job.shellTool ?? '')==='workspace_shell'||commands.has(job.id))
  }
- private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string;commandSandbox?:true}){
+ private create(owner:WorkOwner,kind:WorkItem['kind'],requestId:string,body:{command?:string;prompt?:string;connectorReads?:PinnedRead[];shellTool?:ShellTool;inputMode?:InputMode;backgroundSession?:string;commandSandbox?:true;timelineTitle?:string}){
   this.assert(owner)
   const key=this.key(owner,requestId),previous=this.store.get<string>('work-request',key)
   if(previous){
@@ -293,10 +298,10 @@ export class WorkManager {
   return entries.map(({item})=>this.view(this.store.get<WorkItem>('work',item.id)!))
  }
  /** No model or tool can run until every reservation in this batch has committed. */
- reserveAgents(owner: WorkOwner, requests: readonly {prompt:string;requestId:string;connectorReads?:PinnedRead[]}[]) {
+ reserveAgents(owner: WorkOwner, requests: readonly {prompt:string;requestId:string;connectorReads?:PinnedRead[];timelineTitle?:string}[]) {
   return this.store.atomic(()=>{
-   const entries = requests.map(({ prompt, requestId, connectorReads }) =>
-     this.create(owner, 'agent', requestId, { prompt, ...(connectorReads?.length && { connectorReads }) }),
+   const entries = requests.map(({ prompt, requestId, connectorReads, timelineTitle }) =>
+     this.create(owner, 'agent', requestId, { prompt, timelineTitle, ...(connectorReads?.length && { connectorReads }) }),
    )
    if(entries.some(entry=>entry.fresh)){
     if(owner.depth>=this.config.work.maxDepth)throw Error('Subagent depth limit reached')
@@ -313,6 +318,15 @@ export class WorkManager {
  }
  recordAgentDependencies(item:WorkItem,dependencies:string[]) {
   this.put({...item,dependencies})
+ }
+ recordAssistantStage(owner:WorkOwner,stage:AssistantStage) {
+  const item=owner.agentId && this.store.get<WorkItem>('work',owner.agentId)
+  if(!item||item.kind!=='agent'||item.assignmentId!==owner.assignmentId||item.ticketId!==owner.ticketId||item.state!=='running')return
+  const stages=item.timelineStages??[], last=stages.at(-1)
+  if(stages.length>=16||stages.some(previous=>previous.id===stage.id))return
+  if('title' in stage ? last && 'title' in last && last.title===stage.title
+    : stages.some(previous=>'title' in previous) || last && 'activity' in last && last.activity===stage.activity)return
+  this.put({...item,timelineStages:[...stages,stage]})
  }
  observeAgent(owner:WorkOwner,id:string) {
   const item=this.agentItem(owner,id)
@@ -412,7 +426,7 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,startedAt,collectedAt,dependencies,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,startedAt,collectedAt,dependencies,timelineTitle,timelineStages,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}

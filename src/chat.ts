@@ -282,6 +282,10 @@ export class ChatSessions {
     this.host.store.put('chat-call',activity,{...call,usageRevision:(call.usageRevision??0)+1})
     this.changed(call.conversationId)
   }
+  assistantTimelineChanged(runId:string){
+    const run=this.host.store.get<ChatRun>('chat-run',runId)
+    if(run)this.changed(run.conversationId)
+  }
   output(jobId:string,runId:string,event:ModelOutput,authorize?:()=>void){
     const run=this.host.store.get<ChatRun>('chat-run',runId);if(!run||run.cancelRequested)return
     if(event.phase==='commentary')return this.commentaryOutput(jobId,run,event,authorize)

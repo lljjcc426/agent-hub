@@ -318,7 +318,9 @@ with sync_playwright() as pw:
     check_route(page.locator('.settings-directory a[href="/configure#advanced/host"]'), '/configure#advanced/host')
     check_route(page.locator('a.return-chat'), '/chat')
     expect(box).to_have_value('Draft survives navigation')
-    expect(panel).to_have_count(0)
+    # Returning to the conversation restores its saved panel and context card.
+    expect(panel).to_contain_text('137')
+    sidebar.get_by_role('button', name='Close panel').click()
     page.emulate_media(reduced_motion='reduce')
     page.evaluate('window.qaFrames=[]')
     page.get_by_role('link',name='Settings',exact=True).click()

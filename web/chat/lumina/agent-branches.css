@@ -232,6 +232,22 @@
   overflow: clip;
 }
 
+.rp-branch__track[data-pannable] {
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+}
+
+.rp-branch__track[data-dragging],
+.rp-branch__track[data-dragging] .rp-branch__block {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.rp-branch__track:focus-visible {
+  outline: 1px solid var(--rpb-blue);
+  outline-offset: -1px;
+}
+
 .rp-branch__grid {
   position: absolute;
   inset: 0;
@@ -590,15 +606,6 @@
 
 .bench-branches {
   padding: 0;
-}
-
-.rp-branch__elapsed {
-  position: absolute;
-  right: 0;
-  bottom: 2px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--rpb-faint);
 }
 
 .rp-branch__dock-sprite > .roppo-character {

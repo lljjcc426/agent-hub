@@ -1,26 +1,36 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+
+import { useTimelinePan } from './use-timeline-pan.ts'
 
 function overviewTrigger(target: EventTarget | null) {
   return target instanceof Element ? target.closest<HTMLElement>('[data-overview-title]') : null
 }
 
-export function TimelineTrack({ track, height, following, children }: {
+export function TimelineTrack({ track, height, following, pannable, panBy, label, children }: {
   track: RefObject<HTMLDivElement | null>
   height: number
   following: boolean
+  pannable: boolean
+  panBy: (pixels: number) => boolean
+  label: string
   children: ReactNode
 }) {
   const id = useId()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const dismissTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const dismiss = useCallback(() => {
+    clearTimeout(dismissTimer.current)
+    setAnchor(null)
+  }, [])
+  const pan = useTimelinePan(track, panBy, dismiss, pannable)
   const cancelDismiss = () => clearTimeout(dismissTimer.current)
   const dismissSoon = () => {
     cancelDismiss()
     dismissTimer.current = setTimeout(() => setAnchor(null), 160)
   }
   const open = (trigger: HTMLElement | null) => {
-    if (!trigger) return
+    if (!trigger || track.current?.hasAttribute('data-dragging')) return
     cancelDismiss()
     setAnchor(trigger)
   }
@@ -51,10 +61,6 @@ export function TimelineTrack({ track, height, following, children }: {
     layer.style.top = Math.max(margin, top) + 'px'
     anchor.setAttribute('aria-describedby', id)
 
-    const dismiss = () => {
-      clearTimeout(dismissTimer.current)
-      setAnchor(null)
-    }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault()
@@ -70,9 +76,11 @@ export function TimelineTrack({ track, height, following, children }: {
       window.removeEventListener('resize', dismiss)
       document.removeEventListener('scroll', dismiss, true)
     }
-  }, [anchor, id, track])
+  }, [anchor, dismiss, id, track])
 
   return <div className="rp-branch__track" ref={track} style={{ height }} data-following={following || undefined}
+    data-pannable={pannable || undefined} tabIndex={pannable ? 0 : undefined}
+    role={pannable ? 'group' : undefined} aria-label={pannable ? label : undefined} {...pan}
     onMouseOver={event => {
       const trigger = overviewTrigger(event.target)
       if (trigger !== overviewTrigger(event.relatedTarget)) open(trigger)

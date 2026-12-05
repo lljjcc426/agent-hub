@@ -77,16 +77,24 @@ function status(assistant: DirectAssistant, L: Localize): { phase: CompanionPhas
 
 export default function AgentBranches({ assistants, calls, start, end, running, primaryUsage, loadTeam, teamRevision, onStop, L }: AgentBranchesProps) {
   const [width, setWidth] = useState(0)
-  const [reviewAt, setReviewAt] = useState<number>()
+  const [overviewAt, setOverviewAt] = useState<number>()
+  const overview = overviewAt !== undefined
   const [selectedId, setSelectedId] = useState<string>()
   const [hoveredId, setHoveredId] = useState<string>()
   const [stopping, setStopping] = useState<string>()
   const hasAssistants = assistants.length > 0
   const team = useTimelineReadings(hasAssistants ? loadTeam : undefined, teamRevision)
   const motion = useTimelineMotion()
-  const follow = running && reviewAt === undefined && motion && hasAssistants
-  const { track, ruler, world, epoch, windowed } = useTimelineViewport(follow, width, reviewAt === undefined)
   const leadPeriods = useMemo(() => leadTimeline(assistants, calls ?? [], start, end), [assistants, calls, start, end])
+  const earliest = hasAssistants
+    ? Math.min(start ?? Infinity, ...assistants.map(row => row.createdAt), ...leadPeriods.map(period => period.start))
+    : Date.now()
+  const latest = Math.max(earliest, end ?? 0,
+    ...assistants.map(row => Math.max(row.collectedAt ?? 0, row.endedAt ?? 0, row.startedAt ?? 0, row.createdAt)),
+    ...leadPeriods.map(period => period.end ?? period.start))
+  const { track, ruler, world, epoch, follow, pause, resume, panBy } = useTimelineViewport({
+    canFollow: running && motion && hasAssistants, overview, running, width, earliest, latest,
+  })
   const entries = useRef(new Map<string, boolean>())
   for (const row of assistants) if (!entries.current.has(row.id)) entries.current.set(row.id, running)
 
@@ -113,13 +121,9 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
     ...status(assistant, L),
   }))
   const selected = rows.find(row => row.id === selectedId)
-  const earliest = Math.min(start ?? Infinity, ...rows.map(row => row.createdAt), ...leadPeriods.map(period => period.start))
-  const latest = Math.max(earliest, end ?? 0, running ? reviewAt ?? Date.now() : 0,
-    ...rows.map(row => Math.max(row.collectedAt ?? 0, row.endedAt ?? 0, row.startedAt ?? 0, row.createdAt)),
-    ...leadPeriods.map(period => period.end ?? period.start))
-  const viewportEnd = reviewAt ?? latest
+  const windowed = !overview
+  const viewportEnd = overviewAt ?? latest
   const span = Math.max(1, viewportEnd - earliest)
-  const elapsed = latest - earliest
   const inset = 7
   const origin = windowed ? epoch - timelineWindowMs : earliest
   const horizon = windowed ? epoch + timelineWindowMs * 2 : viewportEnd
@@ -162,13 +166,14 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
               style={{ left: x(earliest + seconds * 1000) }}>{clock(seconds)}</span>)}
           </div>
           {running && motion ? <button type="button" className="rp-branch__now-badge"
-            onClick={()=>setReviewAt(reviewAt===undefined ? Date.now() : undefined)}
-            title={follow ? L('Review the full timeline','查看完整时间线') : L('Follow the live timeline','返回实时时间线')}>
+            onClick={follow ? pause : () => { setOverviewAt(undefined); resume() }}
+            title={follow ? L('Pause live following','暂停实时跟随') : L('Follow the live timeline','返回实时时间线')}>
             {follow ? L('Live', '实时') : L('Back to live','返回实时')}
           </button>
-            : windowed && !running ? <button type="button" className="rp-branch__now-badge"
-              onClick={() => setReviewAt(latest)}>{L('View full timeline', '查看全程')}</button>
-            : <span className="rp-branch__elapsed">{elapsed < 1000 ? elapsed + 'ms' : clock(Math.floor(elapsed / 1000))}</span>}
+            : <button type="button" className="rp-branch__now-badge"
+              onClick={() => setOverviewAt(overview ? undefined : latest)}>
+              {overview ? L('Back to timeline window', '返回窗口') : L('View full timeline', '查看全程')}
+            </button>}
         </div>
       </div>
       <div className="rp-branch__stage">
@@ -195,7 +200,8 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
             </span>
           </button>)}
         </div>
-        <TimelineTrack track={track} height={height} following={follow}>
+        <TimelineTrack track={track} height={height} following={follow} panBy={panBy} pannable={!overview}
+          label={L('Timeline lanes. Use left and right arrows to scroll.', '协作泳道，按左右方向键滑动。')}>
           {!!width && <div className="rp-branch__clip" ref={world} style={{width:worldWidth}}>
             <div className="rp-branch__grid" aria-hidden="true">
               {ticks.map(seconds => <i key={seconds} style={{ left: x(earliest + seconds * 1000) }} />)}

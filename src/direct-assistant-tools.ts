@@ -43,19 +43,27 @@ export const delegateInput = z
   })
   .strict()
 // Keep an object at the schema root for providers that reject top-level unions.
-export const messageInput = z.strictObject({
+const messageFields = z.strictObject({
+  scope: z.literal('peer').optional(),
+  question: z.literal(true).optional(),
+  replyTo: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   id: z.string().uuid().optional(),
   message: z.string().trim().min(1).max(8000).optional(),
   list: z.literal(true).optional(),
   offset: z.number().int().nonnegative().optional(),
-}).transform((args,ctx)=>{
-  if (args.list && !args.id && !args.message) return {list:true as const,offset:args.offset ?? 0}
-  if (!args.list && args.id && args.message && args.offset===undefined) return {id:args.id,message:args.message}
+})
+export const messageInput=messageFields.transform((args,ctx)=>{
+  if (args.list && !args.id && !args.message && !args.question && !args.replyTo) return {list:true as const,scope:args.scope,offset:args.offset ?? 0}
+  if (!args.list && args.id && args.message && args.offset===undefined && ((!args.question && !args.replyTo) || args.scope==='peer' && !(args.question && args.replyTo)))
+    return {id:args.id,message:args.message,scope:args.scope,question:args.question,replyTo:args.replyTo}
   ctx.addIssue({code:'custom',message:'Supply id and message, or list=true and an optional offset.'})
   return z.NEVER
 })
-export const messageTool=spec('assistant_message','Continue a previous child by id and message, or list your children with list=true.',messageInput)
-export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress'])
+export const messageTool=spec('assistant_message','Continue a previous child by id and message, or list your children with list=true.',messageFields.omit({scope:true,replyTo:true,question:true}))
+export const peerTool=spec('assistant_message','Message a teammate with scope=peer, id and message. Add question=true for an answer or replyTo for the answer to a question. list=true with scope=peer lists teammates. Omit scope to contact your own child.',messageInput)
+export const boardInput=z.strictObject({since:z.number().int().nonnegative().optional()})
+export const boardTool=spec('team_status','Read team stages, blockers and deliverable references. Pass the last cursor as since for changes only.',boardInput)
+export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress','team_status'])
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}
 export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false, assistantReads=false) {
@@ -85,6 +93,7 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
     planning ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.' :
     parent ? 'Delegate within your grant. Pass a task and optionally files. Each child returns a report.' :
     `Start up to ${maxSubagents} assistants. Use "files": [] if none are needed. Omit files for discovery.` +
+    ' Siblings can ask each other directly with assistant_message(scope=peer). Check progress with team_status.' +
     ' Set background=true and wakeOnCompletion=true to report back later.' +
     ' Use workspaceTask=execute for private edits or localFileAccess=true for local reads.' +
     (connectors ? ' Use connectorReads for fixed app reads and readers for parallel checks.' : '') +

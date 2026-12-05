@@ -1,3 +1,5 @@
+import { SdkPeers, peerTools } from './sdk-peers.js'
+import { peerInstructions } from './peer-team.js'
 import {publishedConnectorEvidence,recheckCachedOutput} from './connector-evidence.js'
 import type { ConnectorScope } from '../connectors/manager.js'
 import { TaskToolSurface } from './tool-surface.js'
@@ -79,6 +81,7 @@ interface Task {
   instructions: string
   tools: Map<string, Registered>
   allowDelegation: boolean
+  peersAllowed?:boolean
   depth: number
   signal: AbortSignal
   publicTestGate?: PublicTestGate
@@ -218,6 +221,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         : AbortSignal.timeout(remaining)
   if (deadline) signals.push(deadline)
   const runSignal = AbortSignal.any(signals)
+  const peers=options.asyncTeam ? new SdkPeers(log) : undefined
   const team = new TaskTeam({
     report(id) {
       const task = log.read('task/' + id)
@@ -284,6 +288,14 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const searches = new InFlight<import('../contracts/index.js').Json>()
     const plans = parseDelegation(args)
     meter.children(plans.length, 'batch/' + owner.operationId)
+    if(peers)for(const [index,plan] of plans.entries()){
+      const role=plan.role ? roles.get(plan.role) : undefined
+      // Custom readers and connector evidence can be task scoped even for identical nominal roles.
+      // A host with such readers can supply its own independently authorized PeerTeam adapter.
+      const eligible=!options.childTools && !role?.connectorGrants?.length && (!role?.tools || role.tools.includes('message_peer'))
+      if(eligible)peers.register(stableId(runId,owner.operationId,index),parent.id,plan.key,
+        stableId(parent.id,JSON.stringify([...plan.files].sort()),JSON.stringify(plan.after.map(key=>stableId(runId,owner.operationId,plans.findIndex(p=>p.key===key))).sort())))
+    }
     const reports = await schedule(plans, concurrency, parent.signal, async (plan, index, deps) => {
       const id = stableId(runId, owner.operationId, index)
       const finished = log.read('task/' + id)
@@ -298,7 +310,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       const priorPlan = finished?.plan as JsonObject | undefined
       if (priorPlan?.planDigest && priorPlan.planDigest !== planDigest)
         throw new Error('Recovered delegation plan mismatch')
-      if (finished?.phase === 'done') return finished.report as JsonObject
+      if (finished?.phase === 'done') {
+        const report=finished.report as JsonObject
+        peers?.state(id,String(report.status))
+        return report
+      }
       const role = plan.role ? roles.get(plan.role) : undefined
       const bound = role?.provider ?? childProvider
       const metadata = {
@@ -359,7 +375,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             (!role?.tools || role.tools.includes(t.name)),
         )
         const upstream = compactReports ? handoffs(deps, 8192) : deps
+        const peersAllowed=!!peers?.room.member(id)
+        const roster=peersAllowed ? peers!.room.roster(id).slice(0,8) : []
+        if(peersAllowed)peers!.state(id,'running')
         const task: Task = {
+          peersAllowed,
           fileReads: new FileReadCoverage(),
           canPageReports: compactReports && upstream.some(view => view.truncated === true),
           parentId: parent.id,
@@ -380,6 +400,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             'Work on the assigned task and return findings to your parent. Available files: ' +
               JSON.stringify(plan.files),
             plan.writeFiles.length ? 'Edits stage automatically. When finished, return your findings; your parent receives the proposals.' : 'Your inputs are read-only.',
+            roster.length ? peerInstructions+' Teammates: '+JSON.stringify(roster) : undefined,
             role?.instructions,
             deps.length ? 'Your assigned files include the proposed versions from your direct dependencies. Upstream task reports: ' + excerpt(JSON.stringify(upstream), 8192) : '',
           ]
@@ -417,6 +438,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         { phase: 'done', report, plan: metadata },
         { taskId: id, type: 'task.' + report.status, data: report },
       )
+      peers?.state(id,String(report.status))
       team.changed()
       return report
     })
@@ -446,7 +468,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const delegating = canDelegate(task) && call.name === 'delegate'
     const coordination = call.name === reportReader.name && task.canPageReports
       ? reportReader
-      : options.asyncTeam && canDelegate(task) ? teamTools.find((t) => t.name === call.name) : undefined
+      : peerTools.find(t=>t.name===call.name && !!peers && (task.peersAllowed || !task.depth && t.name==='team_board' && canDelegate(task))) ??
+        (options.asyncTeam && canDelegate(task) ? teamTools.find((t) => t.name === call.name) : undefined)
     const spawn = () => {
       const raw = parseArgs(call)
       const plans = parseDelegation(raw)
@@ -638,7 +661,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       let result: ReturnType<typeof boundedResult>
       try {
         let value: Json
-        if (recall) value = recall(args)
+        if(coordination && peerTools.includes(coordination))value=peers!.call(call.name,task.id,op,args) as unknown as Json
+        else if (recall) value = recall(args)
         else if (delegating) {
           const reports = await dispatchChildren(args, task, context)
           const views = compactReports ? presentReports(task, reports) : inlineDelegation(reports)
@@ -870,6 +894,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const coordinationTools: ToolDefinition[] = canDelegate(task)
       ? [delegate, ...(options.asyncTeam ? teamTools : [])]
       : []
+    if(peers)coordinationTools.push(...peerTools.filter(t=>task.peersAllowed || !task.depth && t.name==='team_board' && canDelegate(task)))
     const seen = new Set<string>(),
       consumed = new Set<string>()
     const progress = new TaskProgress()
@@ -886,6 +911,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         consumed.add(note.id)
         messages.push({ role: 'user', content: note.text })
       }
+      const peerText=task.peersAllowed ? peers!.input(task.id,turn) : undefined
+      if(peerText){pins.add(messages.length);messages.push({role:'user',content:peerText})}
       const tools = [...surface.offered(), ...coordinationTools]
       const roundTools = task.canPageReports
         ? [...tools.filter(t => t.name !== reportReader.name), reportReader]
@@ -984,7 +1011,9 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       }
       if (controls.messages(task.id, consumed).length) continue
       task.signal.throwIfAborted()
+      if(task.peersAllowed && await peers!.beforeFinish(task.id,turn,task.signal))continue
       if (!log.sealTask(task.id, consumed)) continue
+      if(task.peersAllowed)peers!.state(task.id,'closing')
       if (task.parentId && exposed.size) {
         const ids=new Set(reply.text.match(/\bm\d+\.\d+\b/gu)??[])
         // Some providers expose their opaque tool receipt as the citation. Resolve it only

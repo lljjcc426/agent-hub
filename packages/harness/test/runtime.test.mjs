@@ -393,3 +393,28 @@ test('a waiting parent releases its tool slot at concurrency one; later mutation
   assert.equal(run.output, 'complete')
   assert.deepEqual(order, ['child-read', 'root-write'])
 })
+test('async siblings exchange a question at the depth limit with no parent relay',async t=>{
+  const asked=Promise.withResolvers()
+  const opts=options(t,async ({messages,tools})=>{
+    const task=messages.find(m=>m.role==='user').content,last=messages.at(-1)
+    const invoke=(id,name,args)=>({text:'',calls:[call(id,name,args)]})
+    if(task==='root-private-prompt'){
+      if(last.role==='user')return invoke('launch','delegate',{tasks:['client','api'].map(key=>({key,prompt:key,files:[]}))})
+      assert(JSON.parse(last.content).some(r=>r.output==='verified 42'))
+      return result('done')
+    }
+    assert(tools.some(t=>t.name==='message_peer'));assert(!tools.some(t=>t.name==='delegate'))
+    const peer=last.role==='user' && last.content.startsWith('{"source":"peer_agent"') && JSON.parse(last.content).messages[0]
+    const sibling=JSON.parse(messages[0].content.split('Teammates: ')[1])[0].id
+    if(task==='client'){
+      if(peer)return result('verified '+peer.text)
+      if(last.role==='tool'){asked.resolve();return result('waiting')}
+      return invoke('ask','message_peer',{id:sibling,text:'value?',question:true})
+    }
+    if(peer)return invoke('answer','message_peer',{id:peer.from,text:'42',replyTo:peer.id})
+    await asked.promise
+    return result('ready')
+  },{asyncTeam:true,allowDelegation:true,limits:{maxDepth:1,maxSteps:24,concurrency:2}})
+  const run=await runHarness(opts)
+  assert.equal(run.output,'done')
+})

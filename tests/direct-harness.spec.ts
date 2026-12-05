@@ -125,6 +125,137 @@ async function use(r: ModelRequest, name: string, args: unknown) {
   return JSON.parse(result.contentItems[0]!.text!)
 }
 
+it('exchanges a question at the depth limit and projects team progress without a parent relay',async()=>{
+  const asked=gateForSibling(), calls:string[]=[], seen:string[]=[]
+  let cursor=0
+  const f=fixture(async req=>{
+    const body=JSON.parse(req.input)
+    if(req.role!=='subagent'){
+      const jobs=await use(req,'direct_delegate',{tasks:[
+        {title:'Client',task:'client',files:[]},{title:'API',task:'api',files:[]},
+      ]})
+      expect(jobs.find((j:any)=>j.result.report==='confirmed Q17')).toBeTruthy()
+      const board=await use(req,'team_status',{})
+      expect(board.members.map((m:any)=>m.name).sort()).toEqual(['API','Client'])
+      expect(JSON.stringify(board)).not.toContain('private Q17')
+      cursor=board.cursor
+      expect(await use(req,'team_status',{since:cursor})).toEqual({cursor,members:[]})
+      return 'accepted'
+    }
+    expect(req.tools!.map(t=>t.name)).not.toContain('direct_delegate')
+    expect(req.tools!.map(t=>t.name)).toContain('assistant_message')
+    if(body.source==='peer_agent'){
+      const m=body.messages[0];seen.push(m.text)
+      if(m.replyRequested){
+        const args={scope:'peer',id:m.from,message:'private Q17',replyTo:m.id}
+        await use(req,'assistant_message',args)
+        return 'API delivered'
+      }
+      return 'confirmed Q17'
+    }
+    if(body.task==='api'){await asked.promise;return 'API ready'}
+    const peers=await use(req,'assistant_message',{scope:'peer',list:true})
+    expect(peers.peers.map((p:any)=>p.name)).toEqual(['API'])
+    const args={scope:'peer',id:peers.peers[0].id,message:'which code?',question:true}
+    const send=async()=>{const res=await req.onTool!('assistant_message',args,'one-peer-call');expect(res.success).toBe(true);return JSON.parse(res.contentItems[0]!.text!)}
+    const first=await send();expect(await send()).toEqual(first)
+    calls.push(first.id);asked.resolve()
+    return 'client pending'
+  },{execution:{router:{mode:'assessment'},workers:[],direct:{assistantMaxDepth:1}}})
+  const run=f.send('exchange');await f.settle(run)
+  const saved=f.h.store.get<any>('direct-team',run)!.team
+  expect(calls).toHaveLength(1);expect(seen).toEqual(['which code?','private Q17'])
+  expect(saved.letters.map((l:any)=>l.state)).toEqual(['entered','entered'])
+  expect(saved.letters[0].answered).toBe(true)
+})
+
+it('rejects peer text with incompatible file grants even if the recipient ID is known',async()=>{
+  let denied=false
+  const f=projectFixture(async req=>{
+    const body=JSON.parse(req.input)
+    if(req.role!=='subagent'){await use(req,'direct_delegate',{tasks:[
+      {task:'private',files:['secret.txt']},{task:'public',files:[]},
+    ]});return 'done'}
+    if(body.task==='private'){
+      const res=await req.onTool!('assistant_message',{scope:'peer',id:body.peers[0].id,message:'forbidden'},'denied')
+      denied=!res.success && res.contentItems[0]!.text!.includes('grants')
+    }
+    return 'done'
+  })
+  writeFileSync(join(f.source,'secret.txt'),'private')
+  const run=f.send('test grants');await f.settle(run)
+  expect(denied).toBe(true)
+  expect(f.h.store.get<any>('direct-team',run)!.team.letters).toEqual([])
+})
+
+
+it('wakes an idle teammate under its original parent and combines questions into one exchange',async()=>{
+  let api='',client='',wakeCount=0,mainTurns=0
+  const f=fixture(async req=>{
+    const payload=JSON.parse(req.input), m=payload.messages?.[0]
+    if(req.role!=='subagent'){
+      mainTurns++
+      api=(await use(req,'direct_delegate',{tasks:[{title:'API',task:'ready',files:[]}]}))[0].id
+      const result=await use(req,'direct_delegate',{tasks:[{title:'Client',task:'ask',files:[]}]})
+      expect(result.find((r:any)=>r.id===client)?.result.report).toBe('received V42')
+      return 'done'
+    }
+    if(m?.replyRequested){
+      wakeCount++
+      await use(req,'assistant_message',{scope:'peer',id:m.from,replyTo:m.id,message:'V42'})
+      return 'replied'
+    }
+    if(m)return 'received '+m.text
+    if(payload.task==='ready')return 'idle'
+    const receipt=await use(req,'assistant_message',{scope:'peer',id:api,question:true,message:'version?'})
+    const board=f.h.direct.peers.room(Array.from(f.h.work.list())[0]!.assignmentId)
+    client=board.member(api) ? board.roster(api)[0]!.id : ''
+    expect(receipt.state).toBe('queued')
+    return 'waiting'
+  })
+  const run=f.send('wake only the peer');await f.settle(run)
+  expect(wakeCount).toBe(1)
+  expect(mainTurns).toBe(1)
+  const work=f.h.work.list('direct:'+run)
+  const resumed=work.find(w=>w.assistantId===api)!
+  expect(resumed.agentId).toBeUndefined()
+  expect(resumed.threadId).toBe(work.find(w=>w.id===api)!.threadId)
+})
+
+it('restores an unread informational message from disk only for the explicitly resumed assistant',async()=>{
+  let target='',delivered=0
+  const f=fixture(async req=>{
+    const body=JSON.parse(req.input)
+    if(req.role==='subagent'){
+      if(body.task==='inform')await use(req,'assistant_message',{scope:'peer',id:target,message:'handoff K92'})
+      return 'ok'
+    }
+    target=(await use(req,'direct_delegate',{tasks:[{task:'ready',files:[],title:'Reader'}]}))[0].id
+    await use(req,'direct_delegate',{tasks:[{task:'inform',files:[]}]})
+    return 'done'
+  })
+  const run=f.send('retain');await f.settle(run)
+  expect(f.h.direct.peers.room(run).pending(target)).toHaveLength(1)
+  const config=f.h.config;await f.close()
+  const host=new Runtime(config,{model:{async run(req){
+    const body=JSON.parse(req.input)
+    if(body.messages?.length){
+      expect(body.source).toBe('peer_agent');expect(body.messages.map((m:any)=>m.text)).toEqual(['handoff K92']);delivered++
+    }
+    const threadId=req.threadId??randomUUID();req.onThread?.(threadId);req.onTurn?.('resumed')
+    return {threadId,turnId:'resumed',text:'received'}
+  }}})
+  try{
+    for(let i=0;i<2;i++){
+      const id=host.chat.send(f.c.id,'owner',{clientMessageId:randomUUID(),text:'continue',resumeAssistantId:target}).runId
+      await vi.waitFor(async()=>{await host.tick();expect(host.store.db.prepare('select state from jobs where id=?').get('direct:'+id)?.state).toBe('done')})
+    }
+    expect(delivered).toBe(1)
+    expect(host.direct.peers.room(run).pending(target)).toEqual([])
+  }finally{await host.close()}
+})
+
+
 it('runs three Direct assistant layers in normal and plan turns with downward-only file grants', async()=>{
   const f=projectFixture(async req=>{
     const data=JSON.parse(req.input)

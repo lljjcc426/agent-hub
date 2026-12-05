@@ -1,4 +1,4 @@
-export type AssistantStage = { id: string; at: number } & ({ title: string } | { activity: AssistantActivity })
+export type AssistantStage = { id: string; at: number } & ({ title: string; blocked?: true } | { activity: AssistantActivity })
 
 const activities = {
   direct_list: 'list', direct_search: 'search', direct_read: 'read',

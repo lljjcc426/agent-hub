@@ -136,6 +136,7 @@ interface ChatRun {
   harnessTurns?: import('./backends/harness-turn-store.ts').HarnessActivation[]
   /** Durable evidence for host restart. Missing on pre-checkpoint turns. */
   resumeAssistantId?:string
+  peerTeamId?:string
   backgroundWork?:string[]
   directCheckpoint?:{binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
   directReplyIndex?:number

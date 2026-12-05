@@ -101,6 +101,8 @@ export function register(
         'wait_tasks',
         'task_result',
         'message_task',
+        'message_peer',
+        'team_board',
         'stop_task',
       ].includes(tool.name) ||
       result.has(tool.name)

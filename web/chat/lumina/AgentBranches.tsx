@@ -293,7 +293,8 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
       <strong>{selected.task}</strong>
       {selected.dependencies?.length ? <p>{L('Depends on', '前置任务')} {selected.dependencies
         .map(id => rows.find(row => row.id === id)?.name).filter(Boolean).join(L(', ', '、'))}</p> : null}
-      <p>{selected.label}</p>
+      <p>{selected.label}{selected.blocked && ' · '+L('Needs a decision','需要协调')}</p>
+      {!!selected.waitingFor?.length && <p>{L('Waiting for a reply from','等待回复')} {selected.waitingFor.map(id=>rows.find(row=>(row.assistantId??row.id)===id)?.name??id).join(L(', ','、'))}</p>}
       {!!selected.stages?.length && <ol>{selected.stages.map(stage=><li key={stage.id}>{stageTitle(stage,L)}</li>)}</ol>}
       {selected.error && <p>{selected.error}</p>}
       {canStop && <button type="button" disabled={stopping === selected.id} onClick={async () => {

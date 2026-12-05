@@ -1,4 +1,6 @@
-import { spec, pathInput, delegateInput, delegateTool, delegateFilesHint, messageTool, messageInput, planReads } from './direct-assistant-tools.ts'
+import { DirectPeers, assertPeerGrants } from './direct-peers.ts'
+import { PeerInbox, peerInput, peerInstructions, type PeerTeam, type PeerLetter } from '#roppo-harness'
+import { spec, pathInput, delegateInput, delegateTool, delegateFilesHint, messageTool, peerTool, boardTool, boardInput, messageInput, planReads } from './direct-assistant-tools.ts'
 import { currentToolName } from './tool-names.ts'
 import { mkdirSync, realpathSync, rmSync, lstatSync, existsSync } from 'node:fs'
 import { directConnectionEnabled } from './connector-config.ts'
@@ -121,7 +123,7 @@ const response = (value: unknown, success = true): ToolResult => ({
   success,
   contentItems: [{ type: 'inputText', text: typeof value === 'string' ? value : JSON.stringify(value) }]
 })
-const assistantProgressInput = z.object({ title: z.string().trim().min(1).max(80) }).strict()
+const assistantProgressInput = z.object({ title: z.string().trim().min(1).max(80), blocked:z.literal(true).optional() }).strict()
 const assistantProgressTool = spec('assistant_progress', 'Mark the start of a distinct phase of your task with a short user-facing title. Use only when changing phases, and omit for a single-step task.', assistantProgressInput)
 const {
   list: { spec: listTool },
@@ -291,6 +293,8 @@ type Active = {
   dirtyWorkspace?:boolean
   bindWorkspace?:(cwd:string)=>void
   owner?: WorkOwner
+  peers: PeerTeam
+  peerWakes: Set<string>
   team: TaskTeam
   commands: Map<string, CommandOutputMode | undefined>
   wakeJobs: Set<string>
@@ -316,6 +320,8 @@ export interface DirectAssistant {
   collectedAt?: number
   collected?: true
   dependencies?: string[]
+  waitingFor?: string[]
+  blocked?: boolean
   title?: string
   stages?: AssistantStage[]
   task: string
@@ -330,6 +336,9 @@ const replyJob = (id: string, index = 0) => index ? ticket(id) + ':reply:' + ind
 export class DirectHarness {
   private active = new Map<string, Active>()
   private childMounts = new Map<string, {owner:WorkOwner; mount:{cwd:string}; sandbox:WorkOwner['sandbox']; commands:boolean;localFileAccess:boolean}>()
+  readonly peers: DirectPeers
+  private readonly peerInboxes=new Map<string,PeerInbox>()
+  private readonly wakingPeers=new Map<string,Promise<void>>()
   readonly workspaces: DirectWorkspaces
   private readonly sessions: DirectAssistantSessions
   skillCatalog = new CapabilityLibrary()
@@ -341,7 +350,8 @@ export class DirectHarness {
     private host: Runtime,
     private infer: (request: ModelRequest) => Promise<ModelResult>,
     private readonly connectorReceipts: ReturnType<typeof connectorJournal>,
-  ) { this.sessions=new DirectAssistantSessions(host.store)
+  ) { this.peers=new DirectPeers(host.store,id=>host.chat.assistantTimelineChanged(id))
+    this.sessions=new DirectAssistantSessions(host.store)
     this.workspaces=new DirectWorkspaces(host.config) }
   private hasTurnSlot(conversationId:string) {
     const foreground=[...this.active.values()].filter(turn=>!turn.parked)
@@ -718,6 +728,15 @@ export class DirectHarness {
       })
       groups.set(runId, group)
     }
+    const boards=this.peers.boards([...groups.keys()])
+    for(const [runId,rows] of groups){
+      const members=new Map((boards.get(runId)?.members ?? []).map(m=>[m.id,m]))
+      for(const row of rows){
+        const m=members.get(row.assistantId??row.id)
+        if(m?.waitingFor?.length)row.waitingFor=m.waitingFor
+        if(m?.blocked)row.blocked=true
+      }
+    }
     return groups
   }
   async stopAssistant(runId: string, jobId: string) {
@@ -861,6 +880,20 @@ export class DirectHarness {
     // Waiting on a job may have collected its receipt before output authorization.
     this.host.work.observeAgent(owner,id)
   }
+  private peerOnlyReceipt(active: Active, id: string) {
+    if (!active.peerWakes.has(id)) return false
+    const item=this.host.store.get<WorkItem>('work',id)
+    if (!item || item.state!=='completed' || needsParent(item) || !isAssistantResult(item.result)) return false
+    return !item.result.proposedEdits.length && !item.result.artifacts?.length && !('workspace' in item.result)
+  }
+  private async finishPeerWakes(owner: WorkOwner, active: Active, signal: AbortSignal) {
+    if (!active.peerWakes.size) return
+    const parent=owner.agentId ?? owner.assignmentId, pending=active.team.pending(parent)
+    if (!pending.length || !pending.every(id=>active.peerWakes.has(id))) return
+    // Join retained jobs before closing the assignment. Only blockers and deliverables need the parent model.
+    const reports=await active.team.wait(parent,pending,false,signal)
+    active.team.observed(parent,reports.filter(report=>this.peerOnlyReceipt(active,String(report.taskId))))
+  }
   private async collectAssistants(owner: WorkOwner, batches: string[][], signal: AbortSignal, active: Active) {
     const parent=owner.agentId ?? owner.assignmentId
     const reports = await active.team.waitGroups(parent, batches, signal,
@@ -873,7 +906,7 @@ export class DirectHarness {
     }))
     this.assert(owner, signal)
     active.team.observed(parent, reports)
-    return completed
+    return completed.filter(job=>!this.peerOnlyReceipt(active,job.id))
   }
   private async joinWork(owner: WorkOwner, active: Active, jobs:ReadonlySet<string>, signal: AbortSignal) {
     const ids = active.team.pending(owner.assignmentId).filter(id=>jobs.has(id))
@@ -906,12 +939,112 @@ export class DirectHarness {
     const agents=this.sessions.recent(session)
     return agents.length ? {assistants:agents} : undefined
   }
-  private async messageAssistant(owner:WorkOwner,args:unknown,signal:AbortSignal,callId:string) {
+  private async authorizePeer(owner:WorkOwner,room:PeerTeam,letter:Pick<PeerLetter,'from'|'to'|'sourceActivation'>,signal:AbortSignal) {
+    this.assert(owner,signal)
+    const a=room.member(letter.from), b=room.member(letter.to)
+    const from=a && this.host.store.get<WorkItem>('work',letter.sourceActivation??a.activation)
+    const to=b && this.host.store.get<WorkItem>('work',b.activation)
+    if(!from || !to || a!.parent!==b!.parent || a!.state==='stopped' || from.userStopped || to.userStopped ||
+      this.peers.scope(from.assignmentId)!==this.peers.scope(owner.assignmentId) || this.peers.scope(to.assignmentId)!==this.peers.scope(owner.assignmentId) || !this.toolAllowed(owner,'assistant_message') ||
+      this.host.memory.cleanup.blocked('work',from.id,from) || this.host.memory.cleanup.blocked('work',to.id,to))
+      throw Error('Peer grant is unavailable')
+    const origin=this.host.store.get<ChatRun>('chat-run',from.assignmentId)
+    const current=this.context(owner.assignmentId)
+    if(!origin || origin.cancelled || origin.cancelRequested || origin.conversationId!==current.conversation.id ||
+      this.host.memory.cleanup.blocked('chat-run',origin.id,origin))throw Error('Peer team access ended')
+    const verify=()=>{
+      const sender=this.host.store.get<WorkItem>('work',from.id),recipient=this.host.store.get<WorkItem>('work',to.id)
+      if(!sender || !recipient || sender.userStopped || recipient.userStopped ||
+        JSON.parse(sender.prompt!).binding!==this.assistantBinding(owner))throw Error('Peer authorization changed')
+      if(room.member(letter.to)?.activation!==to.id || !letter.sourceActivation && room.member(letter.from)?.activation!==from.id)
+        throw Error('Peer activation changed during authorization')
+      assertPeerGrants(sender,recipient)
+    }
+    verify()
+    await this.authorizeAssistantOutput(owner,from,true)
+    await this.authorizeAssistantOutput(owner,to,true)
+    this.assert(owner,signal)
+    verify()
+  }
+  assistantChanged(item:WorkItem){
+    this.peers.changed(item)
+    this.host.chat.assistantTimelineChanged(item.assignmentId)
+    if(item.state!=='completed')return
+    const room=this.active.get(item.assignmentId)?.peers, id=assistantIdentity(item)
+    if(room?.pending(id).some(l=>l.question||l.replyTo))
+      void this.wakePeer(item.assignmentId,id).catch(()=>{})
+  }
+  private wakePeer(runId:string,id:string):Promise<void> {
+    const key=runId+'/'+id
+    const prior=this.wakingPeers.get(key)
+    if(prior)return prior
+    const active=this.active.get(runId)
+    if(!active)return Promise.resolve()
+    const work=Promise.resolve().then(async()=>{
+      const member=active.peers.member(id),first=active.peers.pending(id).find(l=>l.question||l.replyTo)
+      if(!first || member?.state!=='completed')return
+      const target=this.host.store.get<WorkItem>('work',member.activation)
+      const parent=target?.agentId ? this.actors.get(target.agentId)?.owner : active.owner
+      try{
+        if(!parent || this.sessions.latest(active.conversationId,id)?.id!==target?.id)throw Error('Peer activation is no longer current')
+        await this.authorizePeer(parent,active.peers,first,active.controller.signal)
+        await this.messageAssistant(parent,{id,message:'Continue your assigned task using the outstanding teammate message.'},
+          active.controller.signal,'peer-wake/'+first.id,true)
+      }catch(cause){
+        active.peers.transition(active.peers.pending(id).map(l=>l.id),'queued','held')
+        throw cause
+      }
+    }).finally(()=>this.wakingPeers.delete(key))
+    this.wakingPeers.set(key,work)
+    return work
+  }
+  private async peerTurn(request:ModelRequest,inbox:PeerInbox,includeTask:true):Promise<ModelResult>
+  private async peerTurn(request:ModelRequest,inbox:PeerInbox,includeTask:false):Promise<ModelResult|undefined>
+  private async peerTurn(request:ModelRequest,inbox:PeerInbox,includeTask:boolean){
+    const messages=await inbox.prepare()
+    if(!includeTask && !messages.length)return
+    const ids=messages.map(l=>l.id), payload=peerInput(messages)
+    const acknowledge=()=>inbox.team.transition(ids,'entering','entered')
+    inbox.team.transition(ids,'queued','entering')
+    try{
+      const result=await this.infer({...request,
+        input:messages.length ? JSON.stringify(includeTask?{assignment:JSON.parse(request.input),...payload}:payload) : request.input,
+        onTurn:id=>{acknowledge();request.onTurn?.(id)},
+      })
+      acknowledge()
+      return result
+    }finally{
+      await inbox.finish()
+      // A backend that died before acknowledging admission must not silently replay work.
+      inbox.team.transition(inbox.team.entering(inbox.recipient).map(l=>l.id),'entering','held')
+    }
+  }
+
+  private async messageAssistant(owner:WorkOwner,args:unknown,signal:AbortSignal,callId:string,peerWake=false) {
     this.assert(owner,signal)
     const input=messageInput.parse(args)
     const {run,conversation}=this.context(owner.assignmentId)
     if(!run.allowSubagents || !this.toolAllowed(owner,'assistant_message'))throw Error('Messaging is unavailable on this turn')
     const parent=owner.agentId && this.host.store.get<WorkItem>('work',owner.agentId)
+    if(input.scope==='peer'){
+      if(!parent)throw Error('Select a teammate from inside a delegated task')
+      const room=this.active.get(run.id)!.peers,from=assistantIdentity(parent)
+      if(input.list){
+        const all=room.roster(from)
+        return response({peers:all.slice(input.offset,input.offset+8),...(all.length>input.offset+8 && {nextOffset:input.offset+8})})
+      }
+      const target=room.member(input.id)
+      if(!target || target.id===from || target.parent!==room.member(from)?.parent)throw Error('Peer is outside this active team')
+      const letter={id:stableDigest(['peer',owner.assignmentId,parent.id,callId]),from,to:target.id,text:input.message,
+        ...(input.question && {question:input.question}),...(input.replyTo && {replyTo:input.replyTo})}
+      await this.authorizePeer(owner,room,letter,signal)
+      this.assert(owner,signal)
+      const receipt=room.send(letter)
+      this.peerInboxes.get(target.activation)?.notify()
+      if(receipt.state==='queued' && (letter.question || letter.replyTo) && room.member(target.id)?.state==='completed')
+        await this.wakePeer(owner.assignmentId,target.id)
+      return response(receipt)
+    }
     if (input.list) {
       const rows=this.sessions.recent(conversation.id,parent ? assistantIdentity(parent) : undefined,9,input.offset)
       return response({assistants:rows.slice(0,8),...(rows.length>8 && {nextOffset:input.offset+8})})
@@ -987,10 +1120,22 @@ export class DirectHarness {
         return {...file,text,revision:fileDigest(text)}
       })
     }
+    const activeRun=this.active.get(run.id)!
+    const originalTeam=this.peers.room(item.assignmentId)
+    if(userSelected && !item.userStopped && !origin.cancelled && !origin.cancelRequested && item.assignmentId!==run.id &&
+      (originalTeam.pending(identity).length || originalTeam.due(identity).length || originalTeam.waiting(identity).length)){
+      // Rejoin only the selected assistant's retained exchange. A fresh user task keeps its own roster.
+      if(this.peers.scope(run.id)===run.id){
+        this.peers.detach(run.id)
+        const current=this.context(run.id).run
+        this.host.store.put('chat-run',run.id,{...current,peerTeamId:this.peers.scope(item.assignmentId)})
+        activeRun.peers=this.peers.attach(run.id)
+      }
+    }
     const reserved=this.host.store.atomic(()=>{
       const latest=this.sessions.latest(conversation.id,identity)
       if(latest?.id!==item.id || latest.userStopped && run.resumeAssistantId!==identity)throw Error('Another assistant activation began')
-      const entries=this.reserve(owner,[{requestId:key,prompt:JSON.stringify(next),connectorReads:next.connectorReads}])
+      const entries=this.reserve(owner,[{requestId:key,prompt:JSON.stringify(next),connectorReads:next.connectorReads,assistantId:identity,assistantParentId:this.sessions.parent(item),timelineTitle:item.timelineTitle}])
       const entry=entries[0]!
       if(entry.fresh){
         entry.item={...entry.item,depth:item.depth,assistantId:identity,assistantParentId:this.sessions.parent(item),appEvidence:item.appEvidence}
@@ -998,8 +1143,9 @@ export class DirectHarness {
       }
       return entries
     })
+    if(peerWake)for(const {item} of reserved)activeRun.peerWakes.add(item.id)
     const plans=parseDelegation({tasks:[{prompt:message,files:[]}]})
-    return this.launch(owner,reserved,plans,[next],false,signal)
+    return this.launch(owner,reserved,plans,[next],peerWake,signal,peerWake || undefined)
   }
   private reserve(owner:WorkOwner,requests:Parameters<Runtime['work']['reserveAgents']>[1]) {
     const entries=this.host.work.reserveAgents(owner,requests)
@@ -1309,6 +1455,7 @@ export class DirectHarness {
     const childSandbox=writable?'workspace-write':'read-only'
     const projectPatches = new Map<string,Materials[number]>()
     let result:ModelResult
+    let peerBlocked=false
     let completed=false
     try {
       if(writable || projectCopy){
@@ -1337,7 +1484,8 @@ export class DirectHarness {
         ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool] : []),
         ...(nested ? [delegateTool(this.sessions.roles(),!!input.connectorReads?.length,{
           project:input.project,localFileAccess:input.localFileAccess,writable,proposals:writable || input.proposeEdits,
-        },run.startPlan,false,assistantReads),messageTool] : [])]
+        },run.startPlan,false,assistantReads)] : []),
+        ...(this.toolAllowed(owner,'assistant_message') ? [peerTool] : [])]
         .filter(tool=>(!input.toolLimit || input.toolLimit.includes(tool.name)) && (!run.startPlan || planReads.has(tool.name)))
       const allowedTools=new Set(tools.map(tool=>tool.name))
       const assignedReads = allowedTools.has(readAssigned.name) && input.connectorReads
@@ -1348,6 +1496,10 @@ export class DirectHarness {
       const actor={input,owner:processOwner,tools:[...tools.map(tool=>tool.name),...(codeMode?['code_mode']:[])],instructions:'',threadId:undefined as string|undefined,
         material:(path:string)=>({...get(path),...patches.read(path)}),control:undefined as Parameters<NonNullable<ModelRequest['onActive']>>[0]|undefined}
       this.actors.set(item.id,actor)
+      const room=this.active.get(run.id)!.peers, identity=assistantIdentity(item)
+      const inbox=new PeerInbox(room,identity,l=>this.authorizePeer(processOwner,room,l,signal))
+      this.peerInboxes.set(item.id,inbox)
+      const roster=allowedTools.has('assistant_message') ? room.roster(identity).slice(0,8) : []
       const previous=input.resumeOf ? this.host.store.get<WorkItem>('work',input.resumeOf) : undefined
       const toolDigest=stableDigest([tools,codeMode])
       const nativeToolsMatch=!input.forkThread && (!previous || previous.toolDigest===toolDigest)
@@ -1370,7 +1522,7 @@ export class DirectHarness {
         threadId:previous?.threadId, resumeArchived:!!previous,
         reuseDynamicTools:!!previous && nativeToolsMatch,
         forkFromThreadId:previous ? undefined : input.forkThread,
-        onActive:control=>{actor.control=control},
+        onActive:control=>{actor.control=control;inbox.live(control)},
         instructions: (input.forkInstructions ? input.forkInstructions : input.project
           ? 'You are a temporary assistant. Explore the granted project and follow relevant files beyond the optional starting paths. Report findings and file paths.'
           : writable ? 'You are a temporary assistant working from the assigned file snapshots.' : directAssistantInstructions) +
@@ -1383,15 +1535,17 @@ export class DirectHarness {
           (assistantReads && assignedReads?.length ? ' For a tool marked arguments="assistant", supply arguments matching its inputSchema. Follow its description for query batching and reading new sources. Return evidence and source links.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (tools.some(tool=>tool.name==='direct_read') ? ' If a displayed read is truncated, search for the requested fact or read narrower lines before answering.' : '') +
+          (roster.length ? ' '+peerInstructions : '') +
           (input.adaptive ? ' ' + reportGuidance : '') +
           (input.template?.loadedSkills?.map(skill=>'\n'+skill.name+'\n'+skill.instructions).join('') ?? ''),
-        input: previous ? JSON.stringify({followup:input.task,
+        input: previous ? JSON.stringify({followup:input.task,...(roster.length && {peers:roster}),
           previousReport:isAssistantResult(previous.result)?readReportText(previous.result.report,0,240).text:undefined,
           files:input.project ? undefined : input.materials.map(f=>f.path),
           ...(assignedReads && {assignedReads}),
           ...(shared && {sharedWord:shared.path}),
           instruction:'Continue your own prior investigation. Use your earlier tool results or recheck the assigned file if needed.'}) : JSON.stringify({
           task: input.task,
+          ...(roster.length && {peers:roster}),
           ...(input.localFileAccess && {localFileAccess:true}),
           ...(input.project && {startingPaths:input.startingPaths,workspace:'project'}),
           ...(writable && {privateWritableWorkspace:true}),
@@ -1411,8 +1565,8 @@ export class DirectHarness {
             if(name==='assistant_message') return await this.messageAssistant(processOwner,args,callSignal,id)
             if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
             if (name===assistantProgressTool.name) {
-              const title=shortAssistantTitle(assistantProgressInput.parse(args).title)
-              if(title)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),title})
+              const stage=assistantProgressInput.parse(args),title=shortAssistantTitle(stage.title)
+              if(title)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),title,...(stage.blocked && {blocked:true})})
               return response({ recorded: true })
             }
             const activity = assistantActivity(name)
@@ -1493,16 +1647,56 @@ export class DirectHarness {
         }
       }
       actor.instructions=request.instructions
-      result=await this.infer(request)
+      result=await this.peerTurn(request,inbox,true)
       const team=this.active.get(owner.assignmentId)!
-      while(team.team.pending(item.id).length){
-        const completed=await this.collectAssistants(processOwner,team.team.pendingGroups(item.id),signal,team)
-        result=await this.infer({...request,threadId:result.threadId,forkFromThreadId:undefined,
-          reuseDynamicTools:nativeToolsMatch,input:JSON.stringify({completed,task:'Conclude your original assignment using these child reports.'})})
+      // A peer can finish its model turn while its question is still being answered.
+      // Park the host waiter, freeing the model. A new letter resumes the original thread.
+      const deadline=AbortSignal.timeout(60000), reminded=new Set<string>()
+      for(;;){
+        const revision=room.revision
+        const followup={...request,threadId:result.threadId,forkFromThreadId:undefined,reuseDynamicTools:nativeToolsMatch}
+        await this.finishPeerWakes(processOwner,team,signal)
+        if(team.team.pending(item.id).length){
+          const completed=await this.collectAssistants(processOwner,team.team.pendingGroups(item.id),signal,team)
+          result=await this.peerTurn({...followup,input:JSON.stringify({completed,task:'Conclude your original assignment using these child reports.'})},inbox,true)
+          continue
+        }
+        if(room.pending(identity).length){
+          const next=await this.peerTurn(followup,inbox,false)
+          if(next)result=next
+          continue
+        }
+        const due=room.due(identity)
+        if(due.length){
+          const fresh=due.filter(l=>!reminded.has(l.id))
+          if(fresh.length){
+            for(const l of fresh)reminded.add(l.id)
+            const input=JSON.stringify({...peerInput(fresh),action:'Answer the outstanding question using assistant_message(scope=peer, id=from, replyTo=id) before finishing.'})
+            result=await this.peerTurn({...followup,input},inbox,true)
+            continue
+          }
+          room.transition(due.map(l=>l.id),'entered','held')
+          peerBlocked=true
+        }
+        const waiting=room.waiting(identity)
+        if(!waiting.length)break
+        // An after-dependent cannot answer before its upstream task is submitted.
+        const blocked=waiting.filter(l=>['failed','interrupted','cancelled','stopped'].includes(room.member(l.to)?.state??'') ||
+          room.member(l.to)?.dependencies?.includes(item.id))
+        if(blocked.length||deadline.aborted){
+          const ids=(deadline.aborted?waiting:blocked).map(l=>l.id)
+          for(const state of ['queued','entering','entered'] as const)room.transition(ids,state,'held')
+          peerBlocked=true
+          continue
+        }
+        await room.changed(revision,AbortSignal.any([signal,deadline])).catch(()=>signal.throwIfAborted())
       }
       this.assert(owner,signal)
+      peerBlocked ||= room.needsAttention(identity)
       completed=true
     } finally {
+      await this.peerInboxes.get(item.id)?.finish()
+      this.peerInboxes.delete(item.id)
       this.actors.delete(item.id)
       await this.host.work.cancelOwned(item.ticketId,item.assignmentId,item.id,'Assistant finished')
       if (mount) {
@@ -1525,6 +1719,7 @@ export class DirectHarness {
     }
     return { threadId: result.threadId, fileProposals: proposals,
       result: { ...(input.adaptive ? assistantReport(result.text, input.materials) : { report: result.text }),
+        ...(peerBlocked && {attention:'blocked'}),
         proposedEdits: edits, ...(writable && {workspace:{path:taskRoot,taskId:item.id,...(changeSet && {changeSetId:item.id}),readWith:'job_control(action=workspace)'}}), ...(artifacts.length ? { artifacts } : {}) } }
   }
   private async runEdit(owner: WorkOwner, command: string, permissionId: string, signal: AbortSignal) {
@@ -1928,7 +2123,12 @@ export class DirectHarness {
           const facts = { path, revision, action, ...(to && { to }) }
           return await this.effect(owner, name, facts, facts, signal, id => this.runEdit(owner, fileChangeCommand(owner.cwd, change, 512 * 1024), id, signal))
         }
-          case 'assistant_message': return await this.messageAssistant(owner,args,signal,callId)
+        case 'team_status': {
+          if(owner.agentId || !this.toolAllowed(owner,name))throw Error('Team board access ended')
+          const {since}=boardInput.parse(args)
+          return response(this.active.get(owner.assignmentId)!.peers.board(since))
+        }
+        case 'assistant_message': return await this.messageAssistant(owner,args,signal,callId)
         case 'direct_delegate':
           return await this.delegate(owner, args, signal, callId)
         case 'direct_deliver': {
@@ -2069,6 +2269,7 @@ export class DirectHarness {
         observe: (parent, taskId) => this.host.work.observeAgent({...active.owner!,sandbox:'read-only',network:false,agentId:parent===id?undefined:parent},taskId),
       }),
       commands: new Map(),
+      peers:this.peers.attach(id), peerWakes:new Set(),
       wakeJobs: new Set(),
       attachments: new Set(),
       joining: false,
@@ -2164,7 +2365,7 @@ export class DirectHarness {
       if (run.allowSubagents)
         tools.push(
           delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || mcpConnections.length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files',assistantReads.length > 0),
-          readArtifactTool, messageTool,
+          readArtifactTool, messageTool, boardTool,
         )
       if (run.startPlan)
         tools = tools.filter((tool) =>
@@ -2355,6 +2556,8 @@ export class DirectHarness {
       }
       let result = await this.infer(request)
       while (active.team.pending(id).length || active.commands.size) {
+        if(!active.commands.size)await this.finishPeerWakes(owner,active,signal)
+        if(!active.team.pending(id).length && !active.commands.size)break
         retainAnswer(result.text,true)
         active.joining = true
         const pending=[...active.team.pending(id),...active.commands.keys()]
@@ -2446,6 +2649,7 @@ export class DirectHarness {
         await this.host.work.endAssignment(job, id, delivered ? conversationId : undefined)
         await active.team.settle()
       } finally {
+        this.peers.detach(id)
         this.active.delete(id)
         this.host.chat.assistantTimelineChanged(id)
         finish()

@@ -378,7 +378,7 @@ export class Runtime {
     this.browser=new BrowserManager(this,options.browserDriver)
     this.desktop=new CuaDesktop(this)
     this.work=new WorkManager(this.store,config,{valid:owner=>this.validWork(owner),
-      agentChanged:item=>this.chat?.assistantTimelineChanged(item.assignmentId),
+      agentChanged:item=>this.direct.assistantChanged(item),
       directApprovalMode:owner=>this.chat.permissionActor(owner.assignmentId)?.mode,validChildCommandMount:(owner,tool)=>this.direct.validChildCommandMount(owner,tool),attachmentPaths:owner=>isDirectWork(owner.ticketId)?this.direct.attachmentPaths(owner):[],canReadInput:(file,owner)=>this.chat.retained.canReadInput(file,owner),
       capturePatches:owner=>isDirectWork(owner.ticketId)?this.direct.capturePatches(owner):this.chat.canDeliverWorkerFiles(owner.ticketId),
       recordPatch:(job,root,raw)=>this.chat.recordWorkerPatch(job.ticketId,'shell:'+job.id+':'+root,raw,root===job.cwd?undefined:root),

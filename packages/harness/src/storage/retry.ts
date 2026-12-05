@@ -172,7 +172,7 @@ export function planRetry(
         (outcome?.type === 'tool.reconciled' && outcome.executed === false)
       if (value.effect === 'write' && !privateEdit && !rejected)
         throw new Error('Downstream external write prevents selective retry')
-      if (['message_task', 'stop_task'].includes(call.call.name) && !rejected)
+      if (['message_task', 'message_peer', 'stop_task'].includes(call.call.name) && !rejected)
         throw new Error('Downstream task command prevents selective retry')
       if (discarded) remove.add(key)
     } else if (prefix === 'artifact') {

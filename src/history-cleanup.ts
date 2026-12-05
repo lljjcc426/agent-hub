@@ -1,3 +1,4 @@
+import {workspaceHistoryPaths} from '#roppo-harness'
 import {existsSync,lstatSync,rmSync} from 'node:fs'
 import {join,resolve,relative,sep,dirname} from 'node:path'
 import {setImmediate as yieldToIO} from 'node:timers/promises'
@@ -105,8 +106,10 @@ function expandPlan(store:Store,stateDir:string,plan:HistoryPlan):HistoryPlan {
  }
  const sessions=new Map(plan.sessions.map(s=>[s.threadId,s])),unresolved=new Set(plan.unresolvedSessions??[]),files=new Set(plan.files),tickets=new Set(plan.tickets),triggers=new Set(plan.triggers)
  for(const r of all)if(selected.has(r.kind+'\0'+r.id)){
+  if(r.kind==='chat-conversation' && r.body.executionMode==='direct')for(const path of workspaceHistoryPaths(stateDir,r.id,false))files.add(path)
   if(r.kind==='chat-conversation'&&isHistoryId(r.body.directSession?.threadId)){
-    const {threadId,cwd}=r.body.directSession
+    const {threadId}=r.body.directSession
+    const cwd=r.body.directSession.modelCwd??r.body.directSession.cwd
     if(cwd)sessions.set(threadId,{threadId,cwd});else unresolved.add(threadId)
   }
   if(r.kind==='ticket')tickets.add(r.id)
@@ -122,7 +125,10 @@ function expandPlan(store:Store,stateDir:string,plan:HistoryPlan):HistoryPlan {
   }
   if(r.kind==='asset'&&r.body.path)files.add(dirname(r.body.path))
   if(r.kind==='work'){
-   if(r.body.kind==='agent' && /^[a-f0-9-]{36}$/.test(r.id))files.add(join(stateDir,'assistant-workspaces',r.id))
+   if(r.body.kind==='agent' && /^[a-f0-9-]{36}$/.test(r.id)){
+    files.add(join(stateDir,'assistant-workspaces',r.id))
+    for(const path of workspaceHistoryPaths(stateDir,r.id,true))files.add(path)
+   }
    for(const suffix of ['.spec.json','.output','.result.json'])files.add(join(stateDir,'jobs',r.id+suffix))
    if(Array.isArray(r.body.patchRoots))for(const index of r.body.patchRoots.keys())files.add(join(stateDir,'jobs',r.id+'.'+index+'.patch'))
   }
@@ -232,7 +238,7 @@ export class HistoryCleanup {
     save({phase:'files'})
     for(const path of plan.files){
      const rel=relative(resolve(this.stateDir),resolve(path))
-     if(rel.startsWith('..'+sep)||!['assets','jobs'].includes(rel.split(sep)[0]!)&&!/^assistant-workspaces[\\/][a-f0-9-]{36}$/.test(rel)&&!/^(code-projects|work)[\\/]([a-f0-9]{64})$/.test(rel))throw Error('Deletion file is outside managed history storage')
+     if(rel.startsWith('..'+sep)||!['assets','jobs'].includes(rel.split(sep)[0]!)&&!/^assistant-workspaces[\\/][a-f0-9-]{36}$/.test(rel)&&!/^workspace-records[\\/][a-f0-9]{64}\.json$/.test(rel)&&!/^(code-projects|work|session-workspaces|workspace-git|workspace-versions|workspace-integrations|workspace-views|workspace-retained)[\\/]([a-f0-9]{64})$/.test(rel))throw Error('Deletion file is outside managed history storage')
      // Reject symlink ancestors; never traverse into a user workspace.
      const parts=rel.split(sep);for(let n=1;n<parts.length;n++){const parent=join(this.stateDir,...parts.slice(0,n));if(existsSync(parent)&&lstatSync(parent).isSymbolicLink())throw Error('Managed history path contains a symlink')}
      rmSync(path,{force:true,recursive:true});if(existsSync(path))throw Error('Managed file deletion readback failed')

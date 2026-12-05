@@ -8,7 +8,7 @@ import { sandboxEnvironment } from './command-launch.js'
 const execute = promisify(execFile)
 /** Copy the authorized workspace with the product-owned, fixed snapshot program. */
 export async function populateProjectFork(source: {cwd:string;privatePaths?:string[]},
-  destination:string, signal:AbortSignal) {
+  destination:string, signal:AbortSignal, runtimeInput=false) {
   signal.throwIfAborted()
   const [root, target]=await Promise.all([realpath(source.cwd),realpath(destination)])
   const privatePaths=(source.privatePaths??[]).filter(path=>path===root || path.startsWith(root+sep))
@@ -20,7 +20,7 @@ export async function populateProjectFork(source: {cwd:string;privatePaths?:stri
   const scratch=await mkdtemp(join(tmpdir(),'roppo-project-copy-'))
   try {
     await execute(process.execPath,['-e',program,'--',target,...privatePaths],
-      {cwd:root,env:sandboxEnvironment(scratch),signal})
+      {cwd:root,env:{...sandboxEnvironment(scratch),...(runtimeInput && {ROPPO_FILES_ONLY:'1',ROPPO_RUNTIME_INPUT:'1'})},signal})
   } catch(error) {
     signal.throwIfAborted()
     const stderr=error && typeof error==='object' && 'stderr' in error ? String(error.stderr) : ''

@@ -75,7 +75,8 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
     writeFileSync(join(f.cwd, 'check.cjs'), "process.exit(require('node:fs').readFileSync('value', 'utf8') === '42' ? 0 : 1)")
     writeFileSync(join(f.cwd, 'value'), '41')
     await f.finish()
-    expect(readFileSync(join(f.cwd, 'value'), 'utf8')).toBe('42')
+    expect(readFileSync(join(f.host.chat.workbenchRoot(f.conversation.id,'owner'), 'value'), 'utf8')).toBe('42')
+    expect(readFileSync(join(f.cwd,'value'),'utf8')).toBe('41')
     expect(f.host.work.list()).toHaveLength(3)
     expect(f.host.permissions.forChat(f.conversation.id).filter(a => a.tool === 'workspace_shell'))
       .toMatchObject([{ automatic: false, approved: true }, { automatic: false, approved: true }])
@@ -106,7 +107,7 @@ it.runIf(process.platform === 'darwin' || process.platform === 'linux')(
       expect(stop.body.state).toBe('cancelled')
       const command = "while [ ! -f join-gate ]; do sleep 0.05; done; node -e \"process.stdout.write('x'.repeat(8000)+'joined')\""
       expect((await start(command, 'join', 'summary')).state).toMatch(/starting|running/)
-      writeFileSync(join(f.cwd, 'join-gate'), '')
+      writeFileSync(join(f.host.chat.workbenchRoot(f.conversation.id,'owner'), 'join-gate'), '')
       return 'provisional'
     })
     f.host.chat.setApprovalMode('owner', 'full')

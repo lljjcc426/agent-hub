@@ -1,4 +1,4 @@
-// Copy only approved source paths into a separate working tree.
+// Product-controlled capture program. Copy only the authorized project into the private destination.
 const fs = require('node:fs')
 const path = require('node:path')
 const {execFileSync} = require('node:child_process')
@@ -11,13 +11,45 @@ function remember(file) {
   copied.set(file,[dev,ino,ctimeNs])
 }
 const inside = (base, file) => file === base || file.startsWith(base + path.sep)
-const allowed = file => inside(root, file) && ![...protectedPaths].some(entry=>inside(entry,file)) &&
+const env = {...process.env, GIT_CONFIG_GLOBAL:'/dev/null', GIT_CONFIG_NOSYSTEM:'1',
+  GIT_ATTR_NOSYSTEM:'1', GIT_OPTIONAL_LOCKS:'0', GIT_TERMINAL_PROMPT:'0', GIT_NO_LAZY_FETCH:'1'}
+const git = (cwd, args, options={}) => execFileSync('git',
+  ['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',...args],{cwd,env,maxBuffer:128*1024*1024,...options})
+const hasGit = process.env.ROPPO_FILES_ONLY!=='1' && fs.existsSync('.git')
+const optional = args => {
+  try {return git(root,args,{stdio:['ignore','pipe','ignore']}).toString().trim()}
+  catch(error){if(error.status===1 || error.status===128)return '';throw error}
+}
+const gitState=()=>({
+  head:optional(['rev-parse','--verify','HEAD']),branch:optional(['symbolic-ref','-q','HEAD']),
+  index:git(root,['ls-files','--stage','-z']), flags:git(root,['ls-files','-v','-z']),
+  others:git(root,['ls-files','--others','--exclude-standard','-z'])
+})
+const initial=hasGit?gitState():undefined
+const visible = new Set(), tracked = new Set(), trackedDirs = new Set()
+if (hasGit) {
+  for(const entry of initial.flags.toString().split('\0')){
+    if(!entry)continue
+    if(!entry.startsWith('H '))throw Error('Resolve sparse, unmerged or assume-unchanged index entries before checkpointing.')
+    tracked.add(entry.slice(2))
+  }
+  for(const name of [...tracked,...initial.others.toString().split('\0')]){
+    if(!name)continue
+    if(tracked.has(name))for(let dir=path.dirname(name);dir!=='.';dir=path.dirname(dir))trackedDirs.add(dir)
+    for(let part=name;part!=='.';part=path.dirname(part))visible.add(part)
+  }
+}
+const allowed = file => inside(root, file) && ![...protectedPaths].some(p=>inside(p,file)) &&
   !path.relative(root, file).split(path.sep).includes('.git')
 function copy(directory, target) {
+  if(fs.realpathSync(directory)!==directory)throw Error('Project changed during workspace preparation')
   remember(directory)
   for (const entry of fs.readdirSync(directory, {withFileTypes:true})) {
     const file = path.join(directory, entry.name)
-    if (!allowed(file)) continue
+    const relative=path.relative(root,file)
+    if (!allowed(file) || (hasGit && !visible.has(relative)) ||
+      (!tracked.has(relative) && !trackedDirs.has(relative) && (/^\.env(?:\..*)?$/.test(entry.name) ||
+        process.env.ROPPO_RUNTIME_INPUT!=='1' && ['node_modules','.venv'].includes(entry.name)))) continue
     const out = path.join(target, entry.name)
     if (entry.isSymbolicLink()) {
       remember(file)
@@ -42,22 +74,18 @@ copy(root, destination)
 
 // Rebuild a standalone shallow checkout. Never copy hooks, repository config, remotes,
 // linked worktree pointers, or the parent's index lock. The checkout bytes above remain dirty.
-if (fs.existsSync('.git') && !privateFiles.some(file => inside(root,file))) {
+if (hasGit) {
+  const {head,branch,index}=initial
   const scratch = process.env.TMPDIR
-  const env = {...process.env, GIT_CONFIG_GLOBAL:'/dev/null', GIT_CONFIG_NOSYSTEM:'1',
-    GIT_ATTR_NOSYSTEM:'1', GIT_OPTIONAL_LOCKS:'0', GIT_TERMINAL_PROMPT:'0', GIT_NO_LAZY_FETCH:'1'}
-  const git = (cwd, args, options={}) => execFileSync('git',
-    ['-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false',...args],
-    {cwd,env,maxBuffer:128*1024*1024,...options})
   const format=git(root,['rev-parse','--show-object-format']).toString().trim()
   git(destination,['-c','init.templateDir=','init','-q','--object-format='+format])
-  const optional = args => {
-    try {return git(root,args,{stdio:['ignore','pipe','ignore']}).toString().trim()}
-    catch(error){if(error.status===1||error.status===128)return '';throw error}
+  if(index.toString('latin1').split('\0').some(row=>row && !/^((100644|100755|120000) [0-9a-f]+ 0)\t/.test(row)))
+    throw Error('Resolve unmerged entries or submodules before creating a workspace checkpoint.')
+  // An excluded file in the Git tree or index would still be reachable via git show.
+  if(privateFiles.some(file=>inside(root,file))){
+    const names=new Set([...tracked,...(head?git(root,['ls-tree','--name-only','-rz',head]).toString().split('\0'):[])])
+    for(const name of names)if(name && !allowed(path.join(root,name)))throw Error('A protected file is tracked in this repository.')
   }
-  const head = optional(['rev-parse','--verify','HEAD'])
-  const branch = optional(['symbolic-ref','-q','HEAD'])
-  const index = git(root,['ls-files','--stage','-z'])
   const objects = new Set()
   for (const record of index.toString('latin1').split('\0')) {
     const match=/^(\d+) ([a-f0-9]+) [0-3]\t/.exec(record)
@@ -65,7 +93,7 @@ if (fs.existsSync('.git') && !privateFiles.some(file => inside(root,file))) {
   }
   if (head) {
     objects.add(head)
-    objects.add(git(root,['rev-parse','HEAD^{tree}']).toString().trim())
+    objects.add(git(root,['rev-parse',head+'^{tree}']).toString().trim())
     for (const row of git(root,['ls-tree','-r','-t','--format=%(objecttype) %(objectname)',head]).toString().trim().split('\n')) {
       const [type,id]=row.split(' ')
       if (type==='tree'||type==='blob') objects.add(id)
@@ -86,8 +114,20 @@ if (fs.existsSync('.git') && !privateFiles.some(file => inside(root,file))) {
     git(destination,branch?['update-ref','HEAD',head]:['update-ref','--no-deref','HEAD',head])
   }
   if(index.length)git(destination,['update-index','-z','--index-info'],{input:index})
-  if(head!==optional(['rev-parse','--verify','HEAD']) || branch!==optional(['symbolic-ref','-q','HEAD']) ||
-      !index.equals(git(root,['ls-files','--stage','-z'])))throw Error('Git state changed during workspace preparation; retry delegation.')
+  const additions=flag=>git(root,['diff','--cached','--no-ext-diff','--no-textconv','--no-renames','--name-only','--diff-filter=A','-z',flag])
+    .toString().split('\0').filter(Boolean)
+  const staged=new Set(additions('--ita-invisible-in-index'))
+  const intent=additions('--ita-visible-in-index').filter(name=>!staged.has(name))
+  if(intent.length){
+    const paths=Buffer.from(intent.join('\0')+'\0')
+    git(destination,['update-index','--force-remove','-z','--stdin'],{input:paths})
+    git(destination,['--literal-pathspecs','add','-N','--pathspec-from-file=-','--pathspec-file-nul'],{input:paths})
+    fs.mkdirSync(path.join(destination,'.git','info'),{recursive:true})
+    fs.writeFileSync(path.join(destination,'.git','info','workspace-intent'),paths)
+  }
+  const end=gitState()
+  if(head!==end.head || branch!==end.branch || !index.equals(end.index) ||
+     !initial.others.equals(end.others) || !initial.flags.equals(end.flags))throw Error('Git state changed during workspace preparation; retry delegation.')
 }
 
 for(const [file,[dev,ino,ctimeNs]] of copied){

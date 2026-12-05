@@ -70,11 +70,12 @@ export {ChatError} from './chat-errors.ts'
 export type ChatExecutionMode = 'direct' | 'team'
 interface Conversation {
   fork?: CheckpointFork
+  directSeed?: string
   directWorkspaceId?: string
   directPrepared?: {cwd:string;sourceRoot:string}
   executionMode?:ChatExecutionMode
   directModel?:ChatRouterBinding
-  directSession?:{cwd:string;sourceRoot:string;backendId?:string;model?:string;threadId?:string;contextId?:string}
+  directSession?:{modelCwd?:string;cwd:string;sourceRoot:string;backendId?:string;model?:string;threadId?:string;contextId?:string}
   id:string; owner:string; title:string; createdAt:number; updatedAt:number; archived:boolean; deletedAt?:number
   sourceId:string; actor:string; discussion:string; sequence:number
   project?:string
@@ -557,7 +558,7 @@ export class ChatSessions {
     const kind=binding?.backendId ? this.host.config.backends[binding.backendId]?.kind : undefined
     return {...options,...reasoningOverride(kind??'codex',options.parameters,effort)}
   }
-  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directSession?{workspace:c.directSession.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
+  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directPrepared?{workspace:c.directPrepared.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
   private routerBinding(ready=this.readiness()):ChatRouterBinding{
     const router=this.host.config.execution.router??{}
     const definition=this.host.model instanceof BackendRegistry?this.host.model.definition(ready.backend!):undefined
@@ -682,10 +683,13 @@ export class ChatSessions {
     return {...this.space(owner),...result}
   }
   create(owner:string,project?:{cwd:string;sourceId:string},mode:ChatExecutionMode='team',binding?:ChatRouterBinding,sourceId?:string){
+    return this.createConversation(randomUUID(),owner,project,mode,binding,sourceId)
+  }
+  private createConversation(id:string,owner:string,project:{cwd:string;sourceId:string}|undefined,mode:ChatExecutionMode,binding?:ChatRouterBinding,sourceId?:string){
     const ready=this.readiness(mode,binding);if(!ready.ready)throw new ChatError(ready.code,mode==='direct'?'Configure an available execution backend and local source before starting a conversation.':'Configure an available host Router before starting a conversation.')
     const entry=this.source(project?.sourceId??sourceId,mode,binding?.backendId)
     if(!entry)throw new ChatError('project_source_unavailable','The configured Router cannot use this project source.',409)
-    const {source,actor}=entry,id=randomUUID(),at=Date.now()
+    const {source,actor}=entry,at=Date.now()
     const c:Conversation={id,owner,...(mode==='direct'?{executionMode:mode,directModel:{...binding,backendId:ready.backend,model:ready.model}}:{}),...(project?{project:project.cwd}:{}),title:'',createdAt:at,updatedAt:at,archived:false,sourceId:source.id,actor,discussion:source.id+':chat:'+id,sequence:0}
     this.host.store.atomic(()=>{
       if(mode==='direct')this.host.store.requireDirectChatSchema()
@@ -773,10 +777,10 @@ export class ChatSessions {
     return {conversation:source.id,mode:source.executionMode??'team',title:source.title,sourceDeleted:source.deletedAt!==undefined,
       truncated:!!c.fork.truncated,records:inheritedCheckpoints(this.host,c).map(displayCheckpoint)}
   }
-  forkCheckpoint(id:string,owner:string,point:string,operation:string){
+  async forkCheckpoint(id:string,owner:string,point:string,operation:string){
     const {store}=this.host
-    return store.atomic(()=>{
-      const parent=this.get(id,owner)
+    const findFork=()=>{
+      this.get(id,owner)
       const previous=store.db.prepare(`SELECT id FROM records WHERE kind='chat-conversation'
         AND json_extract(body,'$.owner')=? AND json_extract(body,'$.fork.operation')=? LIMIT 1`).get(owner,operation)
       if(previous){
@@ -784,11 +788,33 @@ export class ChatSessions {
         if(child.fork?.parent!==id||child.fork.point!==point)throw new ChatError('checkpoint_conflict','Operation already used for another checkpoint.')
         return this.publicConversation(child)
       }
+    }
+    const existing=findFork()
+    if(existing)return existing
+    const initial=this.get(id,owner)
+    checkpointForkHistory(this.host,initial,point)
+    let forkId:string=randomUUID()
+    const manager=this.host.direct.workspaces.manager
+    let seed:string|undefined
+    if(initial.executionMode==='direct' && this.host.direct.workspaces.needsProject(initial)){
+      await this.prepareWorkbench(id,owner)
+      seed=(await manager.checkpoint(id,new AbortController().signal,'chat-fork/'+operation)).id
+      const receipt=stableDigest([owner,operation])
+      const saved=store.get<{conversationId:string;point:string;forkId:string}>('chat-workspace-fork',receipt)
+      if(saved && (saved.conversationId!==id||saved.point!==point))throw new ChatError('checkpoint_conflict','Operation already used for another checkpoint.')
+      forkId=saved?.forkId??forkId
+      if(!saved)store.put('chat-workspace-fork',receipt,{conversationId:id,point,forkId})
+      await manager.gitFor(forkId).inherit(manager.gitFor(id),seed)
+    }
+    return store.atomic(()=>{
+      const duplicate=findFork()
+      if(duplicate)return duplicate
+      const parent=this.get(id,owner)
       const {selected,...inherited}=checkpointForkHistory(this.host,parent,point)
       const mode=parent.executionMode??'team'
       if(!this.acceptsProjectSource(parent.sourceId,mode,parent.directModel?.backendId,parent.actor))
         throw new ChatError('project_source_unavailable','The source of this conversation is unavailable.')
-      const copied=this.create(owner,parent.project?{cwd:parent.project,sourceId:parent.sourceId}:undefined,mode,parent.directModel,parent.sourceId)
+      const copied=this.createConversation(forkId,owner,parent.project?{cwd:parent.project,sourceId:parent.sourceId}:undefined,mode,parent.directModel,parent.sourceId)
       const child=this.get(copied.id,owner)
       child.fork={parent:id,point,operation,...inherited}
       const siblings=store.db.prepare(`SELECT json_extract(body,'$.title') AS title FROM records WHERE kind='chat-conversation'
@@ -798,13 +824,7 @@ export class ChatSessions {
       let number=siblings.length+1
       child.title=number===1 ? base : base+' ('+number+')'
       while(titles.has(child.title))child.title=base+' ('+(++number)+')'
-      if(mode==='direct'){
-        child.directWorkspaceId=parent.directWorkspaceId??parent.id
-        if(parent.directSession){
-          const cwd=this.workbenchRoot(id,owner)
-          child.directSession={cwd,sourceRoot:parent.directSession.sourceRoot,backendId:child.directModel?.backendId,model:child.directModel?.model}
-        }
-      }
+      if(seed)child.directSeed=seed
       store.put('chat-conversation',child.id,child)
       this.changed(parent.id)
       return this.publicConversation(child)
@@ -1344,7 +1364,16 @@ export class ChatSessions {
     if(!source?.allowedActors.includes(c.actor))throw unavailableFile()
     const root=setupWorkspace(this.host.config,source.cwd)
     if(c.project&&root!==c.project)throw unavailableFile()
-    return c.executionMode==='direct'&&(c.directSession||c.directPrepared)?this.host.direct.workspace(c,source):root
+    if(c.executionMode!=='direct')return root
+    const manager=this.host.direct.workspaces.manager
+    return c.directPrepared?.cwd===manager.path(id) ? this.host.direct.workspace(c,source) : manager.path(id)
+  }
+  async prepareWorkbench(id:string,owner:string){
+    const c=this.get(id,owner)
+    if(c.executionMode!=='direct')return this.workbenchRoot(id,owner)
+    const source=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)?.source
+    if(!source?.allowedActors.includes(c.actor)||c.project && setupWorkspace(this.host.config,source.cwd)!==c.project)throw unavailableFile()
+    return this.host.direct.prepare(c,source,id)
   }
   terminalScope(id:string, owner:string) {
     const c=this.get(id,owner), entry=this.source(c.sourceId,c.executionMode,c.directModel?.backendId)
@@ -1354,10 +1383,10 @@ export class ChatSessions {
       ...(c.executionMode==='direct' && {localCommands:directHostCommandsAllowed(this.host.config.work,entry.source.sandbox)})}
   }
   async prepareTerminal(id:string, owner:string) {
+    if(this.host.direct.workspaceFenced(id))throw new ChatError('workspace_busy','Workspace integration is in progress',409)
     this.terminalScope(id,owner)
-    const c=this.get(id,owner)
-    if(c.executionMode==='direct')
-      await this.host.direct.prepare(c,this.source(c.sourceId,c.executionMode,c.directModel?.backendId)!.source,id)
+    await this.prepareWorkbench(id,owner)
+    if(this.host.direct.workspaceFenced(id))throw new ChatError('workspace_busy','Workspace integration is in progress',409)
     return this.terminalScope(id,owner)
   }
   workbenchJobs(id:string,owner:string,input:{jobId?:string;offset:number;page:number}){
@@ -1426,8 +1455,8 @@ export class ChatSessions {
         selected:selected&&view?{...summary(selected),error:selected.error,output:view.output,offset:view.outputOffset,nextOffset:view.nextOffset}:null}
     }))
   }
-  workbenchFile(id:string,owner:string,path:string,patchId?:string){
-    const source=this.workbenchRoot(id,owner)
+  async workbenchFile(id:string,owner:string,path:string,patchId?:string){
+    const source=await this.prepareWorkbench(id,owner)
     if(!patchId)return openWorkbenchFile(source,path)
     const patch=this.workerPatch(id,owner,patchId)
     if(patch.path!==path)throw unavailableFile()

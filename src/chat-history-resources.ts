@@ -259,7 +259,7 @@ export class ChatHistoryResources {
       const page=await this.bytes(input,delivery.bytes,delivery.item.size,fileId,delivery.item.mime)
       verifyDelivery();return page
     }
-    const root=this.host.chat.workbenchRoot(c.chat.id,c.chat.owner)
+    const root=await this.host.chat.prepareWorkbench(c.chat.id,c.chat.owner)
     if(family==='chat-directory'){
       const entries=await workbenchDirectory(root,key)
       if(this.host.chat.workbenchRoot(access().chat.id,c.chat.owner)!==root)throw unavailable()

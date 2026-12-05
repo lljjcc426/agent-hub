@@ -2598,7 +2598,7 @@ it('continues a personal assistant checkpoint in its own discussion and retains 
   const point=h.chat.checkpoints(original.id,owner).records.at(-1)!
   const later=send(h,original.id,'later message belongs only to the original').runId
   await settle(h,()=>h.chat.view(original.id,owner).messages.some(m=>m.runId===later&&m.role==='assistant'&&m.status==='complete'))
-  const child=h.chat.forkCheckpoint(original.id,owner,point.id,randomUUID())
+  const child=await h.chat.forkCheckpoint(original.id,owner,point.id,randomUUID())
   expect(child.executionMode).toBe('team')
   expect(h.chat.space(owner,true,'team').conversation?.id).toBe(original.id)
   expect(h.chat.workbenchRoot(child.id,owner)).toBe(h.chat.workbenchRoot(original.id,owner))
@@ -2614,7 +2614,7 @@ it('continues a personal assistant checkpoint in its own discussion and retains 
   expect(h.chat.space(owner,true,'team').conversation?.id).not.toBe(child.id)
 })
 
-it('pages checkpoints with tied timestamps, filters internal events and preserves the selected historical prefix',()=>{
+it('pages checkpoints with tied timestamps, filters internal events and preserves the selected historical prefix',async()=>{
   const {h}=fixture(),owner='owner',source=h.chat.create(owner)
   const at=1710000000000
   const put=(id:string,sequence:number,extra:Record<string,unknown>={})=>h.store.put('chat-message',id,{
@@ -2635,8 +2635,8 @@ it('pages checkpoints with tied timestamps, filters internal events and preserve
   const third=h.chat.checkpoints(source.id,owner,second.before)
   expect(third.before).toBeUndefined()
   expect([...third.records,...second.records,...first.records].map(p=>p.text)).toEqual([...ids,'stream-ended-later'])
-  const child=h.chat.forkCheckpoint(source.id,owner,'m:point-109',randomUUID())
-  const secondChild=h.chat.forkCheckpoint(source.id,owner,'m:point-109',randomUUID())
+  const child=await h.chat.forkCheckpoint(source.id,owner,'m:point-109',randomUUID())
+  const secondChild=await h.chat.forkCheckpoint(source.id,owner,'m:point-109',randomUUID())
   expect(secondChild.title).toBe(child.title+' (2)')
   expect(h.chat.checkpoints(source.id,owner).branches.map(b=>b.id)).toEqual([child.id,secondChild.id])
   const origin=h.chat.checkpointOrigin(child.id,owner)!
@@ -2649,7 +2649,7 @@ it('pages checkpoints with tied timestamps, filters internal events and preserve
   expect(()=>h.chat.checkpointOrigin(child.id,owner)).toThrow('selected checkpoint')
 })
 
-it('keeps the eventual content of an older streamed reply out of an intervening checkpoint',()=>{
+it('keeps the eventual content of an older streamed reply out of an intervening checkpoint',async()=>{
   const {h}=fixture(),owner='owner',source=h.chat.create(owner)
   const runId='legacy',conversationId=source.id
   h.store.put('chat-message','request',{conversationId,runId,id:'request',role:'user',sequence:1,createdAt:100,text:'Read the file'})
@@ -2659,6 +2659,6 @@ it('keeps the eventual content of an older streamed reply out of an intervening 
     startedAt:110,endedAt:210,state:'completed'})
   h.store.put('chat-call','read',{conversationId,runId,id:'read',kind:'tool',name:'direct_read',
     startedAt:120,endedAt:130,state:'completed',trace:{kind:'read',label:'note.txt'}})
-  const child=h.chat.forkCheckpoint(source.id,owner,'t:read',randomUUID())
+  const child=await h.chat.forkCheckpoint(source.id,owner,'t:read',randomUUID())
   expect(h.chat.checkpointOrigin(child.id,owner)?.records.map(point=>point.text)).toEqual(['Read the file','note.txt'])
 })

@@ -91,3 +91,6 @@ export { workspaceReadDefinitions, validRetainedPath, pathSchema, fileDefinition
 export { createSnapshotMount } from './environments/paged-workspace.js'
 export { createCommandSnapshot, shellInput, executeWorkspaceShell } from './environments/workspace-command.js'
 export { populateProjectFork } from './environments/project-fork.js'
+
+export { WorkspaceManager, workspaceHistoryPaths, type WorkspaceRecord, type WorkspaceIntegration } from './environments/workspace-manager.js'
+export { type WorkspaceVersion } from './environments/workspace-git.js'

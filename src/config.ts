@@ -13,6 +13,11 @@ import {browserConfigSchema} from './browser-contract.ts'
 import {watchdogConfigSchema} from './watchdog-contract.ts'
 import {viewPluginsSchema} from './workspace-view-package.ts'
 
+// Installed dependencies are optional execution inputs. They never enter code checkpoints.
+const runtimeDirectory=z.string().max(512).refine(value=>
+  ['node_modules','.venv'].includes(value.split('/').at(-1)??'') &&
+  value.split('/').every(part=>/^[\w.@-]+$/.test(part) && !['.','..','.git'].includes(part)),
+  'Expected a project-relative node_modules or .venv directory')
 const projectPolicy=z.object({
   testCommand:z.string().trim().min(1).max(16000),
   budget:z.object({
@@ -51,7 +56,7 @@ const sourceSchema = z.object({
     downloadHosts:z.array(z.string().regex(/^[a-z0-9.-]+$/)).default(['weixin.qq.com','qpic.cn']),
   }).strict().optional(),
   cwd: z.string(),
-  workspace:z.object({mode:z.enum(['source','directory','git-worktree']).default('git-worktree'),project:projectPolicy.optional(),prepare:z.object({command:z.string().min(1),args:z.array(z.string()).default([])}).strict().optional()}).strict().optional(),
+  workspace:z.object({mode:z.enum(['source','directory','git-worktree']).default('git-worktree'),project:projectPolicy.optional(),runtimeDirectories:z.array(runtimeDirectory).max(16).optional(),prepare:z.object({command:z.string().min(1),args:z.array(z.string()).default([])}).strict().optional()}).strict().optional(),
   sandbox: z.enum(['read-only', 'workspace-write']).default('read-only'),
   repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/).optional(),
   replyUrl: z.string().url().optional(),

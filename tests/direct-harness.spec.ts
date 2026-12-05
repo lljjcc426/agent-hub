@@ -38,7 +38,8 @@ afterEach(async () => {
 })
 function fixture(
   perform?: (request: ModelRequest) => Promise<string>,
-  extra: Record<string, unknown> | ((cwd: string) => Record<string, unknown>) = {}
+  extra: Record<string, unknown> | ((cwd: string) => Record<string, unknown>) = {},
+  selectedProject=false
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'roppo-direct-test-'))),
     cwd = join(root, 'project')
@@ -76,7 +77,7 @@ function fixture(
   let closed = false
   const close = async () => { if (!closed) { closed = true; await h.close() } }
   cleanup.push(close)
-  const c = h.chat.create('owner', undefined, 'direct')
+  const c = h.chat.create('owner', selectedProject?{cwd,sourceId:'local'}:undefined, 'direct')
   const send = (text: string, allowSubagents?: true, clientMessageId = randomUUID()) =>
     h.chat.send(c.id, 'owner', { text, allowSubagents, clientMessageId }).runId
   const state = (id: string) =>
@@ -96,7 +97,7 @@ function fixture(
     await wait(() => !['running', 'pending'].includes(String(state(id)?.state)))
     expect(state(id),String(state(id)?.error??'')).toMatchObject({ state: 'done' })
   }
-  return { h, c, cwd, calls, send, settle, wait, state, close }
+  return { h, c, source:cwd, get cwd(){const path=h.direct.workspaces.manager.path(c.id);return existsSync(path)?path:cwd}, calls, send, settle, wait, state, close }
 }
 async function use(r: ModelRequest, name: string, args: unknown) {
   const result = await r.onTool!(name, args, randomUUID())
@@ -408,7 +409,7 @@ it.skipIf(process.platform === 'win32')('prepares one managed workspace when the
     workspace:{mode:'directory',prepare:{command:'/bin/sh',args:['-c','echo "prepared once" >> prepared.txt']}}}]}))
   const [one,two]=await Promise.all([f.h.chat.prepareTerminal(f.c.id,'owner'),f.h.chat.prepareTerminal(f.c.id,'owner')])
   expect(one.cwd).toBe(two.cwd)
-  expect(one.cwd).not.toBe(f.cwd)
+  expect(one.cwd).not.toBe(f.source)
   expect(f.h.chat.workbenchRoot(f.c.id,'owner')).toBe(one.cwd)
   expect(readFileSync(join(one.cwd,'prepared.txt'),'utf8')).toBe('prepared once\n')
   await f.settle(f.send('Read the prepared file'))
@@ -475,7 +476,7 @@ it('runs independent of the Router and Worker pool, preserves its model session,
   expect(f.h.store.db.prepare("SELECT count(*) AS n FROM jobs WHERE kind='router'").get()?.n).toBe(0)
   expect(
     planChatHistory(f.h.store, f.h.config.stateDir, 'scope', 'op', Date.now(), [f.c.id]).sessions
-  ).toContainEqual({ threadId: f.calls[1]!.threadId, cwd: f.cwd })
+  ).toContainEqual({ threadId: f.calls[1]!.threadId, cwd: f.calls[1]!.cwd })
   expect(f.h.store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(26)
 })
 it('gives parallel assistants snapshots of uncommitted files and returns revision-bound proposals', async () => {
@@ -971,11 +972,12 @@ it('resumes a managed Git worktree, keeping the user checkout and uncommitted fi
       }
     }
   )
+  await f.h.chat.prepareWorkbench(f.c.id,'owner')
   await f.settle(f.send('inspect'))
   await f.settle(f.send('continue'))
   expect(dirs[0]).toBe(dirs[1])
-  expect(dirs[0]).not.toBe(f.cwd)
-  expect(readFileSync(join(f.cwd, 'tracked.txt'), 'utf8')).toBe('from HEAD')
+  expect(dirs[0]).not.toBe(f.source)
+  expect(readFileSync(join(f.source, 'tracked.txt'), 'utf8')).toBe('from HEAD')
   expect(f.h.chat.view(f.c.id, 'owner').conversation.workspace).toBe(dirs[0])
 })
 it('pages retained receipts in the same Chat and refuses another conversation or an assistant', async () => {
@@ -1009,7 +1011,7 @@ it('pages retained receipts in the same Chat and refuses another conversation or
   await f.settle(run)
 })
 
-it('forks at a completed tool receipt with a fresh model session and the same live managed workspace', async () => {
+it('forks at a completed tool receipt with a fresh model session and an independently writable snapshot of the parent', async () => {
   const f = fixture(async request => {
     const data = JSON.parse(request.input)
     if (data.message === 'inspect') {
@@ -1019,7 +1021,7 @@ it('forks at a completed tool receipt with a fresh model session and the same li
     }
     if (data.message === 'continue') return (await use(request, 'direct_read', {path:'note.txt'})).text
     return 'later reply'
-  }, cwd => ({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'directory'}}]}))
+  }, cwd => ({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'directory'}}]}),true)
   await f.settle(f.send('inspect'))
   const point = f.h.chat.checkpoints(f.c.id,'owner').records.find(p=>p.tool?.name==='direct_read')!
   expect(point.tool?.receipt).toEqual({kind:'bytes',count:14})
@@ -1027,38 +1029,39 @@ it('forks at a completed tool receipt with a fresh model session and the same li
   const root = f.h.chat.workbenchRoot(f.c.id,'owner')
   writeFileSync(join(root,'note.txt'),'current uncommitted workspace contents')
   const operation = randomUUID()
-  const fork = f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation)
-  expect(f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation).id).toBe(fork.id)
+  const fork = await f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation)
+  expect((await f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,operation)).id).toBe(fork.id)
   expect(fork.id).not.toBe(f.c.id)
   expect(fork.executionMode).toBe('direct')
-  expect(f.h.chat.workbenchRoot(fork.id,'owner')).toBe(root)
+  expect(f.h.chat.workbenchRoot(fork.id,'owner')).not.toBe(root)
   expect(f.h.chat.view(fork.id,'owner').messages).toEqual([])
   expect(f.h.chat.checkpoints(f.c.id,'owner').branches).toEqual([
     expect.objectContaining({id:fork.id,parent:point.id})
   ])
-  expect(()=>f.h.chat.forkCheckpoint(f.c.id,'other',point.id,randomUUID())).toThrow()
-  expect(()=>f.h.chat.forkCheckpoint(fork.id,'owner',point.id,randomUUID())).toThrow()
+  await expect(f.h.chat.forkCheckpoint(f.c.id,'other',point.id,randomUUID())).rejects.toThrow()
+  await expect(f.h.chat.forkCheckpoint(fork.id,'owner',point.id,randomUUID())).rejects.toThrow()
   expect(()=>f.h.chat.checkpointOrigin(fork.id,'other')).toThrow()
+  writeFileSync(join(root,'note.txt'),'parent advanced independently')
   const first = f.h.chat.checkpoints(f.c.id,'owner').records[0]!
-  expect(()=>f.h.chat.forkCheckpoint(f.c.id,'owner',first.id,operation)).toThrow('another checkpoint')
+  await expect(f.h.chat.forkCheckpoint(f.c.id,'owner',first.id,operation)).rejects.toThrow('another checkpoint')
   await f.settle(f.h.chat.send(fork.id,'owner',{text:'continue',clientMessageId:randomUUID()}).runId)
   const request=f.calls.at(-1)!
   expect(request.threadId).toBeUndefined()
-  expect(request.cwd).toBe(root)
+  expect(request.cwd).toBe(f.h.chat.workbenchRoot(fork.id,'owner'))
   const history=JSON.parse(request.input).checkpointContext.records
   expect(history.map((p:{text:string})=>p.text)).toEqual(['inspect','note.txt'])
   expect(f.h.chat.view(fork.id,'owner').messages.at(-1)?.text).toBe('current uncommitted workspace contents')
   const tip=f.h.chat.checkpoints(fork.id,'owner').records.at(-1)!
-  const nested=f.h.chat.forkCheckpoint(fork.id,'owner',tip.id,randomUUID())
+  const nested=await f.h.chat.forkCheckpoint(fork.id,'owner',tip.id,randomUUID())
   const nestedOrigin=f.h.chat.checkpointOrigin(nested.id,'owner')!
   expect(nestedOrigin.records.map(p=>p.text)).toContain('inspect')
   expect(nestedOrigin.records.map(p=>p.text)).not.toContain('newer context is outside the fork')
-  expect(f.h.chat.workbenchRoot(nested.id,'owner')).toBe(root)
+  expect(f.h.chat.workbenchRoot(nested.id,'owner')).not.toBe(request.cwd)
   expect(f.h.chat.delete(f.c.id,'owner')).toEqual({deleted:true})
   expect(()=>f.h.chat.view(f.c.id,'owner')).toThrow('Conversation not found')
   expect(f.h.chat.checkpointOrigin(fork.id,'owner')).toMatchObject({sourceDeleted:true})
   expect(f.h.chat.checkpointOrigin(nested.id,'owner')).toEqual(nestedOrigin)
-  expect(f.h.chat.workbenchRoot(fork.id,'owner')).toBe(root)
+  expect(f.h.chat.workbenchRoot(fork.id,'owner')).not.toBe(root)
 })
 
 it('holds pre-crash queued turns of the interrupted session once and accepts a new user turn after the hold', async () => {
@@ -1762,7 +1765,7 @@ it('holds a reviewed MCP write to the original credential and sends nothing afte
   process.env[key] = 'fixture-b'
   f.h.chat.answerApproval(f.c.id, 'owner', approval.id, 'accept')
   await f.settle(id)
-  expect(existsSync(join(f.cwd,'connector-log'))).toBe(false)
+  expect(existsSync(join(f.source,'connector-log'))).toBe(false)
   expect(f.h.store.list('tool-receipt')).toHaveLength(0)
   expect(f.h.permissions.get(approval.id)?.phase).toBe('cancelled')
 })
@@ -1786,7 +1789,7 @@ it('pages projected connector and Code Mode results and withholds both after the
   }, cwd => mcpSettings(cwd, ['echo']))
   disableWorkerToolPath(f.h)
   await f.settle(f.send('batch and page the result'))
-  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(2)
+  expect(readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n')).toHaveLength(2)
 })
 
 it('keeps an uncertain Direct write across a restart without a Worker connection manager', async () => {
@@ -1810,7 +1813,7 @@ it('keeps an uncertain Direct write across a restart without a Worker connection
     disableWorkerToolPath(next)
     await next.tick()
     expect(next.status().toolCalls).toMatchObject([{id:receipts[0]!.id,state:'uncertain'}])
-    expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+    expect(readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
   } finally {await next.close()}
 })
 
@@ -1851,7 +1854,7 @@ it('sends only the batch answer over the Direct model API and keeps both MCP cal
   expect(bodies[1]!.messages.filter(m=>m.role==='tool').map(m=>m.content)).toEqual(['[6000,6000]'])
   expect(JSON.stringify(bodies[1])).not.toContain('x'.repeat(100))
   expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'complete',tool:'echo'},{state:'complete',tool:'echo'}])
-  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(2)
+  expect(readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n')).toHaveLength(2)
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('Checked both records')
 })
 
@@ -1870,7 +1873,7 @@ it('runs declared MCP reads in parallel inside a program and preserves read-only
   expect(checkpoint!.effect).toBeUndefined()
   writeFileSync(join(f.cwd,'connector-log.release'),'')
   await f.settle(run)
-  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+  expect(readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
 })
 
 it('routes native Codex Direct programs to the same scoped stdio action and returns its short answer', async () => {
@@ -1891,7 +1894,7 @@ it('routes native Codex Direct programs to the same scoped stdio action and retu
   await f.settle(f.send('inspect the record'))
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('Native confirmed')
   expect(f.h.store.list('tool-receipt')).toMatchObject([{connection:'docs',tool:'echo',state:'complete'}])
-  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+  expect(readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
 })
 
 it('reuses the pre-migration write identity across upgrades and withholds a historical unbound body', async () => {
@@ -1926,7 +1929,7 @@ it('reuses the pre-migration write identity across upgrades and withholds a hist
   f.h.chat.setApprovalMode('owner','full')
   await f.settle(f.send('check old and new receipts'))
   expect(f.h.store.get('tool-receipt',durableId)).toMatchObject({state:'complete',revision:expect.any(String)})
-  const logged=readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
+  const logged=readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
   expect(logged).toMatchObject([{name:'write',arguments:{text:'new'}}])
 })
 
@@ -1945,7 +1948,7 @@ it('stops queued program writes when the first MCP write loses its acknowledgeme
   f.h.chat.setApprovalMode('owner','full')
   await f.settle(f.send('run a batch'))
   expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'uncertain',tool:'crash'}])
-  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+  expect(readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
 })
 
 it('hands connector-derived reports to a dependent assistant only within its pinned read grant', async () => {
@@ -2020,7 +2023,7 @@ it('rechecks the connector binding when a primary agent reads or applies a depen
   await f.settle(f.send('fetch and propose',true))
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('checked')
   expect(readFileSync(join(f.cwd,'note.txt'),'utf8')).toBe('before')
-  expect(readFileSync(join(f.cwd,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
+  expect(readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n')).toHaveLength(1)
 })
 
 it.runIf(process.platform === 'darwin')('rechecks a proposal connector after the approval dialog closes', async () => {
@@ -2623,3 +2626,84 @@ it.each(['offline','read-only'] as const)('withholds host commands for %s Direct
   expect(f.h.terminals.list(scope).enabled).toBe(false)
   expect(()=>f.h.terminals.open(scope,'user',randomUUID())).toThrow('unavailable')
 })
+
+it('allocates a Git project on demand, keeps two ordinary sessions separate, and reuses each session across turns',async()=>{
+  const f=fixture(async r=>{
+    const {message}=JSON.parse(r.input)
+    if(message==='hello')return 'hello'
+    const file=await use(r,'direct_read',{path:'same'})
+    if(message.startsWith('write'))await use(r,'file_patch',{path:'same',revision:file.revision,edits:[{oldText:'base',newText:message}]})
+    return file.text
+  })
+  const git=(...args:string[])=>execFileSync('git',args,{cwd:f.source})
+  git('init','-q');writeFileSync(join(f.source,'same'),'base');git('add','same')
+  git('-c','user.name=test','-c','user.email=test@localhost','commit','-qm','initial')
+  await f.settle(f.send('hello'))
+  const manager=f.h.direct.workspaces.manager
+  expect(manager.get(f.c.id)).toBeUndefined()
+  expect(existsSync(manager.path(f.c.id))).toBe(false)
+  f.h.chat.setApprovalMode('owner','full')
+  const b=f.h.chat.create('owner',{cwd:f.source,sourceId:'local'},'direct')
+  const sendB=(text:string)=>f.h.chat.send(b.id,'owner',{text,clientMessageId:randomUUID()}).runId
+  const aRun=f.send('write A'),bRun=sendB('write B')
+  await f.settle(aRun);await f.settle(bRun)
+  await f.settle(f.send('read'))
+  await f.settle(sendB('read'))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('write A')
+  expect(f.h.chat.view(b.id,'owner').messages.at(-1)?.text).toBe('write B')
+  expect(readFileSync(join(f.source,'same'),'utf8')).toBe('base')
+  expect((await f.h.chat.prepareTerminal(f.c.id,'owner')).cwd).toBe(manager.path(f.c.id))
+},30000)
+
+it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests the merged candidate and recovers across ordinary turns',async()=>{
+  let changeId='',published=false
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      const shell=await use(r,'workspace_shell',{command:"node -e \"process.exit(require('fixture-module') === 42 ? 0 : 1)\" && echo 'module.exports=0' > node_modules/fixture-module/index.js && cat shared > worker.txt && echo worker >> worker.txt"})
+      expect(shell.exitCode,shell.output).toBe(0)
+      return 'created file'
+    }
+    const {message}=JSON.parse(r.input)
+    if(message==='build'){
+      const [item]=await use(r,'direct_delegate',{tasks:[{task:'Create worker output',workspaceTask:'execute'}]})
+      expect(item.state,JSON.stringify(item)).toBe('completed')
+      changeId=item.result.workspace.changeSetId
+      expect(existsSync(join(f.cwd,'worker.txt'))).toBe(false)
+    }else if(message==='receive'){
+      expect(await use(r,'job_control',{action:'recover',id:changeId})).toMatchObject({status:'submitted'})
+      f.h.config.work.network=false
+      try{
+        const denied=await r.onTool!('job_control',{action:'integrate',id:changeId,testCommand:'echo unavailable'},randomUUID())
+        expect(denied.success).toBe(false)
+        expect(f.h.work.list().some(job=>job.command==='echo unavailable')).toBe(false)
+      }finally{f.h.config.work.network=true}
+      const failed=await r.onTool!('job_control',{action:'integrate',id:changeId,testCommand:'exit 7'},randomUUID())
+      expect(failed.success).toBe(false);expect(failed.contentItems[0]?.text).toContain('verification_failed')
+      expect(existsSync(join(f.cwd,'worker.txt'))).toBe(false)
+      const result=await use(r,'job_control',{action:'integrate',id:changeId,testCommand:'test "$(cat worker.txt)" = "$(printf \'parent\\nworker\')" && test -f parent-only && node -e "process.exit(require(\'fixture-module\') === 42 ? 0 : 1)"'})
+      expect(result.status).toBe('integrated')
+      expect((await use(r,'direct_read',{path:'worker.txt'})).text).toBe('parent\nworker\n')
+      published=true
+    }else{
+      const denied=await r.onTool!('job_control',{action:'recover',id:changeId},randomUUID())
+      expect(denied.success).toBe(false)
+      expect(denied.contentItems[0]?.text).toContain('Unknown assistant workspace')
+    }
+    return 'done'
+  },cwd=>({sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',
+    workspace:{mode:'source',runtimeDirectories:['node_modules']}}]}))
+  mkdirSync(join(f.source,'node_modules','fixture-module'),{recursive:true})
+  writeFileSync(join(f.source,'node_modules','fixture-module','index.js'),'module.exports=42')
+  f.h.chat.setApprovalMode('owner','full')
+  writeFileSync(join(f.source,'shared'),'parent\n')
+  await f.settle(f.send('build',true))
+  writeFileSync(join(f.cwd,'parent-only'),'later')
+  await f.settle(f.send('receive',true))
+  expect(published).toBe(true)
+  const validation=f.h.work.list().find(job=>job.command==='exit 7')!
+  expect(validation).toMatchObject({sandbox:'workspace-write',network:true,exitCode:7})
+  expect(validation.cwd).not.toBe(f.cwd)
+  expect(existsSync(join(f.source,'worker.txt'))).toBe(false)
+  const stranger=f.h.chat.create('owner',{cwd:f.source,sourceId:'local'},'direct')
+  await f.settle(f.h.chat.send(stranger.id,'owner',{text:'inspect',allowSubagents:true,clientMessageId:randomUUID()}).runId)
+},30000)

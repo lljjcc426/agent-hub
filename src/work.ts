@@ -155,6 +155,10 @@ export class WorkManager {
   }catch{/* Without a reliable identity or exit receipt, keep waiting. */}
   return true
  }
+ workspaceBusy(cwd:string){
+  return this.store.db.prepare("SELECT body FROM records WHERE kind='work' AND json_extract(body,'$.kind')='shell' AND json_extract(body,'$.cwd')=? AND json_extract(body,'$.state') IN ('starting','running','interrupted','cancelled')").all(cwd)
+    .some(row=>this.mayStillWriteHistory(JSON.parse(String(row.body))))
+ }
  mayStillWriteHistory(item:WorkItem){
   if(!terminal(item)||this.agents.has(item.id))return true
   if(item.kind!=='shell')return false
@@ -543,8 +547,8 @@ export class WorkManager {
   }
  }
  async stop(owner:WorkOwner,id:string){await this.cancel(this.own(owner,id),'Cancelled by worker',false);return this.view(this.store.get<WorkItem>('work',id)!)}
- async cancelOwned(ticketId:string,assignmentId:string,agentId:string|undefined,reason:string){
-  for(const item of this.assigned(ticketId,assignmentId).filter(w=>w.agentId===agentId))await this.cancel(item,reason,true)
+ async cancelOwned(ticketId:string,assignmentId:string,agentId:string|undefined,reason:string,cwd?:string){
+  for(const item of this.assigned(ticketId,assignmentId).filter(w=>w.agentId===agentId && (!cwd || w.cwd===cwd)))await this.cancel(item,reason,true)
  }
  async endAssignment(ticketId:string,assignmentId:string,completedSession?:string) {
   for (const item of this.assigned(ticketId,assignmentId).filter(w=>!w.agentId)) {

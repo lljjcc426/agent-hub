@@ -890,7 +890,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
             offset:z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0)}).strict().parse(Object.fromEntries(query))
           send(res,200,runtime.chat.workbenchJobs(id,owner,input));return
         }
-        if(action==='files'){send(res,200,await listWorkbenchFiles(runtime.chat.workbenchRoot(id,owner)));return}
+        if(action==='files'){send(res,200,await listWorkbenchFiles(await runtime.chat.prepareWorkbench(id,owner)));return}
         if(action==='reveal'&&(!local||process.platform!=='darwin'||req.headers.origin!==requestOrigin||req.headers.forwarded||req.headers['x-forwarded-for']||req.headers['x-real-ip'])){
           send(res,403,{code:'local_host_required'});return
         }
@@ -972,7 +972,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           }
           if(req.method==='POST'){
             const input=z.object({point,operationId:z.string().uuid()}).strict().parse(await operatorBody(req))
-            send(res,201,runtime.chat.forkCheckpoint(id,owner,input.point,input.operationId));return
+            send(res,201,await runtime.chat.forkCheckpoint(id,owner,input.point,input.operationId));return
           }
         }
         if(action==='checkpoint-origin'&&req.method==='GET'){send(res,200,runtime.chat.checkpointOrigin(id,owner));return}

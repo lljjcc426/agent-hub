@@ -2010,6 +2010,7 @@ it('delegates one host-classified MCP read with fixed arguments and excludes it 
       }
       expect(input.assignedReads).toEqual([{connection:'docs',tool:'echo',arguments:{text:'pinned'}}])
       expect((await r.onTool!('direct_connector_read',{index:0,text:'other'},'invalid')).success).toBe(false)
+      expect((await r.onTool!('direct_connector_read',{index:0,arguments:{text:'other'}},'changed')).success).toBe(false)
       const result=await r.onTool!('direct_connector_read',{index:0},'valid')
       expect(result.contentItems[0]?.text).toBe('pinned')
       return 'read'
@@ -2025,6 +2026,58 @@ it('delegates one host-classified MCP read with fixed arguments and excludes it 
   await f.settle(f.send('delegate reads',true))
   expect(readFileSync(log,'utf8').trim().split('\n')).toHaveLength(1)
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('finished')
+})
+
+it('lets parallel Direct assistants choose arguments only for host-approved read tools named by the parent', async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'direct-assistant-reads-')))
+  const log = join(root, 'calls')
+  cleanup.push(() => rmSync(root, {recursive:true,force:true}))
+  const grant = {connection:'docs',tool:'echo',arguments:'assistant'}
+  const f = fixture(async request => {
+    const {task,assignedReads} = JSON.parse(request.input)
+    if (request.role === 'subagent') {
+      expect(assignedReads).toEqual([expect.objectContaining({
+        ...grant,
+        description:'Tool echo',
+        inputSchema:expect.objectContaining({required:['text']}),
+      })])
+      expect(request.tools?.some(t => t.name === 'connector_tool_call')).toBe(false)
+      const read = (index:number, args?:Record<string,unknown>) => request.onTool!('direct_connector_read', {
+        index, ...(args && {arguments:args}),
+      }, randomUUID())
+      expect((await read(1, {text:'out of scope'})).success).toBe(false)
+      expect((await read(0)).success).toBe(false)
+      expect((await read(0, {text:42})).success).toBe(false)
+      for (const text of [task + ' query', task + ' follow-up']) {
+        const result = await read(0, {text})
+        expect(result.success).toBe(true)
+        expect(result.contentItems[0]?.text).toBe(text)
+      }
+      return task + ' checked'
+    }
+    for (const tool of ['slow_read','write']) {
+      const refused = await request.onTool!('direct_delegate', {
+        tasks:[{task:'outside policy',files:[],connectorReads:[{...grant,tool}]}],
+      }, randomUUID())
+      expect(refused.success).toBe(false)
+    }
+    const children = await use(request, 'direct_delegate', {
+      tasks:['identity','publications'].map(task => ({task,files:[],connectorReads:[grant]})),
+    })
+    expect(children.map((child:{result:{report:string}}) => child.result.report))
+      .toEqual(['identity checked','publications checked'])
+    return 'research complete'
+  }, {
+    execution:{direct:{toolConnections:['docs']},workers:[]},
+    toolConnections:{docs:{
+      transport:{kind:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs',import.meta.url)),log]},
+      allowedTools:['echo','slow_read','write'],readOnlyTools:['echo','slow_read'],assistantReadTools:['echo'],timeoutMs:5000,
+    }},
+  })
+  await f.settle(f.send('delegate independent research',true))
+  const calls = readFileSync(log,'utf8').trim().split('\n').map(line => JSON.parse(line))
+  expect(calls.map(call => call.arguments.text).sort())
+    .toEqual(['identity follow-up','identity query','publications follow-up','publications query'])
 })
 
 it('exposes a single account-bound GitHub issue action to Direct and fails closed on account replacement',async()=>{

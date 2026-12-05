@@ -3,7 +3,7 @@ import { currentToolName } from './tool-names.ts'
 import { mkdirSync, realpathSync, rmSync, lstatSync, existsSync } from 'node:fs'
 import { directConnectionEnabled } from './connector-config.ts'
 import { environmentRevision } from './connector-transport.ts'
-import { DirectConnectors, readAssigned } from './direct-connectors.ts'
+import { DirectConnectors, readAssigned, readWithAssistantArguments } from './direct-connectors.ts'
 import { type PinnedRead } from './connector-read-grants.ts'
 import { directInstructions, directAssistantInstructions } from './direct-instructions.ts'
 import { stableDigest } from './sources.ts'
@@ -1119,7 +1119,7 @@ export class DirectHarness {
       const connectorReads: PinnedRead[] = []
       for (const read of task.connectorReads ?? []) {
         if (!active.connectors) throw Error('No connector read granted')
-        connectorReads.push(await active.connectors.pin(read))
+        connectorReads.push(await active.connectors.pin(read, signal))
       }
       captured.push({
         ...(connectorReads.length && { connectorReads }),
@@ -1331,14 +1331,18 @@ export class DirectHarness {
       const readRoot=mount?.cwd??owner.cwd
       const processOwner:WorkOwner={...owner,cwd:readRoot,sandbox:childSandbox}
       const nested=this.canSpawn(owner)
+      const assistantReads = input.connectorReads?.some(read => read.arguments === 'assistant') ?? false
       const tools=[assistantProgressTool,...workspaceReads,...officeTools,receiptTool,...(mount ? processTools : []),
-        ...(input.connectorReads?.length?[readAssigned]:[]),
+        ...(input.connectorReads?.length?[assistantReads ? readWithAssistantArguments : readAssigned]:[]),
         ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool] : []),
         ...(nested ? [delegateTool(this.sessions.roles(),!!input.connectorReads?.length,{
           project:input.project,localFileAccess:input.localFileAccess,writable,proposals:writable || input.proposeEdits,
-        },run.startPlan),messageTool] : [])]
+        },run.startPlan,false,assistantReads),messageTool] : [])]
         .filter(tool=>(!input.toolLimit || input.toolLimit.includes(tool.name)) && (!run.startPlan || planReads.has(tool.name)))
       const allowedTools=new Set(tools.map(tool=>tool.name))
+      const assignedReads = allowedTools.has(readAssigned.name) && input.connectorReads
+        ? await Promise.all(input.connectorReads.map(read => this.active.get(owner.assignmentId)!.connectors!.describeRead(read, signal)))
+        : undefined
       const codeMode=((input.connectorReads?.length ?? 0)>1 || !!officeTools.length) &&
         (!input.toolLimit || input.toolLimit.includes('code_mode'))
       const actor={input,owner:processOwner,tools:[...tools.map(tool=>tool.name),...(codeMode?['code_mode']:[])],instructions:'',threadId:undefined as string|undefined,
@@ -1375,7 +1379,8 @@ export class DirectHarness {
           (input.localFileAccess ? ' You may read local files by absolute path. Changes belong in your private workspace.' : '') +
           (shared ? ' Edit the exact sharedWord path yourself using app:office-word word_read and word_batch_edit. Read the target and its revision before editing. Your successful edits are saved to the shared file. On a revision or text conflict, re-read the target before deciding whether to retry.' : '') +
           (officeTools.length && (input.project || writable) ? ' Use connector_tool_search with app:office-word, app:office-excel, or app:office-powerpoint for Office files. Pass filePath. Edited copies go to your private workspace.' : '') +
-          (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
+          (assignedReads?.length ? ' Call direct_connector_read with the zero-based index in assignedReads.' : '') +
+          (assistantReads && assignedReads?.length ? ' For a tool marked arguments="assistant", supply arguments matching its inputSchema. Follow its description for query batching and reading new sources. Return evidence and source links.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (tools.some(tool=>tool.name==='direct_read') ? ' If a displayed read is truncated, search for the requested fact or read narrower lines before answering.' : '') +
           (input.adaptive ? ' ' + reportGuidance : '') +
@@ -1383,6 +1388,7 @@ export class DirectHarness {
         input: previous ? JSON.stringify({followup:input.task,
           previousReport:isAssistantResult(previous.result)?readReportText(previous.result.report,0,240).text:undefined,
           files:input.project ? undefined : input.materials.map(f=>f.path),
+          ...(assignedReads && {assignedReads}),
           ...(shared && {sharedWord:shared.path}),
           instruction:'Continue your own prior investigation. Use your earlier tool results or recheck the assigned file if needed.'}) : JSON.stringify({
           task: input.task,
@@ -1392,8 +1398,7 @@ export class DirectHarness {
           ...(shared && {sharedWord:shared.path}),
           roleGuidance: input.template?.instructions,
           ...(input.upstream && {upstream: input.upstream}),
-          ...(input.connectorReads?.length && {assignedReads:input.connectorReads.map(({connection, tool, arguments: args}) =>
-            Buffer.byteLength(JSON.stringify(args)) <= 256 ? {connection, tool, arguments: args} : {connection, tool})}),
+          ...(assignedReads && {assignedReads}),
           files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
         }),
         tools,
@@ -2134,7 +2139,8 @@ export class DirectHarness {
         scoped = this.host.scopes.context(trigger, conversation.discussion)
       let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, run.allowSubagents ? assistantJobTool : jobTool]
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
-      if (active.connectors.apps.size || this.connections(owner).length) tools.push(...mcpSpecs)
+      const mcpConnections = this.connections(owner)
+      if (active.connectors.apps.size || mcpConnections.length) tools.push(...mcpSpecs)
       tools.push(...active.connectors.rootTools)
       if (
         this.host.config.browser.enabled &&
@@ -2151,9 +2157,13 @@ export class DirectHarness {
         if (run.allowSubagents) tools.push(applyArtifactTool)
       }
       const templates=run.allowSubagents ? this.sessions.roles() : undefined
+      const assistantReads = run.allowSubagents && !run.startPlan && this.toolAllowed(owner, 'connector_tool_call')
+        ? mcpConnections.flatMap(connection => (this.host.config.toolConnections[connection]?.assistantReadTools ?? [])
+          .map(tool => ({ connection, tool, arguments: 'assistant' as const })))
+        : []
       if (run.allowSubagents)
         tools.push(
-          delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files'),
+          delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || mcpConnections.length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files',assistantReads.length > 0),
           readArtifactTool, messageTool,
         )
       if (run.startPlan)
@@ -2257,6 +2267,10 @@ export class DirectHarness {
           'Use short public commentary in the user’s language for meaningful progress between tool groups. Deliver the complete answer or report in your final response.',
           suggestedRead ? 'For the referenced object, call connector_tool_call with suggestedRead and a requestId.'+
             (run.allowSubagents ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
+          assistantReads.length
+            ? 'For parallel research, assign each child a distinct question. Include the relevant grants from ' + JSON.stringify(assistantReads) +
+              ' in each task’s connectorReads so the child can choose its own search terms and open relevant results. Ask each child to return evidence and source links.'
+            : undefined,
           active.adaptive ? dispatchGuidance : undefined,
           run.delegationGrant?.scope==='files' ? 'The user granted only these files to assistants: '+JSON.stringify(run.delegationGrant.paths) : undefined,
           run.startPlan ? 'Use direct_delegate for requested read-only research. Return the evidence and plan.' : run.allowSubagents

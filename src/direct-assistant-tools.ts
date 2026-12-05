@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { ToolSpec } from './model.ts'
 import { validRetainedPath } from './chat-file-handoff.ts'
 import { absoluteFilePath } from './local-files.ts'
-import { delegatedRead } from './connector-read-grants.ts'
+import { delegatedRead, directDelegatedRead } from './connector-read-grants.ts'
 
 export const pathInput = z.string().refine(validRetainedPath)
 
@@ -22,7 +22,7 @@ export const delegateInput = z
             fork: z.literal(true).optional().describe('Inherit the parent conversation history.'),
             key: z.string().trim().min(1).max(64).optional(),
             after: z.array(z.string().trim().min(1).max(64)).max(3).optional(),
-            connectorReads:z.array(delegatedRead).max(8).optional(),
+            connectorReads:z.array(directDelegatedRead).max(8).optional(),
             startingPaths: z.array(pathInput).max(24).optional().describe('Starting points for project discovery.'),
             files: z.array(pathInput).max(24).optional().describe('Exact file snapshots. [] grants no files. Use files or startingPaths.'),
             sharedWord: absoluteFilePath.optional().describe('Exact absolute path returned by word_create_copy. Grants only Word reads and edits on that shared copy.'),
@@ -57,9 +57,12 @@ export const messageTool=spec('assistant_message','Continue a previous child by 
 export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress'])
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}
-export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false) {
+export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false, assistantReads=false) {
   const task=delegateInput.shape.tasks.element.shape
   const {template:_template,connectorReads,commands,startingPaths,localFileAccess,createFiles,workspaceTask,proposeEdits,sharedWord,...common}=task
+  const reads = assistantReads
+    ? connectorReads.describe('Use a fixed arguments object or arguments="assistant" for a listed tool the child can call with its own arguments.')
+    : z.array(delegatedRead).max(8).optional()
   const fields={
     ...common,
     ...((!parent || parent.project) && {startingPaths}),
@@ -69,7 +72,7 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
       ...((!parent || parent.localFileAccess) && {localFileAccess}),
       ...((!parent || parent.writable) && {workspaceTask}),
       ...((!parent || parent.proposals) && {createFiles,proposeEdits}),
-      ...(connectors && {connectorReads}),
+      ...(connectors && {connectorReads:reads}),
     }),
   }
   const selected = z.strictObject({

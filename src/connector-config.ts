@@ -20,8 +20,11 @@ export const toolConnectionsSchema=z.record(id,z.object({
   ]),
   allowedTools:z.array(z.string().min(1)).min(1),
   readOnlyTools:z.array(z.string().min(1)).optional(),
+  assistantReadTools:z.array(z.string().min(1)).optional(),
   timeoutMs:z.number().int().min(100).max(600_000).default(120_000),
-}).strict().refine(c=>c.readOnlyTools?.every(name=>c.allowedTools.includes(name))??true,'readOnlyTools must be allowed on the connection')).prefault({})
+}).strict()
+  .refine(c=>c.readOnlyTools?.every(name=>c.allowedTools.includes(name))??true,'readOnlyTools must be allowed on the connection')
+  .refine(c=>c.assistantReadTools?.every(name=>c.readOnlyTools?.includes(name))??true,'assistantReadTools must be declared read-only')).prefault({})
 export type ToolConnection=z.infer<typeof toolConnectionsSchema>[string]
 
 export function directConnectionEnabled(config: Pick<Config,'toolConnections'|'execution'>, id: string) {

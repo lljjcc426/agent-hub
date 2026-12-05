@@ -1,3 +1,4 @@
+import type {WordPreview} from './connected-apps/word-preview.ts'
 import {checkpointNow,displayCheckpoint,ensureCheckpointIndex,checkpointPage,checkpointForkHistory,inheritedCheckpoints,checkpointModelContext,transcriptText,type CheckpointFork} from './chat-checkpoints.ts'
 import type {ChatInterjection} from './chat-tool-turn.ts'
 import {chatReviewStatus,type ChatResultReview} from './chat-result-review.ts'
@@ -122,6 +123,7 @@ type PendingCard =
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
 interface ChatRun {
+  wordPreviews?: Record<string, WordPreview>
   /** Older persisted turns may carry a narrower ceiling for delegated work. */
   delegationGrant?: {scope:'project'} | {scope:'files';paths:string[]}
   delegationRoot?: string
@@ -1234,6 +1236,46 @@ export class ChatSessions {
   directQuote(c:Conversation,quote:ChatQuote){
     const message=this.sourceMessage(c,quote.messageId)
     return {role:message.role,text:quote.excerpt??messageText(message.text).slice(0,16000)}
+  }
+  setWordPreview(runId: string, preview: WordPreview) {
+    const run = this.host.store.get<ChatRun>('chat-run', runId)
+    if (!run || run.executionMode !== 'direct' ||
+        this.host.memory.cleanup.blocked('chat-run', run.id, run)) return
+    const prior = run.wordPreviews?.[preview.attachmentId]
+    if (prior && prior.key !== preview.key &&
+        (preview.phase !== 'applying' || prior.startedAt > preview.startedAt)) return
+    this.host.store.put('chat-run', runId, {
+      ...run, wordPreviews: { ...run.wordPreviews, [preview.attachmentId]: preview }
+    })
+    this.changed(run.conversationId)
+  }
+  private latestWordPreviews(runs: ChatRun[]) {
+    const documents = new Map<string, { run: ChatRun; preview: WordPreview }>()
+    for (const run of runs) {
+      if (!run.wordPreviews || this.host.memory.cleanup.blocked('chat-run', run.id, run)) continue
+      for (const preview of Object.values(run.wordPreviews)) {
+        const previous = documents.get(preview.attachmentId)
+        if (!previous || previous.preview.startedAt <= preview.startedAt)
+          documents.set(preview.attachmentId, { run, preview })
+      }
+    }
+    return [...documents.values()].sort((a,b)=>b.preview.startedAt-a.preview.startedAt).map(({run,preview}) => {
+      const active = preview.phase === 'applying' && !run.cancelRequested &&
+        this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND state='running'").get('direct:'+run.id)
+      return { ...preview, phase: preview.phase === 'applying' && !active ? 'failed' as const : preview.phase }
+    })
+  }
+  wordPreview(id: string, owner: string, attachmentId: string, key: string) {
+    this.get(id, owner)
+    const preview = this.latestWordPreviews(this.rows<ChatRun>('chat-run','conversationId',id))
+      .find(item => item.attachmentId === attachmentId && item.key === key)
+    if (!preview) throw new ChatError('word_preview_missing','Word preview is unavailable.',404)
+    return preview
+  }
+  wordPreviewBytes(id: string, owner: string, preview: WordPreview, original: boolean) {
+    if (!original && preview.phase === 'applied' && preview.deliveryId)
+      return this.delivery(id, owner, preview.deliveryId).bytes
+    return this.uploads.downloadVersion(id, owner, preview.attachmentId, preview.revision).content
   }
   deliverDirect(runId:string,name:string,bytes:Buffer){
     const run=this.host.store.get<ChatRun>('chat-run',runId)!
@@ -2436,7 +2478,8 @@ export class ChatSessions {
       if (last) assistantRuns.add(last.id)
     }
     const assistantsByRun = this.host.direct.assistantsByRun(assistantRuns)
-    const result={pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
+    const wordPreviews=this.latestWordPreviews(runs).map(({edits:_edits,...preview})=>preview)
+    const result={wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
     // Older captures had no publication event. Keep their historical presentation.
     const screenshots=this.host.browser.screenshots(id,true)
     for(const message of [...result.messages].reverse()){

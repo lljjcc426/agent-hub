@@ -10,6 +10,7 @@ import type { Runtime } from '../runtime.ts'
 import { stableDigest } from '../sources.ts'
 import type { WorkOwner } from '../work.ts'
 import type { AppConnection } from './contract.ts'
+import type { WordPreview } from './word-preview.ts'
 
 const exec = promisify(execFile)
 interface DocxArchive {
@@ -212,22 +213,37 @@ export function wordConnection(host: Runtime, owner: WorkOwner, principal: strin
           if (new Set(input.edits.map(edit => edit.target)).size !== input.edits.length ||
               input.edits.some(edit => edit.oldText === edit.newText))
             throw failure('Each Word edit must change a distinct text run')
-          const { file, output } = await withDocument(input.attachmentId, ctx.signal, async (path, directory, file, original) => {
-            if (file.sha256 !== input.revision) throw failure('Word attachment revision changed. Read it again.')
-            await verifyRuns(path, directory, input.edits, 'oldText', ctx.signal)
-            await batch(path, directory, input.edits.map(edit => ({
-              command: 'set', path: edit.target, props: { text: edit.newText },
-            })), ctx.signal)
-            const output = retainDocumentParts(original, await readFile(path))
-            await writeFile(path, output)
-            await verifyRuns(path, directory, input.edits, 'newText', ctx.signal)
-            return { file, output }
-          })
-          ctx.signal.throwIfAborted()
-          if (attachment(file.id).sha256 !== file.sha256) throw failure('Word attachment revision changed')
-          const name = file.name.slice(0, -5).slice(0, 235) + '-edited.docx'
-          const delivery = host.chat.deliverDirect(owner.assignmentId, name, output)
-          return { ...delivery, appliedEdits: input.edits.length, sourceRevision: file.sha256 }
+          const source = attachment(input.attachmentId)
+          if (source.sha256 !== input.revision) throw failure('Word attachment revision changed. Read it again.')
+          const preview: WordPreview = {
+            key: ctx.operationId, attachmentId: source.id, name: source.name,
+            revision: source.sha256, startedAt: Date.now(), phase: 'applying', edits: input.edits
+          }
+          host.chat.setWordPreview(owner.assignmentId, preview)
+          try {
+            const { file, output } = await withDocument(input.attachmentId, ctx.signal, async (path, directory, file, original) => {
+              if (file.sha256 !== input.revision) throw failure('Word attachment revision changed. Read it again.')
+              await verifyRuns(path, directory, input.edits, 'oldText', ctx.signal)
+              await batch(path, directory, input.edits.map(edit => ({
+                command: 'set', path: edit.target, props: { text: edit.newText },
+              })), ctx.signal)
+              const output = retainDocumentParts(original, await readFile(path))
+              await writeFile(path, output)
+              await verifyRuns(path, directory, input.edits, 'newText', ctx.signal)
+              return { file, output }
+            })
+            ctx.signal.throwIfAborted()
+            if (attachment(file.id).sha256 !== file.sha256) throw failure('Word attachment revision changed')
+            const name = file.name.slice(0, -5).slice(0, 235) + '-edited.docx'
+            const delivery = host.chat.deliverDirect(owner.assignmentId, name, output)
+            host.chat.setWordPreview(owner.assignmentId, {
+              ...preview, phase: 'applied', deliveryId: delivery.url.split('/').at(-1)!
+            })
+            return { ...delivery, appliedEdits: input.edits.length, sourceRevision: file.sha256 }
+          } catch (error) {
+            host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
+            throw error
+          }
         },
       },
     ],

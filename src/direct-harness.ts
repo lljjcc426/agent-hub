@@ -1798,13 +1798,13 @@ export class DirectHarness {
             throw new ToolNotExecutedError('Use word_read or word_batch_edit on the exact sharedWord path.')
           if (input.connection.startsWith('app:')) {
             const connectors=this.active.get(owner.assignmentId)!.connectors!
-            const {readOnly,revision}=connectors.apps.prepare(input.connection,input.tool)
+            const {app,readOnly,revision}=connectors.apps.prepare(input.connection,input.tool)
             if (requiresDirectMcpRead() && !readOnly) throw new ToolNotExecutedError('The queued read grant changed')
             const call=(id:string)=>connectors.callApp(owner,{...input,requestId:id},revision,signal)
             if(readOnly) return await call(input.requestId)
             let invoked=false
             const result=await this.effect(owner,name,input,
-              {...actionFacts(name,input),connection:input.connection,tool:input.tool,version:revision},signal,
+              {...actionFacts(name,input),...app.provider.approvalFacts?.(),connection:input.connection,tool:input.tool,version:revision},signal,
               id=>{invoked=true;return call(id)})
             if(result.success && !invoked) {
               const {app}=connectors.apps.prepare(input.connection,input.tool)

@@ -125,6 +125,38 @@ async function use(r: ModelRequest, name: string, args: unknown) {
   return JSON.parse(result.contentItems[0]!.text!)
 }
 
+it('limits SSH discovery to the chat owner and requires approval before executing a command', async () => {
+  const connection = 'app:ssh:devbox'
+  const f = fixture(async request => {
+    const catalog = await use(request, 'connector_tool_search', { query: 'ssh' })
+    expect(catalog).toEqual(expect.arrayContaining([
+      expect.objectContaining({ connection, tools: [{ name: 'ssh_exec' }] }),
+    ]))
+    expect(catalog).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ connection: 'app:ssh:other' }),
+    ]))
+    const result = await request.onTool!('connector_tool_call', {
+      connection, tool: 'ssh_exec', requestId: 'remote-command', arguments: { command: 'printf approved' },
+    }, randomUUID())
+    expect(result.success).toBe(false)
+    return 'Command denied.'
+  }, {
+    sshTargets: {
+      devbox: { owner: 'owner', hostAlias: 'dev-alias', directory: '/srv/project' },
+      other: { owner: 'another-owner', hostAlias: 'other-alias', directory: '/srv/project' },
+    },
+  })
+  f.h.chat.setApprovalMode('owner', 'ask')
+  const run = f.send('Run the remote command')
+  const pending = () => f.h.permissions.forChat(f.c.id).find(action => action.phase === 'pending')
+  await f.wait(() => !!pending())
+  expect(pending()?.facts).toMatchObject({ connection, host: 'dev-alias', directory: '/srv/project' })
+  expect(f.h.store.list('tool-receipt')).toHaveLength(0)
+  f.h.chat.answerApproval(f.c.id, 'owner', pending()!.id, 'decline')
+  await f.settle(run)
+  expect(f.h.store.list('tool-receipt')).toHaveLength(0)
+})
+
 it('runs three Direct assistant layers in normal and plan turns with downward-only file grants', async()=>{
   const f=projectFixture(async req=>{
     const data=JSON.parse(req.input)

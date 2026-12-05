@@ -74,6 +74,32 @@ Word、Excel 和 PowerPoint 工具可用 `filePath` 打开绝对路径或工作�
 
 要让助手核对外部资料，先把动作列入连接的 `readOnlyTools`，再在本次派工的 `connectorReads` 中给出连接名、工具名和固定参数。助手用下标读取对应请求。多个助手同时读取相同的已授权资料时可以共享一次上游调用，各自的回执独立记录。写入按 Chat 当前审批模式执行。服务端已收到写入但客户端未拿到确认时，回执会标为待核对。架构与迁移细节见[连接器运行说明](CONNECTOR_RUNTIME.md)。
 
+### SSH 远程命令
+
+普通 Chat 可通过已配置的 SSH 目标在远端执行命令。先用运行 Roppo 的系统账户在终端确认 OpenSSH 别名、用户密钥和远端主机指纹。然后把目标加入宿主启动配置的 `sshTargets`。下面的片段使用未启用独立登录时的 `local-operator`。启用登录的宿主填对应的会话所有者 ID。`work.network` 需要已启用。
+
+```json
+{
+  "sshTargets": {
+    "devbox": {
+      "owner": "local-operator",
+      "label": "开发机",
+      "hostAlias": "devbox",
+      "directory": "/home/alex/project"
+    }
+  },
+  "work": { "network": true }
+}
+```
+
+连接在工具目录中显示为 `app:ssh:devbox`。也可以直接在普通 Chat 说「检查 devbox，然后在开发机运行项目测试」。`ssh_check` 验证连接和配置目录。`ssh_exec` 在远程 POSIX Shell 运行命令，返回退出码以及 stdout 和 stderr 的末尾。默认每个输出流保留 1 KiB，指定 `outputMode: "full"` 时各保留 8 KiB，较长的结果由 Harness 留存供 `resource_read` 分页。它沿用 Chat 审批模式。相同请求 ID 的写入由原有连接器回执去重。SSH 断开或超时后如未收到退出确认，先核对远端状态再决定是否重试。
+
+OpenSSH 从系统用户的配置、密钥或 `ssh-agent` 读取认证。可选的 `configFile` 接受宿主受信 OpenSSH 配置的绝对路径。首次使用的主机密钥要先通过系统 OpenSSH 信任。`directory` 是命令起始目录，实际文件与进程权限由远端账户和隔离策略决定。模型使用的是目录中已授予的连接 ID；连接配置、密钥和 SSH 选项由宿主提供。
+
+主 Agent 可以把固定的 `ssh_check` 放进 `connectorReads` 交给助手核对。`ssh_exec` 由主 Agent 执行。相关命令可合成一个脚本或走现有 Code Mode，避免分别拉起模型去读取每段输出。默认等待 60 秒，每次最多 120 秒。取消结束本地 SSH 客户端，远端状态在收到确认前视为待核对。远程项目工作区、文件浏览和交互终端属于后续执行环境能力。
+
+回滚到引入 SSH 之前的版本时，从启动配置移除 `sshTargets`。聊天记录可保留。
+
 ## 子 Agent
 
 主 Agent 和获准委派的子 Agent 每次最多派出四个助手。默认允许主 Agent 以下三层。每层沿用直接父级的文件、工具和连接器权限上限。计划模式可以逐层委派文件读取、检索和分析。需要执行命令的开发任务通过独立工作树继承直接父级的暂存和未暂存版本，产物经过验证后逐级集成。单 Agent 任务可以直接完成。

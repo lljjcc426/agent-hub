@@ -22,6 +22,7 @@ import { AppThreadEvidence } from './thread-evidence.ts'
 import type { AppConnection } from './contract.ts'
 import { officeConnection } from './office-word.ts'
 import { isOfficeConnection, officeContract, officeKinds } from './office-operations.ts'
+import { sshConnections } from './ssh.ts'
 
 type Action = AppConnection['tools'][number]
 interface BoundApp {
@@ -58,6 +59,8 @@ export class AppSession {
       if (office) this.bind('app:' + office.id, officeContract(kind).name + ' files', office.revision, office, lifetime, true)
     }
     if (owner.network === false || !host.config.work.network) return
+    for (const { id, label, provider } of sshConnections(host, principal))
+      this.bind(id, label, provider.revision, provider, lifetime, false)
     for (const { grant, provider, signal, isCurrent } of host.connectedApps.openAll(principal))
       this.bind(grant.id, grant.resource, grant.generation, provider, signal, false, isCurrent)
   }

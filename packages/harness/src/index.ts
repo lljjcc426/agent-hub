@@ -67,6 +67,7 @@ export { InFlight } from './environments/in-flight.js'
 export { createWorkingTreeSnapshot } from './environments/working-tree.js'
 
 export { ConnectorManager, type ConnectorConnection, type ConnectorGrant, type ConnectorScope } from './connectors/manager.js'
+export { createSshConnection, sshTargetAddress } from './connectors/ssh.js'
 export { feishuThreadConnection, feishuReplyUuid } from './connectors/feishu-thread.js'
 export { githubIssueConnection, connectGithubIssueMcp, type IssueBinding } from './connectors/github-issue.js'
 export { runToolProgram, codeTool } from './tools/code-mode.js'

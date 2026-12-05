@@ -53,17 +53,28 @@ export const messageInput = z.strictObject({
 export const messageTool=spec('assistant_message','Continue a previous child by id and message, or list your children with list=true.',messageInput)
 export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress'])
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
-export function delegateTool(templates: readonly { id: string }[], connectors=false, nested=false, planning=false) {
-  const task = connectors ? delegateInput.shape.tasks.element : delegateInput.shape.tasks.element.omit({connectorReads:true})
-  const scoped=planning ? task.pick({task:true,title:true,template:true,fork:true,files:true,startingPaths:true,key:true,after:true}) : nested ? task.omit({commands:true,startingPaths:true,localFileAccess:true,createFiles:true,key:true,after:true}) : task
-  const {template: _template, ...fields} = scoped.shape
+interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}
+export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false) {
+  const task=delegateInput.shape.tasks.element.shape
+  const {template:_template,connectorReads,commands,startingPaths,localFileAccess,createFiles,workspaceTask,proposeEdits,...common}=task
+  const fields={
+    ...common,
+    ...((!parent || parent.project) && {startingPaths}),
+    ...(!planning && {
+      ...(!parent && {commands}),
+      ...((!parent || parent.localFileAccess) && {localFileAccess}),
+      ...((!parent || parent.writable) && {workspaceTask}),
+      ...((!parent || parent.proposals) && {createFiles,proposeEdits}),
+      ...(connectors && {connectorReads}),
+    }),
+  }
   const selected = z.strictObject({
     ...fields,
     ...(templates.length && { template: z.enum(templates.map(role => role.id)).optional() }),
   })
   return spec('direct_delegate',
     planning ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.' :
-    nested ? 'Delegate within your grant. Pass a task and optionally files. Each child returns a report.' :
+    parent ? 'Delegate within your grant. Pass a task and optionally files. Each child returns a report.' :
     'Start up to four assistants. ' + delegateFilesHint +
     ' Omit files for project discovery. Use workspaceTask=execute for private edits and localFileAccess=true for local reads.' +
     (connectors ? ' Use connectorReads for fixed app reads and readers for parallel checks.' : '') +

@@ -352,6 +352,11 @@ it.runIf(process.platform==='darwin')('checks out staged and unstaged parent edi
       expect(shell.exitCode,shell.output).toBe(0)
       return 'nested output'
     }
+    if(task==='parent'){
+      const schema=JSON.stringify(req.tools?.find(t=>t.name==='direct_delegate')?.inputSchema)
+      for(const field of ['createFiles','workspaceTask','startingPaths','after'])expect(schema).toContain('"'+field+'"')
+      expect(schema).not.toContain('"localFileAccess"')
+    }
     const setup=await use(req,'workspace_shell',{command:task==='parent'
       ? 'test "$(git show :shared)" = staged && echo unstaged > shared'
       : 'echo staged > shared && git add shared && echo root-working > shared'})

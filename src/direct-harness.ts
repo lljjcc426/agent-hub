@@ -1275,7 +1275,9 @@ export class DirectHarness {
       const tools=[assistantProgressTool,...workspaceReads,...officeTools,receiptTool,...(mount ? processTools : []),
         ...(input.connectorReads?.length?[readAssigned]:[]),
         ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool] : []),
-        ...(nested ? [delegateTool(this.sessions.roles(),!!input.connectorReads?.length,true,run.startPlan),messageTool] : [])]
+        ...(nested ? [delegateTool(this.sessions.roles(),!!input.connectorReads?.length,{
+          project:input.project,localFileAccess:input.localFileAccess,writable,proposals:writable || input.proposeEdits,
+        },run.startPlan),messageTool] : [])]
         .filter(tool=>(!input.toolLimit || input.toolLimit.includes(tool.name)) && (!run.startPlan || planReads.has(tool.name)))
       const allowedTools=new Set(tools.map(tool=>tool.name))
       const codeMode=((input.connectorReads?.length ?? 0)>1 || !!officeTools.length) &&
@@ -2066,7 +2068,7 @@ export class DirectHarness {
       const templates=run.allowSubagents ? this.sessions.roles() : undefined
       if (run.allowSubagents)
         tools.push(
-          delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),false,run.startPlan),
+          delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),undefined,run.startPlan),
           readArtifactTool, messageTool,
         )
       if (run.startPlan)

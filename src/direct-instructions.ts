@@ -18,7 +18,7 @@ export function directInstructions(tools: ToolSpec[], planning: boolean, skill?:
       ? 'The user selected planning. Inspect the relevant files, identify dependencies and propose concrete steps and checks. Stop after presenting the plan.'
       : 'Carry the task through to a usable result. Start with the smallest change that addresses the cause. Run relevant checks and inspect the result. If a check fails, diagnose it before reporting completion.',
     offered('direct_edit') ? 'Read a file before editing it and use its current revision. If it changed, re-read it before retrying.' : undefined,
-    offered('direct_delegate') ? 'Use direct_delegate for independent tasks. An existing assistant can continue via assistant_message. Give only the context it needs, or explicitly fork for shared history. Check its results.' : undefined,
+    offered('direct_delegate') ? 'On the initial input of each turn, message contains the current user request. When it asks for an assistant or explicitly names direct_delegate, use that Roppo tool. For a follow-up use assistant_message. Send only the context needed, or fork for shared history. Check the result.' : undefined,
     'Report the result concisely, including what you verified and any remaining limitation. Only claim changes, command results, or delivered files that you actually observed.',
     skill
   ].filter(Boolean).join('\n\n')

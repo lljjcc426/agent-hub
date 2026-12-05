@@ -104,6 +104,7 @@ const WorkerTemplates=lazy(()=>import('./worker-templates.tsx').then(m=>({defaul
 import {WorkspaceTransportOwner} from './workspace-context.tsx';
 const UsageStatisticsPage = lazy(() => import("./usage-statistics.tsx").then(module => ({default: module.UsageStatisticsPage})));
 const TaskDetail=lazy(()=>import("./task-detail.tsx").then(m=>({default:m.TaskDetail})));
+const AgentBranches=lazy(()=>import("./lumina/AgentBranches.tsx"));
 const FirstChatWelcome=lazy(()=>import("./chat-personalization.tsx").then(m=>({default:m.FirstChatWelcome})));
 const ChatPersonalizationDialog=lazy(()=>import("./chat-personalization.tsx").then(m=>({default:m.ChatPersonalizationDialog})));
 import {spaceRequest,clearChatDrafts,type ChatSpace} from './chat-settings.tsx';
@@ -1296,6 +1297,10 @@ function Chat(p: ChatProps) {
   const [usageRefresh, setUsageRefresh] = useState(0);
   const usage = useCurrentContext(configuring || readonly ? null : id, surface === 'direct' ? rootCall?.runId : run?.id, ready?.model, ready?.backend,
     rootCall?.id, rootCall?.usageRevision, surface !== 'direct' && (running || (panel && contextCard!=='hidden')), loadContext, usageRefresh, surface === 'direct');
+  const branchAssistants = snapshot?.assistants.length ? snapshot.assistants
+    : snapshot?.messages.findLast(message => message.role === 'user' && message.assistants?.length)?.assistants ?? [];
+  const branchRunId = branchAssistants[0]?.runId;
+  const branchCall = snapshot?.calls.findLast(call => call.kind === 'direct' && call.runId === branchRunId);
   const arrivals = p.arrivals;
   if (snapshot && arrivals.current.conversationId !== snapshot.conversation.id) arrivals.current = {
     conversationId:snapshot.conversation.id, since:Date.now(), seen:new Set(snapshot.messages.map(m=>m.id)),
@@ -1303,6 +1308,11 @@ function Chat(p: ChatProps) {
   const fail = (e: unknown) => {
     if (alive.current)
       setError(e instanceof ApiError ? e.code : "network_error");
+  };
+  const stopAssistant=async (runId:string,jobId:string)=>{
+    if (!id || run?.id!==runId) return;
+    try { await api('/conversations/'+id+'/assistants',{runId,jobId}); await refresh(); }
+    catch (e) { fail(e); }
   };
   const revealFile=(file:DeliveryFile)=>{
     if(file.revealHref)void api(file.revealHref.slice('/api/chat'.length),{}).catch(fail);
@@ -1927,11 +1937,7 @@ function Chat(p: ChatProps) {
     >
       <WorkflowProvider value={{L,blocks,readonly:readonly||!!snapshot?.conversation.archived,conversation:id??'',pendingIds:new Set(pendingCards.map(c=>c.id)),actor:id=>participants.find(p=>p.id===id)?.label??id,thinking:item=><ThinkingCalls item={item}/>,
         currentRunId:run?.id,
-        stopAssistant:async (runId,jobId)=>{
-          if (!id || run?.id!==runId) return;
-          try { await api('/conversations/'+id+'/assistants',{runId,jobId}); await refresh(); }
-          catch (e) { fail(e); }
-        },
+        stopAssistant,
         planning,
         confirmPlan:async messageId=>{try{await api('/conversations/'+id+'/planning',{action:'confirm',messageId});motion.latest()}finally{await refresh()}},
         revisePlan:()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus(),
@@ -2295,6 +2301,14 @@ function Chat(p: ChatProps) {
                 }}
                 checkpoints={{load:loadCheckpoints, fork:forkCheckpoint, open:openConversation, revision:snapshot, lang}}
                 sessionTools={isDirect ? {
+                  branches:active=>active && <Suspense fallback={null}>
+                    <AgentBranches key={branchRunId} assistants={branchAssistants} start={branchCall?.startedAt} end={branchCall?.endedAt}
+                      running={!!branchRunId && run?.id===branchRunId && running}
+                      primaryUsage={rootCall?.runId===branchRunId ? usage.data : undefined}
+                      loadTeam={id ? loadTeamContext : undefined} teamRevision={teamUsageRevision} L={L}
+                      onStop={branchRunId && !readonly && !snapshot?.conversation.archived && run?.id===branchRunId
+                        ?jobId=>stopAssistant(branchRunId,jobId):undefined}/>
+                  </Suspense>,
                   context:active=><ContextUsageInspector conversation={id??undefined} current={usage} L={L} direct focusOnReveal={false}
                     loadTeam={id&&active?loadTeamContext:undefined} teamRevision={teamUsageRevision}/>,
                   commits:active=><CommitTrailPanel conversation={id??undefined} load={loadCommitHistory} active={active} L={L} locale={lang}/>,

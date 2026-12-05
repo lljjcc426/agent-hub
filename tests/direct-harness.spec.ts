@@ -1667,7 +1667,15 @@ it('schedules an explicit review after a private proposal and reports failed bra
   await f.settle(run)
   expect(sawReview).toBe(true)
   expect(f.calls.some(r=>JSON.parse(r.input).task==='blocked')).toBe(false)
-  expect(f.h.chat.view(f.c.id,'owner').run?.state).toBe('completed')
+  const view = f.h.chat.view(f.c.id,'owner')
+  expect(view.run?.state).toBe('completed')
+  const edit = view.assistants.find(item=>item.task==='edit')!
+  const review = view.assistants.find(item=>item.task==='review')!
+  const blocked = view.assistants.find(item=>item.task==='blocked')!
+  expect(review.dependencies).toEqual([edit.id])
+  expect(review.startedAt).toBeGreaterThanOrEqual(edit.endedAt!)
+  expect(review.collectedAt).toBeGreaterThanOrEqual(review.endedAt!)
+  expect(blocked.startedAt).toBeUndefined()
 })
 
 it.runIf(process.platform==='darwin')('returns a background job ID and reads its actual exit in the same chat on a later run', async () => {

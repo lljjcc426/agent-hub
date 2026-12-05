@@ -46,7 +46,10 @@ export interface WorkItem extends WorkOwner {
   patchRoots?: string[]
   contendedRoots?: string[]
   createdAt: number
+  startedAt?: number
   endedAt?: number
+  collectedAt?: number
+  dependencies?: string[]
   pid?: number
   command?: string
   prompt?: string
@@ -308,9 +311,13 @@ export class WorkManager {
   if(item.kind!=='agent')throw new WorkItemUnavailable()
   return item
  }
+ recordAgentDependencies(item:WorkItem,dependencies:string[]) {
+  this.put({...item,dependencies})
+ }
  observeAgent(owner:WorkOwner,id:string) {
   const item=this.agentItem(owner,id)
-  if(terminal(item)&&item.notify!=='collected')this.put({...item,notify:'collected'})
+  if(terminal(item)&&(item.notify!=='collected'||item.collectedAt===undefined))
+   this.put({...item,notify:'collected',collectedAt:item.collectedAt??Date.now()})
  }
  failReservedAgent(item:WorkItem,error:unknown) {
   const current=this.store.get<WorkItem>('work',item.id)
@@ -320,7 +327,7 @@ export class WorkManager {
    const currentItem=this.store.get<WorkItem>('work',item.id)
    if (currentItem?.state!=='starting') return this.agents.get(item.id)?.promise
    const controller=new AbortController()
-   const current=this.put({...currentItem,state:'running',...(executionPrompt && {executionPrompt})})
+   const current=this.put({...currentItem,state:'running',startedAt:Date.now(),...(executionPrompt && {executionPrompt})})
    const promise=Promise.resolve().then(()=>{
     controller.signal.throwIfAborted()
     return this.hooks.agent(current,controller.signal)
@@ -405,7 +412,7 @@ export class WorkManager {
    }finally{closeSync(fd)}
   }
   const output=textPage(window,0,limit).text,next=offset+output.length
-  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,...publicItem}=item
+  const {patchRoots,contendedRoots,reviewBasis,shellTool,fileProposals,executionPrompt,appEvidence,startedAt,collectedAt,dependencies,...publicItem}=item
   return {...publicItem,output,outputOffset:offset,nextOffset:next<characters?next:null,outputCharacters:characters,resource:'job/'+item.id}
  }
  read(owner:WorkOwner,id:string,offset=0,limit=resourcePage.defaultCharacters){return this.view(this.own(owner,id),offset,limit)}

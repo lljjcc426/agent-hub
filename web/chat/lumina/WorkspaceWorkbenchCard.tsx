@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import {
   ChevronRight,
   CircleGauge,
+  Workflow,
   FileCode2,
   FileText,
   FolderOpen,
@@ -40,6 +41,7 @@ const ICONS = {
   checkpoints: GitFork,
   context: CircleGauge,
   commits: GitCommitHorizontal,
+  branches: Workflow,
   word: FileText,
 };
 type Tab = keyof typeof ICONS;
@@ -85,7 +87,7 @@ export function WorkspaceWorkbenchCard({
   reports: WorkerReports;
   checkpoints: CheckpointPanelProps;
   wordPreviews?: WordPreviewSummary[];
-  sessionTools?: Record<'context'|'commits', (active: boolean) => ReactNode>;
+  sessionTools?: Record<'context'|'commits'|'branches', (active: boolean) => ReactNode>;
   overlay: boolean;
   expanded: boolean;
   setExpanded: (value: boolean) => void;
@@ -124,6 +126,7 @@ export function WorkspaceWorkbenchCard({
     checkpoints: L('Checkpoints', '检查点'),
     context: L('Context usage', '上下文用量'),
     commits: L('Commit trail', '提交轨迹'),
+    branches: L('Collaboration timeline', '协作时间线'),
     word: 'Word',
   };
 
@@ -139,7 +142,7 @@ export function WorkspaceWorkbenchCard({
     return [...indexed.values()];
   }, [sourceFiles, reports]);
 
-  const tools = sessionTools ? [...TOOLS, 'context', 'commits'] as const : TOOLS;
+  const tools = sessionTools ? [...TOOLS, 'branches', 'context', 'commits'] as const : TOOLS;
   const hasBrowser = tabs.some(isWeb);
   const wordByTab = new Map(wordPreviews?.map(preview=>[wordKey(preview.attachmentId),preview]));
   const pages = new Map(browser?.pages.map((page) => [webKey(browser.id, page.id), page]));
@@ -586,8 +589,10 @@ export function WorkspaceWorkbenchCard({
                     <span>{L('Start a conversation to see its checkpoints.', '开始对话后即可查看检查点。')}</span></div>
               )}
 
-              {sessionTools && (tab === 'context' || tab === 'commits') && (
-                <div className="bench-session-tool">{sessionTools[tab](open && active === tab)}</div>
+              {sessionTools && (tab === 'context' || tab === 'commits' || tab === 'branches') && (
+                <div className={'bench-session-tool' + (tab === 'branches' ? ' bench-branches' : '')}>
+                  {sessionTools[tab](open && active === tab)}
+                </div>
               )}
 
               {tab === 'word' && open && activeWord && conversation && (() => {

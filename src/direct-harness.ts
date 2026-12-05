@@ -325,6 +325,11 @@ export interface DirectAssistant {
   id: string
   state: string
   createdAt: number
+  startedAt?: number
+  endedAt?: number
+  collectedAt?: number
+  collected?: true
+  dependencies?: string[]
   task: string
   template?: string
   report?: string
@@ -654,7 +659,9 @@ export class DirectHarness {
     if (!runIds.size) return groups
     const rows = this.host.store.db.prepare(`
       SELECT id, json_extract(body,'$.ticketId') AS ticketId, json_extract(body,'$.state') AS state,
-        json_extract(body,'$.createdAt') AS createdAt,
+        json_extract(body,'$.createdAt') AS createdAt, json_extract(body,'$.startedAt') AS startedAt,
+        json_extract(body,'$.endedAt') AS endedAt, json_extract(body,'$.collectedAt') AS collectedAt,
+        json_extract(body,'$.notify') AS notify, json_extract(body,'$.dependencies') AS dependencies,
         json_extract(body,'$.prompt') ->> '$.task' AS task, json_extract(body,'$.prompt') ->> '$.template.id' AS template,
         json_extract(body,'$.result.report') AS report, json_extract(body,'$.error') AS error
       FROM records WHERE kind='work' AND json_extract(body,'$.ticketId') IN (SELECT value FROM json_each(?))
@@ -665,6 +672,11 @@ export class DirectHarness {
       const group = groups.get(runId) ?? []
       group.push({
         id: String(row.id), taskId: String(row.id), parentTaskId: runId, runId, state: String(row.state), createdAt: Number(row.createdAt),
+        startedAt: row.startedAt == null ? undefined : Number(row.startedAt),
+        endedAt: row.endedAt == null ? undefined : Number(row.endedAt),
+        collectedAt: row.collectedAt == null ? undefined : Number(row.collectedAt),
+        collected: row.notify === 'collected' ? true : undefined,
+        dependencies: typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) as string[] : undefined,
         task: String(row.task ?? ''), template: row.template ? String(row.template) : undefined,
         report: row.report ? String(row.report) : undefined, error: row.error ? String(row.error) : undefined
       })
@@ -795,6 +807,11 @@ export class DirectHarness {
         return this.receipt(owner, view, mode)
       }
     }
+  }
+  private observeAssistant(owner:WorkOwner,id:string) {
+    this.active.get(owner.assignmentId)!.team.observed(owner.assignmentId,[{taskId:id}])
+    // Waiting on a job may have collected its receipt before output authorization.
+    this.host.work.observeAgent(owner,id)
   }
   private async collectAssistants(owner: WorkOwner, batches: string[][], signal: AbortSignal, active: Active) {
     const reports = await active.team.waitGroups(owner.assignmentId, batches, signal,
@@ -934,7 +951,12 @@ export class DirectHarness {
     const parentEvidence=active.connectors!.apps.thread.forDelegation()
     const reserved=this.host.store.atomic(()=>{
       const entries=this.host.work.reserveAgents(owner,requests)
-      for(const {item} of entries) active.connectors!.apps.remember(owner.assignmentId,item.id,parentEvidence)
+      const idsByKey = new Map(plans.map((plan,index) => [plan.key,entries[index]!.item.id]))
+      for (const [index,{item,fresh}] of entries.entries()) {
+        active.connectors!.apps.remember(owner.assignmentId,item.id,parentEvidence)
+        const after = plans[index]!.after
+        if (fresh && after.length) this.host.work.recordAgentDependencies(item,after.map(key => idsByKey.get(key)!))
+      }
       return entries
     })
     const ids = reserved.map(entry => entry.item.id)
@@ -1502,7 +1524,7 @@ export class DirectHarness {
               throw Error('No completed assistant report is available for this job')
             await this.authorizeAssistantOutput(owner, job)
             const page = readReportText(job.result.report, offset, limit)
-            this.active.get(owner.assignmentId)!.team.observed(owner.assignmentId, [{taskId: id}])
+            this.observeAssistant(owner,id)
             return response({ id, state: job.state, result: page })
           }
           const input = directJobInput.parse(args)
@@ -1525,7 +1547,7 @@ export class DirectHarness {
           if (view.state !== 'starting' && view.state !== 'running') {
             if (view.kind === 'shell') active.commands.delete(input.id)
             else {
-              active.team.observed(owner.assignmentId, [{taskId: input.id}])
+              this.observeAssistant(owner,input.id)
               active.team.changed()
             }
           }

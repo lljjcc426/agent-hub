@@ -286,6 +286,10 @@ it('steers a running child exactly once when a tool delivery is retried',async()
         expect(delivered.success).toBe(true)
       }
     }finally{finish.resolve()}
+    await vi.waitFor(()=>expect(f.h.work.list().find(j=>j.id===job.id)?.state).toBe('completed'))
+    const late=await req.onTool!('assistant_message',{id:job.id,message:'check the second section'},'same-delivery')
+    expect(late.success).toBe(true)
+    expect(JSON.parse(late.contentItems[0]!.text!)).toMatchObject({delivered:true,state:'completed'})
     return 'done'
   })
   await f.settle(f.send('deliver twice with one operation key'))

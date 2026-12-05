@@ -894,25 +894,23 @@ export class DirectHarness {
     const key=stableDigest(['resume',callId])
     const replay=this.host.work.findRequest(owner,key)
     if(replay){
-      if(assistantIdentity(replay)!==identity || (JSON.parse(replay.prompt!) as ChildInput).task!==message)throw Error('Assistant message key was reused')
+      if(assistantIdentity(replay)!==identity)throw Error('Assistant message key was reused')
+      const delivery=replay.messageReceipts?.[key]
+      if(delivery){
+        if(delivery.fingerprint!==stableDigest(message))throw Error('Assistant message key was reused')
+        return response({id:identity,state:replay.state,delivered:delivery.state==='sent'})
+      }
+      if((JSON.parse(replay.prompt!) as ChildInput).task!==message)throw Error('Assistant message key was reused')
       return response([this.receipt(owner,this.host.work.read(owner,replay.id))])
     }
     const active=this.actors.get(item.id)
     if(active && item.state==='running'){
       if(!active.control || active.control.supportsSteering===false)throw Error('Assistant cannot accept an in-flight message yet')
       const fingerprint=stableDigest(message)
-      const setReceipt=(state:'sending'|'sent')=>{
-        const latest=this.host.work.agentItem(owner,item.id)
-        this.host.store.put('work',item.id,{...latest,messageReceipts:{...latest.messageReceipts,[key]:{fingerprint,state}}})
-      }
-      const receipt=this.host.work.agentItem(owner,item.id).messageReceipts?.[key]
-      if(receipt && receipt.fingerprint!==fingerprint)throw Error('Assistant message key was reused')
-      if(!receipt){
-        setReceipt('sending')
-        await active.control.steer(message)
-        setReceipt('sent')
-      }
-      return response({id:identity,state:'running',delivered:!receipt || receipt.state==='sent'})
+      this.host.work.rememberAgentMessage(owner,key,item.id,fingerprint,'sending')
+      await active.control.steer(message)
+      this.host.work.rememberAgentMessage(owner,key,item.id,fingerprint,'sent')
+      return response({id:identity,state:'running',delivered:true})
     }
     if(!item.threadId || !['completed','failed','interrupted','cancelled'].includes(item.state))throw Error('Assistant has no available conversation to resume')
     const actor=owner.agentId ? this.actors.get(owner.agentId) : undefined

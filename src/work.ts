@@ -195,6 +195,15 @@ export class WorkManager {
  private own(owner:WorkOwner,id:string){this.assert(owner);const item=this.store.get<WorkItem>('work',id);if(!item||!this.matching(owner,item))throw new WorkItemUnavailable();return item}
  private key(owner:WorkOwner,requestId:string){return owner.ticketId+':'+owner.assignmentId+':'+(owner.agentId??'root')+':'+requestId}
  /** Approved shell work uses the host permission receipt ID as its execution request key. */
+ rememberAgentMessage(owner:WorkOwner,requestId:string,id:string,fingerprint:string,state:'sending'|'sent'){
+  return this.store.atomic(()=>{
+   const item=this.agentItem(owner,id),key=this.key(owner,requestId)
+   const previous=this.store.get<string>('work-request',key)
+   if(previous && previous!==id)throw Error('Assistant message key was reused')
+   this.store.put('work-request',key,id)
+   this.put({...item,messageReceipts:{...item.messageReceipts,[requestId]:{fingerprint,state}}})
+  })
+ }
  findRequest(owner:WorkOwner,requestId:string){
   const id=this.store.get<string>('work-request',this.key(owner,requestId))
   return id ? this.own(owner,id) : undefined

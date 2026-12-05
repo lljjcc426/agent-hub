@@ -57,7 +57,7 @@ export interface WorkItem extends WorkOwner {
   error?: string
 }
 export interface WorkHooks {
- validChildCommandMount?(owner:WorkOwner):boolean
+ validChildCommandMount?(owner:WorkOwner,tool:ShellTool):boolean
  valid(owner:WorkOwner):boolean
  attachmentPaths?(owner:WorkOwner):string[]
  canReadInput?(input:import('./chat-retained-artifacts.ts').OpenedChatArtifact,owner:WorkOwner):boolean
@@ -221,8 +221,8 @@ export class WorkManager {
  }
  async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='workspace_shell',inputMode?:InputMode,backgroundSession?:string){
   const scopedChild=!!owner.agentId && isDirectWork(owner.ticketId)
-  if(scopedChild && (!this.hooks.validChildCommandMount?.(owner) || owner.network !== false ||
-     owner.sandbox !== 'read-only' || writablePaths?.length || backgroundSession))
+  if(scopedChild && (!this.hooks.validChildCommandMount?.(owner,shellTool) || owner.network !== false ||
+     writablePaths?.length || backgroundSession))
     throw Error('Command is outside the assigned snapshot')
   if(inputMode==='terminal'&&!hasSystemTerminal())throw Error('terminal_unavailable: Use inputMode=pipe on this host.')
   if(this.config.work.sandboxDriver==='disabled')throw Error('Managed shell is disabled; configure a sandbox driver before requesting commands')
@@ -248,9 +248,9 @@ export class WorkManager {
     this.put({...other,contendedRoots:[...new Set([...(other.contendedRoots??[]),...theirs.filter(path=>conflict.some(root=>overlaps(root,path)))])]})
    }
    this.put(item)
-   const patchRoots=this.hooks.capturePatches?.(owner)?roots.filter(root=>!item.contendedRoots?.includes(root)):[]
+   const patchRoots=!scopedChild && this.hooks.capturePatches?.(owner)?roots.filter(root=>!item.contendedRoots?.includes(root)):[]
    const spec=join(this.directory,item.id+'.spec.json')
-   const gitDirectory=owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
+   const gitDirectory=scopedChild || owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
    const attachments=scopedChild ? [] : this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
    writeFileSync(spec,JSON.stringify({id:item.id,inputMode,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,sandboxDriver:scopedChild && this.config.work.sandboxDriver==='codex' && process.platform==='darwin' ? 'seatbelt' : this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{

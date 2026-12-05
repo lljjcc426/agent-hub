@@ -1,3 +1,5 @@
+import type { DelegationGrant } from '../../src/delegation-grant.ts';
+import { DelegationScope } from './delegation-scope.tsx';
 import {chatUploadLimits} from '../../src/execution-limits.ts'
 import {teamName} from './agent-avatar.tsx';
 import {useConversationState,useConversationRef,useConversationSetting} from './use-conversation-state.ts';
@@ -124,7 +126,7 @@ import type {ChatQuote,ChatQuoteView} from '../../src/chat-interactions.ts';
 import {attachmentError,attachmentParts,createAttachmentAdapter,DraftAttachment,MessageAttachments} from './attachments.tsx';
 import type {ChatAttachment} from '../../src/chat-attachments.ts';
 import type {ChatSkillCatalog,ChatSkillRef} from '../../src/chat-skills.ts';
-import {carryInitialDraft,draftKey,forgetPending,planBindingKey,planDraftKey,read,savedDraftSkill,savedPending,skillDraftKey,useMessageSend,write,type OutgoingMessage} from './message-send.ts';
+import {carryInitialDraft,grantKey,draftKey,forgetPending,planBindingKey,planDraftKey,read,savedDraftSkill,savedPending,skillDraftKey,useMessageSend,write,type OutgoingMessage} from './message-send.ts';
 const AppearanceSettings = lazy(() => import('./appearance-settings.tsx').then(module => ({default: module.AppearanceSettings})));
 const RichMarkdown=lazy(()=>import("./markdown.tsx"));
 import "../../src/ui/theme.css";
@@ -1135,6 +1137,13 @@ function Chat(p: ChatProps) {
     const saved=savedPending(id),draft=read(draftKey(id));
     return savedDraftSkill(id)??(saved&&!p.sends.has(saved.id)&&(!draft||draft.trim()===saved.text)?saved.skill??null:null);
   });
+  const [scopeOpen,setScopeOpen]=useConversationState(id,()=>false);
+  const [grant,setGrant]=useConversationState<DelegationGrant|undefined>(id,()=>{
+    const saved=savedPending(id),draft=read(draftKey(id));
+    try{return JSON.parse(read(grantKey(id),'null'))??(saved&&!p.sends.has(saved.id)&&(!draft||draft.trim()===saved.text)?saved.delegationGrant:undefined)}catch{return undefined}
+  });
+  const grantRef=useConversationRef(id,()=>grant);
+  const saveGrant=(value:DelegationGrant|undefined)=>{grantRef.current=value;setGrant(value);write(grantKey(id),value?JSON.stringify(value):'')};
   const [planDraft,setPlanDraft]=useConversationState(id, ()=>{
     const saved=savedPending(id);
     return read(planDraftKey(id))==='true'||!!(saved?.startPlan&&!p.sends.has(saved.id));
@@ -1533,10 +1542,11 @@ function Chat(p: ChatProps) {
       if ((!text&&!attachments.length) || sending || readonly) return;
       if(!p.sends.begin({
         conversationId:id??uploadConversationId.current,files,quote:sentQuote,skill:sentSkill,
-        input:{text,attachments,quote:quoteReference(sentQuote),skillId:sentSkill?.id,startPlan,planningId,locale:navigator.language||lang,
+        input:{text,attachments,delegationGrant:grantRef.current,quote:quoteReference(sentQuote),skillId:sentSkill?.id,startPlan,planningId,locale:navigator.language||lang,
           timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,openingLocale:lang},
       }))return;
       setError("");
+      if(grantRef.current)saveGrant(undefined);
       if(sentQuote)saveQuote(null);
       if(sentSkill)saveSkill(null);
       if(planDraftCurrent.current)savePlanDraft(false);
@@ -1570,6 +1580,7 @@ function Chat(p: ChatProps) {
     const message=p.sends.edit(messageId);
     if(!message)return;
     composer.setText(message.input.text);
+    saveGrant(message.input.delegationGrant);
     saveQuote(message.quote);
     saveSkill(message.skill??null);
     savePlanDraft(message.input.startPlan===true);
@@ -1626,6 +1637,7 @@ function Chat(p: ChatProps) {
       if(JSON.stringify(quoteReference(quote)??null)===JSON.stringify(saved.quote??null))saveQuote(null);
       const restoredText=runtime.thread.composer.getState().text===saved.text;
       if(restoredText&&saved.skill&&skillCurrent.current?.id===saved.skill.id)saveSkill(null);
+      if(restoredText&&saved.delegationGrant && JSON.stringify(grantRef.current)===JSON.stringify(saved.delegationGrant))saveGrant(undefined);
       if(restoredText&&saved.startPlan)savePlanDraft(false);
       if(restoredText&&saved.planningId)clearDraftBinding();
       for(const [index,file] of [...runtime.thread.composer.getState().attachments.entries()].reverse())
@@ -1870,6 +1882,10 @@ function Chat(p: ChatProps) {
     }
   };
   const taskMenuActions: ComposerMenuAction[] = [];
+  if(isDirect && !readonly && !snapshot?.conversation.archived)taskMenuActions.push({
+    id:'delegation-workspace',label:grant?.scope==='project'?L('Workspace scope · entire project','工作区授权 · 整个项目'):grant?.scope==='files'?L('Workspace scope · selected files','工作区授权 · 指定文件'):L('Assistant workspace scope','助手工作区授权'),
+    onChoose:()=>setScopeOpen(true)
+  });
   if (!readonly && !snapshot?.conversation.archived) {
     if (livePlan) {
       taskMenuActions.push({
@@ -2225,6 +2241,7 @@ function Chat(p: ChatProps) {
                       {L('Planning was interrupted. Send a message to try again.','方案生成中断，可发送消息重试。')}
                     </p>}
                     {readonly ? <div className="composer worker-readonly"><textarea disabled rows={1} aria-label={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")} placeholder={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")}/><button onClick={()=>selectAgent(currentRouter.id)}>{L("Message "+currentRouter.label, "前往 "+currentRouter.label)}</button></div> : <ComposerPrimitive.AttachmentDropzone asChild disabled={sending||loadingAttachments||!ready?.ready}><ComposerPrimitive.Root className="composer">
+                      {isDirect && grant && <small className="delegation-scope-note">{grant.scope==='project'?L('Assistant access for this message: entire workspace','本条消息的助手可访问整个工作区'):L('Workspace files granted: '+grant.paths.length,'本条消息授权给助手的文件数为 '+grant.paths.length)}</small>}
                       <QuotePreview quote={quote} L={L} onClear={()=>saveQuote(null)}/>
                       <div className="composer-attachments"><ComposerPrimitive.Attachments components={{Attachment:ComposerAttachment}}/></div>
                       <ComposerControls visible={!configuring} L={L} sendShortcut={p.sendShortcut} sending={outstanding?.stage==='sending'} router={isDirect ? L('Direct agent', 'Roppo') : currentRouter.label}
@@ -2273,6 +2290,7 @@ function Chat(p: ChatProps) {
                   <CommitTrailPanel key={id} load={loadCommitHistory} active={!commitPresence.closing} L={L} locale={lang}/>
                 </ChatTray>
               </div>}
+              {scopeOpen && <DelegationScope grant={grant} project={!!snapshot?.conversation.project} L={L} onSave={saveGrant} close={()=>setScopeOpen(false)}/>}
               {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} open={bench} request={benchRequest} requestHandled={()=>setBenchRequest(null)} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
                 quoteTerminal={value=>{
                   const draft=runtime.thread.composer, current=draft.getState().text;

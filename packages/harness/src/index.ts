@@ -90,3 +90,4 @@ export { sandboxCommand, sandboxEnvironment, networkEnvironment, type CommandSpe
 export { workspaceReadDefinitions, validRetainedPath, pathSchema, fileDefinition, listInput, readInput, searchInput } from './environments/workspace-contract.js'
 export { createSnapshotMount } from './environments/paged-workspace.js'
 export { createCommandSnapshot, shellInput, executeWorkspaceShell } from './environments/workspace-command.js'
+export { populateProjectFork } from './environments/project-fork.js'

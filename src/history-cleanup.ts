@@ -122,6 +122,7 @@ function expandPlan(store:Store,stateDir:string,plan:HistoryPlan):HistoryPlan {
   }
   if(r.kind==='asset'&&r.body.path)files.add(dirname(r.body.path))
   if(r.kind==='work'){
+   if(r.body.kind==='agent' && /^[a-f0-9-]{36}$/.test(r.id))files.add(join(stateDir,'assistant-workspaces',r.id))
    for(const suffix of ['.spec.json','.output','.result.json'])files.add(join(stateDir,'jobs',r.id+suffix))
    if(Array.isArray(r.body.patchRoots))for(const index of r.body.patchRoots.keys())files.add(join(stateDir,'jobs',r.id+'.'+index+'.patch'))
   }
@@ -231,7 +232,7 @@ export class HistoryCleanup {
     save({phase:'files'})
     for(const path of plan.files){
      const rel=relative(resolve(this.stateDir),resolve(path))
-     if(rel.startsWith('..'+sep)||!['assets','jobs'].includes(rel.split(sep)[0]!)&&!/^(code-projects|work)[\\/]([a-f0-9]{64})$/.test(rel))throw Error('Deletion file is outside managed history storage')
+     if(rel.startsWith('..'+sep)||!['assets','jobs'].includes(rel.split(sep)[0]!)&&!/^assistant-workspaces[\\/][a-f0-9-]{36}$/.test(rel)&&!/^(code-projects|work)[\\/]([a-f0-9]{64})$/.test(rel))throw Error('Deletion file is outside managed history storage')
      // Reject symlink ancestors; never traverse into a user workspace.
      const parts=rel.split(sep);for(let n=1;n<parts.length;n++){const parent=join(this.stateDir,...parts.slice(0,n));if(existsSync(parent)&&lstatSync(parent).isSymbolicLink())throw Error('Managed history path contains a symlink')}
      rmSync(path,{force:true,recursive:true});if(existsSync(path))throw Error('Managed file deletion readback failed')

@@ -1,3 +1,4 @@
+import { delegationGrant, type DelegationGrant } from './delegation-grant.ts'
 import {checkpointNow,displayCheckpoint,ensureCheckpointIndex,checkpointPage,checkpointForkHistory,inheritedCheckpoints,checkpointModelContext,transcriptText,type CheckpointFork} from './chat-checkpoints.ts'
 import type {ChatInterjection} from './chat-tool-turn.ts'
 import {chatReviewStatus,type ChatResultReview} from './chat-result-review.ts'
@@ -122,12 +123,13 @@ type PendingCard =
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
 interface ChatRun {
+  delegationGrant?: DelegationGrant; delegationRoot?: string
   harnessTurns?: import('./backends/harness-turn-store.ts').HarnessActivation[]
   /** Durable evidence for host restart. Missing on pre-checkpoint turns. */
   directCheckpoint?:{binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
   executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}
 interface PlanApproval {messageId:string;turns:string[]}
-interface ChatSendInput {allowSubagents?:true;clientMessageId:string;text:string;locale?:string;timeZone?:string;openingLocale?:'zh-CN'|'en';attachments?:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string}
+interface ChatSendInput {delegationGrant?:DelegationGrant;allowSubagents?:true;clientMessageId:string;text:string;locale?:string;timeZone?:string;openingLocale?:'zh-CN'|'en';attachments?:string[];quote?:ChatQuote;skillId?:string;startPlan?:true;planningId?:string}
 type ResolveChatSkill = (skillId:string,project:string)=>SelectedChatSkill|undefined
 interface ReactionChange {messageId:string;before:string[];after:string[]}
 interface PendingReactions {timeZone?:string;id:string;conversationId:string;changes:ReactionChange[];createdAt:number;dueAt:number}
@@ -1865,11 +1867,12 @@ export class ChatSessions {
       const command=!approval&&/^\/plan(?:\s+([\s\S]*))?$/iu.exec(input.text.trim())
       if(command)input={...input,text:command[1]?.trim()??'',startPlan:true}
       const c=this.get(id,owner),text=input.text.trim()
-      if(input.allowSubagents&&c.executionMode!=='direct')throw new ChatError('direct_mode_required','Choose a direct conversation to call temporary assistants.',400)
+      if(input.delegationGrant)delegationGrant.parse(input.delegationGrant)
+      if((input.allowSubagents||input.delegationGrant)&&c.executionMode!=='direct')throw new ChatError('direct_mode_required','Choose a direct conversation to call temporary assistants.',400)
       const previous=this.rows<ChatRun>('chat-run','conversationId',id).find(r=>r.clientMessageId===input.clientMessageId)
       if(previous){
         const message=this.host.store.get<Message>('chat-message','user:'+previous.id)
-        if(message?.text!==text||previous.startPlan!==input.startPlan||input.planningId&&previous.planningId!==input.planningId||
+        if(JSON.stringify(previous.delegationGrant)!==JSON.stringify(input.delegationGrant)||message?.text!==text||previous.startPlan!==input.startPlan||input.planningId&&previous.planningId!==input.planningId||
           JSON.stringify(message.attachments?.map(a=>a.id)??[])!==JSON.stringify(input.attachments??[])||
           message.quote?.messageId!==input.quote?.messageId||message.quote?.excerpt!==input.quote?.excerpt||message.skill?.id!==input.skillId)
           throw new ChatError('message_conflict','Message identity was reused with different content.')
@@ -1909,7 +1912,8 @@ export class ChatSessions {
         this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+received.triggerId)
       const ordinary=c.executionMode!=='direct'&&!approval&&!fileRequest&&!hostCommand
       const direct=c.executionMode==='direct'?{executionMode:c.executionMode,allowSubagents:input.startPlan?undefined:true as const,startPlan:input.startPlan}:{}
-      const run:ChatRun={...direct,...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
+      const run:ChatRun={...direct,...(input.delegationGrant && {delegationGrant:input.delegationGrant,
+        delegationRoot:setupWorkspace(this.host.config,source.cwd)}),...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:this.permissionSetting(owner).epoch,id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
       this.host.store.put('chat-run',run.id,run)
       this.uploads.bind(attachments.map(a=>a.id),run.id)
       const visibleText=approval?(input.openingLocale==='zh-CN'||input.locale?.startsWith('zh')?'确认并执行方案':'Confirm and run the plan'):text

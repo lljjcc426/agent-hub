@@ -43,7 +43,7 @@ export class WorkspaceTerminals extends TerminalSessions {
       launch(scope,scratch,network,shell,isZsh,isBash) {
         const launch = sandboxCommand({ sandboxDriver: config.work.sandboxDriver === 'codex' && process.platform === 'darwin' ? 'seatbelt' : config.work.sandboxDriver, codex: config.codex,
         cwd: scope.cwd, scratch, sandbox: scope.sandbox, network, interactive: true,
-        privateState: config.stateDir, privatePaths: hostPrivateFiles(), gitDirectory: linkedGitDirectory(scope.cwd),
+        privateState: config.stateDir, privatePaths: hostPrivateFiles(), gitDirectory: scope.taskId ? undefined : linkedGitDirectory(scope.cwd),
         command: 'exec ' + shell + (isZsh ? ' -d' : isBash ? ' --noprofile --rcfile "$HOME/.bashrc"' : '') + ' -i' })
         return {...launch, env:sandboxEnvironment(scratch, launch.developerBin, network)}
       }

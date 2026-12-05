@@ -4,6 +4,7 @@ import { fileDigest, patchInput, validateEdit, type sourceText } from './direct-
 
 type Snapshot = Awaited<ReturnType<typeof sourceText>>
 export type DirectFileProposal = {
+  base?: Snapshot
   path: string
   revision: string
   batches: ReturnType<typeof planTextReplacements>[]
@@ -55,4 +56,14 @@ export function reviewDirectProposal(id: string, source: Snapshot, proposal: Dir
   // Models only need the ID to apply. The host retains both versions for the write and its approval.
   const { baseRevision, revision, ...preview } = result
   return preview
+}
+
+// Encode only the replaced span. Large source files with small changes must fit the parent edit command.
+export function privateWorkspaceProposal(base:Snapshot, final:Snapshot):DirectFileProposal {
+  let start=0
+  const before=base.text, after=final.text
+  while(start<before.length && start<after.length && before[start]===after[start])start++
+  let end=before.length, next=after.length
+  while(end>start && next>start && before[end-1]===after[next-1]){end--;next--}
+  return {base,path:base.path,revision:final.revision,batches:[[{at:start,end,text:after.slice(start,next)}]]}
 }

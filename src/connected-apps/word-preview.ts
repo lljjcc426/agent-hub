@@ -103,11 +103,30 @@ export function staticWordHtml(html: string, preview: WordPreview, original: boo
       pending.push(child)
     }
   }
-  const fit = kind === 'word' ? 'body{padding:8px!important}.page-wrapper{position:relative;margin-bottom:22px!important}' : kind === 'powerpoint' ?
-    '.sidebar,.toggle-zone,.page-counter,.slide-label{display:none!important}.main{margin:0!important;width:100%!important}.slide-container{padding:8px!important}.slide-wrapper{margin:auto}' : '.file-title{display:none!important}'
+  const fit = kind === 'word' ? `
+    body{padding:8px!important}
+    .page-wrapper{position:relative;margin-bottom:22px!important}
+  ` : kind === 'powerpoint' ? `
+    html,body{background:transparent!important}
+    .sidebar,.toggle-zone,.page-counter,.slide-label,.file-title{display:none!important}
+    .main{margin:0!important;width:100%!important;padding:10px 0 14px;gap:8px}
+    .slide-container{padding:4px 8px}
+    .slide-wrapper{margin:auto}
+    .slide{box-shadow:0 1px 5px #17203326}
+    .slide-notes{background:light-dark(#f3f5f8,#242932);color:light-dark(#394556,#cad3e0)}
+  ` : `
+    html,body,.sheet-content,.table-wrapper{background:transparent!important}
+    .file-title{display:none!important}
+    .table-wrapper table{background:#fff}
+    .sheet-tabs{background:light-dark(#f3f5f8,#20242c);border-color:light-dark(#dbe1ea,#363d49);gap:4px;padding:4px 8px}
+    .sheet-tab{border-radius:6px;padding:6px 10px}
+    .sheet-tab:not([style]){background:transparent;color:light-dark(#495565,#c1c9d5);border-color:transparent}
+    .sheet-tab.active:not([style]){background:light-dark(#fff,#313742)!important;color:light-dark(#182435,#f1f5f9)!important;
+      border:1px solid light-dark(#dbe1ea,#485160)}
+  `
   // AgentCursors from the component library, rendered in the isolated document. The label has no color stripe.
-  const styles = `<style>${fit}
-    .roppo-page-number{text-align:center;font:11px system-ui,sans-serif;color:#646d7c;margin:8px 0}
+  const styles = `<style>:root{color-scheme:light dark}${fit}
+    .roppo-page-number{text-align:center;font:11px system-ui,sans-serif;color:light-dark(#646d7c,#b1bac8);margin:8px 0}
     .page-wrapper > .roppo-page-number{position:absolute;top:100%;width:100%;margin:3px 0}
     .roppo-suggestion{border-radius:3px;background:#27a87918}
     .acu-sug-del{text-decoration:line-through;opacity:.58;margin-right:4px}

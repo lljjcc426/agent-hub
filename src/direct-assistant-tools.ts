@@ -63,10 +63,10 @@ export const messageTool=spec('assistant_message','Continue a previous child by 
 export const peerTool=spec('assistant_message','Message a teammate with scope=peer, id and message. Add question=true for an answer or replyTo for the answer to a question. list=true with scope=peer lists teammates. Omit scope to contact your own child.',messageInput)
 export const boardInput=z.strictObject({since:z.number().int().nonnegative().optional()})
 export const boardTool=spec('team_status','Read team stages, blockers and deliverable references. Pass the last cursor as since for changes only.',boardInput)
-export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress','team_status'])
+export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress','team_status','chat_plan_read'])
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}
-export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false, assistantReads=false) {
+export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false, assistantReads=false, sessionRoles=false) {
   const task=delegateInput.shape.tasks.element.shape
   const {template:_template,connectorReads,commands,startingPaths,localFileAccess,createFiles,workspaceTask,proposeEdits,sharedWord,...common}=task
   const reads = assistantReads
@@ -86,7 +86,8 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
   }
   const selected = z.strictObject({
     ...fields,
-    ...(templates.length && { template: z.enum(templates.map(role => role.id)).optional() }),
+    ...(sessionRoles ? {template:z.string().min(1).max(64).optional().describe('Choose a role ID from assistantTemplates. Omit for an ad hoc assistant.')} :
+      templates.length ? {template:z.enum(templates.map(role=>role.id)).optional()} : {}),
   })
   const available=connectors?delegateInput:delegateInput.omit({readers:true})
   return spec('direct_delegate',

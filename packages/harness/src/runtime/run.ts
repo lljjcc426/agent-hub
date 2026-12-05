@@ -1,3 +1,4 @@
+import { bindCollaboration, collaborationProvider, collaborationSkillInstructions } from './collaboration.js'
 import { SdkPeers, peerTools } from './sdk-peers.js'
 import { peerInstructions } from './peer-team.js'
 import {publishedConnectorEvidence,recheckCachedOutput} from './connector-evidence.js'
@@ -81,6 +82,8 @@ interface Task {
   instructions: string
   tools: Map<string, Registered>
   allowDelegation: boolean
+  templateTools?: readonly string[]
+  requestedTools?: readonly string[]
   peersAllowed?:boolean
   depth: number
   signal: AbortSignal
@@ -106,6 +109,10 @@ function boundedResult(value: Json) {
 }
 
 export async function runHarness(options: RunOptions): Promise<RunRecord> {
+  // A session is bound to host policy. A collaboration template is a per-input snapshot.
+  const sessionInstructions = options.instructions ?? ''
+  const sessionRoles = options.sessionId && options.collaboration ? options.roles ?? {} : undefined
+  if (options.collaboration) options = bindCollaboration(options, options.collaboration)
   // Bind host policy before invoking callbacks. Signal and provider/service instances stay live.
   options = {
     ...options,
@@ -158,15 +165,16 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     allowDelegation,
     childProvider,
     roles,
-    roleBindings,
+    sessionRoleBindings,
     fingerprint,
-  } = configure(options)
+  } = configure(options, sessionRoles)
   const approvalTools = options.approvals?.tools ?? []
   const protectedFileOps = new Set(approvalTools.map(name => rootTools.get(name)?.fileOperation))
   const protectWholeFile = approvalTools.includes('file_edit') || protectedFileOps.has('whole-file-edit')
   const connectorOnly = !!options.connectors && !options.captureFiles && !options.childTools
   const delegateSchema = delegationSchema([...roles.keys()], connectorOnly ? 'none' : 'files')
   const teamTools = teamDefinitions(delegateSchema)
+  const coordinationNames = new Set([...teamTools,...peerTools].map(tool=>tool.name))
   const delegate: ToolDefinition = {
     name: 'delegate',
     description: connectorOnly
@@ -260,6 +268,19 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
   function canDelegate(task: Task) {
     return task.allowDelegation && task.depth < maxDepth
   }
+  function permits(task: Task, name: string) {
+    return !task.templateTools || task.templateTools.includes(name)
+  }
+  function childToolScope(parent: Task, roleTools?: readonly string[]) {
+    if (!options.collaboration) return undefined
+    return parent.templateTools && roleTools ? roleTools.filter(name => permits(parent,name))
+      : roleTools ?? parent.templateTools
+  }
+  function coordinationFor(task: Task) {
+    const tools = canDelegate(task) ? [delegate, ...(options.asyncTeam ? teamTools : [])] : []
+    if (peers) tools.push(...peerTools.filter(t => task.peersAllowed || (!task.depth && t.name==='team_board' && canDelegate(task))))
+    return task.templateTools ? tools.filter(t=>permits(task,t.name)) : tools
+  }
   function proposalTools(task: Task) {
     if (task.depth || !allowDelegation || !options.captureFiles) return []
     return rootTools.get('file_edit')?.effect === 'write' ? [readArtifact, applyArtifact] : []
@@ -292,7 +313,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       const role=plan.role ? roles.get(plan.role) : undefined
       // Custom readers and connector evidence can be task scoped even for identical nominal roles.
       // A host with such readers can supply its own independently authorized PeerTeam adapter.
-      const eligible=!options.childTools && !role?.connectorGrants?.length && (!role?.tools || role.tools.includes('message_peer'))
+      const eligible=!options.childTools && !role?.connectorGrants?.length && permits(parent,'message_peer') && (!role?.tools || role.tools.includes('message_peer'))
       if(eligible)peers.register(stableId(runId,owner.operationId,index),parent.id,plan.key,
         stableId(parent.id,JSON.stringify([...plan.files].sort()),JSON.stringify(plan.after.map(key=>stableId(runId,owner.operationId,plans.findIndex(p=>p.key===key))).sort())))
     }
@@ -316,14 +337,15 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         return report
       }
       const role = plan.role ? roles.get(plan.role) : undefined
-      const bound = role?.provider ?? childProvider
+      const templateRole = plan.role ? options.collaboration?.template.roles.find(candidate => candidate.id === plan.role) : undefined
+      const bound = collaborationProvider(options.collaboration, templateRole, role?.provider ?? childProvider)
       const metadata = {
         parentId: parent.id,
         operationId: owner.operationId,
         planDigest,
         attemptId: attemptId(id),
         index,
-        provider: bound.id,
+        provider: priorPlan?.provider ?? bound?.id ?? null,
         dependencies: deps.map((d) => String(d.taskId)),
       }
       if (!finished)
@@ -337,6 +359,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       try {
         signal.throwIfAborted()
         if (plan.role && !role) throw new Error('Unknown task role')
+        if (!bound?.id) throw new Error('Model settings unavailable for role '+plan.role+'. Choose another role or delegate without a role.')
+        if (priorPlan?.provider && priorPlan.provider !== bound.id) throw new Error('The model previously bound to role '+plan.role+' is unavailable.')
         if (deps.some((dep) => dep.status !== 'completed')) throw new Error('Upstream task did not complete')
         let workspace: Task['workspace']
         const context = { ...owner, taskId: id, attemptId: attemptId(id), signal }
@@ -368,11 +392,12 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
         const connectors = role?.connectorGrants?.length
           ? parent.connectors?.narrow(role.connectorGrants)
           : undefined
+        const templateTools = childToolScope(parent,role?.tools)
         const inherited = [...offered, ...(connectors?.tools ?? [])].filter(
           (t) =>
             parent.tools.get(t.name)?.effect === t.effect &&
             (t.effect === 'read' || (workspace && (t.name === 'file_edit' || t.name === 'file_patch'))) &&
-            (!role?.tools || role.tools.includes(t.name)),
+            (!role?.tools || role.tools.includes(t.name)) && permits(parent,t.name),
         )
         const upstream = compactReports ? handoffs(deps, 8192) : deps
         const peersAllowed=!!peers?.room.member(id)
@@ -386,7 +411,10 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
           contextBytes: role?.contextBytes && parent.contextBytes ? Math.min(role.contextBytes,parent.contextBytes) : role?.contextBytes ?? parent.contextBytes,
           dependencies: new Set(metadata.dependencies),
           id,
-          allowDelegation: parent.allowDelegation && (!role?.tools || role.tools.includes('delegate')),
+          templateTools,
+          requestedTools: templateRole?.tools,
+          allowDelegation: parent.allowDelegation && (!role?.tools || role.tools.includes('delegate') ||
+            (!!options.collaboration && !!options.asyncTeam && role.tools.includes('spawn_tasks'))),
           depth: parent.depth + 1,
           signal,
           provider: bound,
@@ -402,6 +430,9 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             plan.writeFiles.length ? 'Edits stage automatically. When finished, return your findings; your parent receives the proposals.' : 'Your inputs are read-only.',
             roster.length ? peerInstructions+' Teammates: '+JSON.stringify(roster) : undefined,
             role?.instructions,
+            options.collaboration?.template.sharedInstructions,
+            templateRole?.instructions,
+            collaborationSkillInstructions(options.collaboration,templateRole,id,log),
             deps.length ? 'Your assigned files include the proposed versions from your direct dependencies. Upstream task reports: ' + excerpt(JSON.stringify(upstream), 8192) : '',
           ]
             .filter(Boolean)
@@ -465,11 +496,11 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const tool = task.tools.get(call.name)
     const program = options.codeMode === true && call.name === codeTool.name
     const recall = call.name === contextRecall.name ? task.recallContext : undefined
-    const delegating = canDelegate(task) && call.name === 'delegate'
+    const delegating = canDelegate(task) && permits(task,'delegate') && call.name === 'delegate'
     const coordination = call.name === reportReader.name && task.canPageReports
       ? reportReader
-      : peerTools.find(t=>t.name===call.name && !!peers && (task.peersAllowed || !task.depth && t.name==='team_board' && canDelegate(task))) ??
-        (options.asyncTeam && canDelegate(task) ? teamTools.find((t) => t.name === call.name) : undefined)
+      : coordinationNames.has(call.name)
+        ? coordinationFor(task).find(t=>t.name===call.name) : undefined
     const spawn = () => {
       const raw = parseArgs(call)
       const plans = parseDelegation(raw)
@@ -840,7 +871,7 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
     const surface: TaskToolSurface = new TaskToolSurface(
       definitions,
       exposure,
-      !!options.codeMode,
+      !!options.codeMode && permits(task,codeTool.name),
       originals,
       async (owner, name, args, context, ref) => {
         if (options.codeMode && owner === task.id && name === codeTool.name) {
@@ -891,10 +922,12 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
       if (task.tools.has(name)) throw new Error('Tool name reserved by active tool surface: ' + name)
       task.tools.set(name, tool)
     }
-    const coordinationTools: ToolDefinition[] = canDelegate(task)
-      ? [delegate, ...(options.asyncTeam ? teamTools : [])]
-      : []
-    if(peers)coordinationTools.push(...peerTools.filter(t=>task.peersAllowed || !task.depth && t.name==='team_board' && canDelegate(task)))
+    const coordinationTools = coordinationFor(task)
+    if (task.requestedTools?.length && messages[0]?.role === 'system') {
+      const available = new Set([...definitions,...surface.offered(),...coordinationTools].map(t=>t.name))
+      const missing = task.requestedTools.filter(name=>!available.has(name))
+      if (missing.length) messages[0].content += '\nUnavailable tools for this task: '+missing.join(', ')
+    }
     const seen = new Set<string>(),
       consumed = new Set<string>()
     const progress = new TaskProgress()
@@ -1069,8 +1102,8 @@ export async function runHarness(options: RunOptions): Promise<RunRecord> {
             : []),
           provider.id,
           canonical(grants),
-          instructions,
-          canonical(roleBindings),
+          sessionInstructions,
+          canonical(sessionRoleBindings),
           childProvider.id,
           ...(allowDelegation || options.captureFiles || options.childTools
             ? [

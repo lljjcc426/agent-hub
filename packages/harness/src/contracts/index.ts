@@ -218,6 +218,7 @@ export interface RepositoryRepairPolicy {
 }
 
 export interface RunOptions {
+  collaboration?: import('../runtime/collaboration.js').CollaborationBinding
   connectors?: ConnectorScope
   toolExposure?: { rootActions?: readonly string[]; inline?: readonly string[]; threshold?: number; maxActive?: number }
   resultRetention?: { inlineBytes?: number; maxBytes?: number; ttlMs?: number; store?: OriginalBodyStore }

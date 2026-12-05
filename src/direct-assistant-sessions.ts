@@ -1,3 +1,4 @@
+import type { CollaborationTemplate } from '#roppo-harness'
 import type { Store } from './store.ts'
 import type { WorkItem } from './work.ts'
 import type { WorkerTemplate } from './worker-templates.ts'
@@ -8,6 +9,8 @@ export interface AssistantRole extends AssistantProfile {
   id: string
   digest: string
   instructions: string
+  collaboration?: Pick<CollaborationTemplate,'id'|'version'>
+  missingSkills?: string[]
   loadedSkills?: SelectedChatSkill[]
 }
 
@@ -19,7 +22,9 @@ export class DirectAssistantSessions {
   constructor(private store: Store) {
     store.db.exec("CREATE INDEX IF NOT EXISTS work_assistant_identity ON records(coalesce(json_extract(body,'$.assistantId'),id)) WHERE kind='work'")
   }
-  roles() {
+  roles(template?:CollaborationTemplate) {
+    if(template)return template.roles.map(({id,name,description})=>({id,label:name,description}))
+
     const rows=this.store.db.prepare(`
       SELECT id,json_extract(body,'$.manifest.label') AS label FROM records
       WHERE kind='worker-template' AND json_extract(body,'$.removedAt') IS NULL ORDER BY rowid

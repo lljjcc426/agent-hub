@@ -11,9 +11,9 @@ const memoryRecords=[
 const scheduleRecords=[
   'router-schedule-run','router-goal','worker-assignment','task-routing','ticket','router-reply-owner','router-inbox','router-read',
 ]
-const conversationRecords=['chat-call','chat-delivery','chat-message','chat-plan','chat-run','chat-pending-reactions']
+const conversationRecords=['chat-collaboration-template','chat-call','chat-delivery','chat-message','chat-plan','chat-run','chat-pending-reactions']
 const localChatRecords=['chat-conversation',...conversationRecords]
-const chatExcluded=['health','clock','chat-revision','execution-call','model-usage',...localChatRecords]
+const chatExcluded=['collaboration-template-library','health','clock','chat-revision','execution-call','model-usage',...localChatRecords]
 const sqlList=(values:readonly string[])=>values.map(value=>"'"+value+"'").join(',')
 type Row='OLD'|'NEW'
 
@@ -51,6 +51,11 @@ export class RuntimeRevisions {
   private readonly readChat
 
   constructor(db:DatabaseSync){
+    // Previous installs treated template records as global changes and refreshed every open chat.
+    const trigger=db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='runtime_revision_records_insert'").get()
+    if(trigger && !String(trigger.sql).includes("'chat-collaboration-template'")){
+      for(const event of ['insert','update','delete'])db.exec('DROP TRIGGER IF EXISTS runtime_revision_records_'+event)
+    }
     db.exec(`
       CREATE TABLE IF NOT EXISTS runtime_revision(scope TEXT PRIMARY KEY,version INTEGER NOT NULL) WITHOUT ROWID;
       INSERT OR IGNORE INTO runtime_revision VALUES ('memory',0),('schedule',0),('chat',0);

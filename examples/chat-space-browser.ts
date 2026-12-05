@@ -29,6 +29,13 @@ const h=new Runtime(config,{model:desktopChatFixture({async catalog(){return {da
  if(r.directTurn && r.instructions.includes(releaseReviewInstructions))return {threadId,turnId:crypto.randomUUID(),text:releaseReviewReply}
  if(presentation && r.tools?.some(tool=>tool.name==='direct_list')){
    const input=JSON.parse(r.input)
+   if(input.message==='记录科研协作验收'){
+     const todo=await r.onTool!('chat_plan_update',{expectedVersion:0,title:'复核论文',upsert:[
+       {id:'paper',title:'检查文献',state:'running',owner:'main',note:'核对原始引用',refs:['refs.bib']},
+     ]},crypto.randomUUID())
+     if(!todo.success)throw Error('Fixture could not update the shared Todo')
+     return {threadId,turnId:crypto.randomUUID(),text:'已记录文献复核。'}
+   }
    if(cacheFixture && ['打开文档缓存检查','更新文档缓存检查'].includes(input.message)){
      const updating=input.message==='更新文档缓存检查', turn=r.activity!.triggerId!
      const startedAt=Date.now()-20000

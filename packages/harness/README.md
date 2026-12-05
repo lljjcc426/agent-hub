@@ -161,6 +161,24 @@ try {
 - `--steps`、`--max-children`、`--concurrency`、`--timeout-ms` 管理整次运行的资源。SDK 可限制工具调用数和角色模型轮数。模型步骤、工具调用和失败尝试均有记录。跨层等待会释放推理槽。角色还可指定 `outputSchema`，上游报告通过校验后才会交给依赖任务。
 - 需要严格 token 或金额上限时，模型适配器须提供每次推理的保证上界。已知部署上限可用 `meteredProvider` 或 CLI 的 `HARNESS_CONTEXT_TOKENS`、`HARNESS_MAX_OUTPUT_TOKENS` 绑定。金额还须配置输入和输出每百万 token 的价格，单位为货币最小计量的百万分之一（例如美元的 microdollar），用 `HARNESS_INPUT_MICROS_PER_MILLION`、`HARNESS_OUTPUT_MICROS_PER_MILLION` 指定。`--max-tokens` 与 `--max-cost-micros` 在并发推理前预留额度。缺失用量的请求消耗预留额。模型端的上下文和输出上限须与宿主声明相符。
 
+### 在现有会话加载协作模板
+
+普通 Chat 的输入框中，打开「＋ → 加载模板」，可以预览并加载内置的「科研协作」。继续在原输入框发送任务，点击模板标签可查看角色、共享 Todo、编辑或卸载。编辑后选择「应用到当前会话」会保留一份独立快照。「保存模板」和「另存为」用于更新账号模板库。JSON 导入和导出沿用同一契约。
+
+独立 SDK 的嵌入方可把解析后的模板传给已有的 `runHarness`：
+
+```ts
+const template = collaborationTemplateSchema.parse(json)
+await runHarness({
+  ...options,
+  collaboration: { template, resolveProvider, resolveSkill },
+})
+```
+
+`options.provider` 继续服务主会话。若角色指定后端、模型或 effort，`resolveProvider(role)` 返回获准使用的 provider；`resolveSkill(reference, role)` 只在激活该角色时读取已授权的指令。两项解析器均为可选。SDK 派工使用 `tasks[].role`，普通 Chat 使用 `direct_delegate` 的 `tasks[].template`。各自沿用原有的身份、授权和取消机制。
+
+普通 Chat 将共享 Todo 绑定到会话并保存在 SQLite。维护者使用 `chat_plan_read` 读版本，使用 `chat_plan_update` 提交变更；版本冲突会带回当前内容。其他 SDK 宿主可以复用 `todoUpdateInput` 和 `updateSharedTodo`，在自己的事务中绑定身份与存储。
+
 ## 运行记录与恢复
 
 CLI 默认使用 `$XDG_STATE_HOME/roppo-harness/runs.sqlite` 或 `~/.local/state/roppo-harness/runs.sqlite`。每条命令均可用 `--db PATH` 选择数据库，数据库须位于模型工作区之外。它包含执行所需的模型记录和工具回执，应按工作数据管理。CLI 领取运行后立即在 stderr 给出 run ID。相同主体和请求键重复提交会返回原运行。改变绑定或输入时会拒绝复用。

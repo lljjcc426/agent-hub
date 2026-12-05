@@ -1,10 +1,24 @@
 import { publicTestTool } from './public-tests.js'
 import { createHash } from 'node:crypto'
-import type { RunOptions, JsonObject } from '../contracts/index.js'
+import type { AgentRole, RunOptions, JsonObject } from '../contracts/index.js'
 import { integer } from './budget.js'
 import { canonical, register, requiredText, schemaCompiler } from './registry.js'
 
-export function configure(options: RunOptions) {
+function roleBinding(role: AgentRole, defaultProvider: string, maxSteps: number): JsonObject {
+  return {
+    ...(role.outputSchema && { outputSchema: role.outputSchema }),
+    provider: role.provider?.id ?? defaultProvider,
+    ...(role.contextBytes !== undefined && { contextBytes: role.contextBytes }),
+    instructions: role.instructions ?? '',
+    ...(role.connectorGrants && {
+      connectorGrants: structuredClone(role.connectorGrants) as unknown as JsonObject[],
+    }),
+    tools: role.tools ? [...role.tools] : null,
+    maxSteps: role.maxSteps ?? maxSteps,
+  }
+}
+
+export function configure(options: RunOptions, sessionRoles?: NonNullable<RunOptions['roles']>) {
   const { principal, requestId, provider, scopeKey, prompt } = options
   const maxInput = integer('maxInputBytes', options.limits?.maxInputBytes ?? 128 * 1024, 1, 64 * 1024 * 1024)
   for (const [name, value, max] of [
@@ -102,19 +116,10 @@ export function configure(options: RunOptions) {
     if (role.maxSteps !== undefined) integer('role maxSteps', role.maxSteps, 1, maxSteps)
     if (role.outputSchema) compile(role.outputSchema)
     if (role.contextBytes !== undefined) integer('role contextBytes', role.contextBytes, 1, maxContextBytes)
-    roleBindings[name] = {
-      ...(role.outputSchema && { outputSchema: role.outputSchema }),
-      provider: role.provider?.id ?? childProvider.id,
-      ...(role.contextBytes !== undefined && { contextBytes: role.contextBytes }),
-      instructions: role.instructions ?? '',
-      ...(role.connectorGrants && {
-        connectorGrants: structuredClone(role.connectorGrants) as unknown as JsonObject[],
-      }),
-      tools: role.tools ? [...role.tools] : null,
-      maxSteps: role.maxSteps ?? maxSteps,
-    }
+    roleBindings[name] = roleBinding(role, childProvider.id, maxSteps)
   }
   const extra: JsonObject = {}
+  if (options.collaboration) extra.collaboration = canonical(options.collaboration.template)
   if (options.connectors) extra.connectorScope = options.connectors.key
   if (options.toolExposure)
     extra.toolExposure = {
@@ -199,7 +204,9 @@ export function configure(options: RunOptions) {
     allowDelegation,
     childProvider,
     roles,
-    roleBindings,
+    sessionRoleBindings: sessionRoles
+      ? Object.fromEntries(Object.entries(sessionRoles).map(([name,role])=>[name,roleBinding(role,childProvider.id,maxSteps)]))
+      : roleBindings,
     fingerprint,
   }
 }

@@ -89,7 +89,7 @@ export function withDirectToolSurface(
         args.tasks.some((t) => t && typeof t === 'object' && 'template' in t)
       )
         return (
-          issue + '. Omit template for the default assistant, or use an installed ID from assistantTemplates.'
+          issue + '. Omit template for the default assistant, or choose a listed ID from assistantTemplates.'
         )
       return issue
     },

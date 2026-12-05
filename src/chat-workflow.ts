@@ -1,22 +1,12 @@
 import {pendingNoticeSchema} from './chat-pending-notice.ts'
 import { z } from 'zod'
+import { publicPlanStep } from '#roppo-harness'
 import type { ToolSpec } from './model.ts'
 import type { Approval } from './approvals.ts'
 import type { RouterGoal } from './router-goals.ts'
 
 const label = z.string().trim().min(1).max(240)
-const steps = z
-  .array(
-    z
-      .object({
-        id: z.string().min(1).max(80),
-        title: label,
-        state: z.enum(['pending', 'running', 'completed', 'blocked']),
-      })
-      .strict(),
-  )
-  .min(1)
-  .max(30)
+const steps = z.array(publicPlanStep).min(1).max(30)
 export const publicPlanSchema = z.object({ title: label, steps }).strict()
 export type PublicPlan = z.infer<typeof publicPlanSchema>
 export interface ChatPlan extends PublicPlan {

@@ -159,3 +159,7 @@
   .palette-page { animation: none; }
   .composer-choice, .composer-plus svg, .usage-fill { transition: none; }
 }
+
+.composer-collaboration { display:flex; flex-wrap:wrap; gap:4px; padding:4px 8px 0; min-width:0; }
+.composer-collaboration button { display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:100%; padding:3px 7px; border:1px solid var(--c-line); border-radius:7px; background:var(--c-raised); color:var(--c-muted); font-size:11px; overflow-wrap:anywhere; }
+.composer-collaboration button:hover,.composer-collaboration button:focus-visible { color:var(--c-text); }

@@ -100,6 +100,7 @@ const AutomationWorkspace=lazy(()=>import("./automations.tsx").then(m=>({default
 const WorkInbox=lazy(()=>import('./work-inbox.tsx').then(m=>({default:m.WorkInbox})));
 const TaskProgress=lazy(()=>import('./task-progress.tsx').then(m=>({default:m.TaskProgress})));
 const MethodLibrary=lazy(()=>import('./method-library.tsx').then(m=>({default:m.MethodLibrary})));
+const CollaborationTemplates=lazy(()=>import('./collaboration-templates.tsx').then(m=>({default:m.CollaborationTemplates})));
 const WorkerTemplates=lazy(()=>import('./worker-templates.tsx').then(m=>({default:m.WorkerTemplates})));
 import {WorkspaceTransportOwner} from './workspace-context.tsx';
 const UsageStatisticsPage = lazy(() => import("./usage-statistics.tsx").then(module => ({default: module.UsageStatisticsPage})));
@@ -1952,7 +1953,12 @@ function Chat(p: ChatProps) {
       setSwitchingMode(false);
     }
   };
+  const [collaborationTab,setCollaborationTab]=useConversationState<'template'|'todo'|null>(id,()=>null);
+  const activeTemplate=snapshot?.conversation.collaborationTemplate;
+  const sharedTodo=snapshot?.sharedTodo;
   const taskMenuActions: ComposerMenuAction[] = [];
+  if(isDirect && !readonly && !snapshot?.conversation.archived)
+    taskMenuActions.push({id:'collaboration-template',label:activeTemplate?L('Manage template','管理协作模板'):L('Load template','加载模板'),onChoose:()=>setCollaborationTab('template')});
   if (!readonly && !snapshot?.conversation.archived) {
     if (livePlan) {
       taskMenuActions.push({
@@ -2303,6 +2309,10 @@ function Chat(p: ChatProps) {
                       {L('Planning was interrupted. Send a message to try again.','方案生成中断，可发送消息重试。')}
                     </p>}
                     {readonly ? <div className="composer worker-readonly"><textarea disabled rows={1} aria-label={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")} placeholder={L("Message "+currentRouter.label+" to continue", "请与 "+currentRouter.label+" 对话")}/><button onClick={()=>selectAgent(currentRouter.id)}>{L("Message "+currentRouter.label, "前往 "+currentRouter.label)}</button></div> : <ComposerPrimitive.Root className="composer">
+                      {isDirect&&(activeTemplate||!!sharedTodo?.version)&&<div className="composer-collaboration">
+                        {activeTemplate&&<button type="button" aria-haspopup="dialog" onClick={()=>setCollaborationTab('template')}><UsersRound size={14}/>{activeTemplate.name} · v{activeTemplate.version}</button>}
+                        {!!sharedTodo?.version&&<button type="button" aria-haspopup="dialog" onClick={()=>setCollaborationTab('todo')}><ListChecks size={14}/>{L('Shared Todo','共享 Todo')} · {sharedTodo.steps.filter(step=>step.state==='completed').length}/{sharedTodo.steps.length}</button>}
+                      </div>}
                       <QuotePreview quote={quote} L={L} onClear={()=>saveQuote(null)}/>
                       <div className="composer-attachments"><ComposerPrimitive.Attachments components={{Attachment:ComposerAttachment}}/></div>
                       <ComposerControls visible={!configuring} L={L} sendShortcut={p.sendShortcut} sending={outstanding?.stage==='sending'} router={isDirect ? L('Direct agent', 'Roppo') : currentRouter.label}
@@ -2336,6 +2346,19 @@ function Chat(p: ChatProps) {
                           runtime.thread.composer.send();
                         }}/>
                     </ComposerPrimitive.Root>}
+                    {collaborationTab && isDirect && !readonly && <Suspense fallback={null}><CollaborationTemplates
+                      key={id??'new'} id={id} initialTab={collaborationTab} todo={sharedTodo} L={L} api={api}
+                      close={()=>setCollaborationTab(null)} apply={async template=>{
+                        const version=viewRef.current;
+                        const target=await ensureConversation();
+                        if(!alive.current||version!==viewRef.current)return;
+                        await api('/conversations/'+target+'/collaboration-template',template?{template}:{},template?'PUT':'DELETE');
+                        if(!alive.current||version!==viewRef.current)return;
+                        setCollaborationTab(null);
+                        if(id)await refresh();
+                        else { carryInitialDraft(target); await openConversation(target,'direct') }
+                        requestAnimationFrame(()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus({preventScroll:true}));
+                      }}/></Suspense>}
                   </div>
                 </ThreadPrimitive.Root>
               </div>

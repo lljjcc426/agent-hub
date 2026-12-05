@@ -1,3 +1,5 @@
+import {collaborationTemplateSchema} from '#roppo-harness'
+import {listCollaborationTemplates,saveCollaborationTemplate} from './chat-collaboration.ts'
 import {siteIcon} from './chat-site-icons.ts'
 import { renderWordPreview } from './connected-apps/word-preview.ts'
 import {effortSchema} from './backend-config.ts'
@@ -196,7 +198,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     res.setHeader('referrer-policy','no-referrer')
     let requestOrigin=''
     try{requestOrigin=requestHostOrigin(req.headers.host,endpoint,runtime.config.http?.publicOrigin)}catch{send(res,403,{error:'Use this host’s local origin',code:'host_origin_required'});return}
-    if(['POST','PATCH','DELETE'].includes(req.method??'')&&req.headers.origin&&req.headers.origin!==requestOrigin){send(res,403,{error:'Use this page’s own origin',code:'same_origin_required'});return}
+    if(['POST','PUT','PATCH','DELETE'].includes(req.method??'')&&req.headers.origin&&req.headers.origin!==requestOrigin){send(res,403,{error:'Use this page’s own origin',code:'same_origin_required'});return}
     const browserOperator=account.configured?account.authorized(req):sessions.authorized(req)
     const local=['::1','127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress??'') &&
       ['localhost','127.0.0.1','[::1]'].includes(new URL(requestOrigin).hostname)
@@ -312,7 +314,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     }
     if(changing||unavailable){send(res,503,{error:'The host is applying configuration. Please try again shortly.',code:unavailable?'setup_recovery_required':'configuration_restarting'});return}
     const operator=authorized(req)||browserOperator
-    if(['POST','PATCH','DELETE'].includes(req.method??'')&&!authorized(req)&&browserOperator&&req.headers.origin!==requestOrigin){send(res,403,{code:'same_origin_required'});return}
+    if(['POST','PUT','PATCH','DELETE'].includes(req.method??'')&&!authorized(req)&&browserOperator&&req.headers.origin!==requestOrigin){send(res,403,{code:'same_origin_required'});return}
     if(options.configurationPreview&&req.method==='POST'&&!['/model-connections/check','/model-connections/models','/settings','/prompt-preview','/setup-check','/onboarding/plan','/onboarding/check','/onboarding/apply','/entry-setup/probe','/entry-setup/plan','/entry-setup/apply','/entry-setup/model/plan','/entry-setup/model/check','/entry-setup/model/apply','/entry-setup/verification','/operator-link','/logout'].includes(path)){
       if(!operator){send(res,401,{error:'Access token required',code:'token_required'});return}
       send(res,403,{error:'This configuration preview cannot execute work or external actions',code:'preview_restricted'});return
@@ -878,6 +880,26 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           const {sourceId}=z.object({sourceId:z.string().min(1)}).strict().parse(await operatorBody(req))
           send(res,201,runtime.chat.openDirectProject(owner,sourceId));return
         }
+      }
+      if(path==='/api/chat/collaboration-templates'){
+        if(req.method==='GET'){send(res,200,{templates:listCollaborationTemplates(runtime.store,owner)});return}
+        if(req.method==='POST'){
+          const {template}=z.object({template:collaborationTemplateSchema}).strict().parse(await operatorBody(req))
+          saveCollaborationTemplate(runtime.store,owner,template)
+          send(res,200,{template});return
+        }
+        send(res,405,{code:'method_not_allowed'});return
+      }
+      const collaboration=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/collaboration-template$/)
+      if(collaboration){
+        const id=collaboration[1]!
+        if(req.method==='GET'){send(res,200,runtime.chat.collaboration(id,owner));return}
+        if(req.method==='PUT'){
+          const input=z.object({template:collaborationTemplateSchema}).strict().parse(await operatorBody(req))
+          send(res,200,runtime.chat.collaboration(id,owner,input));return
+        }
+        if(req.method==='DELETE'){requireCurrentOperator(req);send(res,200,runtime.chat.collaboration(id,owner,{template:null}));return}
+        send(res,405,{code:'method_not_allowed'});return
       }
       if(path==='/api/chat/conversations'){
         if(req.method==='GET'){send(res,200,{conversations:runtime.chat.list(owner,query.get('archived')==='true')});return}

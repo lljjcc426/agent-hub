@@ -100,3 +100,10 @@ export { populateProjectFork } from './environments/project-fork.js'
 
 export { WorkspaceManager, workspaceHistoryPaths, type WorkspaceRecord, type WorkspaceIntegration } from './environments/workspace-manager.js'
 export { type WorkspaceVersion } from './environments/workspace-git.js'
+
+export { emptyTodo, publicPlanStep, todoUpdateInput, updateSharedTodo, type SharedTodo, type TodoStep } from './contracts/shared-todo.js'
+
+export { collaborationTemplateSchema, collaborationDirectory, collaborationRoleInstructions,
+  type CollaborationRole, type CollaborationTemplate } from './contracts/collaboration-template.js'
+
+export type { CollaborationBinding } from './runtime/collaboration.js'

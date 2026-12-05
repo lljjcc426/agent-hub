@@ -760,3 +760,34 @@ for (const name of ['delegate', 'spawn_tasks']) {
     assert.deepEqual(runMetrics(opts.store, 'test', resumed.runId).children, { created: 2, withInference: 2, completed: 2 })
   })
 }
+
+test('loads a collaboration template into the existing SDK loop, resolving Skills only for the selected role', async t => {
+  const template = {
+    id:'research', version:'1.0.0', name:'Lab', description:'Research roles', sharedInstructions:'Shared research agreement',
+    mainInstructions:'Organize the evidence', todoMaintainer:'main', roles:[
+      {id:'reviewer', name:'Reviewer', description:'Check results', instructions:'Reviewer private instructions', model:'review-model', skills:['statistics','offline']},
+      {id:'writer', name:'Writer', description:'Write up results', instructions:'Writer private instructions', skills:['writing']},
+    ],
+  }
+  const lookedUp = []
+  const reviewer = {id:'authorized-review-model', step({messages}) {
+    assert.match(messages[0].content,/Reviewer private instructions/)
+    assert.match(messages[0].content,/statistics reference text/)
+    assert.match(messages[0].content,/Unavailable Skills: offline/)
+    return response('verified')
+  }}
+  const opts = options(t, ({messages,tools}) => {
+    assert.match(messages[0].content,/reviewer: Reviewer/)
+    assert.doesNotMatch(messages[0].content,/private instructions|statistics reference text/)
+    assert.ok(tools.some(tool=>tool.name==='delegate'))
+    if (messages.at(-1).role==='user') return call('delegate',{tasks:[{prompt:'check',files:[],role:'reviewer'}]})
+    assert.match(messages.at(-1).content,/verified/)
+    return response('delivered')
+  }, {allowDelegation:true,collaboration:{template,resolveProvider:role=>role.model==='review-model'?reviewer:undefined,
+    resolveSkill(ref){lookedUp.push(ref);return ref==='statistics'?'statistics reference text':undefined}}})
+  const record = await runHarness(opts)
+  assert.equal(record.output,'delivered')
+  assert.deepEqual(lookedUp,['statistics','offline'])
+  assert.deepEqual(await runHarness(opts),record)
+  assert.deepEqual(lookedUp,['statistics','offline'])
+})

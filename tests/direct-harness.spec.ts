@@ -24,6 +24,7 @@ import * as workerPrograms from '../src/code-mode.ts'
 import * as workerCatalog from '../src/progressive-tools.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
+import { listCollaborationTemplates, setCollaborationTemplate } from '../src/chat-collaboration.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
 import { permissionCard } from '../src/chat-permissions.ts'
@@ -125,14 +126,14 @@ async function use(r: ModelRequest, name: string, args: unknown) {
   return JSON.parse(result.contentItems[0]!.text!)
 }
 
-it('exchanges a question at the depth limit and projects team progress without a parent relay',async()=>{
+it.each([false,true])('exchanges a question at the depth limit without a parent relay (session roles: %s)',async(sessionRoles)=>{
   const asked=gateForSibling(), calls:string[]=[], seen:string[]=[]
   let cursor=0
   const f=fixture(async req=>{
     const body=JSON.parse(req.input)
     if(req.role!=='subagent'){
       const jobs=await use(req,'direct_delegate',{tasks:[
-        {title:'Client',task:'client',files:[]},{title:'API',task:'api',files:[]},
+        {title:'Client',task:'client',files:[],...(sessionRoles && {template:'reviewer'})},{title:'API',task:'api',files:[],...(sessionRoles && {template:'experimenter'})},
       ]})
       expect(jobs.find((j:any)=>j.result.report==='confirmed Q17')).toBeTruthy()
       const board=await use(req,'team_status',{})
@@ -163,6 +164,7 @@ it('exchanges a question at the depth limit and projects team progress without a
     calls.push(first.id);asked.resolve()
     return 'client pending'
   },{execution:{router:{mode:'assessment'},workers:[],direct:{assistantMaxDepth:1}}})
+  if(sessionRoles)setCollaborationTemplate(f.h.store,f.c.id,listCollaborationTemplates(f.h.store,'owner')[0]!)
   const run=f.send('exchange');await f.settle(run)
   const saved=f.h.store.get<any>('direct-team',run)!.team
   expect(calls).toHaveLength(1);expect(seen).toEqual(['which code?','private Q17'])
@@ -521,6 +523,7 @@ it('keeps a stopped assistant across a host restart and resumes only when its ow
     if(req.role==='subagent'){
       await new Promise<void>((_,reject)=>req.signal!.addEventListener('abort',()=>reject(Error('stopped')),{once:true}))
     }else if(JSON.parse(req.input).message==='start'){
+      expect(req.resumeArchived).toBe(false)
       await use(req,'direct_delegate',{tasks:[{task:'wait',files:[]}]})
     }else{
       const result=await req.onTool!('assistant_message',{id:agentId,message:'silently restart'},randomUUID())
@@ -539,10 +542,16 @@ it('keeps a stopped assistant across a host restart and resumes only when its ow
   await f.settle(f.send('let a model try'))
   const other=f.h.chat.create('owner',undefined,'direct')
   await f.settle(f.h.chat.send(other.id,'owner',{text:'other session',clientMessageId:randomUUID()}).runId)
+  const primary=f.h.store.get<import('../src/chat.ts').ChatConversation>('chat-conversation',f.c.id)!.directSession!.threadId
   const config=f.h.config
   await f.close()
   let continuations=0
   const h=new Runtime(config,{model:{async run(req){
+    if(req.role==='worker'){
+      expect(req.threadId).toBe(primary)
+      expect(req.resumeArchived).toBe(true)
+      return {threadId:primary!,turnId:randomUUID(),text:'resumed the original primary thread'}
+    }
     expect(req.role).toBe('subagent')
     expect(req.threadId).toBe(originalThread)
     expect(req.resumeArchived).toBe(true)
@@ -550,6 +559,11 @@ it('keeps a stopped assistant across a host restart and resumes only when its ow
     return {threadId:originalThread,turnId:randomUUID(),text:'user resumed the stopped investigation'}
   }}})
   cleanup.push(()=>h.close())
+  h.chat.send(f.c.id,'owner',{text:'continue the original task',clientMessageId:randomUUID()})
+  await vi.waitFor(async()=>{
+    await h.tick()
+    expect(h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('resumed the original primary thread')
+  },{timeout:10000})
   const input={text:'resume now',clientMessageId:randomUUID(),resumeAssistantId:agentId}
   const next=h.chat.send(f.c.id,'owner',input).runId
   expect(h.chat.send(f.c.id,'owner',input).duplicate).toBe(true)
@@ -631,6 +645,85 @@ it('retains the original delegation depth when the user directly selects a third
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('still at maximum depth')
 })
 
+it('assembles selected Chat roles on dispatch and keeps the original assistant after the template is unloaded',async()=>{
+  let assistant=''
+  const f=fixture(async req=>{
+    const input=JSON.parse(req.input)
+    if(req.role==='subagent'){
+      if(input.task==='temporary'){
+        expect(input.roleGuidance).toBe('snapshot shared')
+        expect(JSON.stringify(input)).not.toContain('role-private research')
+        return 'raw data'
+      }
+      expect(input.roleGuidance).toBe('snapshot shared\nrole-private research')
+      if(!input.followup)expect(req.model).toBe('child-model')
+      expect(req.options?.effort).toBe('low')
+      expect(req.instructions).toContain('Read granted skill')
+      expect(input.unavailableSkills).toEqual(['missing'])
+      expect(input.unavailableTools).toContain('nonexistent_tool')
+      expect(req.tools?.some(t=>t.name==='workspace_shell')).toBe(false)
+      expect((await req.onTool!('workspace_shell',{command:'echo forbidden'},randomUUID())).success).toBe(false)
+      if(input.followup){
+        expect(input.followup).toBe('verify previous')
+        expect(req.threadId).toBeTruthy()
+        return 'still using the same role'
+      }
+      expect(req.tools?.some(t=>t.name==='direct_delegate')).toBe(true)
+      const [helper]=await use(req,'direct_delegate',{tasks:[{task:'temporary',files:[]}]})
+      expect(helper.result.report).toBe('raw data')
+      return 'experiment verified'
+    }
+    expect(req.model).not.toBe('child-model')
+    if(input.message==='begin'){
+      expect(input.collaborationTemplate.name).toBe('科研协作')
+      expect(input.assistantTemplates.map((r:any)=>r.id)).toContain('reviewer')
+      expect(input.assistantTemplates.map((r:any)=>r.id)).not.toContain('experimenter')
+      expect(req.input).not.toContain('role-private research')
+      const initial=listCollaborationTemplates(f.h.store,'owner')[0]!
+      const selected={...initial,id:'updated',sharedInstructions:'snapshot shared',roles:initial.roles.filter(r=>r.id==='experimenter').map(role=>({
+        ...role,instructions:'role-private research',model:'child-model',backendId:'codex',effort:'low' as const,
+        tools:['direct_delegate','nonexistent_tool'],skills:['available','missing']}))}
+      setCollaborationTemplate(f.h.store,f.c.id,selected)
+      await expect(use(req,'direct_delegate',{tasks:[{template:'reviewer',task:'removed role',files:[]}]})).rejects.toThrow(/Current roles: experimenter/)
+      const dispatch={tasks:[{template:'experimenter',task:'experiment',files:[]}]}
+      const callId=randomUUID()
+      const reply=await req.onTool!('direct_delegate',dispatch,callId)
+      expect(reply.success).toBe(true)
+      const [child]=JSON.parse(reply.contentItems[0]!.text!)
+      setCollaborationTemplate(f.h.store,f.c.id,null)
+      const repeated=await req.onTool!('direct_delegate',dispatch,callId)
+      expect(repeated.success).toBe(true)
+      expect(JSON.parse(repeated.contentItems[0]!.text!)[0].id).toBe(child.id)
+      await expect(use(req,'direct_delegate',{tasks:[{template:'experimenter',task:'unloaded role',files:[]}]})).rejects.toThrow(/unloaded/)
+      expect(child.result.report).toBe('experiment verified')
+      assistant=child.id
+    }else{
+      expect(input.collaborationTemplate).toBeUndefined()
+      expect(input.assistantTemplates).toBeUndefined()
+      if(input.message==='after revocation'){
+        await expect(use(req,'assistant_message',{id:assistant,message:'recheck'})).rejects.toThrow(/skill has changed/)
+      }
+      if(input.message==='follow up'){
+        const [child]=await use(req,'assistant_message',{id:assistant,message:'verify previous'})
+        expect(child,JSON.stringify(child)).toMatchObject({result:{report:'still using the same role'}})
+      }
+    }
+    return 'done'
+  })
+  vi.spyOn(f.h.direct.skillCatalog,'roleSkill').mockImplementation(async(_h,_endpoint,_project,key)=>
+    key==='available'?{id:'available',name:'Research',instructions:'Read granted skill'}:undefined)
+  const base=listCollaborationTemplates(f.h.store,'owner')[0]!
+  setCollaborationTemplate(f.h.store,f.c.id,{...base,roles:base.roles.filter(role=>role.id!=='experimenter')})
+  const first=f.send('begin')
+  await f.settle(first)
+  await f.settle(f.send('follow up'))
+  const other=f.h.chat.create('owner',undefined,'direct')
+  await f.settle(f.h.chat.send(other.id,'owner',{text:'separate',clientMessageId:randomUUID()}).runId)
+  expect(f.calls.filter(r=>r.role==='subagent')).toHaveLength(3)
+  expect(f.h.chat.view(f.c.id,'owner').assistants[0]?.assistantId).toBe(assistant)
+  vi.mocked(f.h.direct.skillCatalog.roleSkill).mockResolvedValue(undefined)
+  await f.settle(f.send('after revocation'))
+})
 it('joins nested background children and delivers their reports to the spawning assistant',async()=>{
   let leafFinished=false
   const f=fixture(async req=>{
@@ -3204,6 +3297,7 @@ it.each(['app','legacy'] as const)('inherits %s issue evidence in a generated ch
     }
     if(input.message==='continue'){
       expect(r.threadId).toBeUndefined()
+      expect(r.resumeArchived).toBe(false)
       return 'new context'
     }
     const data=mode==='app'

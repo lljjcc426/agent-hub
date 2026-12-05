@@ -21,6 +21,7 @@ export interface PlanStep {
   id: string
   title: string
   tool: string
+  details?: ReactNode
   state?: 'pending' | 'running' | 'completed' | 'blocked'
 }
 export type RunPhase = 'ready' | 'running' | 'paused' | 'done'
@@ -141,10 +142,11 @@ export function AgentPlan({
                   </IconButton>
                 </form>
               ) : (
-                <span className="rp-step-name">
+                <div className="rp-step-name">
                   <strong>{step.title}</strong>
                   {step.tool && <small>{step.tool}</small>}
-                </span>
+                  {step.details}
+                </div>
               )}
               {canEdit && editing !== step.id && (
                 <span className="rp-step-tools">

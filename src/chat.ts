@@ -64,6 +64,9 @@ import {directHostCommandsAllowed,isDirectWork,type WorkItem} from './work.ts'
 import {splitWorkerPatch,type WorkerFilePatch} from './worker-patch.ts'
 export type {WorkerFilePatch} from './worker-patch.ts'
 import {commitRepository,localCommitHistory,type ChatCommitHistory} from './chat-commit-trail.ts'
+import type {CollaborationTemplate} from '#roppo-harness'
+import {collaborationBadge,currentCollaborationSession,currentCollaborationTemplate,setCollaborationTemplate} from './chat-collaboration.ts'
+import {readChatTodo} from './chat-todo.ts'
 import type {ChatSkillRef,SelectedChatSkill} from './chat-skills.ts'
 import {chatPersonalization} from './chat-personalization.ts'
 import {choosePickup,existingFileRequest} from './chat-file-pickup.ts'
@@ -130,6 +133,8 @@ type PendingCard =
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
 interface ChatRun {
+  collaborationTemplate?: CollaborationTemplate
+  todoMaintainerEpoch?: string
   wordPreviews?: Record<string, WordPreview>
   /** Older persisted turns may carry a narrower ceiling for delegated work. */
   delegationGrant?: {scope:'project'} | {scope:'files';paths:string[]}
@@ -432,6 +437,15 @@ export class ChatSessions {
     if(!c||c.owner!==owner||(!includeDeleted&&c.deletedAt!==undefined))throw new ChatError('conversation_missing','Conversation not found.',404)
     if(this.host.memory.cleanup.blocked('chat-conversation',id,c))throw new ChatError('conversation_reset','The chat context was cleared. Return to the current chat.')
     return c
+  }
+  collaboration(id:string,owner:string,change?:{template:CollaborationTemplate|null}) {
+    const c=this.get(id,owner)
+    if(c.executionMode!=='direct')throw new ChatError('direct_chat_required','Load a collaboration template in ordinary Chat.',400)
+    if(change){
+      setCollaborationTemplate(this.host.store,id,change.template)
+      this.changed(id)
+    }
+    return {template:currentCollaborationTemplate(this.host.store,id)??null, todo:readChatTodo(this.host.store,id)}
   }
   private sourceMessage(c:Conversation,messageId:string){
     const message=this.host.store.get<Message>('chat-message',messageId)
@@ -2144,7 +2158,8 @@ export class ChatSessions {
       const hostCommand=this.host.store.get('project-review-input',received.triggerId)||
         this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND kind='workflow-decision'").get('workflow-decision:'+received.triggerId)
       const ordinary=c.executionMode!=='direct'&&!approval&&!fileRequest&&!hostCommand
-      const direct=c.executionMode==='direct'?{executionMode:c.executionMode,allowSubagents:true as const,startPlan:input.startPlan,...(input.resumeAssistantId && {resumeAssistantId:input.resumeAssistantId})}:{}
+      const collaboration=c.executionMode==='direct' ? currentCollaborationSession(this.host.store,id) : undefined
+      const direct=c.executionMode==='direct'?{executionMode:c.executionMode,collaborationTemplate:collaboration?.template,todoMaintainerEpoch:collaboration?.todoMaintainerEpoch,allowSubagents:true as const,startPlan:input.startPlan,...(input.resumeAssistantId && {resumeAssistantId:input.resumeAssistantId})}:{}
       const permission=this.permissionSetting(owner)
       const run:ChatRun={...direct,...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:permission.epoch,
         ...(c.executionMode==='direct' && {directApprovalMode:permission.mode}),id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
@@ -2347,7 +2362,7 @@ export class ChatSessions {
     })
   }
   private conversationTasks(c:Conversation){
-    const conversationPlans=this.rows<ChatPlan>('chat-plan','conversationId',c.id)
+    const conversationPlans=this.rows<ChatPlan & {shared?:boolean}>('chat-plan','conversationId',c.id).filter(plan=>!plan.shared)
     const routerPlanIds=new Set(conversationPlans.filter(plan=>!plan.ticketId&&!plan.workerId).map(plan=>plan.id))
     const goals=this.conversationGoals(c)
     return {conversationPlans,goals,tasks:this.tasks(c,undefined,routerPlanIds,goals)}
@@ -2688,7 +2703,9 @@ export class ChatSessions {
     }
     const assistantsByRun = this.host.direct.assistantsByRun(assistantRuns)
     const wordPreviews=this.latestWordPreviews(runs).map(({edits:_edits,...preview})=>preview)
-    const result={backgroundRuns,wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
+    const template=c.executionMode==='direct'?collaborationBadge(this.host.store,id):undefined
+    const todo=c.executionMode==='direct'?readChatTodo(this.host.store,id):undefined
+    const result={...(todo?.version && {sharedTodo:todo}),backgroundRuns,wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:{...this.publicConversation(c),...(template && {collaborationTemplate:template})},messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
     // Older captures had no publication event. Keep their historical presentation.
     const screenshots=this.host.browser.screenshots(id,true)
     for(const message of [...result.messages].reverse()){

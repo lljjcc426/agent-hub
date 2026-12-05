@@ -27,6 +27,15 @@ export function fileMatcher(directory:string, pattern?:string, glob?:string) {
 
 interface Position { after: string; matched: number; skip: number }
 type Outcome = 'complete' | 'complete-match' | 'full' | 'partial'
+export interface WorkspaceListPage {
+  files: string[]
+  truncated: boolean
+  nextOffset: number | null
+  nextCursor?: string
+  scannedDirectories?: number
+  lastDirectory?: string
+  reason?: string
+}
 
 function position(input: ListInput, scope: string): Position {
   if (!input.cursor) return { after: '', matched: 0, skip: input.offset }
@@ -41,7 +50,7 @@ function position(input: ListInput, scope: string): Position {
 
 // A cursor stores only a sort position. Each page reopens its ancestors through the current
 // driver and its current permissions. It neither retains directory handles nor rewalks completed subtrees.
-export async function listWorkspace(driver:PagedWorkspaceDriver, root:string, input:ListInput, signal?:AbortSignal) {
+export async function listWorkspace(driver:PagedWorkspaceDriver, root:string, input:ListInput, signal?:AbortSignal):Promise<WorkspaceListPage> {
   signal?.throwIfAborted()
   const directory=workspaceDirectory(root,input.directory)
   const matches=fileMatcher(directory,input.pattern,input.glob)

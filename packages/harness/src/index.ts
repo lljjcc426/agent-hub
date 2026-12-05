@@ -83,6 +83,7 @@ export { HostedApprovalGate, type HostedApproval, type ApprovalClaim } from './t
 export { McpSessionPool } from './connectors/session-pool.js'
 
 export { createPagedWorkspace, readSnapshot, fileDigest, type PagedWorkspaceDriver } from './environments/paged-workspace.js'
+export type { WorkspaceListPage } from './environments/workspace-list.js'
 export { linePage, searchText, textParts } from './environments/paged-text.js'
 export { terminalInput, terminalRead, terminalFacts, workspaceTerminalTool } from './environments/terminal-contract.js'
 export { TerminalSessions, type TerminalScope, type TerminalProcess, type TerminalDriver } from './environments/terminal-sessions.js'

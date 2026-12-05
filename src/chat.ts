@@ -2061,6 +2061,8 @@ export class ChatSessions {
       const command=!approval&&/^\/plan(?:\s+([\s\S]*))?$/iu.exec(input.text.trim())
       if(command)input={...input,text:command[1]?.trim()??'',startPlan:true}
       const c=this.get(id,owner),text=input.text.trim()
+      if(this.host.store.get('chat-send-cancelled',id+':'+input.clientMessageId))
+        throw new ChatError('message_cancelled','This message was stopped before it was sent.',409)
       if (input.resumeAssistantId) {
         if (c.executionMode!=='direct') throw new ChatError('direct_mode_required','Select a Direct conversation to resume its assistant.',400)
         const target=this.host.direct.retainedAssistantId(id,input.resumeAssistantId)
@@ -2736,9 +2738,20 @@ export class ChatSessions {
     this.changed(id)
     return {run,c}
   }
+  async cancelMessage(id:string,owner:string,clientMessageId:string){
+    this.get(id,owner)
+    const row=this.host.store.db.prepare("SELECT id FROM records WHERE kind='chat-run' AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.clientMessageId')=?").get(id,clientMessageId)
+    if(row)return this.cancel(id,owner,String(row.id))
+    // The stop can reach the server before a slow or retried message POST.
+    this.host.store.put('chat-send-cancelled',id+':'+clientMessageId,{conversationId:id,clientMessageId})
+    return {cancelled:true}
+  }
   async cancel(id:string,owner:string,runId:string){
     // A stop already accepted for the original task must survive cancellation of its acknowledgement.
     const c=this.get(id,owner),input=this.host.store.get<ChatRun>('chat-run',runId)
+    if(input?.conversationId===id && input.executionMode==='direct' && !input.cancelRequested &&
+      this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND state IN ('done','failed','cancelled')").get('direct:'+runId))
+      return {cancelled:!!input.cancelled}
     if(input?.conversationId===c.id&&input.interjection?.state==='stop'){
       const parent=this.host.store.get<ChatRun>('chat-run',input.interjection.parentId)
       if(parent?.conversationId===c.id&&parent.cancelRequested&&!parent.cancelled)await this.cancel(id,owner,parent.id)

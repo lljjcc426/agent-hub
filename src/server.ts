@@ -1115,8 +1115,9 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           send(res,200,runtime.chat.controlPendingWork(id,owner,input.runId,action));return
         }
         if(action==='cancel'&&req.method==='POST'){
-          const input=z.object({runId:z.string().min(1).max(500)}).strict().parse(await body(req))
-          send(res,200,await runtime.chat.cancel(id,owner,input.runId));return
+          const input=z.union([z.object({runId:z.string().min(1).max(500)}).strict(),
+            z.object({clientMessageId:z.string().uuid()}).strict()]).parse(await body(req))
+          send(res,200,'runId' in input ? await runtime.chat.cancel(id,owner,input.runId) : await runtime.chat.cancelMessage(id,owner,input.clientMessageId));return
         }
         if(action==='events'&&req.method==='GET'){
           runtime.chat.revision(id,owner)

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProp
 import { smartPunctuation } from '../chat/smart-punctuation.ts'
 import { modifierEnterLabel, sendModifier, type SendShortcut } from '../chat/send-shortcut.ts'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, ArrowUp, Box, ClipboardList, LoaderCircle, Plus, ShieldCheck, ShieldOff, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Box, ClipboardList, LoaderCircle, Plus, ShieldCheck, ShieldOff, SlidersHorizontal, Square, X } from 'lucide-react'
 import { ApprovalOptions, approvalLabel, commands, matchingCommands, CommandList, ContextOverview, UsageRing, windowReadout,
   type ChatCommand, type Localize, type Mode } from '../chat/composer-commands.tsx'
 import { RouterModelOptions, type ModelConnectionStore } from '../chat/router-model.tsx'
@@ -47,6 +47,7 @@ export type ComposerMenuAction = {
 
 export type ComposerActionsProps = {
   L: Localize; visible: boolean; sending: boolean; mode?: Mode; usage: CurrentContext
+  stopRequest?: { pending:boolean; onClick:()=>void }
   router: string; model?: string; modelBackend?: string; directModelPicker?: (actions: {close: () => void; back?: () => void; saving: (active: boolean) => void}) => ReactNode
   extraActions?: ComposerMenuAction[]; uploadDisabled: boolean
   onContext?: (origin?: HTMLElement | null) => void; saveMode: (next: Mode) => Promise<void>; onModelSaved: () => Promise<void>
@@ -68,7 +69,7 @@ export type ComposerActionsProps = {
 }
 export type TextInputProps = Omit<ComponentPropsWithRef<'textarea'>, 'style'>
 
-export function ChatComposer({ L, visible, sending, mode, usage, router, model, modelBackend, directModelPicker, extraActions, uploadDisabled,
+export function ChatComposer({ L, visible, sending, stopRequest, mode, usage, router, model, modelBackend, directModelPicker, extraActions, uploadDisabled,
   onContext, onUsageOpen, saveMode, onModelSaved, onCommitTrail, onCheckpoints, onOpenDiff, onEnter, loadSkills, skill, onSkillChange,
   loadReferences, onReference, planDraft, onPlanDraft, planning, onDraftCleared,
   sendShortcut = 'enter', Input = 'textarea', value, setText, onSend, canSend, onAttach, modelStore }: ComposerActionsProps & {
@@ -399,11 +400,16 @@ export function ChatComposer({ L, visible, sending, mode, usage, router, model, 
           title={[contextTitle, readout.tokens].filter(Boolean).join(' · ')}
           aria-haspopup="dialog" aria-expanded={!closing && source === 'context'} aria-controls={source === 'context' ? paletteId : undefined}
           onClick={e => shortcut('context', e.currentTarget)}><UsageRing fraction={readout.fraction}/></button>}
-        <SendMessage canSend={canSend && !modelWrites} sending={sending} shortcut={sendShortcut} L={L} onClick={() => {
+        {stopRequest ? <button type="button" className="send-button" disabled={stopRequest.pending}
+          aria-label={stopRequest.pending ? L('Stopping request','正在终止请求') : L('Stop request','终止请求')}
+          title={L('Stop request','终止请求')} aria-busy={stopRequest.pending}
+          onClick={stopRequest.onClick}>
+          {stopRequest.pending ? <LoaderCircle size={18} className="spin"/> : <Square size={15} fill="currentColor"/>}
+        </button> : <SendMessage canSend={canSend && !modelWrites} sending={sending} shortcut={sendShortcut} L={L} onClick={() => {
           if (chooseDirectDiff() || chooseActive()) return
           if (slash) close()
           onSend()
-        }}/>
+        }}/>}
       </div>
     </div>
     {source && page && createPortal(

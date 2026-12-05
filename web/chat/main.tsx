@@ -523,6 +523,7 @@ function App() {
       return conversation.id;
     },
     post:(target,input,signal)=>api('/conversations/'+target+'/messages',input,'POST',signal),
+    stop:(target,clientMessageId)=>api('/conversations/'+target+'/cancel',{clientMessageId}),
     rejection:error=>error instanceof ApiError&&error.status&&error.status>=400&&error.status<500&&![408,429].includes(error.status)?error.code:undefined,
   }),[]);
   const adoptConversation=useCallback((target:string)=>{
@@ -1287,6 +1288,10 @@ function Chat(p: ChatProps) {
       attachmentBlocked ||
       sending;
   const hasCurrentAssistants=!!snapshot?.assistants.length;
+  // The latest message may be queued behind the request that's actually executing.
+  const stoppableRun=snapshot?.conversation.id===id && !snapshot?.conversation.archived
+    ? reply?.runId ?? (run && (running || run.waitingOnTask) ? run.id : undefined) : undefined;
+  const stoppableMessage=outgoing.find(message=>message.stage!=='rejected');
   useEffect(()=>{
     if(!id||snapshot?.conversation.id!==id||snapshot.conversation.executionMode!=='direct'||
       snapshot.conversation.archived||configuring||readonly||around)return;
@@ -1405,6 +1410,17 @@ function Chat(p: ChatProps) {
       setError(error instanceof ApiError?error.code:'run_control_failed')
       await refresh().catch(()=>setConnected(false))
     }finally{setChangingRun(false)}
+  }
+  async function stopRequest(){
+    queuedEnter.current=null;
+    if(stoppableRun){await controlRun(stoppableRun,'cancel');return}
+    if(!stoppableMessage)return;
+    setChangingRun(true);
+    try{
+      await p.sends.stopMessage(stoppableMessage.id,stoppableMessage.conversationId);
+      if(id)await refresh();
+    }catch(error){setError(error instanceof ApiError?error.code:'run_control_failed')}
+    finally{setChangingRun(false)}
   }
   const refreshCurrent=useRef(refresh);refreshCurrent.current=refresh;
   useEffect(()=>{
@@ -2289,6 +2305,7 @@ function Chat(p: ChatProps) {
                       <QuotePreview quote={quote} L={L} onClear={()=>saveQuote(null)}/>
                       <div className="composer-attachments"><ComposerPrimitive.Attachments components={{Attachment:ComposerAttachment}}/></div>
                       <ComposerControls visible={!configuring} L={L} sendShortcut={p.sendShortcut} sending={outstanding?.stage==='sending'} router={isDirect ? L('Direct agent', 'Roppo') : currentRouter.label}
+                        stopRequest={stoppableRun||stoppableMessage ? {pending:changingRun || (stoppableRun===run?.id && run?.state==='cancel_requested'),onClick:()=>void stopRequest()} : undefined}
                         directModelPicker={isDirect ? ({close,back,saving}) => (
                           <DirectModelPicker L={L} backend={ready?.backend} model={ready?.model}
                             load={loadDirectModels} onClose={close} onBack={back} onSaving={saving}

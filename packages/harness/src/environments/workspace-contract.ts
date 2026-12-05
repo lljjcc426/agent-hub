@@ -11,6 +11,8 @@ export const listInput = z
     directory: directoryInput,
     pattern: z.string().max(200).optional(),
     glob: z.string().min(1).max(200).optional(),
+    firstMatch: z.boolean().optional().describe('Return one suitable file, checking files in the current directory before subdirectories.'),
+    cursor: z.string().min(1).max(16384).optional(),
     offset: pageOffset,
     limit
   })
@@ -51,7 +53,7 @@ export function fileDefinition<S extends z.ZodObject>(name: string, description:
 export const workspaceReadDefinitions = {
   list: fileDefinition(
     'direct_list',
-    'List visible workspace files. Use glob for shell-style patterns (e.g. src/**/*.ts); plain pattern is a path substring. Continue with nextOffset.',
+    'List visible files. glob matches names or relative paths, pattern is a substring. For any one file use a type glob and firstMatch:true. A partial page can be empty. Pass nextCursor as cursor with the same filters to continue.',
     listInput
   ),
   read: fileDefinition(

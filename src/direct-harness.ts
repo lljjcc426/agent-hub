@@ -69,6 +69,7 @@ const directJobInput = jobInput.extend({ action: z.enum([...jobInput.shape.actio
 const assistantJobInput = directJobInput.extend({
   action: z.enum([...directJobInput.shape.action.options, 'report', 'workspace','recover','integrate']),
   offset: z.number().int().default(0),
+  cursor:listInput.shape.cursor,
   keepCurrent:z.boolean().optional(),
   testCommand:z.string().trim().min(1).max(16000).optional(),
   path:pathInput.optional()
@@ -1777,11 +1778,11 @@ export class DirectHarness {
           if(args && typeof args==='object' && 'action' in args && (args.action==='integrate'||args.action==='recover'))
             return await this.workspaceAction(owner,args,signal,callId)
           if(args && typeof args==='object' && 'action' in args && args.action==='workspace'){
-            const {id,path,offset,limit}=assistantJobInput.parse(args)
+            const {id,path,offset,limit,cursor}=assistantJobInput.parse(args)
             if(!this.toolAllowed(owner,path?'direct_read':'direct_list'))throw Error('Workspace access ended')
             const root=await this.resultWorkspace(owner,id)
             return response(path ? await readPage(root,readInput.parse({path,offset,limit:Math.max(4,Math.min(limit,20000))}),signal)
-              : await listPage(root,listInput.parse({offset,limit:Math.min(limit,100)}),signal))
+              : await listPage(root,listInput.parse({offset,limit:Math.min(limit,100),cursor}),signal))
           }
           if (args && typeof args === 'object' && 'action' in args && args.action === 'report') {
             if (!this.context(owner.assignmentId).run.allowSubagents) throw Error('Temporary assistants are disabled on this turn')

@@ -102,6 +102,22 @@ function fixture(
 function projectFixture(perform?: Parameters<typeof fixture>[0], extra?: Parameters<typeof fixture>[1]) {
   return fixture(perform,extra,true)
 }
+it('stops by client message ID before or after acceptance and preserves an already finished reply',async()=>{
+  const f=fixture(async()=>'answer')
+  const first={text:'do not dispatch',clientMessageId:randomUUID()}
+  await expect(f.h.chat.cancelMessage(f.c.id,'another owner',first.clientMessageId)).rejects.toThrow()
+  await f.h.chat.cancelMessage(f.c.id,'owner',first.clientMessageId)
+  expect(()=>f.h.chat.send(f.c.id,'owner',first)).toThrow('stopped before')
+  const second={text:'stop after acceptance',clientMessageId:randomUUID()}
+  const accepted=f.h.chat.send(f.c.id,'owner',second)
+  await f.h.chat.cancelMessage(f.c.id,'owner',second.clientMessageId)
+  await f.h.chat.cancel(f.c.id,'owner',accepted.runId)
+  expect(f.state(accepted.runId)?.state).toBe('cancelled')
+  const done=f.send('finish')
+  await f.settle(done)
+  expect(await f.h.chat.cancel(f.c.id,'owner',done)).toEqual({cancelled:false})
+  expect(f.state(done)?.state).toBe('done')
+})
 async function use(r: ModelRequest, name: string, args: unknown) {
   const result = await r.onTool!(name, args, randomUUID())
   if (!result.success) throw Error(result.contentItems[0]?.text)

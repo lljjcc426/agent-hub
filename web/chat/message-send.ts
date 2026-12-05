@@ -49,6 +49,7 @@ export type OutgoingMessage=Draft&{id:string;createdAt:number;stage:'initial'|'s
 type Transport={
   open:(signal:AbortSignal)=>Promise<string>
   post:(id:string,input:MessageInput&{clientMessageId:string},signal:AbortSignal)=>Promise<unknown>
+  stop:(conversation:string,clientMessageId:string)=>Promise<unknown>
   rejection:(error:unknown)=>string|undefined
 }
 
@@ -137,6 +138,18 @@ export function useMessageSend(transport:Transport,adopt:(id:string)=>void){
     const message=entries.current.get(id)
     if(message&&(message.stage==='slow'||message.stage==='unconfirmed'))void transmit(message)
   }
+  async function stopMessage(id:string,conversationId:string|null){
+    const message=entries.current.get(id)
+    const target=message?.conversationId ?? conversationId
+    if(target)await transport.stop(target,id)
+    // With no target the conversation is still opening and the message POST hasn't started.
+    if(!message)return
+    attempts.current.get(id)?.abort()
+    attempts.current.delete(id)
+    forgetPending(message.conversationId,id)
+    entries.current.delete(id)
+    publish()
+  }
   function edit(id:string){
     const message=entries.current.get(id)
     if(message?.stage!=='rejected')return
@@ -151,5 +164,5 @@ export function useMessageSend(transport:Transport,adopt:(id:string)=>void){
     forgetPending(null,saved.id)
   },[has])
 
-  return {messages,begin,retry,edit,confirm,has,hasAttachment,reset,recoverInitial}
+  return {messages,begin,retry,edit,confirm,has,hasAttachment,reset,recoverInitial,stopMessage}
 }

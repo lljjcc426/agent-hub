@@ -1,11 +1,11 @@
 import type { SnapshotFile } from './workspace-contract.js'
 import { createHash } from 'node:crypto'
-import { isAbsolute, posix, relative, sep } from 'node:path'
+import { fileMatcher, listWorkspace, workspaceDirectory } from './workspace-list.js'
 import { linePage, searchText } from './paged-text.js'
 import { searchMatcher } from './text-location.js'
 
-export interface ListInput { directory:string; pattern?:string; glob?:string; offset:number; limit:number }
-export interface SearchInput extends Omit<ListInput,'limit'> { path?:string; paths?:string[]; limit?:number; query:string; regex?:boolean; contextLines?:number; lineOffset:number }
+export interface ListInput { directory:string; pattern?:string; glob?:string; offset:number; limit:number; cursor?:string; firstMatch?:boolean }
+export interface SearchInput extends Omit<ListInput,'limit'|'cursor'|'firstMatch'> { path?:string; paths?:string[]; limit?:number; query:string; regex?:boolean; contextLines?:number; lineOffset:number }
 interface OpenFile {
   size:number
   snapshotRevision?: string
@@ -83,14 +83,8 @@ export function createPagedWorkspace(driver:PagedWorkspaceDriver) {
     glob?: string,
     signal?: AbortSignal
   ) {
-    if (isAbsolute(directory)) {
-      if (!root) throw Error('Choose a directory in the assigned snapshot.')
-      directory = relative(root, directory).split(sep).join('/')
-      if (directory === '..' || directory.startsWith('../') || isAbsolute(directory))
-        throw Error('Choose a directory inside this workspace. Omit directory to use its root.')
-    }
-    if (directory === '.') directory = ''
-    const patternGlob = pattern && /[*?{}\[\]]/.test(pattern) ? pattern : undefined
+    directory=workspaceDirectory(root,directory)
+    const matches=fileMatcher(directory,pattern,glob)
     async function* visit(dir: string): AsyncGenerator<string> {
       signal?.throwIfAborted()
       let entries
@@ -110,26 +104,14 @@ export function createPagedWorkspace(driver:PagedWorkspaceDriver) {
           yield* visit(path.slice(0, -1))
           continue
         }
-        const relative = directory ? path.slice(directory.length + 1) : path
-        const matches = (matcher: string) => posix.matchesGlob(matcher.includes('/') ? relative : name, matcher)
-        if (glob && !matches(glob)) continue
-        if (pattern && !path.includes(pattern) && !(patternGlob && matches(patternGlob))) continue
-        yield path
+        if (matches(path,name)) yield path
       }
     }
     yield* visit(directory)
   }
 
   async function listPage(root: string, input: ListInput, signal?: AbortSignal) {
-    const files: string[] = []
-    let offset = 0
-    for await (const path of pathsIn(root, input.directory, input.pattern, input.glob, signal)) {
-      if (offset++ < input.offset) continue
-      if (files.length === input.limit)
-        return { files, truncated: false, nextOffset: input.offset + files.length }
-      files.push(path)
-    }
-    return { files, truncated: false, nextOffset: null }
+    return listWorkspace(driver,root,input,signal)
   }
 
   async function fileBytes(root: string, path: string, max: number) {

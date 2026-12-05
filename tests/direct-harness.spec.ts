@@ -2707,3 +2707,74 @@ it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests th
   const stranger=f.h.chat.create('owner',{cwd:f.source,sourceId:'local'},'direct')
   await f.settle(f.h.chat.send(stranger.id,'owner',{text:'inspect',allowSubagents:true,clientMessageId:randomUUID()}).runId)
 },30000)
+
+it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WORD_INPUT))(
+  'reads, delegates and batch-edits an existing Word attachment through the connector catalog', async () => {
+    const attachmentId = randomUUID(), foreignId = randomUUID()
+    const source = readFileSync(process.env.ROPPO_TEST_WORD_INPUT!)
+    const first = '/body/p[5]/r[1]', cell = '/body/tbl[1]/tr[1]/tc[1]/p[1]/r[1]'
+    const target = { attachmentId, target: first }
+    const connection = 'app:office-word'
+    const f = fixture(async request => {
+      if (request.role === 'subagent') {
+        const result = await use(request, 'direct_connector_read', { index: 0 })
+        expect(result.selection).toMatchObject({ path: first, text: '需求与场景分析' })
+        expect((await request.onTool!('direct_connector_read', {index:1}, randomUUID())).success).toBe(false)
+        return 'verified the title'
+      }
+      const call = (tool: string, args: unknown, requestId = randomUUID()) =>
+        request.onTool!('connector_tool_call', { connection, tool, arguments: args, requestId }, randomUUID())
+      const catalog = await use(request, 'connector_tool_search', { connection })
+      expect(catalog[0].tools.map((tool: {name:string}) => tool.name).sort()).toEqual(['word_batch_edit','word_read'])
+      const firstRead = await call('word_read', { attachmentId, limit: 3 })
+      expect(firstRead.success).toBe(true)
+      const { revision, nextOffset, blocks } = JSON.parse(firstRead.contentItems[0]!.text!)
+      expect(nextOffset).toBe(3)
+      expect(blocks).toHaveLength(3)
+      const exact = await call('word_read', target)
+      expect(JSON.parse(exact.contentItems[0]!.text!).selection.text).toBe('需求与场景分析')
+      expect((await call('word_read', {attachmentId:foreignId})).success).toBe(false)
+      const exactRead = { connection, tool:'word_read', arguments:target }
+      const [assistant] = await use(request, 'direct_delegate', {
+        tasks:[{task:'Read the assigned title',connectorReads:[exactRead]}],
+      })
+      expect(assistant.state).toBe('completed')
+      const edits = [
+        {target:first,oldText:'需求与场景分析',newText:'需求与场景核对'},
+        {target:cell,oldText:'作品定位',newText:'项目定位'},
+      ]
+      const mutation = { attachmentId, revision, edits }
+      expect((await request.onTool!('direct_delegate', {tasks:[{task:'Try a write',
+        connectorReads:[{connection,tool:'word_batch_edit',arguments:mutation}]}]}, randomUUID())).success).toBe(false)
+      const conflict = await call('word_batch_edit', {...mutation,edits:[edits[0],{...edits[1],oldText:'过期文字'}]})
+      expect(conflict.success).toBe(false)
+      expect(f.h.store.list('chat-delivery')).toHaveLength(0)
+      const key = randomUUID()
+      const edited = await call('word_batch_edit', mutation, key)
+      expect(edited.success, edited.contentItems[0]?.text).toBe(true)
+      const delivery = JSON.parse(edited.contentItems[0]!.text!)
+      expect(delivery).toMatchObject({name:'sample-edited.docx',appliedEdits:2,sourceRevision:revision})
+      const retry = await call('word_batch_edit', mutation, key)
+      expect(JSON.parse(retry.contentItems[0]!.text!)).toEqual(delivery)
+      expect(f.h.store.list('chat-delivery')).toHaveLength(1)
+      const { bytes } = f.h.chat.delivery(f.c.id,'owner',delivery.url.split('/').at(-1))
+      const documentPath = join(f.cwd,'result.docx')
+      writeFileSync(documentPath,bytes)
+      for (const edit of edits) {
+        const data = execFileSync(process.env.ROPPO_TEST_WORD_BINARY!,
+          ['get',documentPath,edit.target,'--json'],{encoding:'utf8',env:{...process.env, OFFICECLI_SKIP_UPDATE:'1'}})
+        expect(JSON.parse(data).data.results[0].text).toBe(edit.newText)
+      }
+      expect(f.h.chat.uploads.downloadVersion(f.c.id,'owner',attachmentId,revision).content).toEqual(source)
+      if (process.env.ROPPO_TEST_WORD_OUTPUT) writeFileSync(process.env.ROPPO_TEST_WORD_OUTPUT,bytes)
+      return 'verified Word delivery'
+    }, { officeCliPath: process.env.ROPPO_TEST_WORD_BINARY })
+    f.h.chat.setApprovalMode('owner','full')
+    const mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    async function* chunks() { yield source }
+    const other = f.h.chat.create('owner', undefined, 'direct')
+    await f.h.chat.uploads.upload(other.id,'owner',foreignId,{name:'foreign.docx',mimeType},chunks())
+    await f.h.chat.uploads.upload(f.c.id,'owner',attachmentId,{name:'sample.docx',mimeType},chunks())
+    const {runId} = f.h.chat.send(f.c.id,'owner',{text:'Edit this attached Word document',attachments:[attachmentId],clientMessageId:randomUUID()})
+    await f.settle(runId)
+  }, 15000)

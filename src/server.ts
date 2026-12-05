@@ -1,3 +1,4 @@
+import { renderWordPreview } from './connected-apps/word-preview.ts'
 import {effortSchema} from './backend-config.ts'
 import { appKinds, isCommunication } from './connected-apps/contract.ts'
 import { visibleLinearTeams } from './connected-apps/development.ts'
@@ -879,6 +880,30 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           (req.method==='GET'||req.headers.origin===requestOrigin)
         const result=await chatTerminalRequest(runtime,req,res,terminal,owner,localTerminal,query,()=>operatorBody(req),()=>requireCurrentOperator(req))
         if(!res.destroyed)send(res,200,result)
+        return
+      }
+      const word=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/word\/([a-f0-9-]{36})(\/document)?$/)
+      if(word && req.method==='GET'){
+        const key=z.string().regex(/^[a-f0-9]{64}$/).parse(query.get('operation'))
+        const preview=runtime.chat.wordPreview(word[1]!,owner,word[2]!,key)
+        if(!word[3]){send(res,200,preview);return}
+        const binary=runtime.config.officeCliPath
+        if(!binary)throw new ChatError('word_preview_unavailable','Word preview is unavailable.',404)
+        const original=query.get('view')==='original'
+        const bytes=runtime.chat.wordPreviewBytes(word[1]!,owner,preview,original)
+        const controller=new AbortController()
+        const abort=()=>controller.abort()
+        res.on('close',abort)
+        try{
+          const html=await renderWordPreview(binary,runtime.config.stateDir,bytes,controller.signal)
+          if(res.destroyed)return
+          requireCurrentOperator(req)
+          runtime.chat.wordPreview(word[1]!,owner,word[2]!,key)
+          res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store',
+            'content-security-policy':"sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'",
+            'x-content-type-options':'nosniff'})
+          res.end(html)
+        }finally{res.off('close',abort)}
         return
       }
       const workbench=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/(files|file|reveal|jobs)$/)

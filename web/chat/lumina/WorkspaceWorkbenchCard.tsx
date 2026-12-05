@@ -3,6 +3,7 @@ import {
   ChevronRight,
   CircleGauge,
   FileCode2,
+  FileText,
   FolderOpen,
   GitCommitHorizontal,
   GitCompareArrows,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrowserPanel, type BrowserOpenRequest, type BrowserPageControls, type BrowserPageStrip } from '../browser.tsx';
+import { WordWorkbench, type WordPreviewSummary } from '../word-workbench.tsx';
 import { browserUrl } from '../browser-url.ts';
 import { AgentCheckpoints, type CheckpointPanelProps } from './AgentCheckpoints.tsx';
 import type { Localize } from '../composer-commands.tsx';
@@ -38,20 +40,25 @@ const ICONS = {
   checkpoints: GitFork,
   context: CircleGauge,
   commits: GitCommitHorizontal,
+  word: FileText,
 };
 type Tab = keyof typeof ICONS;
 type WebEntry = 'browser' | `web:${string}`;
-type Entry = Tab | WebEntry;
+type WordEntry = `word:${string}`;
+type Entry = Exclude<Tab,'word'> | WebEntry | WordEntry;
+const isWord = (key: Entry): key is WordEntry => key.startsWith('word:');
+const wordKey = (attachmentId: string): WordEntry => `word:${attachmentId}`;
 const isWeb = (key: Entry): key is WebEntry => key === 'browser' || key.startsWith('web:');
-const paneFor = (key: Entry): Tab => (isWeb(key) ? 'browser' : key);
+const paneFor = (key: Entry): Tab => (isWeb(key) ? 'browser' : isWord(key) ? 'word' : key);
 const webKey = (session: string, page: string): Entry => `web:${session}/${page}`;
-const TOOLS: Exclude<Tab, 'home'>[] = ['files', 'terminal', 'diff', 'browser', 'checkpoints'];
+const TOOLS: Exclude<Tab, 'home' | 'word'>[] = ['files', 'terminal', 'diff', 'browser', 'checkpoints'];
 
 export type BenchRequest = {
   serial: number;
-  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal' | 'context';
+  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal' | 'context' | 'word';
   target?: DiffTarget;
   browser?: BrowserOpenRequest;
+  word?: string[];
 };
 
 export function WorkspaceWorkbenchCard({
@@ -62,6 +69,7 @@ export function WorkspaceWorkbenchCard({
   reports,
   checkpoints,
   sessionTools,
+  wordPreviews,
   overlay,
   expanded,
   setExpanded,
@@ -76,6 +84,7 @@ export function WorkspaceWorkbenchCard({
   conversation?: string;
   reports: WorkerReports;
   checkpoints: CheckpointPanelProps;
+  wordPreviews?: WordPreviewSummary[];
   sessionTools?: Record<'context'|'commits', (active: boolean) => ReactNode>;
   overlay: boolean;
   expanded: boolean;
@@ -86,9 +95,10 @@ export function WorkspaceWorkbenchCard({
   L: Localize;
 }) {
   const stateId = conversation ?? null;
-  const initialPane = () => conversation && sessionStorage.getItem('roppo.terminal-view.'+conversation)==='1' ? 'terminal' : 'home';
+  const initialPane = (): 'terminal' | 'home' => conversation && sessionStorage.getItem('roppo.terminal-view.'+conversation)==='1' ? 'terminal' : 'home';
   const [tabs, setTabs] = useConversationSetting<Entry[]>(stateId,'workbench-tabs',() => [initialPane()]);
   const [active, setActive] = useConversationSetting<Tab>(stateId,'workbench-active',initialPane);
+  const [activeWord,setActiveWord] = useConversationSetting<string | null>(stateId,'workbench-word',()=>null);
   const [query, setQuery] = useConversationSetting(stateId,'workbench-query',() => '');
   const [selection, setSelection] = useConversationSetting<{path:string;patch?:string}|undefined>(stateId,'workbench-file',() => undefined);
   const [browserRequest, setBrowserRequest] = useState<BrowserOpenRequest>();
@@ -114,6 +124,7 @@ export function WorkspaceWorkbenchCard({
     checkpoints: L('Checkpoints', '检查点'),
     context: L('Context usage', '上下文用量'),
     commits: L('Commit trail', '提交轨迹'),
+    word: 'Word',
   };
 
   const files = useMemo(() => {
@@ -130,9 +141,11 @@ export function WorkspaceWorkbenchCard({
 
   const tools = sessionTools ? [...TOOLS, 'context', 'commits'] as const : TOOLS;
   const hasBrowser = tabs.some(isWeb);
+  const wordByTab = new Map(wordPreviews?.map(preview=>[wordKey(preview.attachmentId),preview]));
   const pages = new Map(browser?.pages.map((page) => [webKey(browser.id, page.id), page]));
   const currentPage = browser?.pages.find((page) => page.active) ?? browser?.pages[0];
-  const selectedKey = active === 'browser' && browser && currentPage ? webKey(browser.id, currentPage.id) : active;
+  const selectedKey: Entry = active === 'browser' && browser && currentPage ? webKey(browser.id, currentPage.id)
+    : active === 'word' ? activeWord ? wordKey(activeWord) : 'home' : active;
 
   const syncPages = useCallback((strip: BrowserPageStrip) => {
     setBrowser(strip);
@@ -153,7 +166,7 @@ export function WorkspaceWorkbenchCard({
     });
   }, [setBrowser, setBrowserSession, setTabs]);
 
-  function activate(tab: Tab, replaceHome = false) {
+  function activate(tab: Exclude<Tab,'word'>, replaceHome = false) {
     setTabs((previous) => {
       if (tab === 'home') return previous.includes('home') ? previous : [...previous, 'home'];
       const list = replaceHome ? previous.filter((t) => t !== 'home') : previous;
@@ -181,19 +194,36 @@ export function WorkspaceWorkbenchCard({
     activate('browser', active === 'home');
   }
 
-  function selectEntry(entry: Entry) {
-    const page = pages.get(entry);
-    if (page && !page.active) browserControls.current?.select(page.id);
-    activate(paneFor(entry));
+  function openWords(ids: string[]) {
+    if (!ids.length) return;
+    setTabs(previous => [...new Set([...previous.filter(tab=>tab!=='home' || active!=='home'), ...ids.map(wordKey)])]);
+    setActiveWord(ids[0]!);
+    setActive('word');
   }
 
-  function launch(tab: Tab) {
+  function selectEntry(entry: Entry) {
+    if (isWord(entry)) {
+      setActiveWord(entry.slice('word:'.length));
+      setActive('word');
+      return;
+    }
+    const page = pages.get(entry);
+    if (page && !page.active) browserControls.current?.select(page.id);
+    activate(isWeb(entry) ? 'browser' : entry);
+  }
+
+  function launch(tab: Exclude<Tab,'word'>) {
     if (tab === 'browser') browse();
     else if (tab === 'terminal' && !conversation) void createConversation('terminal');
     else activate(tab, active === 'home');
   }
 
-  function closeTab(tab: Tab) {
+  function closeWord(entry: WordEntry) {
+    const next = tabs.filter(tab=>tab!==entry);
+    setTabs(next.length ? next : ['home']);
+    if (selectedKey === entry) selectEntry(next[Math.min(tabs.indexOf(entry),next.length-1)] ?? 'home');
+  }
+  function closeTab(tab: Exclude<Tab,'word'>) {
     const index = tabs.findIndex((t) => (tab === 'browser' ? isWeb(t) : t === tab));
     const next = tabs.filter((t) => (tab === 'browser' ? !isWeb(t) : t !== tab));
     if (tab === 'browser') {
@@ -218,6 +248,8 @@ export function WorkspaceWorkbenchCard({
     if (!request) return;
     if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal' || request.kind === 'context' && sessionTools) {
       activate(request.kind, active === 'home');
+    } else if (request.kind === 'word' && request.word) {
+      openWords(request.word);
     } else if (request.kind === 'browser') {
       browse(undefined, request.browser);
     }
@@ -275,10 +307,7 @@ export function WorkspaceWorkbenchCard({
     [f.path, f.path.split('/').at(-1)].some((name) => name?.toLowerCase() === query.trim().toLowerCase()),
   );
   const url = exactFile ? null : browserUrl(query);
-  const panes: Tab[] = [
-    ...tabs.filter((tab): tab is Exclude<Tab, 'browser'> => !isWeb(tab)),
-    ...(hasBrowser ? (['browser'] as const) : []),
-  ];
+  const panes = [...new Set(tabs.map(paneFor))];
 
   const fileStatus = !conversation ? (
     <p className="bench-hint">{L('Open a conversation to browse its workspace.', '打开会话后即可浏览工作区。')}</p>
@@ -340,14 +369,15 @@ export function WorkspaceWorkbenchCard({
               const pane = paneFor(tab);
               const Icon = ICONS[pane];
               const selected = selectedKey === tab;
-              const label = page ? page.title || page.url : names[pane];
+              const label = page ? page.title || page.url : isWord(tab) ? wordByTab.get(tab)?.name ?? names.word : names[pane];
               const canClose = tab !== 'home' && (!page || (!!browser && !browser.busy &&
                 (browser.editable || browser.nativeWindow || browser.pages.length === 1)));
               const closeLabel = L('Close tab ', '关闭标签页 ') + label;
               function dismissTab() {
                 if (!selected) document.getElementById(tabPrefix + selectedKey)?.focus({preventScroll:true});
                 if (page) browserControls.current?.close(page.id);
-                else closeTab(pane);
+                else if (isWord(tab)) closeWord(tab);
+                else closeTab(isWeb(tab)?'browser':tab);
               }
               return (
                 <div key={tab} className="ah-bench-tab-item" data-closable={canClose || undefined}>
@@ -432,7 +462,7 @@ export function WorkspaceWorkbenchCard({
         <div className="ah-bench-body">
           {panes.map((tab) => (
             <div key={tab} id={tabPrefix + 'pane-' + tab} className="bench-pane" role="tabpanel"
-              aria-labelledby={tabPrefix + (tab === 'browser' && browser && currentPage ? webKey(browser.id, currentPage.id) : tab)}
+              aria-labelledby={tabPrefix + (tab === active ? selectedKey : tab)}
               hidden={tab !== active}>
               {tab === 'home' && (
                 <div className="ah-bench-start">
@@ -559,6 +589,12 @@ export function WorkspaceWorkbenchCard({
               {sessionTools && (tab === 'context' || tab === 'commits') && (
                 <div className="bench-session-tool">{sessionTools[tab](open && active === tab)}</div>
               )}
+
+              {tab === 'word' && open && activeWord && conversation && (() => {
+                const word = wordByTab.get(wordKey(activeWord));
+                return word ? <WordWorkbench key={word.attachmentId} conversation={conversation} summary={word} L={L}/>
+                  : <div className="bench-reader-idle">{L('Word preview unavailable','无法预览 Word 文档')}</div>;
+              })()}
 
               {tab === 'browser' && open && (
                 <BrowserPanel

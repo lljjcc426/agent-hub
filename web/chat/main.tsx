@@ -1108,6 +1108,19 @@ function Chat(p: ChatProps) {
     [narrow, setNarrow] = useState(
       () => matchMedia("(max-width:800px)").matches,
     );
+  const openedWordOperations = useConversationRef(id, () => ({ initialized: false, seen: new Set<string>() }));
+  useEffect(() => {
+    if (!id || configuring || snapshot?.conversation.id !== id) return;
+    const current = openedWordOperations.current;
+    const pending = (snapshot.wordPreviews ?? []).filter(preview =>
+      !current.seen.has(preview.key) && (current.initialized || preview.phase === 'applying'));
+    current.initialized = true;
+    for (const preview of snapshot.wordPreviews ?? []) current.seen.add(preview.key);
+    if (pending.length) {
+      openBench('word');
+      setBenchRequest({ serial: ++benchSerial.current, kind:'word', word:[...new Set(pending.map(item=>item.attachmentId))] });
+    }
+  }, [id, configuring, snapshot?.wordPreviews]);
   const [desktopRailOpen, setDesktopRailOpen] = useState(() => read('roppo.workspace.railOpen') !== 'false');
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const railOpen = narrow ? mobileRailOpen : desktopRailOpen;
@@ -2273,7 +2286,7 @@ function Chat(p: ChatProps) {
                   <CommitTrailPanel key={id} load={loadCommitHistory} active={!commitPresence.closing} L={L} locale={lang}/>
                 </ChatTray>
               </div>}
-              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} open={bench} request={benchRequest} requestHandled={()=>setBenchRequest(null)} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay}
+              {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} open={bench} request={benchRequest} requestHandled={()=>setBenchRequest(null)} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay} wordPreviews={snapshot?.wordPreviews}
                 quoteTerminal={value=>{
                   const draft=runtime.thread.composer, current=draft.getState().text;
                   draft.setText((current ? current+'\n\n' : '')+value.trimEnd().split('\n').map(line=>'> '+line).join('\n')+'\n\n');

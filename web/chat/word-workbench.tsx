@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { WordPreview } from '../../src/connected-apps/word-preview.ts';
 import type { Localize } from './composer-commands.tsx';
@@ -28,11 +29,11 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
   const endpoint = '/api/chat/conversations/' + conversation + '/workbench/word/' + summary.attachmentId + '/document?operation=';
   const [selectedCopy, selectCopy] = useState<string>();
   const members=summary.collaborators;
-  const copies=members?.filter(member=>member.phase==='applied'&&member.deliveryId)??[];
+  const copies=summary.shared ? [] : members?.filter(member=>member.phase==='applied'&&member.deliveryId)??[];
   const copy=copies.find(member=>member.key===selectedCopy)??copies[0];
   const original = endpoint + summary.key + '&view=original' + (members?.length ? '&group='+members.map(member=>member.key).join(',') : '');
   const finalDocument = summary.phase === 'applying' ? undefined :
-    summary.phase === 'applied' ? endpoint+(copy?.key??summary.key) : endpoint+summary.key+'&view=original&final=1';
+    summary.phase === 'applied' ? endpoint+(summary.sharedHead??copy?.key??summary.key) : endpoint+summary.key+'&view=original&final=1';
   const live = useRef({ key: '', animate: false });
   if (live.current.key !== summary.key) {
     live.current = {
@@ -135,12 +136,14 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
   }, [finalDocument, errors, followed, frames, original, shown, wantsOriginal]);
 
   useEffect(() => {
-    if (!shown || shown !== original || paneActive === false || began.current === original || members && summary.phase==='applying') return;
-    began.current = original;
+    if (!shown || shown !== original || paneActive === false || began.current === original) return;
+    const active = members && summary.phase==='applying';
+    if (active && !summary.shared) return;
+    if (!active) began.current = original;
     elements.current.get(original)?.contentWindow?.postMessage({
-      officePreview:'show', reducedMotion:getMotionPreference().matches,
+      officePreview:active ? 'presence' : 'show', reducedMotion:getMotionPreference().matches,
     }, '*');
-  }, [original, paneActive, shown, members, summary.phase]);
+  }, [original, paneActive, shown, members, summary.phase, summary.shared]);
 
   useEffect(() => {
     setFrames(current => {
@@ -151,6 +154,7 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
       if (key !== original && key !== finalDocument && key !== shown) views.current.delete(key);
   }, [original, finalDocument, shown]);
 
+  const downloadable=summary.shared && summary.deliveryId;
   const requested = finalDocument ?? original;
   const failed = errors.includes(requested);
   const waitingForFrame = frames.some(frame => frame.url === requested && !frame.ready);
@@ -168,6 +172,9 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
     return () => { clearInterval(ping); clearTimeout(timer); };
   }, [requested, original, waitingForFrame, waitingForOriginal]);
   return <div className="bench-word">
+    {downloadable && summary.phase==='applied' && shown===finalDocument &&
+      <a className="bench-word-shared-download icon-button" aria-label={L('Download Word','下载 Word')}
+        title={L('Download Word','下载 Word')} href={'/api/chat/conversations/'+conversation+'/deliveries/'+downloadable} download><Download size={15}/></a>}
     {copies.length>1 && followed===original && <div className="bench-word-versions" role="group" aria-label={L('Assistant copies','助手副本')}>
       {copies.map(member=><button type="button" key={member.key} aria-pressed={copy?.key===member.key}
         onClick={()=>selectCopy(member.key)}>{member.actor}</button>)}

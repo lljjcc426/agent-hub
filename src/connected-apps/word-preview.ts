@@ -29,6 +29,8 @@ export interface WordPreview {
   }[]
   actor?: string
   actorId?: string
+  shared?: true
+  sharedHead?: string
   collaborators?: { key: string; actor: string; phase: WordPreview['phase']; deliveryId?: string }[]
   deliveryId?: string
   sourceDeliveryId?: string

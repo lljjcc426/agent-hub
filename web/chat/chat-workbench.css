@@ -118,6 +118,7 @@
 .bench-word-frame { position:absolute; inset:0; width:100%; height:100%; border:0; background:var(--bench-surface); }
 .bench-word-frame[data-visible="false"] { visibility:hidden; pointer-events:none; }
 .bench-word-error { position:absolute; inset:auto 8px 8px; z-index:1; display:flex; gap:8px; padding:8px; background:var(--lum-surface,#fff); font-size:12px; }
+.bench-word-shared-download { position:absolute; top:8px; right:8px; z-index:1; background:var(--bench-surface); }
 .bench-word-versions { position:absolute; z-index:1; bottom:10px; left:50%; transform:translateX(-50%); display:flex; max-width:calc(100% - 24px); overflow:auto; gap:3px; padding:4px; border:1px solid var(--c-line); border-radius:12px; background:var(--bench-surface); box-shadow:0 4px 18px #172a2426; }
 .bench-word-versions button { flex:none; padding:5px 9px; border-radius:7px; font-size:12px; }
 .bench-word-versions button[aria-pressed=true] { background:var(--c-hover); font-weight:600; }

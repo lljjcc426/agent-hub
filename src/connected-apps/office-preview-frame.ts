@@ -420,6 +420,21 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     })
   }
 
+  function showPresence() {
+    if (reducedMotion) return
+    const colors=['#09856e','#316cce','#8953bc','#b3612c','#b94d79']
+    for (const {anchor,edit} of markers) {
+      const id=edit.participant?.id??'primary'
+      if (cursors.has(id)) continue
+      const pointer=createCursor(edit.participant?.name??actor,colors[cursors.size%colors.length]!)
+      pointer.describe(edit)
+      pointer.position(destination(anchor))
+      cursors.set(id,{pointer,anchor})
+      pointer.enter()
+    }
+    position()
+  }
+
   async function follow() {
     if (watching) return
     watching = true
@@ -438,16 +453,7 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
       }
       await scrollToAnchor(first.anchor, signal)
       if (signal.aborted) return
-      const colors=['#09856e','#316cce','#8953bc','#b3612c','#b94d79']
-      for (const {anchor,edit} of markers) {
-        const id=edit.participant?.id??'primary'
-        if (cursors.has(id)) continue
-        const pointer=createCursor(edit.participant?.name??actor,colors[cursors.size%colors.length]!)
-        pointer.describe(edit)
-        pointer.position(destination(anchor))
-        cursors.set(id,{pointer,anchor})
-        pointer.enter()
-      }
+      showPresence()
       cursor = cursors.get(first.edit.participant?.id??'primary')!.pointer
       const start = destination(first.anchor)
       cursor.position({ x:Math.max(4, start.x - 27), y:Math.min(innerHeight - 18, start.y + 14) })
@@ -500,6 +506,10 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     if (event.source !== parent) return
     if (event.data?.officePreview === 'status' && ready) send('ready', { ...view(), cursors:markers.length })
     if (event.data?.officePreview === 'restore') { restore(event.data.value); send('restored', view()) }
+    if (event.data?.officePreview === 'presence' && original && ready && !watching) {
+      if (typeof event.data.reducedMotion === 'boolean') reducedMotion = event.data.reducedMotion
+      showPresence()
+    }
     if (event.data?.officePreview === 'show' && original && !watching) {
       if (typeof event.data.reducedMotion === 'boolean') reducedMotion = event.data.reducedMotion
       void follow()

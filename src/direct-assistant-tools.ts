@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { ToolSpec } from './model.ts'
 import { validRetainedPath } from './chat-file-handoff.ts'
+import { absoluteFilePath } from './local-files.ts'
 import { delegatedRead } from './connector-read-grants.ts'
 
 export const pathInput = z.string().refine(validRetainedPath)
@@ -24,6 +25,7 @@ export const delegateInput = z
             connectorReads:z.array(delegatedRead).max(8).optional(),
             startingPaths: z.array(pathInput).max(24).optional().describe('Starting points for project discovery.'),
             files: z.array(pathInput).max(24).optional().describe('Exact file snapshots. [] grants no files. Use files or startingPaths.'),
+            sharedWord: absoluteFilePath.optional().describe('Exact absolute path returned by word_create_copy. Grants only Word reads and edits on that shared copy.'),
             localFileAccess: z.boolean().optional().describe('Allow reads outside the workspace.'),
             workspaceTask: z.enum(['explore','execute']).optional().describe('Execute edits, builds or tests in a private writable copy. Host commands require an authorized writable project and network. Explore uses file tools.'),
             commands: z.boolean().optional().describe("Legacy flag. Use workspaceTask=execute for a project build or test."),
@@ -54,14 +56,15 @@ export const messageTool=spec('assistant_message','Continue a previous child by 
 export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress'])
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}
-export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false) {
+export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false) {
   const task=delegateInput.shape.tasks.element.shape
-  const {template:_template,connectorReads,commands,startingPaths,localFileAccess,createFiles,workspaceTask,proposeEdits,...common}=task
+  const {template:_template,connectorReads,commands,startingPaths,localFileAccess,createFiles,workspaceTask,proposeEdits,sharedWord,...common}=task
   const fields={
     ...common,
     ...((!parent || parent.project) && {startingPaths}),
     ...(!planning && {
       ...(!parent && {commands}),
+      ...(!parent && sharedWordAvailable && {sharedWord}),
       ...((!parent || parent.localFileAccess) && {localFileAccess}),
       ...((!parent || parent.writable) && {workspaceTask}),
       ...((!parent || parent.proposals) && {createFiles,proposeEdits}),
@@ -78,6 +81,7 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
     'Start up to four assistants. ' + delegateFilesHint +
     ' Omit files for project discovery. Use workspaceTask=execute for private edits and localFileAccess=true for local reads.' +
     (connectors ? ' Use connectorReads for fixed app reads and readers for parallel checks.' : '') +
+    (sharedWordAvailable ? ' For concurrent Word edits, first use word_create_copy, then pass the same absolute sharedWord path to each assistant and ask each to call word_batch_edit directly.' : '') +
     ' Use createFiles with proposeEdits for new files. Collect jobs and integrate changeSetId with job_control.',
     (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
 }

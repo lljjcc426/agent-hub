@@ -61,6 +61,7 @@ import {
 } from './direct-files.ts'
 
 import { changeLocalFile, localFilePath, localFiles, localMutationTarget, parseLocalChange, saveLocalText, withLocalMutation } from './local-files.ts'
+import { sharedWord } from './connected-apps/shared-word.ts'
 import { isOfficeConnection } from './connected-apps/office-operations.ts'
 
 
@@ -233,6 +234,7 @@ type ChildInput = {
   commands?: true
   workspaceTask?: 'explore' | 'execute'
   localFileAccess?: true
+  sharedWord?: string
   project?: true
   checkpointId?: string
   mergeBase?: string
@@ -433,7 +435,7 @@ export class DirectHarness {
     if(name==='direct_delegate'){
       const parsed=delegateInput.safeParse(args)
       return parsed.success && parsed.data.tasks.some(task=>task.files?.length || task.createFiles?.length ||
-        task.workspaceTask || task.commands || task.files===undefined && !task.connectorReads?.length)
+        task.workspaceTask || task.commands || task.files===undefined && !task.connectorReads?.length && !task.sharedWord)
     }
     return ['direct_list','direct_read','direct_search','direct_edit','file_patch','file_change','workspace_shell',
       'workspace_terminal','direct_deliver','apply_artifact'].includes(name) || name==='job_control' && !!args && typeof args==='object' && 'action' in args && ['integrate','recover','workspace'].includes(String(args.action))
@@ -883,7 +885,7 @@ export class DirectHarness {
     if(previous.binding && previous.binding!==this.assistantBinding(owner))throw Error('The original assistant grant has changed')
     if(!previous.binding && (origin.permissionEpoch!==run.permissionEpoch ||
       stableDigest([origin.router?.options?.tools,origin.delegationGrant])!==stableDigest([run.router?.options?.tools,run.delegationGrant])))throw Error('The original assistant grant has changed')
-    if(run.startPlan && (previous.workspaceTask || previous.localFileAccess || previous.proposeEdits || previous.connectorReads?.length || !origin.startPlan))throw Error('This assistant history was not created under the current read-only plan')
+    if(run.startPlan && (previous.sharedWord || previous.workspaceTask || previous.localFileAccess || previous.proposeEdits || previous.connectorReads?.length || !origin.startPlan))throw Error('This assistant history was not created under the current read-only plan')
     if(previous.template){
       const entry=this.host.store.get<TemplateEntry>('worker-template',previous.template.id)
       if(!entry || entry.removedAt || entry.manifest.digest!==previous.template.digest ||
@@ -993,8 +995,13 @@ export class DirectHarness {
     let tasks = input.tasks.map(task => {
       if (task.startingPaths !== undefined && (task.files !== undefined || legacyFiles))
         throw new ToolNotExecutedError('Project startingPaths cannot be used with a file snapshot grant.')
-      if (run.startPlan && (task.workspaceTask==='execute'||task.proposeEdits||task.commands||task.createFiles?.length||task.localFileAccess||task.connectorReads?.length))
+      if (run.startPlan && (task.workspaceTask==='execute'||task.proposeEdits||task.commands||task.createFiles?.length||task.localFileAccess||task.connectorReads?.length||task.sharedWord))
         throw new ToolNotExecutedError('Planning assistants can only investigate read-only project material.')
+      if (task.sharedWord) {
+        if (actor || !this.host.config.officeCliPath || run.delegationGrant?.scope === 'files' ||
+            !this.toolAllowed(owner,'connector_tool_call') || !sharedWord(this.host,conversation.id,task.sharedWord))
+          throw new ToolNotExecutedError('Use a shared Word copy created in this conversation by the primary agent.')
+      }
       if (actor && task.localFileAccess && !actor.input.localFileAccess) throw Error('Local file access exceeds the parent grant')
       if (actor && task.proposeEdits && !actor.input.proposeEdits && !actor.input.workspaceTask) throw Error('Parent cannot propose edits')
       if (actor && task.connectorReads?.length && !task.connectorReads.every(read =>
@@ -1003,7 +1010,7 @@ export class DirectHarness {
       if (task.fork && (actor?.input.forkThread || task.template)) throw Error('Fork uses its parent role and cannot fork again')
       if(task.localFileAccess && (legacyFiles || task.files!==undefined))
         throw new ToolNotExecutedError('Local file access cannot be combined with a fixed file snapshot.')
-      const connectorOnly = task.connectorReads?.length && task.startingPaths === undefined &&
+      const connectorOnly = (task.connectorReads?.length || task.sharedWord) && task.startingPaths === undefined &&
         !task.workspaceTask && !task.commands && !task.proposeEdits
       const project = task.files === undefined && !legacyFiles && !connectorOnly
       const files = task.files ?? (connectorOnly ? [] : (legacyFiles ?? []).filter(path => !task.createFiles?.includes(path)))
@@ -1011,7 +1018,7 @@ export class DirectHarness {
     })
     if(readers){
       const [task]=tasks
-      if(tasks.length!==1 || !task?.connectorReads?.length || task.project || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.localFileAccess || task.after?.length || task.createFiles?.length || task.key)
+      if(tasks.length!==1 || !task?.connectorReads?.length || task.project || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.localFileAccess || task.sharedWord || task.after?.length || task.createFiles?.length || task.key)
         throw new ToolNotExecutedError('For independent readers supply one connector-only read task.')
       tasks=Array.from({length:readers},()=>task)
     }
@@ -1075,6 +1082,7 @@ export class DirectHarness {
         binding:this.assistantBinding(owner),
         ...(forkThread && {forkThread,forkInstructions:actor?.instructions ?? active.instructions}),
         ...(task.localFileAccess && {localFileAccess:true as const}),
+        ...(task.sharedWord && {sharedWord:task.sharedWord}),
         materials,
         proposeEdits: task.proposeEdits,
         ...(project && {project:true as const,startingPaths:task.startingPaths ?? []}),
@@ -1234,11 +1242,14 @@ export class DirectHarness {
     mkdirSync(modelCwd, { recursive: true, mode: 0o700 })
     if (item.appEvidence?.length) await this.authorizeAssistantOutput(owner,item)
     if((input.project||input.localFileAccess) && run.delegationGrant?.scope==='files') throw Error('Project grant expired')
+    const shared = input.sharedWord && !run.startPlan && run.delegationGrant?.scope !== 'files' &&
+      sharedWord(this.host,conversation.id,input.sharedWord)
+    if (input.sharedWord && !shared) throw new ToolNotExecutedError('The shared Word grant ended')
     const writable=input.workspaceTask==='execute'
     if(writable && workspace.sandbox!=='workspace-write')throw Error('The primary workspace does not allow writes')
     const workspaceReads = [listTool, readTool, ...(input.materials.length || input.project || writable ? [searchTool] : [])]
       .filter(tool => this.toolAllowed(owner,tool.name))
-    const officeTools = this.host.config.officeCliPath && (input.project || writable)
+    const officeTools = this.host.config.officeCliPath && (input.project || writable || shared)
       ? mcpSpecs.filter(tool=>this.toolAllowed(owner,tool.name)) : []
     const commands = !!input.project && writable &&
       directHostCommandsAllowed(this.host.config.work,workspace.sandbox)
@@ -1315,7 +1326,8 @@ export class DirectHarness {
           (writable ? ' Your private writable workspace contains the assigned material. Use file_patch for edits the parent should review.' +
             (commands ? ' Build or test in that directory and report output paths.' : '') : '') +
           (input.localFileAccess ? ' You may read local files by absolute path. Changes belong in your private workspace.' : '') +
-          (officeTools.length ? ' Use connector_tool_search with app:office-word, app:office-excel, or app:office-powerpoint for Office files. Pass filePath. Edited copies go to your private workspace.' : '') +
+          (shared ? ' Edit the exact sharedWord path yourself using app:office-word word_read and word_batch_edit. Read the target and its revision before editing. Your successful edits are saved to the shared file. On a revision or text conflict, re-read the target before deciding whether to retry.' : '') +
+          (officeTools.length && (input.project || writable) ? ' Use connector_tool_search with app:office-word, app:office-excel, or app:office-powerpoint for Office files. Pass filePath. Edited copies go to your private workspace.' : '') +
           (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (tools.some(tool=>tool.name==='direct_read') ? ' If a displayed read is truncated, search for the requested fact or read narrower lines before answering.' : '') +
@@ -1324,11 +1336,13 @@ export class DirectHarness {
         input: previous ? JSON.stringify({followup:input.task,
           previousReport:isAssistantResult(previous.result)?readReportText(previous.result.report,0,240).text:undefined,
           files:input.project ? undefined : input.materials.map(f=>f.path),
+          ...(shared && {sharedWord:shared.path}),
           instruction:'Continue your own prior investigation. Use your earlier tool results or recheck the assigned file if needed.'}) : JSON.stringify({
           task: input.task,
           ...(input.localFileAccess && {localFileAccess:true}),
           ...(input.project && {startingPaths:input.startingPaths,workspace:'project'}),
           ...(writable && {privateWritableWorkspace:true}),
+          ...(shared && {sharedWord:shared.path}),
           roleGuidance: input.template?.instructions,
           ...(input.upstream && {upstream: input.upstream}),
           ...(input.connectorReads?.length && {assignedReads:input.connectorReads.map(({connection, tool, arguments: args}) =>
@@ -1352,6 +1366,8 @@ export class DirectHarness {
             const activity = assistantActivity(name)
             if(activity)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),activity})
             if ([listTool,readTool,searchTool].some(tool=>tool.name===name) && !this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
+            if (shared && !mount && officeTools.some(tool=>tool.name===name))
+              return await this.call(processOwner,name,args,callSignal,id)
             if (mount && [...processTools,...officeTools].some(tool => tool.name === name)) {
               if (!this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
               return await this.call(processOwner,name,args,callSignal,id)
@@ -1583,9 +1599,16 @@ export class DirectHarness {
     return this.context(owner.assignmentId).conversation
   }
 
-  officeFileScope(parent: WorkOwner, taskId: string, path: string) {
+  officeFileScope(parent: WorkOwner, taskId: string, path: string): {
+    conversation: ChatConversation; cwd: string; writable: boolean; shared?: boolean
+  } {
     const conversation = this.fileConversation(parent)
-    if (taskId === parent.assignmentId) return { conversation, cwd:parent.cwd, writable:parent.sandbox==='workspace-write' }
+    const registered = isAbsolute(path) && sharedWord(this.host,conversation.id,path)
+    if (taskId === parent.assignmentId)
+      return { conversation, cwd:parent.cwd, writable:parent.sandbox==='workspace-write', shared:!!registered }
+    if (registered && this.actors.get(taskId)?.input.sharedWord===path &&
+        this.valid({...parent,agentId:taskId,sandbox:'read-only',network:false}))
+      return { conversation,cwd:parent.cwd,writable:true,shared:true }
     const grant = this.childMounts.get(taskId)
     if (!grant || grant.owner.assignmentId!==parent.assignmentId ||
         !this.valid({...parent,agentId:taskId,cwd:grant.mount.cwd,sandbox:grant.sandbox,network:undefined}) ||
@@ -1708,6 +1731,9 @@ export class DirectHarness {
         case 'connector_tool_search': {
           if(!this.toolAllowed(owner,name))throw new ToolNotExecutedError('Tool discovery access ended')
           const selection = directConnectionCatalogInput.parse(args)
+          const child = owner.agentId ? this.actors.get(owner.agentId)?.input : undefined
+          if(child?.sharedWord && !child.project && !child.workspaceTask && selection.connection!=='app:office-word')
+            throw new ToolNotExecutedError('Specify app:office-word for your shared copy.')
           if(owner.agentId && !isOfficeConnection(selection.connection)) throw new ToolNotExecutedError('Specify an Office connection for this assistant')
           const connectors=this.active.get(owner.assignmentId)!.connectors!
           if (!this.connections(owner).length && !connectors.apps.size) throw Error('No connections were granted')
@@ -1717,6 +1743,12 @@ export class DirectHarness {
           const input = connectionCallInput.parse(args)
           if(owner.agentId && (!isOfficeConnection(input.connection) || typeof input.arguments.filePath!=='string'))
             throw new ToolNotExecutedError('Use a filePath on an Office connection for this assistant')
+          const child=owner.agentId ? this.actors.get(owner.agentId)?.input : undefined
+          if (child?.sharedWord && ((!child.project && !child.workspaceTask) ||
+              input.arguments.filePath===child.sharedWord) &&
+              (input.connection!=='app:office-word' || !['word_read','word_batch_edit'].includes(input.tool) ||
+                input.arguments.filePath!==child.sharedWord))
+            throw new ToolNotExecutedError('Use word_read or word_batch_edit on the exact sharedWord path.')
           if (input.connection.startsWith('app:')) {
             const connectors=this.active.get(owner.assignmentId)!.connectors!
             const {readOnly,revision}=connectors.apps.prepare(input.connection,input.tool)
@@ -2069,7 +2101,7 @@ export class DirectHarness {
       const templates=run.allowSubagents ? this.sessions.roles() : undefined
       if (run.allowSubagents)
         tools.push(
-          delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),undefined,run.startPlan),
+          delegateTool(templates ?? [], !run.startPlan && (!!active.connectors.github || !!active.connectors.apps.size || this.connections(owner).length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files'),
           readArtifactTool, messageTool,
         )
       if (run.startPlan)

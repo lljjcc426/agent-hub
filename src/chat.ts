@@ -1,5 +1,6 @@
 import { localFiles } from './local-files.ts'
 import type {WordPreview} from './connected-apps/word-preview.ts'
+import { sharedWordBusy } from './connected-apps/shared-word.ts'
 import {checkpointNow,displayCheckpoint,ensureCheckpointIndex,checkpointPage,checkpointForkHistory,inheritedCheckpoints,checkpointModelContext,transcriptText,type CheckpointFork} from './chat-checkpoints.ts'
 import type {ChatInterjection} from './chat-tool-turn.ts'
 import {chatReviewStatus,type ChatResultReview} from './chat-result-review.ts'
@@ -1313,6 +1314,8 @@ export class ChatSessions {
     const message=this.sourceMessage(c,quote.messageId)
     return {role:message.role,text:quote.excerpt??messageText(message.text).slice(0,16000)}
   }
+  sharedWordDrained(conversationId: string) { this.changed(conversationId) }
+
   setWordPreview(runId: string, preview: WordPreview) {
     const run = this.host.store.get<ChatRun>('chat-run', runId)
     if (!run || run.executionMode !== 'direct' ||
@@ -1343,6 +1346,26 @@ export class ChatSessions {
     const documents = new Map<string, WordPreview>()
     for (const { run, preview } of previews) {
       if (documents.has(preview.attachmentId)) continue
+      if (preview.shared) {
+        const history = previews.filter(entry=>entry.run.id===run.id && entry.preview.attachmentId===preview.attachmentId &&
+          entry.preview.shared).map(entry=>entry.preview)
+        const members: WordPreview[] = []
+        for (const edit of history) {
+          // A structural change can invalidate the element addresses in the prior render.
+          const stable = edit.edits.every(change=>change.kind==='replace_text' && change.target.includes('[@paraId='))
+          if (members.length && !stable) break
+          members.push(edit)
+          if (!stable || members.length===5) break
+        }
+        members.reverse()
+        const applied=previews.find(entry=>entry.preview.shared && entry.preview.attachmentId===preview.attachmentId &&
+          entry.preview.phase==='applied')?.preview
+        const busy=preview.sourceFilePath && sharedWordBusy(preview.sourceFilePath)
+        const phase=busy || members.some(member=>member.phase==='applying') ? 'applying' : applied ? 'applied' : 'failed'
+        documents.set(preview.attachmentId,{...members[0]!,phase,sharedHead:applied?.key,deliveryId:applied?.deliveryId,
+          collaborators:members.map(({key,actor,phase,deliveryId})=>({key,actor:actor??'Roppo',phase,deliveryId}))})
+        continue
+      }
       const sameBase = previews.filter(entry => entry.run.id===run.id && entry.preview.attachmentId===preview.attachmentId &&
         entry.preview.revision===preview.revision)
       if (!sameBase.some(entry=>entry.preview.actorId)) { documents.set(preview.attachmentId,preview); continue }
@@ -1366,7 +1389,7 @@ export class ChatSessions {
     if (!selected) throw new ChatError('word_preview_missing','Word preview is unavailable.',404)
     if (!group.length) return selected.preview
     const related = group.map(id=>all.find(({run,preview})=>run.id===selected.run.id && preview.key===id &&
-      preview.revision===selected.preview.revision && preview.attachmentId===attachmentId))
+      (selected.preview.shared ? preview.shared : preview.revision===selected.preview.revision) && preview.attachmentId===attachmentId))
     if (related.some(entry=>!entry)) throw new ChatError('word_preview_missing','Word preview group is unavailable.',404)
     return { ...selected.preview, phase:'applying' as const, edits:related.flatMap(entry => {
       const preview = entry!.preview

@@ -27,7 +27,8 @@ export interface WordPreview {
   actor?: string
   deliveryId?: string
   sourceDeliveryId?: string
-  appliedCopy?: { deliveryId: string; revision: string; savedAt: number }
+  sourceFilePath?: string
+  appliedCopy?: { deliveryId: string; revision: string; savedAt: number; baseRevision?: string }
 }
 
 const exec = promisify(execFile)

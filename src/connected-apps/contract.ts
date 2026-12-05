@@ -1,10 +1,10 @@
-import type { ConnectorConnection, Json, JsonObject } from '#roppo-harness'
+import type { ConnectorConnection, Json, JsonObject, ToolContext } from '#roppo-harness'
 
 export interface AppConnection extends ConnectorConnection {
   /** Durable conversations can retain only a re-runnable query for these interactive reads. */
   liveViews?: Readonly<Record<string, 'slack-search'>>
   /** Opaque, host-only proof for the visible projection. Never sent to the model. */
-  accessResource?(tool: string, args: JsonObject, result?: Json): string | undefined
+  accessResource?(tool: string, args: JsonObject, result?: Json, context?: Pick<ToolContext,'taskId'>): string | undefined
   verifyResource?(tool: string, key: string, signal: AbortSignal): Promise<void>
 }
 export const appKinds = [

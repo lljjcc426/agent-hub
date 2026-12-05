@@ -897,7 +897,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const binary=runtime.config.officeCliPath
         if(!binary)throw new ChatError('word_preview_unavailable','Word preview is unavailable.',404)
         const original=query.get('view')==='original'
-        const bytes=runtime.chat.wordPreviewBytes(word[1]!,owner,preview,original)
+        const bytes=await runtime.chat.wordPreviewBytes(word[1]!,owner,preview,original)
         const controller=new AbortController()
         const abort=()=>controller.abort()
         res.on('close',abort)

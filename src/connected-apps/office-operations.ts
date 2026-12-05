@@ -1,8 +1,10 @@
 import type { JsonObject } from '#roppo-harness'
 import { z } from 'zod'
+import { localFilePath } from '../local-files.ts'
 
 export const officeKinds = ['word', 'excel', 'powerpoint'] as const
 export type OfficeKind = typeof officeKinds[number]
+export const isOfficeConnection = (id: unknown) => officeKinds.some(kind=>id==='app:office-'+kind)
 export const officeExtensions = { word: '.docx', excel: '.xlsx', powerpoint: '.pptx' } as const
 const officeNames = { word: 'Word', excel: 'Excel', powerpoint: 'PowerPoint' } as const
 
@@ -60,6 +62,22 @@ export type OfficeEdit = z.infer<typeof edits[OfficeKind]>
 export type OfficeEditKind = NonNullable<OfficeEdit['kind']>
 
 export const officeAttachmentId = z.string().uuid()
+export const officeDocumentSource = z.union([
+  z.object({attachmentId:officeAttachmentId}),
+  z.object({filePath:localFilePath.describe('Absolute local path or a path relative to the current workspace')}),
+  z.object({deliveryId:z.string().uuid().describe('ID of a published file in this conversation')}),
+])
+export type OfficeDocumentSource = z.infer<typeof officeDocumentSource>
+const documentFields = {
+  attachmentId: officeAttachmentId.optional(),
+  filePath: localFilePath.optional().describe('Absolute local path or a workspace-relative file path'),
+  deliveryId: z.string().uuid().optional().describe('Published file ID in this conversation'),
+}
+export function documentSource(value: Record<string, unknown>): OfficeDocumentSource {
+  if (Object.keys(documentFields).filter(key => value[key] !== undefined).length !== 1)
+    throw new Error('Provide exactly one of attachmentId, filePath, or deliveryId')
+  return officeDocumentSource.parse(value)
+}
 export const officeRevision = z.string().regex(/^[a-f0-9]{64}$/)
 const readInputs = {
   word: selection([body, run, drawing].join('|')),
@@ -78,13 +96,13 @@ export function officeContract(kind: OfficeKind) {
     extension: officeExtensions[kind],
     description: descriptions[kind],
     read: z.object({
-      attachmentId: officeAttachmentId,
-      target: readInputs[kind].optional().describe('Exact element path from this attachment'),
+      ...documentFields,
+      target: readInputs[kind].optional().describe('Exact element path within this document'),
       depth: z.number().int().min(0).max(3).optional(),
       offset: z.number().int().min(0).max(1000000).optional(),
       limit: z.number().int().min(1).max(40).optional(),
     }).strict(),
-    edit: z.object({ attachmentId: officeAttachmentId, revision: officeRevision,
+    edit: z.object({ ...documentFields, revision: officeRevision,
       edits: z.array(edits[kind] as z.ZodType<OfficeEdit>).min(1).max(24),
     }).strict(),
   }

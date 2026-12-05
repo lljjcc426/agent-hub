@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { extname, join } from 'node:path'
+import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { ToolNotExecutedError, type JsonObject, type ToolContext } from '#roppo-harness'
 import { z } from 'zod'
@@ -11,8 +11,10 @@ import type { Runtime } from '../runtime.ts'
 import { stableDigest } from '../sources.ts'
 import type { WorkOwner } from '../work.ts'
 import type { AppConnection } from './contract.ts'
-import { editCommand, isDeletion, officeAttachmentId, officeContract, officeRevision,
-  type OfficeEdit, type OfficeKind } from './office-operations.ts'
+import { fileBytes } from '../direct-files.ts'
+import { localFiles } from '../local-files.ts'
+import { documentSource, editCommand, isDeletion, officeContract, officeDocumentSource, officeRevision,
+  type OfficeDocumentSource, type OfficeEdit, type OfficeKind } from './office-operations.ts'
 import type { WordPreview } from './word-preview.ts'
 
 const exec = promisify(execFile)
@@ -23,8 +25,14 @@ interface DocxArchive {
 }
 const openZip: new (bytes: Buffer) => DocxArchive = createRequire(import.meta.url)('adm-zip')
 const proofInput = z.object({
-  attachmentId: officeAttachmentId, revision: officeRevision, sourceDeliveryId: z.string().uuid().optional(),
+  source:officeDocumentSource,revision:officeRevision,sourceDeliveryId:z.string().uuid().optional(),
+  file:z.object({path:z.string(),workspace:z.string()}).strict().optional(),
 }).strict()
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+function documentId(conversationId: string, identity: string) {
+  const hex = stableDigest([conversationId, identity])
+  return [hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-')
+}
 const activeWrites = new WeakMap<Runtime, Set<string>>()
 const cliNode = z.object({
   path: z.string(), type: z.string(), text: z.string().optional(), childCount: z.number().optional(),
@@ -118,22 +126,57 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
       throw failure('OfficeCLI could not process this ' + label + ' document or selection')
     }
   }
-  async function withDocument<T>(fileId: string, signal: AbortSignal,
-    work: (path: string, directory: string, file: ReturnType<typeof attachment> & { sourceDeliveryId?: string }, originalBytes: Buffer) => Promise<T>) {
-    signal.throwIfAborted()
-    const file = attachment(fileId)
-    const copy = host.chat.officeCopy(file.conversationId, principal, file.id)
-    const source = { ...file, sha256: copy?.revision ?? file.sha256, sourceDeliveryId: copy?.deliveryId }
-    let bytes: Buffer
+  async function loadDocument(source: OfficeDocumentSource, taskId=owner.assignmentId) {
+    if (!isCurrent()) throw failure(label + ' document access ended')
+    if(taskId!==owner.assignmentId && !('filePath' in source)) throw failure('Assistant Office access requires a file path')
     try {
-      bytes = copy ? Buffer.from(host.chat.delivery(file.conversationId, principal, copy.deliveryId).bytes) :
-        host.chat.uploads.downloadVersion(file.conversationId, principal, file.id, file.sha256).content
-      if (bytes.subarray(0, 4).toString('hex') !== '504b0304' ||
-          copy && createHash('sha256').update(bytes).digest('hex') !== copy.revision)
-        throw failure('Invalid Office document version')
-    } catch {
-      throw failure('The Word attachment is invalid or changed')
+      const scope = 'filePath' in source ? host.direct.officeFileScope(owner,taskId,source.filePath) : undefined
+      const conversationId = (scope?.conversation ?? host.direct.fileConversation(owner)).id
+      let bytes: Buffer
+      let name: string
+      let document: { id: string; sourceFilePath?: string; sourceDeliveryId?:string; baseRevision?:string }
+      if ('attachmentId' in source) {
+        const file = attachment(source.attachmentId)
+        name = file.name
+        document = { id:file.id }
+        bytes = host.chat.uploads.downloadVersion(conversationId,principal,file.id,file.sha256).content
+      } else if ('filePath' in source) {
+        const path = source.filePath
+        const root = scope!.cwd
+        const sourceFilePath = resolve(root,path)
+        name = basename(sourceFilePath)
+        if (extname(name).toLowerCase() !== extension) throw failure('Choose a ' + extension + ' file')
+        try {
+          bytes = isAbsolute(path) ? await localFiles(host.config.stateDir,root).fileBytes('',path,chatUploadLimits.maxBytes) :
+            await fileBytes(root,path,chatUploadLimits.maxBytes)
+        } catch {
+          throw failure('Can’t open ' + label + ' file in the granted local or workspace scope')
+        }
+        document = { id:documentId(conversationId,sourceFilePath),sourceFilePath,baseRevision:digest(bytes) }
+      } else {
+        const delivery = host.chat.delivery(conversationId,principal,source.deliveryId)
+        name = delivery.item.name
+        bytes = Buffer.from(delivery.bytes)
+        document = { id:source.deliveryId,sourceDeliveryId:source.deliveryId }
+      }
+      if (extname(name).toLowerCase() !== extension || bytes.length>chatUploadLimits.maxBytes ||
+          bytes.subarray(0,4).toString('hex')!=='504b0304') throw failure('Choose a valid ' + extension + ' file within the upload size limit')
+      const copy = host.chat.officeCopy(conversationId,principal,document.id,document.baseRevision)
+      if (copy) {
+        bytes = Buffer.from(host.chat.delivery(conversationId,principal,copy.deliveryId).bytes)
+        if (digest(bytes)!==copy.revision) throw failure('The saved Office copy changed')
+        document.sourceDeliveryId = copy.deliveryId
+      }
+      return { ...document,name,conversationId,bytes,sha256:digest(bytes) }
+    } catch(error) {
+      if(error instanceof ToolNotExecutedError)throw error
+      throw failure('Can’t open ' + label + ' file in the granted local or conversation scope')
     }
+  }
+  async function withDocument<T>(source: Awaited<ReturnType<typeof loadDocument>>, signal: AbortSignal,
+    work: (path: string, directory: string, file: Awaited<ReturnType<typeof loadDocument>>, originalBytes: Buffer) => Promise<T>) {
+    signal.throwIfAborted()
+    const bytes = source.bytes
     const parent = join(host.config.stateDir, 'office-word')
     await mkdir(parent, { recursive: true, mode: 0o700 })
     const directory = await mkdtemp(join(parent, 'operation-'))
@@ -185,39 +228,46 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
     return ordered
   }
   return {
-    id, principal, revision: stableDigest([binary, id + '-attachments-v2']), isCurrent, shareReads: true,
-    accessResource(_tool, args, result) {
-      const file = attachment(officeAttachmentId.parse(args.attachmentId))
-      const revision = z.object({
+    id, principal, revision: stableDigest([binary, id + '-document-sources-v3']), isCurrent, shareReads: true,
+    accessResource(_tool, args, result, context) {
+      const version = z.object({
         revision: officeRevision.optional(), sourceRevision: officeRevision.optional(), sourceDeliveryId: z.string().uuid().optional(),
       }).parse(result)
+      const source = documentSource(args)
+      const scope = 'filePath' in source ? host.direct.officeFileScope(owner,context?.taskId??owner.assignmentId,source.filePath) : undefined
       return JSON.stringify({
-        attachmentId: file.id, revision: revision.revision ?? revision.sourceRevision ?? file.sha256,
-        sourceDeliveryId: revision.sourceDeliveryId,
+        source, revision:version.revision ?? version.sourceRevision, sourceDeliveryId:version.sourceDeliveryId,
+        ...('filePath' in source && scope && {file:{path:resolve(scope.cwd,source.filePath),workspace:scope.cwd}}),
       })
     },
     async verifyResource(_tool, key) {
       const expected = proofInput.parse(JSON.parse(key))
-      const file = attachment(expected.attachmentId)
-      if (!expected.sourceDeliveryId) {
-        if (file.sha256 !== expected.revision) throw failure(label + ' attachment revision changed')
-        return
+      const conversation = host.direct.fileConversation(owner)
+      if (expected.sourceDeliveryId) {
+        if ('attachmentId' in expected.source) attachment(expected.source.attachmentId)
+        const bytes = host.chat.delivery(conversation.id,principal,expected.sourceDeliveryId).bytes
+        if (digest(bytes)===expected.revision) return
+      } else if ('attachmentId' in expected.source) {
+        if (attachment(expected.source.attachmentId).sha256===expected.revision) return
+      } else if (expected.file) {
+        const bytes = await localFiles(host.config.stateDir,expected.file.workspace)
+          .fileBytes('',expected.file.path,chatUploadLimits.maxBytes)
+        if (digest(bytes)===expected.revision) return
       }
-      const bytes = host.chat.delivery(file.conversationId, principal, expected.sourceDeliveryId).bytes
-      if (createHash('sha256').update(bytes).digest('hex') !== expected.revision)
-        throw failure(label + ' attachment revision changed')
+      throw failure(label + ' document revision changed')
     },
     tools: [
       {
         name: kind + '_read', effect: 'read',
-        description: 'Read a sent ' + label + ' (' + extension + ') attachment. List by offset and limit, or inspect a target path and its descendants. Reuse the attachment revision for edits. ' + description,
+        description: 'Read a ' + label + ' (' + extension + ') document. Supply one of filePath (local or workspace), attachmentId, or published deliveryId. List by offset and limit, or inspect a target path and its descendants. Reuse the document revision for edits. ' + description,
         inputSchema: z.toJSONSchema(readInput, { target: 'draft-7', io: 'input' }) as JsonObject,
         async execute(args: JsonObject, ctx: ToolContext) {
           const input = readInput.parse(args)
           if (input.target ? input.offset !== undefined || input.limit !== undefined : input.depth !== undefined)
             throw failure('Use target and depth for a selection, or offset and limit for the body')
-          return withDocument(input.attachmentId, ctx.signal, async (path, directory, file) => {
-            const identity = { attachmentId: file.id, name: file.name, revision: file.sha256,
+          const reference = documentSource(input)
+          return withDocument(await loadDocument(reference,ctx.taskId), ctx.signal, async (path, directory, file) => {
+            const identity = { ...reference,name:file.name,revision:file.sha256,
               ...(file.sourceDeliveryId && { sourceDeliveryId: file.sourceDeliveryId }) }
             if (input.target) {
               const value = addressed.parse(await invoke(['get', path, input.target, '--depth',
@@ -247,25 +297,29 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
       },
       {
         name: kind + '_batch_edit', effect: 'write',
-        description: 'Edit a sent ' + label + ' attachment in one batch. Use the revision and paths from ' + kind + '_read. Returns a downloadable edited copy. ' + description,
+        description: 'Edit a local, attached, or published ' + label + ' document in one batch. Use the revision and paths from ' + kind + '_read. Returns a downloadable edited copy. ' + description,
         inputSchema: z.toJSONSchema(editInput, { target: 'draft-7', io: 'input' }) as JsonObject,
         async execute(args: JsonObject, ctx: ToolContext) {
           const input = editInput.parse(args)
-          if (ctx.taskId !== owner.assignmentId) throw failure('Only the parent task may publish the Office copy')
-          const source = attachment(input.attachmentId)
+          const assistant = ctx.taskId !== owner.assignmentId
+          const reference = documentSource(input)
+          if(assistant && (!('filePath' in reference) || !host.direct.officeFileScope(owner,ctx.taskId,reference.filePath).writable))
+            throw failure('A writable assistant workspace is required to edit Office files')
+          const source = await loadDocument(reference,ctx.taskId)
           let locks = activeWrites.get(host)
           if (!locks) activeWrites.set(host, locks = new Set())
-          if (locks.has(source.id)) throw failure('An edit is already in progress for this attachment. Read its revision after it finishes.')
-          locks.add(source.id)
+          const lockKey = assistant ? ctx.taskId + ':' + source.id : source.id
+          if (locks.has(lockKey)) throw failure('An edit is already in progress for this document. Read its revision after it finishes.')
+          locks.add(lockKey)
           let preview: WordPreview | undefined
           try {
-            const { file, output } = await withDocument(input.attachmentId, ctx.signal, async (path, directory, file, original) => {
-              if (file.sha256 !== input.revision) throw failure(label + ' attachment revision changed. Read it again.')
+            const { file, output } = await withDocument(source, ctx.signal, async (path, directory, file, original) => {
+              if (file.sha256 !== input.revision) throw failure(label + ' document revision changed. Read it again.')
               const nodes = await inspect(path, directory, input.edits, ctx.signal)
               const edits = checkEdits(input.edits, nodes)
               preview = {
                 key: ctx.operationId, attachmentId: file.id, name: file.name,
-                revision: file.sha256, startedAt: Date.now(), phase: 'applying', sourceDeliveryId: file.sourceDeliveryId,
+                revision:file.sha256,startedAt:Date.now(),phase:'applying',sourceDeliveryId:file.sourceDeliveryId,sourceFilePath:file.sourceFilePath,
                 edits: edits.map((edit, index) => ({
                   target: kind === 'word' ? input.edits[index]!.target : edit.target,
                   kind: edit.kind,
@@ -275,7 +329,7 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
                     edit.kind === 'set_value' ? String(edit.value) : '',
                 })),
               }
-              host.chat.setWordPreview(owner.assignmentId, preview)
+              if(!assistant)host.chat.setWordPreview(owner.assignmentId,preview)
               const compareTargets = new Intl.Collator('en', { numeric: true })
               const deletions = edits.filter(isDeletion).sort((a, b) => compareTargets.compare(b.target, a.target))
               const updates = edits.filter(edit => !isDeletion(edit))
@@ -296,24 +350,33 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
               return { file, output }
             })
             ctx.signal.throwIfAborted()
-            attachment(file.id)
+            if ((await loadDocument(reference,ctx.taskId)).sha256!==file.sha256) throw failure('The source document changed while editing')
+            ctx.signal.throwIfAborted()
             const name = file.name.slice(0, -5).slice(0, 235) + '-edited' + extension
+            if (assistant && 'filePath' in reference) {
+              const scope = host.direct.officeFileScope(owner,ctx.taskId,reference.filePath)
+              if(!scope.writable||await realpath(scope.cwd)!==scope.cwd) throw failure('Assistant workspace changed')
+              const path = 'office-' + ctx.operationId.slice(0,16) + extension
+              await writeFile(join(scope.cwd,path),output,{flag:'wx',mode:0o600})
+              return { name,path,sha256:digest(output),appliedEdits:input.edits.length,sourceRevision:file.sha256,
+                ...(file.sourceDeliveryId && {sourceDeliveryId:file.sourceDeliveryId}) }
+            }
             const delivery = host.store.atomic(() => {
               const result = host.chat.deliverDirect(owner.assignmentId, name, output)
               const deliveryId = result.url.split('/').at(-1)!
               host.chat.setWordPreview(owner.assignmentId, {
                 ...preview!, phase: 'applied', deliveryId,
-                appliedCopy: { deliveryId, revision: result.sha256, savedAt: Date.now() },
+                appliedCopy: { deliveryId, revision:result.sha256,savedAt:Date.now(),baseRevision:file.baseRevision },
               })
               return result
             })
             return { ...delivery, appliedEdits: input.edits.length, sourceRevision: file.sha256,
               ...(file.sourceDeliveryId && { sourceDeliveryId: file.sourceDeliveryId }) }
           } catch (error) {
-            if (preview) host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
+            if (preview && !assistant) host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
             throw error
           } finally {
-            locks.delete(source.id)
+            locks.delete(lockKey)
           }
         },
       },

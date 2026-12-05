@@ -64,7 +64,8 @@ export class WorkspaceTerminals extends TerminalSessions {
           throw new ChatError('terminal_unavailable', 'Host terminals require a writable, network-enabled workspace.',403)
         const launch: ReturnType<typeof sandboxCommand> = scope.commandMode==='srt'
           ? directSandboxCommand({cwd:scope.cwd,scratch,command,interactive:true,privateState:config.stateDir,
-              privatePaths:hostPrivateFiles(),gitDirectory:scope.taskId?undefined:linkedGitDirectory(scope.cwd)})
+              localFileAccess:!scope.taskId || scope.localFileAccess, privatePaths:hostPrivateFiles(),
+              gitDirectory:linkedGitDirectory(scope.cwd)})
           : scope.localCommands ? hostShellCommand(command) : sandboxCommand({
           sandboxDriver: config.work.sandboxDriver === 'codex' && process.platform === 'darwin' ? 'seatbelt' : config.work.sandboxDriver,
           codex:config.codex,cwd:scope.cwd,scratch,sandbox:scope.sandbox,network,interactive:true,

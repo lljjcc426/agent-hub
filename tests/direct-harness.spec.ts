@@ -11,7 +11,7 @@ import {
   rmSync,
   existsSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { bindCommunication } from './fixtures/communication-login.ts'
 import { SlackLiveSearch } from '../src/connected-apps/slack-live-search.ts'
@@ -2999,3 +2999,147 @@ it.each(['opened project','legacy unselected session'] as const)('keeps a read-o
   expect(readFileSync(join(dir,'source-only'),'utf8')).toBe('host')
   expect(f.h.chat.terminalScope(fork.id,'owner').sandbox).toBe('read-only')
 })
+
+it.runIf(srtTestHost)('reads local files from approved commands and confines assistant writes',async()=>{
+  const directory=mkdtempSync(join(homedir(),'.roppo-test-local-'))
+  cleanup.push(()=>rmSync(directory,{recursive:true,force:true}))
+  const path=join(directory,'sample.txt'), quoted=JSON.stringify(path)
+  const command=`cat ${quoted}`
+  writeFileSync(path,'local-command-fixture\n')
+  const f=projectFixture(async request=>{
+    const input=JSON.parse(request.input)
+    if(request.role==='subagent'){
+      if(input.localFileAccess){
+        expect((await use(request,'workspace_shell',{command:`${command} && ! (printf modified > ${quoted})`})).output)
+          .toContain('local-command-fixture')
+      }else{
+        await use(request,'workspace_shell',{command:`! ${command} && echo scoped`})
+      }
+    }else if(input.message==='main'){
+      expect((await use(request,'workspace_shell',{command})).output.trim()).toBe('local-command-fixture')
+    }else{
+      const jobs=await use(request,'direct_delegate',{tasks:[
+        {task:'Use a local file',workspaceTask:'execute',localFileAccess:true},
+        {task:'Check private workspace access',workspaceTask:'execute'},
+      ]})
+      expect(jobs.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
+    }
+    return 'checked'
+  })
+  const run=f.send('main')
+  const pending=()=>f.h.permissions.forChat(f.c.id).find(action=>action.phase==='pending')
+  await f.wait(()=>!!pending())
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  const scope=await f.h.chat.prepareTerminal(f.c.id,'owner')
+  const terminal=await f.h.terminals.agent(scope,{action:'open',network:true})
+  if(!('id' in terminal))throw Error('Terminal did not start')
+  await f.h.terminals.agent(scope,{action:'run',sessionId:terminal.id,command:`${command} | tr a-z A-Z`})
+  await expect.poll(()=>f.h.terminals.agent(scope,{action:'read',sessionId:terminal.id}),{timeout:5000})
+    .toMatchObject({text:expect.stringContaining('LOCAL-COMMAND-FIXTURE')})
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('assistants',true))
+  expect(readFileSync(path,'utf8')).toBe('local-command-fixture\n')
+},30000)
+
+it('uses local paths across file tools, retains write approval, and scopes assistants',async()=>{
+  let path:string, moved:string, protectedPath:string, directory:string
+  const f=fixture(async request=>{
+    const input=JSON.parse(request.input)
+    if(request.role==='subagent'){
+      const result=await request.onTool!('direct_read',{path},randomUUID())
+      expect(result.success).toBe(input.localFileAccess===true)
+      if(result.success)expect(JSON.parse(result.contentItems[0]!.text!).text).toBe('outside workspace\n')
+      return 'checked local access'
+    }
+    if(input.message==='read'){
+      const files=await use(request,'direct_list',{directory,limit:1})
+      expect(files.files).toEqual([path])
+      const data=await use(request,'direct_read',{path})
+      expect(data).toMatchObject({path,text:'outside workspace\n',revision:fileDigest('outside workspace\n')})
+      expect((await use(request,'direct_search',{directory,query:'outside'})).matches)
+        .toMatchObject([{path,line:1}])
+      expect((await request.onTool!('direct_read',{path:protectedPath},randomUUID())).success).toBe(false)
+      const jobs=await use(request,'direct_delegate',{tasks:[
+        {task:'Read without host grant',files:[]},
+        {task:'Read with host grant',localFileAccess:true,workspaceTask:'explore'},
+      ]})
+      expect(jobs.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
+      return 'read'
+    }
+    if(input.message==='edit'){
+      await use(request,'direct_edit',{path,revision:fileDigest('outside workspace\n'),oldText:'outside',newText:'local'})
+      const delivery=await use(request,'direct_deliver',{path})
+      expect(delivery.sha256).toBe(fileDigest('local workspace\n'))
+      return 'edited'
+    }
+    const revision=fileDigest('local workspace\n')
+    expect(await use(request,'file_change',{path,action:'move',revision,to:moved})).toMatchObject({path:moved,moved:path})
+    expect(await use(request,'file_change',{path:moved,action:'delete',revision})).toMatchObject({deleted:moved})
+    return 'changed'
+  })
+  directory=join(f.source,'..','outside')
+  mkdirSync(directory)
+  directory=realpathSync(directory)
+  path=join(directory,'.notes.txt')
+  moved=join(directory,'notes-moved.txt')
+  protectedPath=join(f.h.config.stateDir,'protected.txt')
+  writeFileSync(path,'outside workspace\n')
+  writeFileSync(protectedPath,'private fixture\n')
+  await f.settle(f.send('read',true))
+  const run=f.send('edit')
+  const pending=()=>f.h.permissions.forChat(f.c.id).find(action=>action.phase==='pending')
+  await f.wait(()=>!!pending())
+  expect(readFileSync(path,'utf8')).toBe('outside workspace\n')
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  expect(readFileSync(path,'utf8')).toBe('local workspace\n')
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('move and delete'))
+  expect(existsSync(path)).toBe(false)
+  expect(existsSync(moved)).toBe(false)
+},30000)
+
+it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WORD_INPUT))(
+  'reads local Office files, stages an assistant copy and publishes a foreground preview',async()=>{
+    const original=readFileSync(process.env.ROPPO_TEST_WORD_INPUT!)
+    const target='/body/p[5]/r[1]',connection='app:office-word'
+    let filePath:string, assistantPath:string
+    const f=fixture(async request=>{
+      const call=(tool:string,args:unknown)=>use(request,'connector_tool_call',
+        {connection,tool,arguments:args,requestId:randomUUID()})
+      const read=await call('word_read',{filePath,target})
+      expect(read.selection.text).toBe('需求与场景分析')
+      const edits=[{target,oldText:'需求与场景分析',newText:'本机 Word 已验证'}]
+      if(request.role==='subagent'){
+        const result=await call('word_batch_edit',{filePath,revision:read.revision,edits})
+        assistantPath=result.path
+        expect(assistantPath).toMatch(/^office-.*\.docx$/)
+        expect(f.h.chat.view(f.c.id,'owner').wordPreviews).toEqual([])
+        return 'staged a private copy'
+      }
+      if(JSON.parse(request.input).message==='delegate'){
+        const [job]=await use(request,'direct_delegate',{
+          tasks:[{task:'stage a local Word copy',localFileAccess:true,workspaceTask:'execute'}],
+        })
+        expect(job.state).toBe('completed')
+        const delivery=await use(request,'direct_deliver',{taskId:job.id,path:assistantPath})
+        expect(delivery.name).toBe(assistantPath)
+        return 'collected'
+      }
+      const result=await call('word_batch_edit',{filePath,revision:read.revision,edits})
+      const updated=await call('word_read',{filePath,target})
+      expect(updated.selection.text).toBe('本机 Word 已验证')
+      const delivered=await call('word_read',{deliveryId:result.url.split('/').at(-1),target})
+      expect(delivered.selection.text).toBe('本机 Word 已验证')
+      return 'edited'
+    },{officeCliPath:process.env.ROPPO_TEST_WORD_BINARY})
+    f.h.chat.setApprovalMode('owner','full')
+    filePath=join(f.source,'..','local-copy.docx')
+    writeFileSync(filePath,original)
+    await f.settle(f.send('delegate',true))
+    expect(f.h.chat.view(f.c.id,'owner').wordPreviews).toEqual([])
+    await f.settle(f.send('edit',true))
+    expect(f.h.chat.view(f.c.id,'owner').wordPreviews[0]).toMatchObject({name:'local-copy.docx',phase:'applied'})
+    expect(readFileSync(filePath)).toEqual(original)
+  },45000)

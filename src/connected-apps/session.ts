@@ -21,7 +21,7 @@ import { suggestedAppRead } from './resource-hints.ts'
 import { AppThreadEvidence } from './thread-evidence.ts'
 import type { AppConnection } from './contract.ts'
 import { officeConnection } from './office-word.ts'
-import { officeContract, officeKinds } from './office-operations.ts'
+import { isOfficeConnection, officeContract, officeKinds } from './office-operations.ts'
 
 type Action = AppConnection['tools'][number]
 interface BoundApp {
@@ -55,7 +55,7 @@ export class AppSession {
     this.thread = new AppThreadEvidence(host.store)
     for (const kind of officeKinds) {
       const office = officeConnection(host, owner, principal, kind)
-      if (office) this.bind('app:' + office.id, officeContract(kind).name + ' attachments', office.revision, office, lifetime, true)
+      if (office) this.bind('app:' + office.id, officeContract(kind).name + ' files', office.revision, office, lifetime, true)
     }
     if (owner.network === false || !host.config.work.network) return
     for (const { grant, provider, signal, isCurrent } of host.connectedApps.openAll(principal))
@@ -149,7 +149,9 @@ export class AppSession {
       throw new ToolNotExecutedError('App arguments exceed the request budget')
     if (action.revision !== expected || !accepts(input.arguments) || !this.host.direct.valid(owner))
       throw rejected()
-    if (owner.agentId && (!assigned || !readOnly)) throw rejected()
+    const office = app.local && isOfficeConnection(input.connection)
+    const officePath = office && typeof input.arguments.filePath==='string'
+    if(owner.agentId && (assigned ? !readOnly : !officePath)) throw rejected()
     const scoped = assigned
       ? app.scope.narrow([{ connection: app.provider.id, tool: input.tool, where: assigned }])
       : app.scope
@@ -186,8 +188,9 @@ export class AppSession {
               live: { owner: ctx.principal, generation: app.generation, args: input.arguments },
             } as JsonObject
           }
-          const value = await fn.execute(input.arguments, { ...ctx, signal })
-          const resource = app.provider.accessResource?.(input.tool, input.arguments, value)
+          const context = { ...ctx,signal,...(office && assigned && {taskId:owner.assignmentId}) }
+          const value = await fn.execute(input.arguments, context)
+          const resource = app.provider.accessResource?.(input.tool, input.arguments, value, context)
           if (Buffer.byteLength(JSON.stringify(value)) > maxMcpResultBytes)
             throw Error('App result exceeds receipt budget')
           return { value, ...(resource !== undefined && { resource }) } as JsonObject

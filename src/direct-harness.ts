@@ -6,7 +6,7 @@ import { DirectConnectors, readAssigned } from './direct-connectors.ts'
 import { delegatedRead, type PinnedRead } from './connector-read-grants.ts'
 import { directInstructions, directAssistantInstructions } from './direct-instructions.ts'
 import { stableDigest } from './sources.ts'
-import { basename, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { AssistantPatches, privateWorkspaceProposal, applyArtifactInput, directArtifactReader, reviewDirectProposal, type DirectFileProposal } from './direct-proposals.ts'
 import { HostedApprovalGate, TaskTeam, parseDelegation, scheduleDelegation, withDependencyProposals, InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, readReportText, ToolNotExecutedError } from '#roppo-harness'
@@ -46,7 +46,7 @@ import {
   fileBytes,
   listPage,
   editFacts,
-  workspaceFileDefinitions,
+  localWorkspaceFileDefinitions,
   listInput,
   readInput,
   readPage,
@@ -56,6 +56,9 @@ import {
   validateEdit,
   type EditInput
 } from './direct-files.ts'
+
+import { changeLocalFile, localFilePath, localFiles, localMutationTarget, parseLocalChange, saveLocalText, withLocalMutation } from './local-files.ts'
+import { isOfficeConnection } from './connected-apps/office-operations.ts'
 
 const pathInput = z.string().refine(validRetainedPath)
 const directJobInput = jobInput.extend({ action: z.enum([...jobInput.shape.action.options, 'input']),
@@ -87,6 +90,7 @@ const delegateInput = z
             connectorReads:z.array(delegatedRead).max(8).optional(),
             startingPaths: z.array(pathInput).max(24).optional().describe('Optional leads for discovery in the parent workspace. The assistant may explore other paths.'),
             files: z.array(pathInput).max(24).optional().describe('Restrict this assistant to snapshots of exactly these files. An empty array grants no existing files. Use either files or startingPaths.'),
+            localFileAccess: z.boolean().optional().describe('Allow reads outside the workspace.'),
             workspaceTask: z.enum(['explore','execute']).optional().describe('Use execute for edits, builds or tests in a private writable copy. Host commands require a writable project grant and network access. Explore uses file tools.'),
             commands: z.boolean().optional().describe("Legacy flag. Use workspaceTask=execute for a project build or test."),
             createFiles: z.array(pathInput).max(24).optional(),
@@ -148,7 +152,7 @@ const {
   read: { spec: readTool },
   search: { spec: searchTool },
   edit: { spec: editTool }
-} = workspaceFileDefinitions
+} = localWorkspaceFileDefinitions
 const proposeTool = spec(
   'direct_propose',
   'Stage a suggested edit to a supplied snapshot. The main agent reviews the proposal.',
@@ -156,7 +160,7 @@ const proposeTool = spec(
 )
 const patchTool = spec('file_patch',
   'Replace exact spans at a file revision; startLine/endLine select repeated text. For a granted new path use revision new and one empty oldText.', patchInput)
-const changeTool: ToolSpec = { type: 'function', name: 'file_change', description: 'Move/rename or delete a file at its revision. Set to for a move; destination must be absent.', inputSchema: changeSchema }
+const changeTool: ToolSpec = { type: 'function', name: 'file_change', description: 'Move/rename or delete a file at its revision. Use two absolute paths for a local move. Set to for a move; destination must be absent.', inputSchema: changeSchema }
 const stagePatchTool = { ...patchTool, description: patchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
 const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.definition }
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
@@ -182,10 +186,10 @@ const jobTool = spec(
 const assistantJobTool = spec('job_control',
   'Read, wait, stop or send input with text/eof to an interactive command. Use action=report to read up to 2048 Unicode characters of assistant text. Negative offset reads from the end. Use action=read for command output or the full result with proposed edits. For a completed private workspace use action=workspace and id to list files, or add path to read one. For a project changeSetId use integrate with id and testCommand to test and merge into this session, or recover with id to reopen interrupted work. For recovery_required, recover with keepCurrent=true preserves the current files and reopens the changeset.',
   assistantJobInput)
-const deliverInput=oneFile.extend({taskId:z.string().uuid().optional()})
+const deliverInput=oneFile.extend({path:localFilePath,taskId:z.string().uuid().optional()})
 const deliverTool = spec(
   'direct_deliver',
-  'Publish a workspace file as a downloadable version. For an output from a completed private assistant workspace, supply its taskId.',
+  'Publish a file using a workspace-relative or absolute local path as a downloadable version. For an output from a completed private assistant workspace, supply its taskId.',
   deliverInput
 )
 const attachmentTool = spec(
@@ -200,11 +204,10 @@ function delegateTool(templates: readonly { id: string }[], connectors=false) {
     ? task.extend({ template: z.enum(templates.map(role => role.id)).optional() })
     : task.omit({ template: true })
   return spec('direct_delegate',
-    'Start one assistant per tasks entry, up to four. ' +
-    'Choose the workspace for each task: omit files for project discovery, or supply files for a fixed snapshot. ' + delegateFilesHint + ' ' +
-    'Use workspaceTask=execute for private builds or edits. Project tasks return a changeSetId for tested integration. ' +
-    (connectors ? ' Connector-only tasks have no project files. To combine app reads and project exploration, include startingPaths. For N independent readers of the same app data, supply one task with connectorReads and set top-level readers:N.' : '') +
-    ' For new proposals use createFiles with proposeEdits. Collect background jobs with job_control.',
+    'Start up to four assistants. ' + delegateFilesHint +
+    ' Omit files for project discovery. Use workspaceTask=execute for private edits and localFileAccess=true for local reads.' +
+    (connectors ? ' Use connectorReads for fixed app reads and readers for parallel checks.' : '') +
+    ' Use createFiles with proposeEdits for new files. Collect jobs and integrate changeSetId with job_control.',
     (connectors?delegateInput:delegateInput.omit({readers:true})).extend({ tasks: z.array(selected).min(1).max(4) }))
 }
 type TurnRef = Pick<ModelResult, 'threadId' | 'turnId'>
@@ -266,6 +269,7 @@ type ChildInput = {
   proposeEdits: boolean
   commands?: true
   workspaceTask?: 'explore' | 'execute'
+  localFileAccess?: true
   project?: true
   checkpointId?: string
   dependencies?: string[]
@@ -339,7 +343,7 @@ const ticket = (id: string) => 'direct:' + id
 
 export class DirectHarness {
   private active = new Map<string, Active>()
-  private childMounts = new Map<string, {owner:WorkOwner; mount:{cwd:string}; sandbox:WorkOwner['sandbox']; commands:boolean}>()
+  private childMounts = new Map<string, {owner:WorkOwner; mount:{cwd:string}; sandbox:WorkOwner['sandbox']; commands:boolean;localFileAccess:boolean}>()
   readonly workspaces: DirectWorkspaces
   private readonly publishing=new Set<string>()
   private readonly approvalGate = new HostedApprovalGate()
@@ -439,6 +443,12 @@ export class DirectHarness {
     return this.workspace(next,workspace)
   }
   private needsWorkspaceTool(name:string,args:unknown){
+    if(name==='connector_tool_call'){
+      const input=connectionCallInput.safeParse(args)
+      const path=input.success && input.data.arguments.filePath
+      if(input.success && isOfficeConnection(input.data.connection) && typeof path==='string')
+        return !isAbsolute(path)
+    }
     if(name==='direct_delegate'){
       const parsed=delegateInput.safeParse(args)
       return parsed.success && parsed.data.tasks.some(task=>task.files?.length || task.createFiles?.length ||
@@ -493,7 +503,8 @@ export class DirectHarness {
     if (!grant || !this.toolAllowed(grant.owner,'workspace_terminal')) throw Error('Terminal task grant expired')
     const {conversation,run}=this.context(grant.owner.assignmentId)
     const scope=this.host.chat.terminalScope(conversation.id,conversation.owner,run)
-    return {...scope, taskId, cwd:grant.mount.cwd, sandbox:grant.sandbox, localCommands:!!scope.localCommands && grant.commands}
+    return {...scope, taskId, cwd:grant.mount.cwd, sandbox:grant.sandbox, commandMode:'srt' as const,
+      localFileAccess:grant.localFileAccess, localCommands:!!scope.localCommands && grant.commands}
   }
   validBackgroundJob(item: WorkItem) {
     if (!item.backgroundSession || item.kind !== 'shell' || currentToolName(item.shellTool ?? '') !== 'workspace_shell' ||
@@ -852,6 +863,8 @@ export class DirectHarness {
     let tasks = input.tasks.map(task => {
       if (task.startingPaths !== undefined && (task.files !== undefined || legacyFiles))
         throw new ToolNotExecutedError('Project startingPaths cannot be used with a file snapshot grant.')
+      if(task.localFileAccess && (legacyFiles || task.files!==undefined))
+        throw new ToolNotExecutedError('Local file access cannot be combined with a fixed file snapshot.')
       const connectorOnly = task.connectorReads?.length && task.startingPaths === undefined &&
         !task.workspaceTask && !task.commands && !task.proposeEdits
       const project = task.files === undefined && !legacyFiles && !connectorOnly
@@ -860,7 +873,7 @@ export class DirectHarness {
     })
     if(readers){
       const [task]=tasks
-      if(tasks.length!==1 || !task?.connectorReads?.length || task.project || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.after?.length || task.createFiles?.length || task.key)
+      if(tasks.length!==1 || !task?.connectorReads?.length || task.project || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.localFileAccess || task.after?.length || task.createFiles?.length || task.key)
         throw new ToolNotExecutedError('For independent readers supply one connector-only read task.')
       tasks=Array.from({length:readers},()=>task)
     }
@@ -913,6 +926,7 @@ export class DirectHarness {
       captured.push({
         ...(connectorReads.length && { connectorReads }),
         task: task.task,
+        ...(task.localFileAccess && {localFileAccess:true as const}),
         materials,
         proposeEdits: task.proposeEdits,
         ...(project && {project:true as const,startingPaths:task.startingPaths ?? []}),
@@ -939,6 +953,7 @@ export class DirectHarness {
           ...(child.project ? ['project',callId,child.startingPaths] : []),
           ...(child.workspaceTask ? [child.workspaceTask] : []),
           ...(child.commands ? ['snapshot-commands'] : []),
+          ...(child.localFileAccess ? ['local-file-access'] : []),
           child.template?.digest,
           ...(child.connectorReads ? [child.connectorReads] : []),
           child.materials.map(f=>f.executable ? [f.path,f.revision,f.executable] : [f.path,f.revision]),
@@ -1063,11 +1078,13 @@ export class DirectHarness {
     const modelCwd = join(this.host.config.stateDir, 'direct-assistants')
     mkdirSync(modelCwd, { recursive: true, mode: 0o700 })
     if (item.appEvidence?.length) await this.authorizeAssistantOutput(owner,item)
-    if(input.project && run.delegationGrant?.scope==='files') throw Error('Project grant expired')
+    if((input.project||input.localFileAccess) && run.delegationGrant?.scope==='files') throw Error('Project grant expired')
     const writable=input.workspaceTask==='execute'
     if(writable && workspace.sandbox!=='workspace-write')throw Error('The primary workspace does not allow writes')
     const workspaceReads = [listTool, readTool, ...(input.materials.length || input.project || writable ? [searchTool] : [])]
       .filter(tool => this.toolAllowed(owner,tool.name))
+    const officeTools = this.host.config.officeCliPath && (input.project || writable)
+      ? mcpSpecs.filter(tool=>this.toolAllowed(owner,tool.name)) : []
     const commands = !!input.project && writable &&
       directHostCommandsAllowed(this.host.config.work,workspace.sandbox)
     const processTools = commands
@@ -1096,13 +1113,13 @@ export class DirectHarness {
         // Dependent tasks may inherit a staged version from an earlier assistant.
         if(input.project && input.upstream?.length)for(const file of input.materials)await writePrivateMaterial(taskRoot,file)
       }
-      if(mount)this.childMounts.set(item.id,{owner,mount,sandbox:childSandbox,commands})
+      if(mount)this.childMounts.set(item.id,{owner,mount,sandbox:childSandbox,commands,localFileAccess:!!input.localFileAccess})
       this.assert(owner,signal)
       const readRoot=mount?.cwd??owner.cwd
       const processOwner:WorkOwner={...owner,cwd:readRoot,sandbox:childSandbox}
       result = await this.infer({
         directTurn: true,
-        directCodeMode: (input.connectorReads?.length ?? 0) > 1,
+        directCodeMode: (input.connectorReads?.length ?? 0) > 1 || !!officeTools.length,
         readDirectPage: args => this.readReceipt(owner, args),
         role: 'subagent',
         ...this.taskBinding(conversation.id, run.id, item.id),
@@ -1122,11 +1139,14 @@ export class DirectHarness {
           : writable ? 'You are a temporary assistant working from the assigned file snapshots.' : directAssistantInstructions) +
           (writable ? ' Your private writable workspace contains the assigned material. Use file_patch for edits the parent should review.' +
             (commands ? ' Build or test in that directory and report output paths.' : '') : '') +
+          (input.localFileAccess ? ' You may read local files by absolute path. Changes belong in your private workspace.' : '') +
+          (officeTools.length ? ' Use connector_tool_search with app:office-word, app:office-excel, or app:office-powerpoint for Office files. Pass filePath. Edited copies go to your private workspace.' : '') +
           (input.connectorReads?.length ? ' Use direct_connector_read with the zero-based index in assignedReads to read each fixed request.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (input.adaptive ? ' ' + reportGuidance : ''),
         input: JSON.stringify({
           task: input.task,
+          ...(input.localFileAccess && {localFileAccess:true}),
           ...(input.project && {startingPaths:input.startingPaths,workspace:'project'}),
           ...(writable && {privateWritableWorkspace:true}),
           roleGuidance: input.template?.instructions,
@@ -1135,7 +1155,7 @@ export class DirectHarness {
             Buffer.byteLength(JSON.stringify(args)) <= 256 ? {connection, tool, arguments: args} : {connection, tool})}),
           files: assistantFileManifest(input.materials, input.proposeEdits || !!input.adaptive)
         }),
-        tools: [...workspaceReads, receiptTool, ...(mount ? processTools : []), ...(input.connectorReads?.length?[readAssigned]:[]),
+        tools: [...workspaceReads, ...officeTools, receiptTool, ...(mount ? processTools : []), ...(input.connectorReads?.length?[readAssigned]:[]),
           ...(input.proposeEdits || writable ? [stagePatchTool, proposeTool].filter(tool=>this.toolAllowed(owner,tool.name)) : [])],
         onTool: async (name, args,id) => {
           const callSignal=directCallSignal(signal)
@@ -1143,7 +1163,7 @@ export class DirectHarness {
           try {
             if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
             if ([listTool,readTool,searchTool].some(tool=>tool.name===name) && !this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
-            if (mount && processTools.some(tool => tool.name === name)) {
+            if (mount && [...processTools,...officeTools].some(tool => tool.name === name)) {
               if (!this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
               return await this.call(processOwner,name,args,callSignal,id)
             }
@@ -1355,16 +1375,55 @@ export class DirectHarness {
       return { source, proposal, author: job }
     }
   }
+  fileConversation(owner: WorkOwner) {
+    if (!this.valid(owner)) throw new ToolNotExecutedError('File access expired')
+    return this.context(owner.assignmentId).conversation
+  }
+
+  officeFileScope(parent: WorkOwner, taskId: string, path: string) {
+    const conversation = this.fileConversation(parent)
+    if (taskId === parent.assignmentId) return { conversation, cwd:parent.cwd, writable:parent.sandbox==='workspace-write' }
+    const grant = this.childMounts.get(taskId)
+    if (!grant || grant.owner.assignmentId!==parent.assignmentId ||
+        !this.valid({...parent,agentId:taskId,cwd:grant.mount.cwd,sandbox:grant.sandbox,network:undefined}) ||
+        (isAbsolute(path) && !grant.localFileAccess))
+      throw new ToolNotExecutedError('This file is outside the assistant’s grant')
+    return { conversation,cwd:grant.mount.cwd,writable:grant.sandbox==='workspace-write' }
+  }
+
+  private localAccess(owner: WorkOwner) {
+    if (owner.agentId && !this.childMounts.get(owner.agentId)?.localFileAccess)
+      throw new ToolNotExecutedError('Absolute paths are outside this assistant’s file grant')
+    return localFiles(this.host.config.stateDir, owner.cwd)
+  }
+
   private async call(owner: WorkOwner, name: string, args: unknown, signal: AbortSignal, callId: string) {
     this.assert(owner, signal)
     try {
       switch (name) {
-        case 'direct_list':
-          return response(await listPage(owner.cwd, listInput.parse(args), signal))
-        case 'direct_read':
-          return response(await readPage(owner.cwd, readInput.parse(args), signal))
-        case 'direct_search':
-          return response(await searchFiles(owner.cwd, searchInput.parse(args), signal))
+        case 'direct_list': {
+          const input=listInput.parse(args)
+          if (!isAbsolute(input.directory)) return response(await listPage(owner.cwd,input,signal))
+          const page=await this.localAccess(owner).listPage(input.directory,{...input,directory:''},signal)
+          return response({...page,files:page.files.map(path=>join(input.directory,path))})
+        }
+        case 'direct_read': {
+          const input=readInput.parse(args)
+          return response(isAbsolute(input.path) ? await this.localAccess(owner).readPage('',input,signal) :
+            await readPage(owner.cwd,input,signal))
+        }
+        case 'direct_search': {
+          const input=searchInput.parse(args)
+          if (isAbsolute(input.directory)) {
+            if(input.path||input.paths)throw Error('Use exact paths or directory filters separately.')
+            const page=await this.localAccess(owner).searchFiles(input.directory,{...input,directory:''},signal)
+            return response({...page,matches:page.matches.map(match=>({...match,path:join(input.directory,match.path)})),
+              revisions:Object.fromEntries(Object.entries(page.revisions).map(([path,revision])=>[join(input.directory,path),revision]))})
+          }
+          const paths=input.paths??(input.path?[input.path]:[])
+          return response(paths.some(path=>isAbsolute(path)) ? await this.localAccess(owner).searchFiles('',input,signal) :
+            await searchFiles(owner.cwd,input,signal))
+        }
         case 'read_artifact': {
           const input = directArtifactReader.parse(args)
           const lookup = this.proposalLookup(owner)
@@ -1445,12 +1504,15 @@ export class DirectHarness {
         case 'connector_tool_search': {
           if(!this.toolAllowed(owner,name))throw new ToolNotExecutedError('Tool discovery access ended')
           const selection = directConnectionCatalogInput.parse(args)
+          if(owner.agentId && !isOfficeConnection(selection.connection)) throw new ToolNotExecutedError('Specify an Office connection for this assistant')
           const connectors=this.active.get(owner.assignmentId)!.connectors!
           if (!this.connections(owner).length && !connectors.apps.size) throw Error('No connections were granted')
           return response(await connectors.mcp.catalog(selection,connectors.apps))
         }
         case 'connector_tool_call': {
           const input = connectionCallInput.parse(args)
+          if(owner.agentId && (!isOfficeConnection(input.connection) || typeof input.arguments.filePath!=='string'))
+            throw new ToolNotExecutedError('Use a filePath on an Office connection for this assistant')
           if (input.connection.startsWith('app:')) {
             const connectors=this.active.get(owner.assignmentId)!.connectors!
             const {readOnly,revision}=connectors.apps.prepare(input.connection,input.tool)
@@ -1464,7 +1526,7 @@ export class DirectHarness {
             if(result.success && !invoked) {
               const {app}=connectors.apps.prepare(input.connection,input.tool)
               const value=JSON.parse(result.contentItems[0]?.text??'null')
-              const resource=app.provider.accessResource?.(input.tool,input.arguments,value)
+              const resource=app.provider.accessResource?.(input.tool,input.arguments,value,{taskId:owner.agentId??owner.assignmentId})
               await connectors.assertAccess({connection:input.connection,tool:input.tool,revision,resource})
             }
             return result
@@ -1538,7 +1600,7 @@ export class DirectHarness {
             return await this.effect(owner, name, { id, text, eof, callId }, facts, signal,
               key => {
                 const {conversation,run}=this.context(owner.assignmentId)
-                return this.host.work.sendInput(jobOwner,id,text,eof,key,this.host.chat.directApprovalMode(conversation.owner,run)==='ask')
+                return this.host.work.sendInput(jobOwner,id,text,eof,key,!!owner.agentId || this.host.chat.directApprovalMode(conversation.owner,run)==='ask')
                   .then(receipt=>response(receipt))
               })
           }
@@ -1558,6 +1620,18 @@ export class DirectHarness {
         }
         case 'file_change': {
           if (owner.sandbox !== 'workspace-write') throw Error('This workspace does not allow edits')
+          const raw=args as Record<string,unknown>
+          if(typeof raw?.path==='string' && isAbsolute(raw.path)) {
+            if(owner.agentId)throw new ToolNotExecutedError('Assistant edits belong in its private workspace')
+            const input=parseLocalChange(args)
+            const path=await localMutationTarget(this.host.config.stateDir,input.path,true,owner.cwd)
+            const to=input.to?await localMutationTarget(this.host.config.stateDir,input.to,false,owner.cwd):undefined
+            if(path===to)throw Error('Choose a different destination')
+            const change={...input,path,to}
+            const facts={path,revision:input.revision,action:input.action,...(to&&{to})}
+            return await this.effect(owner,name,facts,facts,signal,()=>withLocalMutation(to?[path,to]:[path],async()=>response(
+              await changeLocalFile(this.host.config.stateDir,change,()=>this.assert(owner,signal),owner.cwd))))
+          }
           const change = parseFileChange(args as JsonObject)
           for (const path of [change.path, change.to]) {
             if (path && (!visibleWorkbenchPath(path) || isHostPrivateFile(join(owner.cwd, path)))) throw Error('File is unavailable')
@@ -1571,7 +1645,9 @@ export class DirectHarness {
         case 'direct_deliver': {
           const {path,taskId}=deliverInput.parse(args),
             root=taskId?await this.resultWorkspace(owner,taskId):owner.cwd,
-            bytes = await fileBytes(root, path, chatDownloadMaxBytes)
+            bytes = isAbsolute(path) && !taskId
+              ? await this.localAccess(owner).fileBytes('',path,chatDownloadMaxBytes)
+              : await fileBytes(root, path, chatDownloadMaxBytes)
           this.assert(owner, signal)
           return response(this.host.chat.deliverDirect(owner.assignmentId, basename(path), bytes))
         }
@@ -1605,7 +1681,8 @@ export class DirectHarness {
             return this.effect(owner,name,action,facts,signal,
               async id => present(await this.host.work.shell({...owner,network:true},action.command,id,
                 action.background ? 0 : action.yieldMs, undefined, name, action.inputMode,
-                action.background ? this.context(owner.assignmentId).conversation.id : undefined)),
+                action.background ? this.context(owner.assignmentId).conversation.id : undefined,
+                !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess)),
               callId, id => present(this.host.work.read(owner,id)))
           })
         }
@@ -1613,6 +1690,15 @@ export class DirectHarness {
         case 'direct_edit': {
           if (owner.sandbox !== 'workspace-write') throw Error('This workspace is read-only')
           const input = name === 'file_patch' ? patchInput.parse(args) : editInput.parse(args)
+          if (isAbsolute(input.path)) {
+            if (owner.agentId) throw new ToolNotExecutedError('Assistant edits belong in its private workspace')
+            const path=await localMutationTarget(this.host.config.stateDir,input.path,input.revision!=='new',owner.cwd)
+            const selected={...input,path}
+            const current=input.revision==='new'?undefined:await this.localAccess(owner).sourceText('',path)
+            const updated=validateEdit(selected,current)
+            return await this.effect(owner,name,selected,editFacts(selected),signal,()=>withLocalMutation([path],async()=>response(
+              await saveLocalText(this.host.config.stateDir,path,input.revision,updated,()=>this.assert(owner,signal),owner.cwd))))
+          }
           const command = await editCommand(owner.cwd,input)
           return await this.effect(owner,name,input,editFacts(input),signal,id => this.runEdit(owner,command,id,signal))
         }

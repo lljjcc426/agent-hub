@@ -3,8 +3,13 @@ import { lstat, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { openWorkbenchFile, visibleWorkbenchPath, workbenchDirectory } from './chat-workbench-files.ts'
-export { listInput, readInput, searchInput } from '#roppo-harness'
+import { listInput as workspaceListInput, readInput as workspaceReadInput, searchInput as workspaceSearchInput } from '#roppo-harness'
+import { localFilePath } from './local-files.ts'
 import { isHostPrivateFile } from './private-files.ts'
+
+export const listInput = workspaceListInput
+export const readInput = workspaceReadInput.extend({ path:localFilePath })
+export const searchInput = workspaceSearchInput.extend({ path:localFilePath.optional(), paths:z.array(localFilePath).max(24).optional() })
 
 const lineBounds = { startLine: z.number().int().positive().optional(), endLine: z.number().int().positive().optional() }
 const editBlock = z.object({ ...lineBounds, oldText: z.string().max(48000), newText: z.string().max(48000) }).strict()
@@ -15,13 +20,13 @@ const patchBlock = z.object({
   newText: editBlock.shape.newText.refine(validPatchText, 'Expected UTF-8 text without NUL')
 }).strict()
 export const patchInput = z.object({
-  path: pathSchema,
+  path: localFilePath,
   revision: z.string().regex(/^(new|[a-f0-9]{64})$/),
   edits: z.array(patchBlock).min(1).max(32)
 }).strict()
 export const editInput = z
   .object({
-    path: pathSchema,
+    path: localFilePath,
     revision: z.string().regex(/^(new|[a-f0-9]{64})$/),
     oldText: editBlock.shape.oldText.optional(),
     newText: editBlock.shape.newText.optional(),
@@ -40,6 +45,19 @@ export const workspaceFileDefinitions = {
   edit: fileDefinition(
     'direct_edit',
     'Apply oldText/newText or an edits array atomically to one file at the revision returned by direct_read. Every oldText must match exactly once in the original. For a new file use revision new and one empty oldText.',
+    editInput.safeExtend({ path: pathSchema })
+  )
+} as const
+export const localWorkspaceFileDefinitions = {
+  list: fileDefinition('direct_list', workspaceReadDefinitions.list.description +
+    ' Supply an absolute directory to list local files when granted.', listInput),
+  read: fileDefinition('direct_read', workspaceReadDefinitions.read.description +
+    ' Accepts workspace-relative paths and, when granted, absolute paths on this computer.', readInput),
+  search: fileDefinition('direct_search', workspaceReadDefinitions.search.description +
+    ' Accepts absolute local paths and directories when granted.', searchInput),
+  edit: fileDefinition(
+    'direct_edit',
+    workspaceFileDefinitions.edit.description,
     editInput
   )
 } as const

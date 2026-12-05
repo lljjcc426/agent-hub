@@ -1,3 +1,4 @@
+import { localFiles } from './local-files.ts'
 import type {WordPreview} from './connected-apps/word-preview.ts'
 import {checkpointNow,displayCheckpoint,ensureCheckpointIndex,checkpointPage,checkpointForkHistory,inheritedCheckpoints,checkpointModelContext,transcriptText,type CheckpointFork} from './chat-checkpoints.ts'
 import type {ChatInterjection} from './chat-tool-turn.ts'
@@ -1340,20 +1341,27 @@ export class ChatSessions {
     if (!preview) throw new ChatError('word_preview_missing','Word preview is unavailable.',404)
     return preview
   }
-  officeCopy(id: string, owner: string, attachmentId: string) {
+  officeCopy(id: string, owner: string, attachmentId: string, baseRevision?: string) {
     this.get(id, owner)
     let current: WordPreview['appliedCopy']
     for (const run of this.rows<ChatRun>('chat-run', 'conversationId', id)) {
       if (this.host.memory.cleanup.blocked('chat-run', run.id, run)) continue
       const copy = run.wordPreviews?.[attachmentId]?.appliedCopy
-      if (copy && (!current || copy.savedAt > current.savedAt)) current = copy
+      if (copy && copy.baseRevision===baseRevision && (!current || copy.savedAt > current.savedAt)) current = copy
     }
     return current
   }
-  wordPreviewBytes(id: string, owner: string, preview: WordPreview, original: boolean) {
+  async wordPreviewBytes(id: string, owner: string, preview: WordPreview, original: boolean) {
     if (!original && preview.phase === 'applied' && preview.deliveryId)
       return this.delivery(id, owner, preview.deliveryId).bytes
     if (preview.sourceDeliveryId) return this.delivery(id, owner, preview.sourceDeliveryId).bytes
+    if (preview.sourceFilePath) {
+      const workspace = this.workbenchRoot(id,owner)
+      const bytes = await localFiles(this.host.config.stateDir,workspace).fileBytes('',preview.sourceFilePath,chatUploadLimits.maxBytes)
+      if (createHash('sha256').update(bytes).digest('hex')!==preview.revision)
+        throw new ChatError('word_preview_unavailable','The source file changed.',409)
+      return bytes
+    }
     return this.uploads.downloadVersion(id, owner, preview.attachmentId, preview.revision).content
   }
   deliverDirect(runId:string,name:string,bytes:Buffer){

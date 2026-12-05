@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { rgPath } from '@vscode/ripgrep'
 import type { FilesystemPathEntry, SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
@@ -18,7 +19,8 @@ export function directSandboxCli() {
 
 export function directSandboxTempRoot() {
   // SRT places its Unix mux socket in TMPDIR. macOS limits socket paths to 103 bytes.
-  return process.platform === 'darwin' ? '/tmp' : tmpdir()
+  // Use the real path so a scoped process can read its startup files without traversing the /tmp symlink.
+  return process.platform === 'darwin' ? '/private/tmp' : tmpdir()
 }
 
 export function directSandboxCommand(spec: {
@@ -30,6 +32,7 @@ export function directSandboxCommand(spec: {
   gitDirectory?: string
   attachments?: string[]
   interactive?: boolean
+  localFileAccess?: boolean
 }) {
   if (lstatSync(spec.cwd).isSymbolicLink()) throw Error('Sandbox workspace root was replaced with a symbolic link')
   const settings = join(spec.scratch, 'sandbox.json')
@@ -37,6 +40,13 @@ export function directSandboxCommand(spec: {
   const workspace = canonical(spec.cwd)
   const scratch = canonical(spec.scratch)
   const readOnly = [dirname(canonical(process.execPath)), ...(spec.attachments ?? []), ...(spec.gitDirectory ? [spec.gitDirectory] : [])]
+  const selection = process.platform==='darwin' && !spec.localFileAccess
+    ? spawnSync('/usr/bin/xcode-select',['--print-path'],{encoding:'utf8',env:{},timeout:2000}) : undefined
+  const developerDir = selection?.status===0 ? selection.stdout.trim() : undefined
+  const developerRoot = developerDir?.endsWith('/Contents/Developer') ? dirname(developerDir) : developerDir
+  const developerBin = developerDir ? join(developerDir,'usr','bin') : undefined
+  const systemReads = ['/System', '/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc', '/dev', '/opt/homebrew',
+    ...(developerRoot ? [developerRoot] : [])]
   let command = spec.command
   if (process.platform === 'linux' && spec.interactive) {
     if (!existsSync(linuxPty)) throw Error('The sandboxed Linux terminal requires script from util-linux.')
@@ -46,8 +56,8 @@ export function directSandboxCommand(spec: {
   const config: SandboxRuntimeConfig = {
     network: { allowedDomains: [], deniedDomains: [] },
     filesystem: {
-      denyRead: literals([homedir(),spec.privateState,...privatePaths]),
-      allowRead: literals([workspace,scratch,...readOnly]),
+      denyRead: literals([...(spec.localFileAccess ? [] : ['/']),spec.privateState,...privatePaths]),
+      allowRead: literals([workspace,scratch,...readOnly,...(!spec.localFileAccess ? systemReads.filter(existsSync) : [])]),
       allowWrite: literals([workspace,scratch]),
       denyWrite: literals([...privatePaths,...(spec.attachments ?? [])]),
     },
@@ -55,5 +65,5 @@ export function directSandboxCommand(spec: {
     allowPty: spec.interactive === true,
   }
   writeFileSync(settings, JSON.stringify(config), { mode: 0o600, flag: 'wx' })
-  return { command: process.execPath, args: [directSandboxCli(),'--settings',settings,'-c',command] }
+  return { command: process.execPath, args: [directSandboxCli(),'--settings',settings,'-c',command],developerBin }
 }

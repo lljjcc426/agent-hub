@@ -36,7 +36,7 @@ export interface TerminalDriver {
     command:string; args:string[]; env:Record<string,string>
   }
 }
-export interface TerminalScope { taskId?: string; localCommands?:boolean; commandMode?:'host'|'srt'; conversation: string; owner: string; source: string; cwd: string; sandbox: 'read-only'|'workspace-write' }
+export interface TerminalScope { taskId?: string; localCommands?:boolean; localFileAccess?:boolean; commandMode?:'host'|'srt'; conversation: string; owner: string; source: string; cwd: string; sandbox: 'read-only'|'workspace-write' }
 type Author = 'user' | 'agent'
 type Session = {
   id: string; scope: TerminalScope; author: Author; agentKey?: string; label?: string; request: string; number: number; shell: string

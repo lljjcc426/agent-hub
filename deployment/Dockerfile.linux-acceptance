@@ -1,9 +1,10 @@
 FROM node:24-alpine
-RUN apk add --no-cache bubblewrap socat util-linux-misc procps git python3 make g++
+RUN apk add --no-cache bubblewrap socat util-linux-misc procps git python3 make g++ curl
 ENV npm_config_nodedir=/usr/local
 WORKDIR /opt/agent-hub
 COPY package.json package-lock.json ./
 COPY bin/prepare-pty.mjs ./bin/
+COPY bin/latex/ ./bin/latex/
 RUN npm ci
 COPY tsconfig.json vitest.config.ts start.sh ./
 COPY src ./src

@@ -20,6 +20,8 @@
 !bin/roppo.mjs
 !bin/prepare-pty.mjs
 !bin/build-ssh-workspace.mjs
+!bin/latex/
+!bin/latex/**
 !web/
 !web/**
 !tests/

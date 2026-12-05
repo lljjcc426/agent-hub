@@ -113,6 +113,8 @@ Prefer Docker? With Docker and Compose running:
 
 This builds the Linux runtime with Chromium and Bubblewrap, creates a persistent data volume, and prints a local setup link. [Docker setup and upgrades](docs/DOCKER.md) · [Reopen an existing installation](docs/OPERATIONS.md#start-the-right-instance)
 
+Normal conversations can compile a multi-chapter LaTeX paper and deliver the PDF. Installation downloads and verifies Tectonic and prepares a reusable baseline for Chinese typesetting with Fandol, math and BibTeX. Assistants can write separate chapters, then the main agent assembles them and compiles the entry file.
+
 From this checkout, run `npm link` to install the terminal command. Use `roppo login`, then run `roppo` to continue your personal Chat or `roppo --cwd .` to work in a project. Use `roppo --mode direct --cwd .` to open a direct project session. [Roppo CLI guide](docs/TERMINAL.md)
 
 ## Bring your own models

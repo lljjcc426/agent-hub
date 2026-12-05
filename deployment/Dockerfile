@@ -7,11 +7,12 @@ RUN mkdir -p /etc/ssl/certs \
 FROM apt-base AS build
 WORKDIR /opt/roppo
 RUN apt-get -o Acquire::Retries=3 update \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends make g++ python3 \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends make g++ python3 curl \
     && rm -rf /var/lib/apt/lists/*
 ENV npm_config_nodedir=/usr/local
 COPY package.json package-lock.json ./
 COPY bin/prepare-pty.mjs ./bin/
+COPY bin/latex/ ./bin/latex/
 RUN npm ci
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/roppo/browser-runtime
 RUN node node_modules/playwright-core/cli.js install --no-progress ffmpeg
@@ -39,6 +40,7 @@ COPY --from=build /opt/roppo/packages/harness/dist ./packages/harness/dist
 COPY --from=build /opt/roppo/plugins ./plugins
 COPY --from=build /opt/roppo/dist ./dist
 COPY bin/roppo.mjs ./bin/roppo.mjs
+COPY bin/latex/build.mjs bin/latex/runtime.mjs ./bin/latex/
 COPY --from=build /opt/roppo/browser-runtime ./browser-runtime
 RUN chown -R node:node /opt/roppo/browser-runtime
 COPY deployment/container-entrypoint.py deployment/MOBY-PROFILES-LICENSE ./deployment/

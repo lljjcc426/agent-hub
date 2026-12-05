@@ -52,3 +52,13 @@ isolated local fixture. They are not screenshots copied from another product.
 ## Product demonstration
 
 The optional `demos/roppo-concept-video` project uses Remotion 4.0.541. Its license is preserved in [docs/licenses/remotion-LICENSE.md](docs/licenses/remotion-LICENSE.md); the repository Apache-2.0 license does not relicense Remotion. React and other packages retain their installed notices and are pinned in the demo lockfile. Feishu branding identifies a staged integration and does not imply endorsement.
+
+## Tectonic and TeX resources
+
+Roppo installs Tectonic 0.17.0 from the official release for the host platform.
+Archive SHA-256 digests are pinned in bin/latex/install.mjs. The upstream project
+license is in docs/licenses/TECTONIC-LICENSE. Tectonic includes third-party
+components under their respective licenses. The TeX Live macros and Fandol fonts
+downloaded from the Tectonic bundle retain their respective licenses. Fandol is
+available with source and license information at https://ctan.org/pkg/fandol.
+Upstream https://github.com/tectonic-typesetting/tectonic/releases/tag/tectonic%400.17.0

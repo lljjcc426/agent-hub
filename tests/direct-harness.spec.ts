@@ -322,6 +322,102 @@ it('discovers a managed SSH workspace without a pinned release or a remote reque
   await f.settle(f.send('Discover the remote workspace'))
 })
 
+
+it('assembles two assistant chapters and builds a downloadable Chinese paper with the installed offline bundle', async()=>{
+  const chapters:Record<string,string>={
+    '方法.tex':String.raw`\section{研究方法}\begin{equation}\label{eq:energy}E=mc^2\end{equation}`,
+    '结果.tex':String.raw`\section{研究结果}见公式~\ref{eq:energy} 和文献~\cite{study}。`,
+  }
+  const created=new Set<string>()
+  let url='', digest='', builds=0
+  const f=fixture(async r=>{
+    const request=JSON.parse(r.input)
+    const create=(path:string,text:string)=>use(r,'file_patch',{path,revision:'new',edits:[{oldText:'',newText:text}]})
+    if (request.task in chapters) {
+      expect(r.tools!.some(t=>t.name==='latex_build')).toBe(false)
+      await create(request.task,chapters[request.task]!)
+      created.add(request.task)
+      return 'Chapter ready'
+    }
+    if(request.message==='compile'){
+      const jobs=await use(r,'direct_delegate',{tasks:Object.keys(chapters).map(path=>({
+        task:path,files:[],createFiles:[path],proposeEdits:true,
+      }))})
+      for(const job of jobs)await use(r,'apply_artifact',{id:job.result.artifacts[0].id})
+      await create('main.tex',String.raw`\documentclass[fontset=fandol]{ctexart}
+\usepackage{amsmath}
+\begin{document}
+\input{方法}\input{结果}
+\bibliographystyle{plain}\bibliography{refs}
+\end{document}`)
+      await create('refs.bib','@article{study,author={Ada Example},title={Research Evidence},journal={Research},year={2025}}')
+    }
+    const compile=async()=>{
+      expect((await use(r,'tool_search',{query:'latex_build'})).map((tool:{name:string})=>tool.name)).toContain('latex_build')
+      let job=await use(r,'tool_write',{name:'latex_build',args:{entry:'main.tex'}})
+      while(job.state==='starting'||job.state==='running')job=await use(r,'job_control',{action:'wait',id:job.id})
+      expect(job.exitCode,job.output).toBe(0)
+      return job
+    }
+    let job=await compile()
+    if(request.message==='compile'){
+      const entry=await use(r,'direct_read',{path:'main.tex'})
+      await use(r,'file_patch',{path:'main.tex',revision:entry.revision,edits:[{oldText:'\\input{方法}',newText:'引言。\\input{方法}'}]})
+      const updated=await compile()
+      expect(updated.id).not.toBe(job.id)
+      job=updated
+    }
+    const pdf=JSON.parse(job.output)
+    expect(pdf).toMatchObject({path:'main.pdf',pages:1})
+    expect(pdf.unresolvedReferences).toBeUndefined()
+    const delivery=await use(r,'direct_deliver',{path:pdf.path})
+    url=delivery.url; digest=delivery.sha256; builds++
+    return 'PDF delivered'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('compile',true))
+  f.h.config.work.network=false
+  await f.settle(f.send('compile again'))
+  expect(created.size).toBe(2)
+  expect(builds).toBe(2)
+  const {bytes,item}=f.h.chat.delivery(f.c.id,'owner',url.split('/').at(-1)!)
+  expect(item.mime).toBe('application/pdf')
+  const pdfBytes=Buffer.from(bytes)
+  expect(pdfBytes.subarray(0,5).toString()).toBe('%PDF-')
+  expect(fileDigest(pdfBytes)).toBe(digest)
+},60_000)
+
+
+it.runIf(process.platform==='darwin' || process.platform==='linux')('compiles an approved offline paper and preserves its PDF after a failed rebuild',async()=>{
+  const entry='paper name.tex'
+  let fail=false, output=''
+  const f=projectFixture(async r=>{
+    const receipt=await r.onTool!('tool_write',{name:'latex_build',args:{entry}},randomUUID())
+    let job=JSON.parse(receipt.contentItems[0]!.text!)
+    while(job.state==='starting'||job.state==='running')job=await use(r,'job_control',{id:job.id,action:'wait'})
+    expect(job.exitCode,job.output).toBe(fail ? 1 : 0)
+    output=job.output
+    return 'checked'
+  },{work:{sandboxDriver:'disabled',network:false}})
+  const approve=async()=>{
+    await f.wait(()=>f.h.permissions.forChat(f.c.id).some(a=>a.phase==='pending'))
+    const card=f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')!
+    expect(card.facts.command).toContain('latex_build')
+    f.h.chat.answerApproval(f.c.id,'owner',card.id,'accept')
+  }
+  writeFileSync(join(f.cwd,entry),'\\documentclass[fontset=fandol]{ctexart}\\begin{document}中文公式 $E=mc^2$。\\end{document}')
+  const first=f.send('build')
+  await approve(); await f.settle(first)
+  expect(JSON.parse(output)).toMatchObject({pages:1,path:'paper name.pdf'})
+  const pdf=readFileSync(join(f.cwd,'paper name.pdf'))
+  writeFileSync(join(f.cwd,entry),'\\documentclass{article}\\begin{document}\\MissingControlSequence\\end{document}')
+  fail=true
+  const second=f.send('rebuild')
+  await approve(); await f.settle(second)
+  expect(output).toContain('paper name.build.log')
+  expect(readFileSync(join(f.cwd,'paper name.pdf'))).toEqual(pdf)
+},60_000)
+
 it('runs three Direct assistant layers in normal and plan turns with downward-only file grants', async()=>{
   const f=projectFixture(async req=>{
     const data=JSON.parse(req.input)

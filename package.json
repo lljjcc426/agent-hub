@@ -8,7 +8,7 @@
     "node": ">=22.19"
   },
   "scripts": {
-    "postinstall": "node bin/prepare-pty.mjs",
+    "postinstall": "node bin/prepare-pty.mjs && node bin/latex/install.mjs",
     "start": "tsx src/cli.ts",
     "verify-recovery-package": "node --import tsx/esm src/recovery-package-cli.ts",
     "test": "vitest run",

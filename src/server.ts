@@ -979,7 +979,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         }
         const {item,bytes}=runtime.chat.delivery(delivery[1]!,owner,delivery[2]!,acceptance)
         const inline=query.get('preview')==='1'&&!!item.preview
-        res.writeHead(200,{'content-type':inline?item.mime:'application/octet-stream','content-length':item.size,'content-disposition':(inline?'inline':'attachment')+"; filename*=UTF-8''"+encodeURIComponent(item.name),'content-security-policy':"default-src 'none'; sandbox",'x-content-type-options':'nosniff','cache-control':'private, no-store'})
+        res.writeHead(200,{'content-type':inline || item.mime==='application/pdf'?item.mime:'application/octet-stream','content-length':item.size,'content-disposition':(inline?'inline':'attachment')+"; filename*=UTF-8''"+encodeURIComponent(item.name),'content-security-policy':"default-src 'none'; sandbox",'x-content-type-options':'nosniff','cache-control':'private, no-store'})
         res.end(req.method==='HEAD'?undefined:bytes);return
       }
       const versionAttachment=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/attachments\/([a-f0-9-]{36})\/versions\/([a-f0-9]{64})$/)

@@ -31,6 +31,7 @@ export function directSandboxCommand(spec: {
   privatePaths?: string[]
   gitDirectory?: string
   attachments?: string[]
+  latexResources?: {cache:string;network:boolean}
   interactive?: boolean
   localFileAccess?: boolean
 }) {
@@ -54,11 +55,13 @@ export function directSandboxCommand(spec: {
     command = "exec " + linuxPty + " -qefc '" + command.replaceAll("'", "'\\''") + "' /dev/null"
   }
   const config: SandboxRuntimeConfig = {
-    network: { allowedDomains: [], deniedDomains: [] },
+    network: { allowedDomains: spec.latexResources?.network ? ['relay.fullyjustified.net','*.fullyjustified.net'] : [], deniedDomains: [],
+      // Tectonic verifies the bundle relay's TLS chain through the macOS trust service.
+      ...(process.platform==='darwin' && spec.latexResources?.network && {allowMachLookup:['com.apple.trustd.agent']}) },
     filesystem: {
       denyRead: literals([...(spec.localFileAccess ? [] : ['/']),spec.privateState,...privatePaths]),
-      allowRead: literals([workspace,scratch,...readOnly,...(!spec.localFileAccess ? systemReads.filter(existsSync) : [])]),
-      allowWrite: literals([workspace,scratch]),
+      allowRead: literals([workspace,scratch,...readOnly,...(spec.latexResources ? [spec.latexResources.cache] : []),...(!spec.localFileAccess ? systemReads.filter(existsSync) : [])]),
+      allowWrite: literals([workspace,scratch,...(spec.latexResources?.network ? [spec.latexResources.cache] : [])]),
       denyWrite: literals([...privatePaths,...(spec.attachments ?? [])]),
     },
     ripgrep: { command: rgPath },

@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process'
 import {readFileSync,writeFileSync,renameSync,openSync,writeSync,closeSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {latexCommand} from './latex-command.ts'
 import {hostShellCommand,sandboxCommand,sandboxEnvironment} from '#roppo-harness'
 import {directSandboxCommand,directSandboxTempRoot} from './direct-sandbox.ts'
 import {stopWindowsProcessTree} from './sandbox.ts'
@@ -18,7 +19,8 @@ function publishResult(exitCode:number|null,signal:NodeJS.Signals|null,error?:st
  renameSync(temporary,destination)
 }
 try{
- launch=spec.commandSandbox ? directSandboxCommand({...spec,scratch,interactive:spec.inputMode==='terminal'})
+ launch=spec.latex ? latexCommand({...spec,scratch})
+  : spec.commandSandbox ? directSandboxCommand({...spec,scratch,interactive:spec.inputMode==='terminal'})
   : spec.hostExecution ? hostShellCommand(spec.command) : sandboxCommand({...spec,scratch})
 }catch(error){
  closeSync(output);rmSync(scratch,{recursive:true,force:true})
@@ -26,6 +28,8 @@ try{
  process.exit(1)
 }
 const env=sandboxEnvironment(scratch,launch.developerBin,!spec.commandSandbox && spec.network)
+if(spec.latex)Object.assign(env,{ROPPO_LATEX_INPUT:spec.latex.entry,ROPPO_LATEX_ACCOUNT_CACHE:spec.latex.accountCache,
+ ROPPO_LATEX_OFFLINE:spec.network?'0':'1'})
 const captures=(spec.patchRoots??[]).map(({root,index}:{root:string;index:number})=>({index,capture:beginWorkPatch({...spec,cwd:root})}))
 const run=terminalCommand(launch.command,launch.args,spec.inputMode)
 const child=spawn(run.command,run.args,{cwd:spec.cwd,env,stdio:[spec.inputMode?'pipe':'ignore','pipe','pipe'],shell:false})

@@ -8,6 +8,8 @@ import { originalPage } from './results.js'
 export interface HostedSurfaceOptions<R> {
   tools: readonly ToolDefinition[]
   inline: readonly string[]
+  /** Specialized tools remain searchable without switching existing callers to a compact catalog. */
+  discoveryOnly?: readonly string[]
   threshold: number
   maxCalls: number
   codeMode: boolean
@@ -52,12 +54,15 @@ export function createHostedToolSurface<R>(options: HostedSurfaceOptions<R>) {
   if (reserved.some((name) => byName.has(name))) throw new Error('A tool conflicts with a harness control')
   const compile = schemaCompiler()
   const inline = new Set(options.inline)
-  const compact = byName.size > options.threshold
+  const deferred = new Set(options.discoveryOnly?.filter(name=>byName.has(name)))
+  const compact = byName.size - deferred.size > options.threshold
+  const hiddenTool = (tool: ToolDefinition) => deferred.has(tool.name) || (compact && !inline.has(tool.name))
+  const discover = compact || deferred.size > 0
   const large = (tool: ToolDefinition) => Buffer.byteLength(JSON.stringify(tool)) > descriptionLimit
-  const describe = compact || options.tools.some(large)
-  const hidden = options.tools.filter((tool) => compact && !inline.has(tool.name))
+  const describe = discover || options.tools.some(large)
+  const hidden = options.tools.filter(hiddenTool)
   const definitions = options.tools
-    .filter((t) => !compact || inline.has(t.name))
+    .filter(t => !hiddenTool(t))
     .map((tool) =>
       large(tool)
         ? {
@@ -68,7 +73,7 @@ export function createHostedToolSurface<R>(options: HostedSurfaceOptions<R>) {
         : tool,
     )
   const controls = [
-    ...(compact
+    ...(discover
       ? [
           fixedSearch,
           ...routes.filter((t) => hidden.some((h) => options.read(h.name) === (t.name === 'tool_read'))),
@@ -111,7 +116,7 @@ export function createHostedToolSurface<R>(options: HostedSurfaceOptions<R>) {
   }
   return {
     tools: [...definitions, ...controls],
-    guidance: compact
+    guidance: discover
       ? fixedSearch.description
       : describe
         ? 'Use tool_describe for full parameters when needed.'

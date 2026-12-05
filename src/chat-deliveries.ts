@@ -113,7 +113,7 @@ export class ChatDeliveries {
       size: bytes.length,
       preview,
       ...(preview === 'text' ? { excerpt: bytes.subarray(0, 800).toString('utf8').slice(0, 240) } : {}),
-      mime: mime ?? (preview === 'text' ? 'text/plain' : 'application/octet-stream'),
+      mime: mime ?? (preview === 'text' ? 'text/plain' : ext === '.pdf' && bytes.subarray(0,5).toString() === '%PDF-' ? 'application/pdf' : 'application/octet-stream'),
       createdAt: Date.now(),
     }
     this.host.store.put('chat-delivery', item.id, { ...item, published, ...(originalPath ? {originalPath, sha256:createHash('sha256').update(bytes).digest('hex')} : {}) })

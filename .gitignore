@@ -21,6 +21,7 @@ deployment/*.plist
 /dist/chat/
 /dist/engines/
 /dist/ssh-workspace/
+/dist/tectonic/
 
 # Private design notes, local acceptance output, and Python caches.
 /.impeccable/

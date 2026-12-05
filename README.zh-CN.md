@@ -113,6 +113,8 @@ npm ci
 
 这会构建含 Chromium 和 Bubblewrap 的 Linux 运行环境，创建持久数据卷，并打印本地配置链接。[Docker 部署与升级](docs/DOCKER.md) · [重新打开已有安装](docs/OPERATIONS.md#start-the-right-instance)
 
+普通对话可以将多章节 LaTeX 论文编译成可下载的 PDF。安装时会下载并校验 Tectonic，并准备中文 Fandol 字体、公式与 BibTeX 所需的基础宏包。可以让助手分别撰写章节，由主智能体合并并编译入口文件。
+
 在项目仓库中运行 `npm link` 安装终端命令，执行 `roppo login` 连接账号。输入 `roppo` 续接网页端的个人对话，`roppo lang zh` 可将终端界面设为中文。使用 `roppo --cwd .` 进入当前项目，使用 `roppo --mode direct --cwd .` 打开普通项目会话。[Roppo CLI 使用指南](docs/TERMINAL.md)
 
 ## 使用自己的模型

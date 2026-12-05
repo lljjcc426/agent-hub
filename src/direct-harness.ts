@@ -168,6 +168,9 @@ const jobTool = spec(
 const assistantJobTool = spec('job_control',
   'Read, wait, stop or send input with text/eof to an interactive command. Use action=report to read up to 2048 Unicode characters of assistant text. Negative offset reads from the end. Use action=read for command output or the full result with proposed edits. For a completed private workspace use action=workspace and id to list files, or add path to read one. For a project changeSetId use integrate with id and testCommand to test and merge into this session, or recover with id to reopen interrupted work. For recovery_required, recover with keepCurrent=true preserves the current files and reopens the changeset.',
   assistantJobInput)
+const latexInput = z.object({entry:pathInput.refine(path=>/\.tex$/i.test(path),'Choose a workspace .tex entry file')}).strict()
+const latexTool = spec('latex_build',
+  'Compile a LaTeX paper to PDF using managed Tectonic and BibTeX. For Chinese use ctexart with fontset=fandol. Assemble chapter proposals first, compile the root entry once, then direct_deliver the PDF.',latexInput)
 const deliverInput=oneFile.extend({path:localFilePath,taskId:z.string().uuid().optional()})
 const deliverTool = spec(
   'direct_deliver',
@@ -490,7 +493,7 @@ export class DirectHarness {
         task.workspaceTask || task.commands || task.files===undefined && !task.connectorReads?.length && !task.sharedWord)
     }
     return ['direct_list','direct_read','direct_search','direct_edit','file_patch','file_change','workspace_shell',
-      'workspace_terminal','direct_deliver','apply_artifact'].includes(name) || name==='job_control' && !!args && typeof args==='object' && 'action' in args && ['integrate','recover','workspace'].includes(String(args.action))
+      'workspace_terminal','latex_build','direct_deliver','apply_artifact'].includes(name) || name==='job_control' && !!args && typeof args==='object' && 'action' in args && ['integrate','recover','workspace'].includes(String(args.action))
   }
   workspaceFenced(session:string){return this.publishing.has(session) || !!this.workspaces.manager.get(session)?.publication}
   valid(owner: OwnerKey | WorkOwner) {
@@ -2177,6 +2180,24 @@ export class DirectHarness {
           return terminalRead(input.action) ? await invoke()
             : await this.effect(owner, name, input, { ...terminalFacts(input), cwd: owner.cwd }, signal, invoke, callId)
         }
+        case 'latex_build': {
+          if(owner.agentId || owner.sandbox!=='workspace-write' || !this.toolAllowed(owner,name))
+            throw Error('Compile from the writable primary workspace')
+          const {entry}=latexInput.parse(args)
+          const {conversation}=this.context(owner.assignmentId)
+          const command='latex_build '+JSON.stringify(entry)
+          const cache=join(this.host.config.stateDir,'latex-cache',stableDigest(conversation.owner))
+          const present=(job:ReturnType<Runtime['work']['read']>)=>{
+            if(job.state==='starting' || job.state==='running')this.active.get(owner.assignmentId)!.commands.set(job.id,'summary')
+            return response(this.receipt(owner,job,'summary'),!['failed','interrupted','cancelled'].includes(job.state))
+          }
+          const network=this.host.config.work.network
+          // The effect is a local build. Fetching a missing public package is a read, so a later build can run again after edits.
+          return await this.effect(owner,'workspace_shell',{command,entry,fetchPackages:network},{command,cwd:owner.cwd,...(network && {resources:'Download missing packages from the Tectonic repository'})},signal,
+            async id=>present(await this.host.work.shell({...owner,network},command,id,5000,
+              undefined,'workspace_shell',undefined,undefined,false,{entry,accountCache:cache})),callId,
+            id=>present(this.host.work.read(owner,id)))
+        }
         case 'workspace_shell': {
           if (!directHostCommandsAllowed(this.host.config.work,owner.sandbox))
             throw Error('Host commands require a writable, network-enabled workspace')
@@ -2376,6 +2397,7 @@ export class DirectHarness {
       }
       if (workspace.sandbox === 'workspace-write') {
         tools.push(editTool, patchTool, changeTool)
+        if(this.toolAllowed(owner,'latex_build'))tools.push(latexTool)
         if (run.allowSubagents) tools.push(applyArtifactTool)
       }
       const templates=run.allowSubagents ? this.sessions.roles() : undefined
@@ -2520,7 +2542,7 @@ export class DirectHarness {
             owner.cwd=await this.prepare(this.context(id).conversation,source,id,callSignal)
             binding.cwd=owner.cwd
           }
-          if(['direct_edit','file_patch','file_change','apply_artifact','workspace_shell','workspace_terminal'].includes(name))active.dirtyWorkspace=true
+          if(['direct_edit','file_patch','file_change','apply_artifact','workspace_shell','workspace_terminal','latex_build'].includes(name))active.dirtyWorkspace=true
           const result =
             name === 'github__issue_get'
               ? await active.connectors!.issue(args as JsonObject, owner, callId, callSignal)

@@ -2110,6 +2110,54 @@ it('lets parallel Direct assistants choose arguments only for host-approved read
     .toEqual(['identity follow-up','identity query','publications follow-up','publications query'])
 })
 
+it('projects website domains from main and delegated connector calls, including existing receipts', async () => {
+  const candidates = Array.from({length: 9}, (_, index) => ({url: 'https://docs' + index + '.example.com/private?token=hidden'}))
+  candidates.push({url:'https://www.docs0.example.com/duplicate'},{url:'http://127.0.0.1/local'})
+  const search = {queries:[{query:'private search phrase'}],candidates}
+  const f = fixture(async request => {
+    if (request.role === 'subagent') {
+      const {task} = JSON.parse(request.input)
+      const pages = [{source:'https://' + task + '.example.net/path',error:'Upstream HTTP 403'}]
+      await use(request, 'direct_connector_read', {index:0,arguments:{text:JSON.stringify({pages})}})
+      return task + ' checked'
+    }
+    await use(request, 'connector_tool_call', {connection:'web-search',tool:'web_search',requestId:randomUUID(),arguments:{text:JSON.stringify(search)}})
+    await use(request, 'direct_delegate', {tasks:['identity','publications'].map(task => ({
+      task, files:[], connectorReads:[{connection:'web-search',tool:'web_read',arguments:'assistant'}],
+    }))})
+    return 'finished'
+  }, cwd => ({
+    execution:{direct:{toolConnections:['web-search']},workers:[]},
+    toolConnections:{'web-search':{
+      transport:{kind:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs',import.meta.url)),join(cwd,'web-calls'),'web-activity']},
+      allowedTools:['web_search','web_read'],readOnlyTools:['web_search','web_read'],assistantReadTools:['web_read'],timeoutMs:5000,
+    }},
+  }))
+  const runId = f.send('search with assistants',true)
+  await f.settle(runId)
+  const view = () => f.h.chat.view(f.c.id,'owner').calls.filter(call => call.trace?.webActivity)
+  const live = view()
+  expect(live).toHaveLength(3)
+  expect(live.find(call => !call.agentId)?.trace?.webActivity).toEqual({
+    kind:'search', queryCount:1, sources:candidates.slice(0,9).map((_,i) => ({
+      host:'docs'+i+'.example.com',url:'https://docs'+i+'.example.com',
+    })),
+  })
+  expect(live.filter(call => call.agentId).flatMap(call => call.trace!.webActivity!.sources.map(site=>site.host)).sort())
+    .toEqual(['identity.example.net','publications.example.net'])
+  expect(live.filter(call => call.agentId).every(call => call.trace?.webActivity?.kind === 'read')).toBe(true)
+  for (const call of live) {
+    const {webActivity,...oldTrace} = call.trace!
+    expect(f.h.store.get<typeof call>('chat-call',call.id)?.trace?.webActivity).toEqual(webActivity)
+    f.h.store.put('chat-call',call.id,{...call,trace:oldTrace})
+  }
+  expect(view().map(call=>call.trace?.webActivity)).toEqual(live.map(call=>call.trace?.webActivity))
+  const receipts = f.h.store.list<{id:string;ticketId:string;tool:string}>('tool-receipt')
+  const mainReceipt = receipts.find(receipt => receipt.ticketId === 'direct:'+runId && receipt.tool === 'web_search')!
+  f.h.store.put('tool-receipt','ambiguous-web-receipt',{...mainReceipt,id:'ambiguous-web-receipt'})
+  expect(view()).toHaveLength(2)
+})
+
 it('exposes a single account-bound GitHub issue action to Direct and fails closed on account replacement',async()=>{
   const {managedConnections,prepareManagedConfig}=await import('../src/managed-config.ts')
   const original=globalThis.fetch,requests:string[]=[]

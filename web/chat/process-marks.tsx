@@ -22,7 +22,7 @@ export function AgentCreation({entry,L}:{entry:Extract<ProcessEntry,{kind:'agent
   </div>
 }
 
-function SiteMark({host,url}:{host:string;url?:string}) {
+export function SiteMark({host,url}:{host:string;url?:string}) {
   const [failed,setFailed]=useState<string>()
   if(host==='github.com'||host.endsWith('.github.com'))return <span className="process-github" style={{maskImage:'url('+github+')'}}/>
   const src=host==='docs.docker.com'?docker:host==='docs.gitlab.com'?gitlab:url

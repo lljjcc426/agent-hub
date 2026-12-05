@@ -6,6 +6,7 @@ import type {Store} from './store.ts'
 import {chatStatusSchema,type ChatStatus} from './chat-status.ts'
 import type {BackendIssue} from './backends/plugin-contract.ts'
 import type {NativeToolBatch} from './backends/native-tool-batch.ts'
+import {resultWebActivity} from './web-activity.ts'
 
 export interface ExecutionContext {ticketId?:string;workerId?:string;agentId?:string;sourceId?:string;triggerId?:string}
 export interface ExecutionCall extends ExecutionContext {
@@ -64,9 +65,9 @@ export class ExecutionActivity {
    state:batch.items.some(item=>item.status==='completed')?'completed':'failed',webBatch:batch}
   this.store.put('execution-call',call.id,call);this.changed(call);this.prune()
  }
- finish(id:string,state:Exclude<ExecutionCall['state'],'running'>,permission?:ExecutionCall['permission'],receipt?:ToolReceipt,sites?:string[]){
+ finish(id:string,state:Exclude<ExecutionCall['state'],'running'>,permission?:ExecutionCall['permission'],receipt?:ToolReceipt,trace?:ToolTrace){
   const call=this.store.get<ExecutionCall>('execution-call',id);if(!call||call.state!=='running')return
-  const next={...call,state,endedAt:Date.now(),...(permission?{permission}:{}),...(receipt?{receipt}:{}),...(sites?.length&&call.trace?{trace:{...call.trace,sites}}:{})}
+  const next={...call,state,endedAt:Date.now(),...(permission?{permission}:{}),...(receipt?{receipt}:{}),...(trace?{trace}:{})}
   this.store.put('execution-call',id,next);this.changed(next)
   this.prune()
  }
@@ -75,9 +76,12 @@ export class ExecutionActivity {
   const id=this.begin('tool',name,context,parentId,details)
   try{
    const result=await run()
-   const sites=result.success && !result.permission && details.trace?.kind==='website' && !details.trace.sites?.length
+   const webActivity=resultWebActivity(result)
+   const sites=!webActivity && result.success && !result.permission && details.trace?.kind==='website' && !details.trace.sites?.length
      ? resultSites(result.contentItems) : undefined
-   this.finish(id,result.success?'completed':'failed',result.permission,toolReceipt(name,result.contentItems,result.success),sites)
+   const trace=webActivity ? {...details.trace,kind:'website' as const,webActivity}
+     : sites?.length && details.trace ? {...details.trace,sites} : undefined
+   this.finish(id,result.success?'completed':'failed',result.permission,toolReceipt(name,result.contentItems,result.success),trace)
    return result
   }
   catch(error){this.finish(id,'failed');throw error}

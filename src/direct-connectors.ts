@@ -16,6 +16,7 @@ import { DirectMcp, type ConnectorAccess, type ConnectorCall } from './direct-mc
 import type { connectorJournal } from './connector-records.ts'
 import { observeDirectAccess } from './direct-tool-results.ts'
 import { stableDigest } from './sources.ts'
+import { recordWebActivity } from './web-activity.ts'
 
 import { readArguments, type AssignedRead, type DirectAssignedRead, type PinnedRead } from './connector-read-grants.ts'
 
@@ -161,6 +162,7 @@ export class DirectConnectors {
   async callMcp(owner: WorkOwner, input: ConnectorCall, revision: string, signal: AbortSignal, exactRead?: JsonObject) {
     const result = await this.mcp.call(owner, input, this.context(owner, input.requestId, signal), revision, exactRead)
     observeDirectAccess({ connection: input.connection, tool: input.tool, revision })
+    recordWebActivity(input.connection, input.tool, result)
     return result
   }
   callApp(owner:WorkOwner, input:ConnectorCall, revision:string, signal:AbortSignal, assigned?:JsonObject) {

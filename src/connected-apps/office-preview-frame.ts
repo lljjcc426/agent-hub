@@ -3,7 +3,7 @@ import type { OfficeKind } from './office-operations.ts'
 
 // Serialized into the isolated preview. Keep all dependencies inside this function.
 export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['edits'], actor: string, original: boolean) {
-  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
   const doc = document
   const within = (selector: string, root: ParentNode = doc) => [...root.querySelectorAll<HTMLElement>(selector)]
   const send = (type: string, value?: unknown) => parent.postMessage({ officePreview: type, value }, '*')
@@ -74,7 +74,10 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
   function targetFor(edit: WordPreview['edits'][number]) {
     const normalized = edit.target.replace('/body/tbl[','/body/table[')
     const exact = within('[data-path]').filter(node => node.dataset.path === normalized)
-    if (exact.length) return exact
+    if (exact.length) {
+      if (edit.kind === 'delete_image') return exact.flatMap(node => node.matches('img, svg') ? [node] : within('img, svg', node))
+      return exact
+    }
     if (kind !== 'word') return []
     const ancestor = normalized.replace(/\/r\[\d+\](?:\/drawing\[\d+\])?$/, '')
     const paragraphPath = ancestor.replace(/\/p\[[^\]]+\]$/, '')
@@ -86,74 +89,94 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     if (candidates.length > 1 && edit.oldText) return candidates.filter(node => node.textContent?.includes(edit.oldText))
     return candidates
   }
-  type Box = { left:number; top:number; right:number; bottom:number }
-  function appendCursor(anchor: HTMLElement, edit: WordPreview['edits'][number]) {
+  type Point = { x: number; y: number }
+  const ease = 'cubic-bezier(.22,1,.36,1)'
+  function createCursor(nameText: string, color: string) {
     const cursor = doc.createElement('span')
     cursor.className = 'acu-cursor'
+    cursor.style.setProperty('--acu-ink',color)
     cursor.setAttribute('aria-hidden', 'true')
-    const tip = doc.createElement('span')
-    tip.className = 'acu-cursor-tip'
+    const visual = doc.createElement('span')
+    visual.className = 'acu-cursor-visual'
+    const tip = doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    tip.setAttribute('class', 'acu-cursor-tip')
+    tip.setAttribute('viewBox', '0 0 18 18')
+    const arrow = doc.createElementNS(tip.namespaceURI, 'path')
+    arrow.setAttribute('d', 'M1.5 1.5 16 7.5 9.5 10 7 16 1.5 1.5Z')
+    tip.append(arrow)
+    const pulse = doc.createElement('span')
+    pulse.className = 'acu-cursor-pulse'
     const flag = doc.createElement('span')
     flag.className = 'acu-cursor-flag'
     const name = doc.createElement('strong')
-    name.textContent = actor
+    name.textContent = nameText
     const label = doc.createElement('span')
-    const zh = (navigator.language || '').startsWith('zh')
-    const action = edit.kind === 'format' ? (zh ? '调整格式' : 'Formatting')
-      : edit.kind?.startsWith('delete') ? (zh ? '删除' : 'Deleting')
-      : edit.kind === 'set_formula' ? (zh ? '修改公式' : 'Editing formula')
-      : (zh ? '修改内容' : 'Editing')
-    label.textContent = action
     flag.append(name, label)
-    cursor.append(tip, flag)
+    visual.append(tip, flag)
+    cursor.append(pulse, visual)
     outline.append(cursor)
-    return (occupied: Box[]) => {
-      const to = anchor.getBoundingClientRect()
-      const root = outline.getBoundingClientRect()
-      cursor.hidden = !to.width || !to.height || to.bottom <= 0 || to.top >= innerHeight ||
-        to.right <= 0 || to.left >= innerWidth
-      if (cursor.hidden) return
-      const left = Math.max(0, to.left - root.left)
-      const top = to.top - root.top
-      cursor.style.left = left + 'px'
-      cursor.style.top = top + 'px'
-      const width = flag.offsetWidth
-      const height = flag.offsetHeight
-      const labelLeft = Math.max(0, Math.min(left + 10, innerWidth - width - 4))
-      const below = Math.max(0, top + 12)
-      const overlaps = (box: Box) => occupied.some(other =>
-        box.left < other.right + 4 && box.right + 4 > other.left && box.top < other.bottom + 3 && box.bottom + 3 > other.top)
-      const box = { left:labelLeft, top:below, right:labelLeft + width, bottom:below + height }
-      while (box.bottom <= innerHeight && overlaps(box)) {
-        box.top += height + 4
-        box.bottom += height + 4
-      }
-      if (box.bottom > innerHeight) {
-        box.top = Math.min(innerHeight - height, top - height - 4)
-        box.bottom = box.top + height
-        while (box.top >= 0 && overlaps(box)) {
-          box.top -= height + 4
-          box.bottom -= height + 4
+    let point = { x:0, y:0 }
+    let labelWidth = 0
+    let labelHeight = 0
+    function position(next: Point) {
+      point = next
+      cursor.style.transform = `translate3d(${next.x}px,${next.y}px,0)`
+      const left = Math.max(4, Math.min(next.x + 11, innerWidth - labelWidth - 6))
+      const top = next.y + labelHeight + 16 < innerHeight ? next.y + 12 : Math.max(4, next.y - labelHeight - 6)
+      flag.style.transform = `translate3d(${left - next.x}px,${top - next.y}px,0)`
+    }
+    const measure = () => { labelWidth = flag.offsetWidth; labelHeight = flag.offsetHeight }
+    return {
+      point: () => point, position,
+      idle(value: boolean, visible = true) {
+        cursor.classList.toggle('acu-cursor-idle',value)
+        cursor.hidden = !visible
+      },
+      refresh: () => { measure(); position(point) },
+      describe(edit: WordPreview['edits'][number]) {
+        const zh = (navigator.language || '').startsWith('zh')
+        const actions: Partial<Record<NonNullable<typeof edit.kind>, [string, string]>> = {
+          format:['调整格式','Formatting'], set_formula:['修改公式','Editing formula'],
+          delete_text:['删除文字','Removing text'], insert_text:['新增文字','Adding text'],
+          delete_image:['删除图片','Removing image'], insert_image:['新增图片','Adding image'],
+          delete_row:['删除表格行','Removing row'], delete_table:['删除表格','Removing table'],
+          insert_table:['新增表格','Adding table'], delete_element:['删除元素','Removing element'],
         }
-      }
-      flag.style.left = labelLeft - left + 'px'
-      flag.style.top = Math.max(0, box.top) - top + 'px'
-      occupied.push(box)
+        label.textContent = (edit.kind ? actions[edit.kind] : undefined)?.[zh ? 0 : 1] ?? (zh ? '替换内容' : 'Replacing text')
+        measure()
+      },
+      enter() {
+        visual.animate([
+          { opacity:0, transform:'translate(-4px,5px) scale(.81)' },
+          { opacity:1, transform:'translate(0,0) scale(1)' },
+        ], { duration:300, easing:ease })
+      },
+      land() {
+        pulse.animate([
+          { opacity:.38, transform:'scale(.45)' },
+          { opacity:0, transform:'scale(1.65)' },
+        ], { duration:440, easing:ease })
+      },
+      async leave() {
+        const style = getComputedStyle(visual)
+        const from = { opacity:style.opacity, transform:style.transform }
+        visual.getAnimations().forEach(animation => animation.cancel())
+        const exit = visual.animate([from, { opacity:0, transform:'translate(0,-5px) scale(.92)' }],
+          { duration:200, easing:'cubic-bezier(.4,0,.65,1)', fill:'forwards' })
+        await exit.finished.catch(() => {})
+        cursor.remove()
+      },
     }
   }
 
   function inlineChanges(anchor: HTMLElement, edit: WordPreview['edits'][number]) {
-    if (edit.kind?.startsWith('delete')) {
-      anchor.classList.add('roppo-delete')
-      return anchor
-    }
     const matches: Text[] = []
     const walker = doc.createTreeWalker(anchor, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const entry = node as Text
       if (edit.oldText && entry.data.includes(edit.oldText) && !entry.parentElement?.closest('.roppo-suggestion')) matches.push(entry)
     }
-    if (matches.length !== 1 &&
+    if (matches.length !== 1 && edit.kind !== 'insert_text' &&
         (edit.kind === 'format' || kind !== 'excel' || edit.oldText !== '(empty)')) {
       anchor.classList.add('roppo-edit-outline')
       return anchor
@@ -181,10 +204,12 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
         del.textContent = edit.oldText
         marker.append(del)
       }
-      const ins = doc.createElement('ins')
-      ins.className = 'acu-sug-ins'
-      ins.textContent = edit.newText
-      marker.append(ins)
+      if (edit.kind !== 'delete_text') {
+        const ins = doc.createElement('ins')
+        ins.className = 'acu-sug-ins'
+        ins.textContent = edit.newText
+        marker.append(ins)
+      }
     }
     if (existing) {
       const start = existing.data.indexOf(edit.oldText)
@@ -195,18 +220,132 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     return marker
   }
 
+  function insertBlock(anchor: HTMLElement, edit: WordPreview['edits'][number]) {
+    const block = doc.createElement('div')
+    block.className = 'acu-insert-block'
+    block.style.height = '0px'
+    block.style.visibility = 'hidden'
+    if (edit.kind === 'insert_image' && edit.image && /^data:image\/(png|jpe?g|webp|gif);base64,[\w+/=]+$/i.test(edit.image.source)) {
+      const img = doc.createElement('img')
+      img.alt = edit.image.description
+      img.src = edit.image.source
+      block.append(img)
+    } else if (edit.kind === 'insert_table' && edit.table?.length) {
+      const table = doc.createElement('table')
+      const body = table.createTBody()
+      for (const [index, values] of edit.table.entries()) {
+        const row = body.insertRow()
+        for (const value of values) {
+          const cell = doc.createElement(index === 0 ? 'th' : 'td')
+          cell.textContent = value
+          row.append(cell)
+        }
+      }
+      block.append(table)
+    }
+    if (!block.firstChild) return anchor
+    const placement = anchor.closest('p,table,figure') ?? anchor
+    placement.after(block)
+    return block
+  }
+
+  async function animateEdit(element: HTMLElement, frames: Keyframe[], duration: number, signal: AbortSignal) {
+    if (reducedMotion || signal.aborted) return
+    const animation = element.animate(frames, { duration, easing:ease })
+    const cancel = () => animation.cancel()
+    signal.addEventListener('abort', cancel, { once:true })
+    await animation.finished.catch(() => {})
+    signal.removeEventListener('abort', cancel)
+  }
+
+  async function showEdit(anchor: HTMLElement, edit: WordPreview['edits'][number], signal: AbortSignal) {
+    if (edit.kind === 'insert_image' || edit.kind === 'insert_table') {
+      const block = insertBlock(anchor, edit)
+      if (block === anchor) return
+      await Promise.allSettled(within('img', block).map(img => (img as HTMLImageElement).decode()))
+      block.style.height = ''
+      block.style.visibility = ''
+      const height = block.getBoundingClientRect().height
+      await animateEdit(block, [
+        { height:'0px', opacity:0, transform:'translateY(7px) scale(.985)', clipPath:'inset(0 0 100% 0 round 6px)' },
+        { height:height+'px', opacity:1, transform:'translateY(0) scale(1)', clipPath:'inset(0 0 0 0 round 6px)' },
+      ], 540, signal)
+      return
+    }
+    if (edit.kind === 'delete_image' || edit.kind === 'delete_table' || edit.kind === 'delete_row' || edit.kind === 'delete_element') {
+      const target = edit.kind === 'delete_row' ? anchor.closest<HTMLElement>('tr') ?? anchor
+        : edit.kind === 'delete_table' ? anchor.closest<HTMLElement>('table') ?? anchor : anchor
+      const neighbors: { node: HTMLElement; top: number }[] = []
+      let sibling = target.nextElementSibling
+      while (sibling instanceof HTMLElement && neighbors.length < 6) {
+        neighbors.push({ node:sibling, top:sibling.getBoundingClientRect().top })
+        sibling = sibling.nextElementSibling
+      }
+      target.classList.add('acu-remove')
+      await animateEdit(target, [{ opacity:1, scale:'1' }, { opacity:.8, offset:.32 },
+        { opacity:0, scale:'.97', clipPath:'inset(0 0 95% 0)' }], 470, signal)
+      target.classList.remove('acu-remove')
+      if (signal.aborted) return
+      target.style.display = 'none'
+      anchored = undefined
+      const following = neighbors.map(({ node, top }) => ({ node, delta:top - node.getBoundingClientRect().top }))
+      await Promise.all(following.filter(({ delta }) => Math.abs(delta) > 1).map(({ node, delta }) =>
+        animateEdit(node, [{ translate:`0 ${delta}px` }, { translate:'0 0' }], 240, signal)))
+      return
+    }
+    const marker = inlineChanges(anchor, edit)
+    anchored = marker
+    position()
+    const removed = marker.querySelector<HTMLElement>('.acu-sug-del')
+    const inserted = marker.querySelector<HTMLElement>('.acu-sug-ins')
+    const animations: Promise<void>[] = []
+    if (removed && edit.kind === 'delete_text') {
+      removed.style.overflow = 'hidden'
+      removed.style.verticalAlign = 'bottom'
+      const width = removed.getBoundingClientRect().width
+      animations.push(animateEdit(removed, [
+        { opacity:1, color:'#b34b53', maxWidth:width+'px' },
+        { opacity:0, color:'#b34b53', maxWidth:'0px', marginRight:'0px' },
+      ], 400, signal))
+    } else if (removed) animations.push(animateEdit(removed, [{ opacity:1, color:'#b34b53' }, { opacity:.58, color:'inherit' }], 320, signal))
+    if (inserted) animations.push(animateEdit(inserted, [
+      { opacity:0, clipPath:'inset(0 100% 0 0)', transform:'translateY(4px)' },
+      { opacity:1, clipPath:'inset(0 0 0 0)', transform:'translateY(0)' },
+    ], 460, signal))
+    if (!animations.length) animations.push(animateEdit(marker,
+      [{ backgroundColor:'#27a87948' }, { backgroundColor:getComputedStyle(marker).backgroundColor }], 510, signal))
+    await Promise.all(animations)
+    if (removed && edit.kind === 'delete_text' && !signal.aborted) removed.style.display = 'none'
+  }
+
   const outline = doc.createElement('div')
   outline.className = 'roppo-cursors'
-  const markers: { anchor: HTMLElement; position: (occupied: Box[]) => void }[] = []
-  function position() {
-    const occupied: Box[] = []
-    for (const marker of markers) marker.position(occupied)
+  const markers: { anchor: HTMLElement; edit: WordPreview['edits'][number] }[] = []
+  let ready = false
+  let cursor: ReturnType<typeof createCursor> | undefined
+  let anchored: HTMLElement | undefined
+  const cursors = new Map<string,{ pointer: ReturnType<typeof createCursor>; anchor: HTMLElement }>()
+  let playback: AbortController | undefined
+  let watching = false
+
+  const destination = (anchor: HTMLElement): Point => {
+    const rect = anchor.getBoundingClientRect()
+    return { x:Math.max(4, Math.min(innerWidth - 18, rect.left + 1)), y:Math.max(4, Math.min(innerHeight - 18, rect.top + 2)) }
   }
-  function reveal(anchor: HTMLElement, smooth: boolean) {
+  function position() {
+    if (anchored) cursor?.position(destination(anchored))
+    for (const { pointer, anchor } of cursors.values()) {
+      if (pointer===cursor) continue
+      const rect=anchor.getBoundingClientRect()
+      const visible=rect.width>0 && rect.height>0 && rect.bottom>0 && rect.top<innerHeight && rect.right>0 && rect.left<innerWidth
+      pointer.idle(true,visible)
+      if (visible) pointer.position(destination(anchor))
+    }
+  }
+  function selectAnchorSheet(anchor: HTMLElement) {
     const panel = anchor.closest<HTMLElement>('.sheet-content[data-sheet]')
-    if (panel) selectSheet(sheets.findIndex(tab => tab.dataset.sheet === panel.dataset.sheet))
-    anchor.scrollIntoView({ block:'center', inline:'nearest', behavior:smooth && !reducedMotion ? 'smooth' : 'instant' })
-    position()
+    if (panel && !panel.classList.contains('active'))
+      selectSheet(sheets.findIndex(tab => tab.dataset.sheet === panel.dataset.sheet))
   }
   function restore(input: ReturnType<typeof view>) {
     if (!input) return
@@ -221,31 +360,134 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     root.scrollTo({ top, left: input.left, behavior: 'instant' })
     position()
   }
-  let followTimer: number | undefined
-  let watching = false
-  function follow() {
+  function dwell(ms: number, signal: AbortSignal) {
+    return new Promise<void>(resolve => {
+      if (signal.aborted) { resolve(); return }
+      const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
+      const timer = window.setTimeout(done, ms)
+      signal.addEventListener('abort', done, { once:true })
+    })
+  }
+
+  function animateFrames(duration: number, signal: AbortSignal, paint: (progress: number) => void) {
+    const start = performance.now()
+    return new Promise<void>(resolve => {
+      let frame = 0
+      const stop = () => { cancelAnimationFrame(frame); signal.removeEventListener('abort', stop); resolve() }
+      function draw(time: number) {
+        const progress = Math.min(1, Math.max(0, (time - start) / duration))
+        paint(progress)
+        if (progress === 1) stop()
+        else frame = requestAnimationFrame(draw)
+      }
+      if (signal.aborted) { resolve(); return }
+      signal.addEventListener('abort', stop, { once:true })
+      frame = requestAnimationFrame(draw)
+    })
+  }
+
+  function scrollToAnchor(anchor: HTMLElement, signal: AbortSignal) {
+    selectAnchorSheet(anchor)
+    const root = scroller()
+    const bounds = getStyleRoot()?.getBoundingClientRect() ?? { top:0, left:0, right:innerWidth, bottom:innerHeight }
+    const box = anchor.getBoundingClientRect()
+    const from = { y:root.scrollTop, x:root.scrollLeft }
+    const clamp = (value: number, max: number) => Math.min(Math.max(0, max), Math.max(0, value))
+    const toY = box.top < bounds.top + 24 || box.bottom > bounds.bottom - 24
+      ? clamp(from.y + box.top - bounds.top - (bounds.bottom - bounds.top - Math.min(box.height, root.clientHeight)) / 2,
+        root.scrollHeight - root.clientHeight) : from.y
+    const toX = box.left < bounds.left + 12 || box.left > bounds.right - 34
+      ? clamp(from.x + box.left - bounds.left - 24, root.scrollWidth - root.clientWidth) : from.x
+    const distance = Math.hypot(toY - from.y, toX - from.x)
+    if (distance < 2) return
+    if (reducedMotion) {
+      root.scrollTo({ top:toY, left:toX, behavior:'instant' })
+      return
+    }
+    return animateFrames(Math.min(850, 320 + Math.sqrt(distance) * 12), signal, progress => {
+      const eased = progress < .5 ? 4 * progress ** 3 : 1 - 4 * (1 - progress) ** 3
+      root.scrollTo({ top:from.y + (toY - from.y) * eased, left:from.x + (toX - from.x) * eased, behavior:'instant' })
+    })
+  }
+
+  function glide(pointer: ReturnType<typeof createCursor>, anchor: HTMLElement, duration: number, signal: AbortSignal) {
+    const from = pointer.point()
+    const to = destination(anchor)
+    return animateFrames(duration, signal, progress => {
+      const eased = 1 - (1 - progress) ** 3
+      const arc = Math.sin(progress * Math.PI) * Math.min(26, Math.abs(from.y - to.y) * .14)
+      pointer.position({ x:from.x + (to.x - from.x) * eased + arc, y:from.y + (to.y - from.y) * eased })
+    })
+  }
+
+  async function follow() {
     if (watching) return
     watching = true
-    const visible = (anchor: Element) => {
-      const rect = anchor.getBoundingClientRect()
-      return !!rect.width && !!rect.height && rect.top >= 0 && rect.bottom <= innerHeight &&
-        rect.left >= 0 && rect.right <= innerWidth
+    const first = markers[0]
+    playback = new AbortController()
+    const { signal } = playback
+    try {
+      if (!first) return
+      if (reducedMotion) {
+        scrollToAnchor(first.anchor, signal)
+        for (const { anchor, edit } of markers) {
+          if (signal.aborted) break
+          await showEdit(anchor, edit, signal)
+        }
+        return
+      }
+      await scrollToAnchor(first.anchor, signal)
+      if (signal.aborted) return
+      const colors=['#09856e','#316cce','#8953bc','#b3612c','#b94d79']
+      for (const {anchor,edit} of markers) {
+        const id=edit.participant?.id??'primary'
+        if (cursors.has(id)) continue
+        const pointer=createCursor(edit.participant?.name??actor,colors[cursors.size%colors.length]!)
+        pointer.describe(edit)
+        pointer.position(destination(anchor))
+        cursors.set(id,{pointer,anchor})
+        pointer.enter()
+      }
+      cursor = cursors.get(first.edit.participant?.id??'primary')!.pointer
+      const start = destination(first.anchor)
+      cursor.position({ x:Math.max(4, start.x - 27), y:Math.min(innerHeight - 18, start.y + 14) })
+      position()
+      const duration = markers.length > 8 ? 260 : 410
+      const hold = markers.length > 8 ? 85 : 170
+      for (const [index, { anchor, edit }] of markers.entries()) {
+        if (signal.aborted) break
+        anchored = undefined
+        const entry=cursors.get(edit.participant?.id??'primary')!
+        const pointer=entry.pointer
+        cursor=pointer
+        pointer.idle(false)
+        pointer.describe(edit)
+        position()
+        if (index > 0) await scrollToAnchor(anchor, signal)
+        await glide(pointer, anchor, duration, signal)
+        if (signal.aborted) break
+        anchored = anchor
+        pointer.land()
+        await showEdit(anchor, edit, signal)
+        entry.anchor=anchored??anchor
+        await dwell(hold, signal)
+      }
+      if (!signal.aborted) await dwell(200, signal)
+    } finally {
+      anchored = undefined
+      await Promise.all([...cursors.values()].map(({pointer})=>pointer.leave()))
+      cursors.clear()
+      cursor = undefined
+      playback = undefined
+      report()
+      send('followed', view())
     }
-    function step(index: number) {
-      while (index > 0 && markers[index] && visible(markers[index]!.anchor)) index++
-      const anchor = markers[index]?.anchor
-      if (!anchor) { followTimer = undefined; report(); send('followed', view()); return }
-      reveal(anchor, index > 0)
-      if (index === 0 && !reducedMotion) outline.animate([{opacity:0}, {opacity:1}], {duration:220})
-      followTimer = window.setTimeout(() => step(index + 1), reducedMotion ? 450 : 680)
-    }
-    step(0)
   }
   const stopFollowing = () => {
-    if (followTimer === undefined) return
-    clearTimeout(followTimer)
-    report()
-    send('followed', view())
+    if (!playback) return
+    playback.abort()
+    const root = scroller()
+    root.scrollTo({ top:root.scrollTop, left:root.scrollLeft, behavior:'instant' })
   }
   window.addEventListener('wheel', stopFollowing, { passive:true })
   window.addEventListener('touchstart', stopFollowing, { passive:true })
@@ -256,8 +498,12 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
 
   window.addEventListener('message', event => {
     if (event.source !== parent) return
+    if (event.data?.officePreview === 'status' && ready) send('ready', { ...view(), cursors:markers.length })
     if (event.data?.officePreview === 'restore') { restore(event.data.value); send('restored', view()) }
-    if (event.data?.officePreview === 'show' && original) follow()
+    if (event.data?.officePreview === 'show' && original && !watching) {
+      if (typeof event.data.reducedMotion === 'boolean') reducedMotion = event.data.reducedMotion
+      void follow()
+    }
   })
   let queued = false
   window.addEventListener('scroll', () => {
@@ -265,12 +511,17 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     queued = true
     requestAnimationFrame(() => { queued = false; position(); report() })
   }, true)
-  window.addEventListener('resize', () => { fitSlides(); position() })
+  window.addEventListener('resize', () => { fitSlides(); for(const {pointer} of cursors.values())pointer.refresh(); position() })
 
   // WordCLI paginates against paper dimensions and loaded text metrics. Wait for both
   // its asynchronous layout and image decoding before the parent brings this frame forward.
-  if (doc.readyState !== 'complete') await new Promise<void>(resolve => window.addEventListener('load', () => resolve(), { once:true }))
-  await Promise.allSettled([doc.fonts.ready, ...[...doc.images].map(img => img.decode())])
+  function preload(work: Promise<unknown>) {
+    let limit = 0
+    const deadline = new Promise<void>(resolve => { limit = window.setTimeout(resolve, 2400) })
+    return Promise.race([work, deadline]).finally(() => clearTimeout(limit))
+  }
+  if (doc.readyState !== 'complete') await preload(new Promise<void>(resolve => window.addEventListener('load', () => resolve(), { once:true })))
+  await preload(Promise.allSettled([doc.fonts.ready, ...[...doc.images].map(img => img.decode())]))
   fitSlides()
   if (kind === 'word') {
     await new Promise<void>(resolve => {
@@ -289,11 +540,10 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     for (const edit of edits) {
       const [target, ...ambiguous] = targetFor(edit)
       if (!target || ambiguous.length) continue
-      const anchor = inlineChanges(target, edit)
-      markers.push({ anchor, position: appendCursor(anchor, edit) })
+      markers.push({ anchor:target, edit })
     }
-    if (markers.length) reveal(markers[0]!.anchor, false)
   }
   position()
+  ready = true
   send('ready', { ...view(), cursors: markers.length })
 }

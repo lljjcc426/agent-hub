@@ -21,10 +21,15 @@ export interface WordPreview {
     target: string
     oldText: string
     newText: string
-    kind?: OfficeEditKind
+    kind?: OfficeEditKind | 'delete_text' | 'insert_text'
     format?: Extract<OfficeEdit, {kind:'format'}>['format']
+    image?: { source: string; description: string }
+    table?: string[][]
+    participant?: { id: string; name: string }
   }[]
   actor?: string
+  actorId?: string
+  collaborators?: { key: string; actor: string; phase: WordPreview['phase']; deliveryId?: string }[]
   deliveryId?: string
   sourceDeliveryId?: string
   sourceFilePath?: string
@@ -130,15 +135,24 @@ export function staticWordHtml(html: string, preview: WordPreview, original: boo
     .roppo-page-number{text-align:center;font:11px system-ui,sans-serif;color:light-dark(#646d7c,#b1bac8);margin:8px 0}
     .page-wrapper > .roppo-page-number{position:absolute;top:100%;width:100%;margin:3px 0}
     .roppo-suggestion{border-radius:3px;background:#27a87918}
+    .acu-sug-ins,.acu-sug-del{display:inline-block;white-space:pre-wrap}
     .acu-sug-del{text-decoration:line-through;opacity:.58;margin-right:4px}
     .acu-sug-ins{font-weight:560;color:#087a5d;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
     .roppo-edit-outline{outline:1px solid #27a879;outline-offset:2px}
-    .roppo-delete{opacity:.55;outline:1px dashed #d45d63}
+    .acu-remove{outline:1px solid #d37475;outline-offset:2px;background:#dc69751c}
+    .acu-insert-block{overflow:hidden;border-radius:6px;outline:1px solid #16886a66;outline-offset:2px;margin:8px 0 14px}
+    .acu-insert-block img{display:block;width:100%;height:auto;max-height:320px;object-fit:contain;object-position:left center}
+    .acu-insert-block table{width:100%;border-collapse:collapse;font:inherit;color:inherit}
+    .acu-insert-block td,.acu-insert-block th{border:1px solid #b9d4cb;padding:6px 9px;text-align:left}
+    .acu-insert-block th{background:#e1eee9;color:#23564a;font-weight:600}
     .roppo-cursors{position:fixed;inset:0;z-index:2147483647;pointer-events:none}
-    .acu-cursor{position:absolute;pointer-events:none;font-family:system-ui,sans-serif}
-    .acu-cursor-tip{display:block;width:12px;height:15px;clip-path:polygon(0 0,100% 46%,47% 55%,0 100%);background:#168873}
-    .acu-cursor-flag{position:absolute;top:12px;left:10px;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:10px;background:#ffffffed;backdrop-filter:blur(18px) saturate(185%);box-shadow:0 2px 7px #0002;color:#253044;font-size:11.5px;line-height:1.25;white-space:nowrap}
-    .acu-cursor-flag strong{color:#131722}
+    .acu-cursor{position:absolute;inset:0 auto auto 0;pointer-events:none;font-family:system-ui,sans-serif;will-change:transform}
+    .acu-cursor-idle{opacity:.7}
+    .acu-cursor-visual{display:block;position:relative;transform-origin:2px 2px}
+    .acu-cursor-tip{display:block;width:18px;height:18px;fill:var(--acu-ink,#09856e);stroke:#fff;stroke-width:1.25;stroke-linejoin:round;filter:drop-shadow(0 2px 3px #063f343d)}
+    .acu-cursor-pulse{position:absolute;left:-10px;top:-10px;width:22px;height:22px;border:1px solid var(--acu-ink,#108f76);border-radius:50%;background:#53ccab25;opacity:0}
+    .acu-cursor-flag{position:absolute;inset:0 auto auto 0;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px solid #ffffffd9;border-radius:10px;background:#fbfefdf5;box-shadow:0 3px 12px #113c3429,0 1px 3px #101e2524;color:#495766;font-size:11.5px;line-height:1.28;white-space:nowrap}
+    .acu-cursor-flag strong{color:#152e29;font-weight:660}
   </style>`
   const escapedArgs = JSON.stringify([kind, original && preview.phase !== 'failed' ? preview.edits : [],
     preview.actor ?? 'Roppo', original && preview.phase !== 'failed'])

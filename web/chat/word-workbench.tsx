@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WordPreview } from '../../src/connected-apps/word-preview.ts';
 import type { Localize } from './composer-commands.tsx';
+import { getMotionPreference } from '../ui/motion.ts';
 
 export type WordPreviewSummary = Omit<WordPreview, 'edits'>;
 interface PreviewView {
@@ -24,10 +25,14 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
   active?: boolean;
   L: Localize;
 }) {
-  const path = '/api/chat/conversations/' + conversation + '/workbench/word/' + summary.attachmentId + '/document?operation=' + summary.key;
-  const original = path + '&view=original';
+  const endpoint = '/api/chat/conversations/' + conversation + '/workbench/word/' + summary.attachmentId + '/document?operation=';
+  const [selectedCopy, selectCopy] = useState<string>();
+  const members=summary.collaborators;
+  const copies=members?.filter(member=>member.phase==='applied'&&member.deliveryId)??[];
+  const copy=copies.find(member=>member.key===selectedCopy)??copies[0];
+  const original = endpoint + summary.key + '&view=original' + (members?.length ? '&group='+members.map(member=>member.key).join(',') : '');
   const finalDocument = summary.phase === 'applying' ? undefined :
-    summary.phase === 'applied' ? path : original + '&final=1';
+    summary.phase === 'applied' ? endpoint+(copy?.key??summary.key) : endpoint+summary.key+'&view=original&final=1';
   const live = useRef({ key: '', animate: false });
   if (live.current.key !== summary.key) {
     live.current = {
@@ -59,8 +64,8 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
         ...(typeof value.sheet === 'string' && { sheet:value.sheet }) };
       views.current.set(url, view);
       if (message.officePreview === 'ready') {
-        setFrames(current => current.map(frame => frame.url === url ?
-          { ...frame, ready:true, cursors:Number(value.cursors) || 0 } : frame));
+        setFrames(current => !current.some(frame=>frame.url===url&&!frame.ready) ? current :
+          current.map(frame => frame.url === url ? { ...frame, ready:true, cursors:Number(value.cursors) || 0 } : frame));
       }
       if (message.officePreview === 'followed') setFollowed(url);
       if (message.officePreview === 'restored' && switching.current === url) {
@@ -102,7 +107,7 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
     const first = frames.find(frame => frame.url === original && frame.ready);
     const next = frames.find(frame => frame.url === finalDocument && frame.ready);
     if (next && shown === finalDocument) return;
-    if (wantsOriginal && first && shown !== original && !errors.includes(original)) {
+    if (wantsOriginal && first && shown !== original && followed !== original && !errors.includes(original)) {
       switching.current = undefined;
       setShown(original);
       return;
@@ -110,24 +115,32 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
     if (!next) return;
     // Keep the active document visible until the replacement has decoded its images,
     // settled its page layout and acknowledged the current scroll position.
-    if (wantsOriginal && !first && !errors.includes(original)) return;
-    if (first?.cursors && paneActive !== false && followed !== original) return;
+    if (wantsOriginal && !first && followed!==original && !errors.includes(original)) return;
+    if (first?.cursors && followed !== original) return;
+    let restoreTimeout: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       const view = shown && views.current.get(shown);
       const target = elements.current.get(next.url)?.contentWindow;
       if (view && target) {
         switching.current = next.url;
         target.postMessage({ officePreview:'restore', value:view }, '*');
+        restoreTimeout = setTimeout(() => {
+          if (switching.current !== next.url) return;
+          switching.current = undefined;
+          setShown(next.url);
+        }, 500);
       } else setShown(next.url);
     }, 0);
-    return () => { clearTimeout(timer); switching.current = undefined; };
-  }, [finalDocument, errors, followed, frames, original, paneActive, shown, wantsOriginal]);
+    return () => { clearTimeout(timer); clearTimeout(restoreTimeout); switching.current = undefined; };
+  }, [finalDocument, errors, followed, frames, original, shown, wantsOriginal]);
 
   useEffect(() => {
-    if (!shown || shown !== original || paneActive === false || began.current === original) return;
+    if (!shown || shown !== original || paneActive === false || began.current === original || members && summary.phase==='applying') return;
     began.current = original;
-    elements.current.get(original)?.contentWindow?.postMessage({ officePreview:'show' }, '*');
-  }, [original, paneActive, shown]);
+    elements.current.get(original)?.contentWindow?.postMessage({
+      officePreview:'show', reducedMotion:getMotionPreference().matches,
+    }, '*');
+  }, [original, paneActive, shown, members, summary.phase]);
 
   useEffect(() => {
     setFrames(current => {
@@ -141,15 +154,24 @@ export function WordWorkbench({ conversation, summary, active: paneActive, L }: 
   const requested = finalDocument ?? original;
   const failed = errors.includes(requested);
   const waitingForFrame = frames.some(frame => frame.url === requested && !frame.ready);
+  const waitingForOriginal = wantsOriginal && frames.some(frame => frame.url === original && !frame.ready);
   useEffect(() => {
-    if (!waitingForFrame) return;
+    if (!waitingForFrame && !waitingForOriginal) return;
+    const pending = new Set([...(waitingForFrame?[requested]:[]),...(waitingForOriginal?[original]:[])]);
+    const ping = setInterval(() => {
+      for (const url of pending) elements.current.get(url)?.contentWindow?.postMessage({ officePreview:'status' }, '*');
+    }, 500);
     const timer = setTimeout(() => {
-      setFrames(current => current.filter(frame => frame.url !== requested || frame.ready));
-      setErrors(current => [...current, requested]);
+      setFrames(current => current.filter(frame => !pending.has(frame.url) || frame.ready));
+      setErrors(current => [...current, ...pending]);
     }, 20000);
-    return () => clearTimeout(timer);
-  }, [requested, waitingForFrame]);
+    return () => { clearInterval(ping); clearTimeout(timer); };
+  }, [requested, original, waitingForFrame, waitingForOriginal]);
   return <div className="bench-word">
+    {copies.length>1 && followed===original && <div className="bench-word-versions" role="group" aria-label={L('Assistant copies','助手副本')}>
+      {copies.map(member=><button type="button" key={member.key} aria-pressed={copy?.key===member.key}
+        onClick={()=>selectCopy(member.key)}>{member.actor}</button>)}
+    </div>}
     {frames.map(frame => <iframe
       key={frame.url}
       ref={node => {

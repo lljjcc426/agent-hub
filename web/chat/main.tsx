@@ -1123,10 +1123,11 @@ function Chat(p: ChatProps) {
   useEffect(() => {
     if (!id || configuring || snapshot?.conversation.id !== id) return;
     const current = openedWordOperations.current;
+    const operations = (preview: NonNullable<typeof snapshot.wordPreviews>[number]) => preview.collaborators?.map(member=>member.key)??[preview.key];
     const pending = (snapshot.wordPreviews ?? []).filter(preview =>
-      !current.seen.has(preview.key) && (current.initialized || preview.phase === 'applying'));
+      operations(preview).some(key=>!current.seen.has(key)) && (current.initialized || preview.phase === 'applying'));
     current.initialized = true;
-    for (const preview of snapshot.wordPreviews ?? []) current.seen.add(preview.key);
+    for (const preview of snapshot.wordPreviews ?? []) for (const key of operations(preview)) current.seen.add(key);
     if (pending.length) {
       openBench('word');
       setBenchRequest({ serial: ++benchSerial.current, kind:'word', word:[...new Set(pending.map(item=>item.attachmentId))] });

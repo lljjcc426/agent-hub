@@ -892,11 +892,12 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       const word=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/workbench\/word\/([a-f0-9-]{36})(\/document)?$/)
       if(word && req.method==='GET'){
         const key=z.string().regex(/^[a-f0-9]{64}$/).parse(query.get('operation'))
-        const preview=runtime.chat.wordPreview(word[1]!,owner,word[2]!,key)
+        const original=query.get('view')==='original'
+        const group=original && query.has('group') ? z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(5).parse(query.get('group')!.split(',')) : []
+        const preview=runtime.chat.wordPreview(word[1]!,owner,word[2]!,key,group)
         if(!word[3]){send(res,200,preview);return}
         const binary=runtime.config.officeCliPath
         if(!binary)throw new ChatError('word_preview_unavailable','Word preview is unavailable.',404)
-        const original=query.get('view')==='original'
         const bytes=await runtime.chat.wordPreviewBytes(word[1]!,owner,preview,original)
         const controller=new AbortController()
         const abort=()=>controller.abort()

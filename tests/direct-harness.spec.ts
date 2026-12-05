@@ -3141,7 +3141,7 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WO
         const result=await call('word_batch_edit',{filePath,revision:read.revision,edits})
         assistantPath=result.path
         expect(assistantPath).toMatch(/^office-.*\.docx$/)
-        expect(f.h.chat.view(f.c.id,'owner').wordPreviews).toEqual([])
+        expect(f.h.chat.view(f.c.id,'owner').wordPreviews[0]).toMatchObject({name:'local-copy.docx',phase:'applied',actorId:expect.any(String)})
         return 'staged a private copy'
       }
       if(JSON.parse(request.input).message==='delegate'){
@@ -3164,7 +3164,7 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WO
     filePath=join(f.source,'..','local-copy.docx')
     writeFileSync(filePath,original)
     await f.settle(f.send('delegate',true))
-    expect(f.h.chat.view(f.c.id,'owner').wordPreviews).toEqual([])
+    expect(f.h.chat.view(f.c.id,'owner').wordPreviews[0]).toMatchObject({name:'local-copy.docx',phase:'applied',actorId:expect.any(String)})
     await f.settle(f.send('edit',true))
     expect(f.h.chat.view(f.c.id,'owner').wordPreviews[0]).toMatchObject({name:'local-copy.docx',phase:'applied'})
     expect(readFileSync(filePath)).toEqual(original)

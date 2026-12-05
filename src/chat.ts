@@ -1316,48 +1316,85 @@ export class ChatSessions {
     const run = this.host.store.get<ChatRun>('chat-run', runId)
     if (!run || run.executionMode !== 'direct' ||
         this.host.memory.cleanup.blocked('chat-run', run.id, run)) return
-    const prior = run.wordPreviews?.[preview.attachmentId]
-    if (prior && prior.key !== preview.key &&
-        (preview.phase !== 'applying' || prior.startedAt > preview.startedAt)) return
+    const prior = run.wordPreviews?.[preview.key]
+    if (!prior && preview.phase !== 'applying') return
     this.host.store.put('chat-run', runId, {
-      ...run, wordPreviews: { ...run.wordPreviews, [preview.attachmentId]: {
-        ...preview, appliedCopy: preview.appliedCopy ?? prior?.appliedCopy, actor: run.router?.model || 'Roppo',
+      ...run, wordPreviews: { ...run.wordPreviews, [preview.key]: {
+        ...preview, appliedCopy: preview.appliedCopy ?? prior?.appliedCopy, actor: preview.actor ?? run.router?.model ?? 'Roppo',
       } }
     })
     this.changed(run.conversationId)
   }
-  private latestWordPreviews(runs: ChatRun[]) {
-    const documents = new Map<string, { run: ChatRun; preview: WordPreview }>()
+  private officePreviews(runs: ChatRun[]) {
+    const previews: { run: ChatRun; preview: WordPreview }[] = []
     for (const run of runs) {
       if (!run.wordPreviews || this.host.memory.cleanup.blocked('chat-run', run.id, run)) continue
       for (const preview of Object.values(run.wordPreviews)) {
-        const previous = documents.get(preview.attachmentId)
-        if (!previous || previous.preview.startedAt <= preview.startedAt)
-          documents.set(preview.attachmentId, { run, preview })
+        const active = preview.phase === 'applying' && !run.cancelRequested &&
+          this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND state='running'").get('direct:'+run.id)
+        previews.push({ run, preview:{ ...preview, phase:preview.phase==='applying' && !active ? 'failed' : preview.phase } })
       }
     }
-    return [...documents.values()].sort((a,b)=>b.preview.startedAt-a.preview.startedAt).map(({run,preview}) => {
-      const active = preview.phase === 'applying' && !run.cancelRequested &&
-        this.host.store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND state='running'").get('direct:'+run.id)
-      return { ...preview, phase: preview.phase === 'applying' && !active ? 'failed' as const : preview.phase }
-    })
+    return previews.sort((a,b)=>b.preview.startedAt-a.preview.startedAt)
   }
-  wordPreview(id: string, owner: string, attachmentId: string, key: string) {
+  private latestWordPreviews(runs: ChatRun[]) {
+    const previews = this.officePreviews(runs)
+    const documents = new Map<string, WordPreview>()
+    for (const { run, preview } of previews) {
+      if (documents.has(preview.attachmentId)) continue
+      const sameBase = previews.filter(entry => entry.run.id===run.id && entry.preview.attachmentId===preview.attachmentId &&
+        entry.preview.revision===preview.revision)
+      if (!sameBase.some(entry=>entry.preview.actorId)) { documents.set(preview.attachmentId,preview); continue }
+      const actors = new Map<string,WordPreview>()
+      for (const { preview:member } of sameBase) {
+        const actor = member.actorId ?? 'primary'
+        if (!actors.has(actor)) actors.set(actor,member)
+      }
+      const members = [...actors.values()].reverse()
+      const phase = members.some(member=>member.phase==='applying') ? 'applying' :
+        members.some(member=>member.phase==='applied') ? 'applied' : 'failed'
+      documents.set(preview.attachmentId,{...members[0]!, phase,
+        collaborators:members.map(({key,actor,phase,deliveryId})=>({key,actor:actor??'Roppo',phase,deliveryId}))})
+    }
+    return [...documents.values()]
+  }
+  wordPreview(id: string, owner: string, attachmentId: string, key: string, group: readonly string[] = []) {
     this.get(id, owner)
-    const preview = this.latestWordPreviews(this.rows<ChatRun>('chat-run','conversationId',id))
-      .find(item => item.attachmentId === attachmentId && item.key === key)
-    if (!preview) throw new ChatError('word_preview_missing','Word preview is unavailable.',404)
-    return preview
+    const all = this.officePreviews(this.rows<ChatRun>('chat-run','conversationId',id))
+    const selected = all.find(({preview}) => preview.attachmentId===attachmentId && preview.key===key)
+    if (!selected) throw new ChatError('word_preview_missing','Word preview is unavailable.',404)
+    if (!group.length) return selected.preview
+    const related = group.map(id=>all.find(({run,preview})=>run.id===selected.run.id && preview.key===id &&
+      preview.revision===selected.preview.revision && preview.attachmentId===attachmentId))
+    if (related.some(entry=>!entry)) throw new ChatError('word_preview_missing','Word preview group is unavailable.',404)
+    return { ...selected.preview, phase:'applying' as const, edits:related.flatMap(entry => {
+      const preview = entry!.preview
+      return preview.phase==='failed' ? [] : preview.edits.map(edit=>({ ...edit,
+        participant:{id:preview.actorId??'primary',name:preview.actor??'Roppo'} }))
+    }) }
   }
   officeCopy(id: string, owner: string, attachmentId: string, baseRevision?: string) {
     this.get(id, owner)
     let current: WordPreview['appliedCopy']
     for (const run of this.rows<ChatRun>('chat-run', 'conversationId', id)) {
       if (this.host.memory.cleanup.blocked('chat-run', run.id, run)) continue
-      const copy = run.wordPreviews?.[attachmentId]?.appliedCopy
-      if (copy && copy.baseRevision===baseRevision && (!current || copy.savedAt > current.savedAt)) current = copy
+      for (const preview of Object.values(run.wordPreviews??{})) {
+        const copy = preview.appliedCopy
+        if (preview.attachmentId===attachmentId && copy && copy.baseRevision===baseRevision && (!current || copy.savedAt > current.savedAt)) current=copy
+      }
     }
     return current
+  }
+  officePreviewVersion(runId: string, name: string, bytes: Buffer) {
+    const run=this.host.store.get<ChatRun>('chat-run', runId)
+    if (!run) throw new ChatError('word_preview_missing','Word preview is unavailable.',404)
+    return this.deliveries.workspaceFile(run.conversationId,run.id,name,bytes)
+  }
+  officePreviewSource(runId: string, documentId: string, revision: string, name: string, bytes: Buffer) {
+    const run=this.host.store.get<ChatRun>('chat-run',runId)
+    const prior=Object.values(run?.wordPreviews??{}).find(preview=>preview.attachmentId===documentId &&
+      preview.revision===revision && preview.sourceDeliveryId)
+    return prior?.sourceDeliveryId??this.officePreviewVersion(runId,name,bytes).id
   }
   async wordPreviewBytes(id: string, owner: string, preview: WordPreview, original: boolean) {
     if (!original && preview.phase === 'applied' && preview.deliveryId)

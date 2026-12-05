@@ -13,6 +13,8 @@ it('publishes usable Office edit schemas for all three connectors', () => {
       { target:'/body/p[7]/r[1]', kind:'format', format },
       { target:'/body/tbl[1]/tr[2]', kind:'delete_row' },
       { target:'/body/p[40]/r[1]/drawing[1]', kind:'delete_image' },
+      { target:'/body/p[42]', kind:'insert_image', imagePath:'/tmp/workflow.png', description:'Workflow', widthMm:125 },
+      { target:'/body/p[43]', kind:'insert_table', rows:[['Step','Owner'],['Review','Office']] },
     ],
     excel: [
       { target:'/预算/B3', kind:'set_value', value:42 },

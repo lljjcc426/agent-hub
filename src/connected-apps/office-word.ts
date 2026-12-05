@@ -9,11 +9,11 @@ import { z } from 'zod'
 import { chatUploadLimits } from '../execution-limits.ts'
 import type { Runtime } from '../runtime.ts'
 import { stableDigest } from '../sources.ts'
-import type { WorkOwner } from '../work.ts'
+import type { WorkItem, WorkOwner } from '../work.ts'
 import type { AppConnection } from './contract.ts'
 import { fileBytes } from '../direct-files.ts'
 import { localFiles } from '../local-files.ts'
-import { documentSource, editCommand, isDeletion, officeContract, officeDocumentSource, officeRevision,
+import { documentSource, editCommand, isDeletion, isInsertion, officeContract, officeDocumentSource, officeRevision,
   type OfficeDocumentSource, type OfficeEdit, type OfficeKind } from './office-operations.ts'
 import type { WordPreview } from './word-preview.ts'
 
@@ -34,6 +34,7 @@ function documentId(conversationId: string, identity: string) {
   return [hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-')
 }
 const activeWrites = new WeakMap<Runtime, Set<string>>()
+const maxPreviewImageBytes = 1024 * 1024
 const cliNode = z.object({
   path: z.string(), type: z.string(), text: z.string().optional(), childCount: z.number().optional(),
   format: z.record(z.string(), z.unknown()).optional(),
@@ -152,7 +153,9 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
         } catch {
           throw failure('Can’t open ' + label + ' file in the granted local or workspace scope')
         }
-        document = { id:documentId(conversationId,sourceFilePath),sourceFilePath,baseRevision:digest(bytes) }
+        // Project assistants see private copies of the same logical workspace path.
+        const identity=isAbsolute(path)?sourceFilePath:resolve(owner.cwd,path)
+        document = { id:documentId(conversationId,identity),sourceFilePath,baseRevision:digest(bytes) }
       } else {
         const delivery = host.chat.delivery(conversationId,principal,source.deliveryId)
         name = delivery.item.name
@@ -161,7 +164,7 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
       }
       if (extname(name).toLowerCase() !== extension || bytes.length>chatUploadLimits.maxBytes ||
           bytes.subarray(0,4).toString('hex')!=='504b0304') throw failure('Choose a valid ' + extension + ' file within the upload size limit')
-      const copy = host.chat.officeCopy(conversationId,principal,document.id,document.baseRevision)
+      const copy = taskId===owner.assignmentId ? host.chat.officeCopy(conversationId,principal,document.id,document.baseRevision) : undefined
       if (copy) {
         bytes = Buffer.from(host.chat.delivery(conversationId,principal,copy.deliveryId).bytes)
         if (digest(bytes)!==copy.revision) throw failure('The saved Office copy changed')
@@ -213,7 +216,8 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
       if ('oldText' in edit && (node.text !== edit.oldText || edit.oldText === edit.newText))
         throw failure(label + ' text did not match at ' + edit.target + '. Read the exact selection before editing.')
       if (kind === 'word') {
-        const type = edit.kind === 'delete_row' ? 'row' : edit.kind === 'delete_image' ? 'drawing' : 'run'
+        const type = isInsertion(edit) ? 'paragraph' : edit.kind === 'delete_table' ? 'table' :
+          edit.kind === 'delete_row' ? 'row' : edit.kind === 'delete_image' ? 'drawing' : 'run'
         if (node.type !== type) throw failure('Unsupported Word selection at ' + edit.target)
       }
       if (edit.kind === 'format' && !Object.keys(edit.format).length) throw failure('Provide at least one format property')
@@ -226,6 +230,50 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
         throw failure('Multiple edits overlap at ' + edit.target)
     }
     return ordered
+  }
+
+  async function imagesFor(edits: OfficeEdit[], taskId: string, directory: string, signal: AbortSignal) {
+    const images = new Map<string,{ path:string; source:string; description:string }>()
+    for (const edit of edits) {
+      if (edit.kind!=='insert_image') continue
+      signal.throwIfAborted()
+      const scope=host.direct.officeFileScope(owner,taskId,edit.imagePath)
+      const bytes=isAbsolute(edit.imagePath) ? await localFiles(host.config.stateDir,scope.cwd)
+        .fileBytes('',edit.imagePath,maxPreviewImageBytes) : await fileBytes(scope.cwd,edit.imagePath,maxPreviewImageBytes)
+      const format=bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a' ? 'png' :
+        bytes.subarray(0,3).toString('hex')==='ffd8ff' ? 'jpeg' : undefined
+      if (!format) throw failure('Use a local PNG or JPEG of at most 1 MiB')
+      const path=join(directory,`image-${images.size}.${format}`)
+      await writeFile(path,bytes,{mode:0o600,flag:'wx'})
+      images.set(edit.target,{path,source:`data:image/${format};base64,${bytes.toString('base64')}`,description:edit.description??''})
+    }
+    return images
+  }
+
+  async function addWordElements(path: string, directory: string, edits: OfficeEdit[],
+    images: Awaited<ReturnType<typeof imagesFor>>, signal: AbortSignal) {
+    for (const edit of edits) {
+      if (!isInsertion(edit)) continue
+      const result=await batch(path,directory,[{
+        command:'add',parent:'/body',after:edit.target,type:edit.kind==='insert_image'?'paragraph':'table',
+        props:edit.kind==='insert_image'?{}:{rows:edit.rows.length,cols:Math.max(...edit.rows.map(row=>row.length)),
+          ...Object.fromEntries(edit.rows.flatMap((row,index)=>row.map((cell,col)=>[`r${index+1}c${col+1}`,cell])))},
+      }],signal)
+      const added=typeof result[0]?.output==='string' ? result[0].output.match(/ at (\/body\/(?:p|tbl)\[[^\]\r\n]+\])$/u)?.[1] : undefined
+      if (!added) throw failure('OfficeCLI did not identify the added Word element')
+      if (edit.kind==='insert_image') {
+        const image=images.get(edit.target)!
+        await batch(path,directory,[{command:'add',parent:added,type:'picture',props:{src:image.path,alt:image.description,width:edit.widthMm+'mm'}}],signal)
+        const selection=addressed.parse(await invoke(['get',path,added,'--depth','3','--json'],directory,signal))
+        if (!selection.results[0]?.children?.some(run=>run.type==='picture' || run.children?.some(child=>child.type==='drawing')))
+          throw failure('The embedded Word image could not be verified')
+      } else {
+        const selection=addressed.parse(await invoke(['get',path,added,'--depth','2','--json'],directory,signal))
+        const rows=selection.results[0]?.children
+        if (rows?.length!==edit.rows.length || edit.rows.some((row,index)=>row.some((cell,col)=>rows[index]?.children?.[col]?.text!==cell)))
+          throw failure('The inserted Word table could not be verified')
+      }
+    }
   }
   return {
     id, principal, revision: stableDigest([binary, id + '-document-sources-v3']), isCurrent, shareReads: true,
@@ -317,22 +365,31 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
               if (file.sha256 !== input.revision) throw failure(label + ' document revision changed. Read it again.')
               const nodes = await inspect(path, directory, input.edits, ctx.signal)
               const edits = checkEdits(input.edits, nodes)
+              const images=await imagesFor(edits,ctx.taskId,directory,ctx.signal)
+              const child=assistant ? host.store.get<WorkItem>('work',ctx.taskId) : undefined
+              const task=child?.prompt ? JSON.parse(child.prompt).task as unknown : undefined
+              const actor=assistant ? (typeof task==='string' && task.trim() ? task.trim().slice(0,24) : '助手 '+ctx.taskId.slice(0,4)) : undefined
               preview = {
                 key: ctx.operationId, attachmentId: file.id, name: file.name,
-                revision:file.sha256,startedAt:Date.now(),phase:'applying',sourceDeliveryId:file.sourceDeliveryId,sourceFilePath:file.sourceFilePath,
+                revision:file.sha256,startedAt:Date.now(),phase:'applying',sourceFilePath:file.sourceFilePath,
+                sourceDeliveryId:file.sourceDeliveryId??(assistant?host.chat.officePreviewSource(owner.assignmentId,file.id,file.sha256,file.name,original):undefined),
+                ...(assistant && { actor,actorId:ctx.taskId }),
                 edits: edits.map((edit, index) => ({
                   target: kind === 'word' ? input.edits[index]!.target : edit.target,
                   kind: edit.kind,
                   ...('format' in edit && { format: edit.format }),
+                  ...(edit.kind==='insert_image' && {image:{ source:images.get(edit.target)!.source,
+                    description:images.get(edit.target)!.description }}),
+                  ...(edit.kind==='insert_table' && {table:edit.rows}),
                   oldText: 'oldText' in edit ? edit.oldText : nodes[index]?.text?.slice(0, 1000) ?? '',
                   newText: 'newText' in edit ? edit.newText : edit.kind === 'set_formula' ? edit.formula :
                     edit.kind === 'set_value' ? String(edit.value) : '',
                 })),
               }
-              if(!assistant)host.chat.setWordPreview(owner.assignmentId,preview)
+              host.chat.setWordPreview(owner.assignmentId,preview)
               const compareTargets = new Intl.Collator('en', { numeric: true })
               const deletions = edits.filter(isDeletion).sort((a, b) => compareTargets.compare(b.target, a.target))
-              const updates = edits.filter(edit => !isDeletion(edit))
+              const updates = edits.filter(edit => !isDeletion(edit) && !isInsertion(edit))
               if (updates.length) {
                 await batch(path, directory, updates.map(edit => editCommand(kind, edit)), ctx.signal)
                 const after = await inspect(path, directory, updates, ctx.signal)
@@ -343,8 +400,11 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
               }
               if (deletions.length)
                 await batch(path, directory, deletions.map(edit => editCommand(kind, edit)), ctx.signal)
+              if (kind==='word') await addWordElements(path,directory,edits,images,ctx.signal)
+              // A successful batch can still be resident-only until OfficeCLI flushes it.
+              await invoke(['save',path,'--json'],directory,ctx.signal)
               const changed = await readFile(path)
-              const output = kind === 'word' ? retainDocumentParts(original, changed) : changed
+              const output = kind === 'word' && !images.size ? retainDocumentParts(original, changed) : changed
               if (output.length > chatUploadLimits.maxBytes || output.equals(original))
                 throw failure('Edited document exceeds the upload limit or has no changes')
               return { file, output }
@@ -358,6 +418,10 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
               if(!scope.writable||await realpath(scope.cwd)!==scope.cwd) throw failure('Assistant workspace changed')
               const path = 'office-' + ctx.operationId.slice(0,16) + extension
               await writeFile(join(scope.cwd,path),output,{flag:'wx',mode:0o600})
+              host.store.atomic(()=>{
+                const copy=host.chat.officePreviewVersion(owner.assignmentId,name,output)
+                host.chat.setWordPreview(owner.assignmentId,{...preview!,phase:'applied',deliveryId:copy.id})
+              })
               return { name,path,sha256:digest(output),appliedEdits:input.edits.length,sourceRevision:file.sha256,
                 ...(file.sourceDeliveryId && {sourceDeliveryId:file.sourceDeliveryId}) }
             }
@@ -373,7 +437,7 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
             return { ...delivery, appliedEdits: input.edits.length, sourceRevision: file.sha256,
               ...(file.sourceDeliveryId && { sourceDeliveryId: file.sourceDeliveryId }) }
           } catch (error) {
-            if (preview && !assistant) host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
+            if (preview) host.chat.setWordPreview(owner.assignmentId, { ...preview, phase: 'failed' })
             throw error
           } finally {
             locks.delete(lockKey)

@@ -12,6 +12,7 @@ const body = String.raw`/body/(?:p\[(?:[1-9]\d{0,5}|@paraId=[A-Fa-f0-9]{8})\]|tb
 const run = String.raw`${body}/r\[[1-9]\d{0,5}\]`
 const drawing = String.raw`${run}/drawing\[[1-9]\d{0,5}\]`
 const row = String.raw`/body/tbl\[[1-9]\d{0,5}\]/tr\[[1-9]\d{0,5}\]`
+const wordParagraph = String.raw`/body/p\[(?:[1-9]\d{0,5}|@paraId=[A-Fa-f0-9]{8})\]`
 const sheet = String.raw`/[^/\\\[\]\x00-\x1f]{1,31}`
 const cell = String.raw`${sheet}/[A-Z]{1,3}[1-9]\d{0,6}`
 const slide = String.raw`/slide\[[1-9]\d{0,5}\]`
@@ -46,6 +47,11 @@ const edits = {
     z.object({ target: wordRun, kind: z.literal('format'), format: fontFormat }).strict(),
     z.object({ target: selection(row), kind: z.literal('delete_row') }).strict(),
     z.object({ target: selection(drawing), kind: z.literal('delete_image') }).strict(),
+    z.object({ target:selection('/body/tbl\\[[1-9]\\d{0,5}\\]'), kind:z.literal('delete_table') }).strict(),
+    z.object({ target:selection(wordParagraph), kind:z.literal('insert_image'), imagePath:localFilePath,
+      description:text.max(240).optional(), widthMm:z.number().min(10).max(155).default(120) }).strict(),
+    z.object({ target:selection(wordParagraph), kind:z.literal('insert_table'),
+      rows:z.array(z.array(text.max(240)).min(1).max(8)).min(1).max(20) }).strict(),
   ]),
   excel: z.union([
     z.object({ target: excelCell, kind: z.literal('set_value'), value: z.union([text, z.number(), z.boolean()]) }).strict(),
@@ -85,7 +91,7 @@ const readInputs = {
   powerpoint: selection([slide, slideElement].join('|')),
 }
 const descriptions = {
-  word: 'Use exact run paths for text and font, size, bold, italic, underline or color. Delete a table row with delete_row or a picture drawing with delete_image.',
+  word: 'Use exact run paths for text and formatting. Delete rows, tables, or picture drawings. Use insert_image with a PNG or JPEG imagePath, or insert_table with rows, to add after a body paragraph.',
   excel: 'Set a cell value, set a formula starting with =, or format the font, fill or number format. Use exact sheet/cell paths from excel_read.',
   powerpoint: 'Replace exact shape text, format a shape’s text, or delete an element. Use paths from powerpoint_read.',
 }
@@ -125,7 +131,11 @@ export function formatProperties(kind: OfficeKind, values: z.infer<typeof cellFo
 }
 
 export function isDeletion(edit: OfficeEdit) {
-  return edit.kind === 'delete_row' || edit.kind === 'delete_image' || edit.kind === 'delete_element'
+  return edit.kind === 'delete_row' || edit.kind === 'delete_image' || edit.kind === 'delete_element' || edit.kind === 'delete_table'
+}
+
+export function isInsertion(edit: OfficeEdit): edit is Extract<OfficeEdit, { kind:'insert_image'|'insert_table' }> {
+  return edit.kind==='insert_image'||edit.kind==='insert_table'
 }
 
 export function editCommand(kind: OfficeKind, edit: OfficeEdit): JsonObject {

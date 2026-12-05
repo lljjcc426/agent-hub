@@ -35,7 +35,7 @@ const frameScript = transformSync(readFileSync(new URL('./office-preview-frame.t
   loader: 'ts', target: 'es2022', format: 'iife', globalName: 'RoppoOfficePreview',
 }).code
 const maxPreviewBytes = 16 * 1024 * 1024
-const openZip: new (bytes: Uint8Array) => {
+const openZip: new (bytes: Buffer) => {
   getEntry(name: string): { header: { size: number }; getData(): Buffer } | null
 } = createRequire(import.meta.url)('adm-zip')
 type Element = DefaultTreeAdapterTypes.Element
@@ -47,7 +47,7 @@ const localName = (name: string) => name.split(':').at(-1)
 // stable paraIds. Resolve the alias against the same version as the rendered page.
 function useWordParagraphOrdinals(preview: WordPreview, bytes: Uint8Array) {
   if (!preview.edits.some(edit => edit.target.startsWith('/body/p[@paraId='))) return preview
-  const part = new openZip(bytes).getEntry('word/document.xml')
+  const part = new openZip(Buffer.from(bytes)).getEntry('word/document.xml')
   if (!part || part.header.size > maxPreviewBytes) return preview
   const xml = part.getData().toString('utf8')
   const markup = xml.replace(/<([\w:.-]+)((?:[^"'<>]|"[^"]*"|'[^']*')*?)\/>/gu, '<$1$2></$1>')

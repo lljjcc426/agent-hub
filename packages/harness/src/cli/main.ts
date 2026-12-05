@@ -17,9 +17,12 @@ import { runMetrics } from '../runtime/metrics.js'
 import { subscribeRun } from '../runtime/subscribe.js'
 import { runHarness } from '../runtime/run.js'
 import { SqliteRunStore } from '../storage/sqlite.js'
+import { remoteWorkspaceProtocol } from '../remote/workspace-profile.js'
 
 const help = `Usage:
   roppo-harness capabilities
+  roppo-harness install-ssh --host ALIAS --archive FILE [--ssh-config FILE] [--install-root DIR]
+  roppo-harness serve-workspace --workspace DIR [--write] [--shell]
   roppo-harness run [--workspace DIR] [--write] [--delegate] [--request-id ID] "prompt"
   roppo-harness run --resume --request-id ID [original options] "original prompt"
   roppo-harness message RUN_ID [--task TASK_ID] "additional instruction"
@@ -101,6 +104,19 @@ export async function main(args: string[]): Promise<number> {
   }
   let store: SqliteRunStore | undefined
   try {
+    if (command === 'install-ssh') {
+      const { installRemoteHarness } = await import('../remote/install.js')
+      console.log(JSON.stringify(await installRemoteHarness(rest)))
+      return 0
+    }
+    if (command === 'serve-workspace') {
+      if (rest.length === 1 && rest[0] === '--protocol') console.log(remoteWorkspaceProtocol)
+      else {
+        const { serveRemoteWorkspace } = await import('../remote/workspace-server.js')
+        await serveRemoteWorkspace(rest)
+      }
+      return 0
+    }
     if (
       ![
         'run',

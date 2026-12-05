@@ -19,6 +19,7 @@ import { bodyDigest, stableDigest } from './sources.ts'
 import { toolFailure } from './connector-errors.ts'
 import type { ProductConnectorReceipt as DirectReceipt } from './connector-records.ts'
 import { maxMcpResultBytes, maxWireBytes } from './execution-limits.ts'
+import { openManagedSshWorkspace, sshWorkspaceConnection, sshWorkspaceTarget, type DirectConnectorConfig } from './ssh-workspaces.ts'
 
 export interface ConnectorAccess {
   connection: string
@@ -31,6 +32,14 @@ export interface ConnectorCall {
   tool: string
   arguments: JsonObject
   requestId: string
+}
+
+function connectionEnvironment(config: DirectConnectorConfig) {
+  if ('sshWorkspace' in config) {
+    const agent = process.env.SSH_AUTH_SOCK
+    return agent ? stableDigest([['SSH_AUTH_SOCK', agent]]) : undefined
+  }
+  return environmentRevision(config)
 }
 
 function present(row: DirectReceipt): ToolResult {
@@ -67,7 +76,7 @@ function present(row: DirectReceipt): ToolResult {
 
 /** One Direct activation owns its MCP sessions. The host supplies trusted configuration, principal and storage. */
 export class DirectMcp {
-  private readonly sessions = new McpSessionPool<ScopedMcp>()
+  private readonly sessions = new McpSessionPool<ScopedMcp & { sshRelease?: string }>()
   constructor(
     private readonly host: Runtime,
     private readonly root: WorkOwner,
@@ -78,38 +87,46 @@ export class DirectMcp {
 
   private configuration(id: string) {
     this.lifetime.throwIfAborted()
-    const config = this.host.config.toolConnections[id]
+    const config = sshWorkspaceConnection(this.host.config, this.principal, id) ?? this.host.config.toolConnections[id]
     if (!config?.enabled || !this.host.direct.connections(this.root).includes(id))
       throw new ToolNotExecutedError('MCP connection was not granted')
     return config
   }
   private async session(id: string, signal: AbortSignal) {
     const config = this.configuration(id)
-    const key = stableDigest([config, environmentRevision(config)])
+    const key = stableDigest([config, connectionEnvironment(config)])
     return this.sessions.get(
       id,
       key,
-      (stop) =>
-        openScopedMcp({
-          transport: configuredMcpTransport(config),
+      async (stop) => {
+        const lifetime = AbortSignal.any([this.lifetime, stop])
+        const current = () => {
+          try {
+            const live = this.configuration(id)
+            return !lifetime.aborted && stableDigest([live, connectionEnvironment(live)]) === key
+          } catch {
+            return false
+          }
+        }
+        const prepared = 'sshWorkspace' in config
+          ? await openManagedSshWorkspace(config.sshWorkspace, lifetime)
+          : { transport: configuredMcpTransport(config), release: undefined }
+        if (!current()) throw new ToolNotExecutedError('MCP binding changed during initialization')
+        const session = await openScopedMcp({
+          transport: prepared.transport,
           allowTools: config.allowedTools,
           readOnlyTools: config.readOnlyTools ?? [],
           timeoutMs: config.timeoutMs,
           maxWireBytes,
-          signal: AbortSignal.any([this.lifetime, stop]),
+          signal: lifetime,
           failure: (phase, e, status) =>
             toolFailure(phase === 'catalog' ? 'tool_catalog' : 'tool_initialize', e, this.lifetime, status),
           principal: this.principal,
-          revision: key,
-          isCurrent: () => {
-            try {
-              const live = this.configuration(id)
-              return !stop.aborted && stableDigest([live, environmentRevision(live)]) === key
-            } catch {
-              return false
-            }
-          },
-        }),
+          revision: prepared.release ? stableDigest([key, prepared.release]) : key,
+          isCurrent: current,
+        })
+        return prepared.release ? { ...session, sshRelease: prepared.release } : session
+      },
       signal,
     )
   }
@@ -122,7 +139,8 @@ export class DirectMcp {
     const rows=await discoverConnectorTools(grants, selection, async id =>
       id.startsWith('app:') && apps ? apps.catalog(id) : this.session(id,this.lifetime))
     return rows.map(row=>{
-      const resource=apps?.label(row.connection)
+      const target = sshWorkspaceTarget(this.host.config, this.principal, row.connection)
+      const resource = apps?.label(row.connection) ?? (target && target.hostAlias + ' ' + target.directory)
       return resource ? {...row,resource} : row
     })
   }
@@ -136,10 +154,11 @@ export class DirectMcp {
     const session = await this.session(connection, signal)
     const action = session.actions.get(tool)
     if (!action) throw new ToolNotExecutedError('Tool is not advertised by the configured MCP server')
-    const env = environmentRevision(config)
+    const env = connectionEnvironment(config)
     // Bind the business classification, credential revision and remote contract reviewed by this task.
     const revision = stableDigest([
       config,
+      ...(session.sshRelease ? [session.sshRelease] : []),
       action.definition.inputSchema,
       action.definition.outputSchema,
       action.definition.description,

@@ -22,4 +22,7 @@ module.exports = async function pack({ appOutDir }) {
     path.join(contents, 'Resources/desktop-runtime')], {
     cwd:path.resolve(__dirname, '../../..'), stdio:'inherit',
   })
+  execFileSync(process.execPath, ['bin/build-ssh-workspace.mjs', '--output', path.join(contents, 'Resources/ssh-workspace')], {
+    cwd: path.resolve(__dirname, '../../..'), stdio: 'inherit',
+  })
 }

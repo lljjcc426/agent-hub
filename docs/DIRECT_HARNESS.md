@@ -74,6 +74,53 @@ Word、Excel 和 PowerPoint 工具可用 `filePath` 打开绝对路径或工作�
 
 要让助手核对外部资料，先把动作列入连接的 `readOnlyTools`，再在本次派工的 `connectorReads` 中给出连接名、工具名和固定参数。助手用下标读取对应请求。对于网页搜索这类可让助手自行填写参数的动作，部署配置可再将其列入 `assistantReadTools`，派工时使用 `arguments: "assistant"`。多个助手同时读取相同的已授权资料时可以共享一次上游调用，各自的回执独立记录。写入按 Chat 当前审批模式执行。服务端已收到写入但客户端未拿到确认时，回执会标为待核对。架构与迁移细节见[连接器运行说明](CONNECTOR_RUNTIME.md)。
 
+### SSH 远程命令
+
+普通 Chat 可通过已配置的 SSH 目标在远端执行命令。先用运行 Roppo 的系统账户在终端确认 OpenSSH 别名、用户密钥和远端主机指纹。然后把目标加入宿主启动配置的 `sshTargets`。下面的片段使用未启用独立登录时的 `local-operator`。启用登录的宿主填对应的会话所有者 ID。`work.network` 需要已启用。
+
+```json
+{
+  "sshTargets": {
+    "devbox": {
+      "owner": "local-operator",
+      "label": "开发机",
+      "hostAlias": "devbox",
+      "directory": "/home/alex/project"
+    }
+  },
+  "work": { "network": true }
+}
+```
+
+连接在工具目录中显示为 `app:ssh:devbox`。也可以直接在普通 Chat 说「检查 devbox，然后在开发机运行项目测试」。`ssh_check` 验证连接和配置目录。`ssh_exec` 在远程 POSIX Shell 运行命令，返回退出码以及 stdout 和 stderr 的末尾。默认每个输出流保留 1 KiB，指定 `outputMode: "full"` 时各保留 8 KiB，较长的结果由 Harness 留存供 `resource_read` 分页。它沿用 Chat 审批模式。相同请求 ID 的写入由原有连接器回执去重。SSH 断开或超时后如未收到退出确认，先核对远端状态再决定是否重试。
+
+OpenSSH 从系统用户的配置、密钥或 `ssh-agent` 读取认证。可选的 `configFile` 接受宿主受信 OpenSSH 配置的绝对路径。首次使用的主机密钥要先通过系统 OpenSSH 信任。`directory` 是命令起始目录，实际文件与进程权限由远端账户和隔离策略决定。模型使用的是目录中已授予的连接 ID；连接配置、密钥和 SSH 选项由宿主提供。
+
+主 Agent 可以把固定的 `ssh_check` 放进 `connectorReads` 交给助手核对。`ssh_exec` 由主 Agent 执行。相关命令可合成一个脚本或走现有 Code Mode，避免分别拉起模型去读取每段输出。默认等待 60 秒，每次最多 120 秒。取消结束本地 SSH 客户端，远端状态在收到确认前视为待核对。
+
+### 使用 SSH 工作区
+
+在上面的 SSH 目标中加入 `"workspace": {}`，即可启用只读工作区。首次使用工作区工具时，Roppo 经已验证的 SSH 连接上传独立执行器和固定版本的 Node.js 24.23.0 LTS。远端只需要可用的 POSIX Shell 和标准系统工具，无需预装 Node、npm，也不需要访问互联网或使用 sudo。
+
+macOS 和使用 glibc 的 Linux 目标可选 x64 或 arm64。Roppo 按远端平台选择随发行版提供的归档，校验 SHA-256 和启动协议后发布到 `~/.local/share/roppo-harness/managed/.release-<归档摘要>`。复连时同一版本直接复用。可用 `workspace.installRoot` 指定由 SSH 用户持有的私有目录，目录权限为 700。
+
+```json
+{
+  "workspace": {
+    "write": true,
+    "shell": true
+  }
+}
+```
+
+重启宿主后，普通 Chat 可以继续说「在 SSH 工作区 devbox 中搜索测试、编辑文件并跑测试」。`ssh:devbox` 连接通过 SSH 的 stdio 启动远端 Harness，列目录、搜索、读取和版本校验后的编辑均在选定项目执行。默认仅提供读取能力。`write` 启用文件编辑，`shell` 启用 `workspace_run`，同样沿用本地审批。远端命令使用 SSH 账户的权限，建议给项目分配专用账户或隔离环境。普通 Chat 的本地文件和终端仍属于本机工作区。
+
+主 Agent 可为子 Agent 显式授予该项目的远程列表、搜索和读取能力。同一轮的主 Agent 和助手复用已打开的连接。远程文件改动和命令沿用主 Agent 的审批规则。远端执行器按需启动，通过 SSH 和 [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio) 交换请求和回执。
+
+升级 Roppo 后，首次使用时按新摘要安装，已有运行继续使用各自的版本。在支持随包安装的版本之间回滚时，可以复用用户目录中的旧版本。以前用 `install-ssh --archive` 部署且显式填写了 `workspace.release` 的目标会继续使用该版本。移除该字段即可改用随包安装。如果回退到仍要求手动安装的宿主版本，恢复原有的 `workspace.release`，或移除 `workspace` 以保留 SSH 命令连接。
+
+Docker 镜像和 macOS 桌面包在构建时加入归档。直接从源码运行 Roppo 时，在宿主构建一次 `npm run build:ssh-workspace`。本地预存了已校验的 Node.js 官方归档时可传 `-- --cache /path/to/cache` 离线构建。
+
 ## 子 Agent
 
 主 Agent 和获准委派的子 Agent 每次最多派出四个助手。默认允许主 Agent 以下三层。每层沿用直接父级的文件、工具和连接器权限上限。计划模式可以逐层委派文件读取、检索和分析。需要执行命令的开发任务通过独立工作树继承直接父级的暂存和未暂存版本，产物经过验证后逐级集成。单 Agent 任务可以直接完成。

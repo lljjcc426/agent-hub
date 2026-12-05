@@ -229,7 +229,7 @@
     var(--rpb-line) 49.5px,
     var(--rpb-line) 50px
   );
-  overflow: hidden;
+  overflow: clip;
 }
 
 .rp-branch__grid {
@@ -249,7 +249,7 @@
 .rp-branch__clip {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .rp-branch__lines {
@@ -363,7 +363,7 @@
   align-items: center;
   overflow: hidden;
   pointer-events: auto;
-  cursor: default;
+  cursor: help;
   background: color-mix(in srgb, var(--tone) 12%, var(--rpb-surface));
   border: 1px solid color-mix(in srgb, var(--tone) 30%, transparent);
   border-left: 2.5px solid var(--tone);
@@ -415,6 +415,46 @@
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+}
+
+.rp-branch__block:focus-visible {
+  outline: 1px solid var(--tone);
+  outline-offset: -2px;
+}
+
+.rp-branch__overview {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: min(312px, calc(100vw - 16px));
+  padding: 9px 11px;
+  border: 1px solid var(--rpb-line-strong);
+  border-radius: 8px;
+  background: var(--rpb-surface);
+  box-shadow: 0 6px 22px rgb(0 0 0 / .16);
+  color: var(--rpb-ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.rp-branch__overview strong,
+.rp-branch__overview small {
+  display: block;
+}
+
+.rp-branch__overview p {
+  margin: 4px 0 0;
+  color: var(--rpb-text);
+}
+
+.rp-branch__overview small {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--rpb-text);
 }
 
 /* Right-Edge Live Scan Line */

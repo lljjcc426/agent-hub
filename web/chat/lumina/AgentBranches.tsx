@@ -9,6 +9,7 @@ import { toolLabel } from '../tool-trace.tsx'
 import { RoppoCharacter } from '../roppo-character.tsx'
 import { timelineWindowMs, useTimelineMotion, useTimelineViewport } from './use-timeline-viewport.ts'
 import { useTimelineReadings } from './use-timeline-readings.ts'
+import { TimelineTrack } from './timeline-track.tsx'
 import { leadTimeline, type LeadCall, type LeadPeriod } from './lead-timeline.ts'
 import './agent-branches.css'
 
@@ -37,14 +38,30 @@ const stageTitle = (stage: AssistantStage, L: Localize) => 'title' in stage ? st
   edit: L('Prepare changes', '整理改动'), command: L('Run command', '运行命令'), connector: L('Read connected data', '读取连接数据'),
 })[stage.activity]
 
-function leadTitle(period: LeadPeriod, L: Localize) {
-  if (period.kind === 'plan') return L('Break down task', '拆解任务')
-  if (period.kind === 'summarize') return L('Summarize results', '汇总结果')
-  const [call] = period.calls
-  if (period.calls.length > 1) return L('Parallel tool calls', '并行调用工具')
+function leadToolTitle(call: LeadCall, L: Localize) {
   if (call.trace?.kind === 'command' || call.name === 'workspace_shell') return L('Run command', '运行命令')
   if (call.name === 'apply_artifact' || call.name === 'file_patch') return L('Apply changes', '应用改动')
   return toolLabel({ name: call.name, action: call.action }, L)
+}
+
+function leadTitle(period: LeadPeriod, L: Localize) {
+  if (period.kind === 'plan') return L('Break down task', '拆解任务')
+  if (period.kind === 'summarize') return L('Summarize results', '汇总结果')
+  return period.calls.length > 1 ? L('Parallel tool calls', '并行调用工具') : leadToolTitle(period.calls[0], L)
+}
+
+function overviewMeta(name: string, start: number, end: number | undefined, L: Localize) {
+  if (end === undefined) return name
+  const ms = Math.max(0, end - start)
+  const duration = ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + L(' s', ' 秒')
+  return name + ' · ' + duration
+}
+
+function assignmentOverview(task: string, title: string) {
+  const text = task.replace(/\s+/gu, ' ').trim()
+  if (text === title) return undefined
+  const characters = Array.from(text)
+  return characters.length <= 180 ? text : characters.slice(0, 179).join('') + '…'
 }
 
 function status(assistant: DirectAssistant, L: Localize): { phase: CompanionPhase; label: string } {
@@ -178,7 +195,7 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
             </span>
           </button>)}
         </div>
-        <div className="rp-branch__track" ref={track} style={{ height }} data-following={follow || undefined}>
+        <TimelineTrack track={track} height={height} following={follow}>
           {!!width && <div className="rp-branch__clip" ref={world} style={{width:worldWidth}}>
             <div className="rp-branch__grid" aria-hidden="true">
               {ticks.map(seconds => <i key={seconds} style={{ left: x(earliest + seconds * 1000) }} />)}
@@ -222,7 +239,10 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
                 const left = Math.max(0, x(period.start))
                 const right = Math.min(worldWidth, x(stop))
                 const title = leadTitle(period, L)
-                return <span key={period.id} className="rp-branch__block" data-tone="blue" title={title}
+                return <span key={period.id} className="rp-branch__block" tabIndex={0} data-tone="blue"
+                  data-overview-title={title} data-overview-meta={overviewMeta(rootName, period.start, period.end ?? (!running ? latest : undefined), L)}
+                  data-overview-detail={period.kind === 'tool' && period.calls.length > 1
+                    ? [...new Set(period.calls.map(call => leadToolTitle(call, L)))].join(L(', ', '、')) : undefined}
                   data-live={running && period.end === undefined ? '' : undefined}
                   data-failed={period.kind === 'tool' && period.calls.every(call => call.state === 'failed') ? '' : undefined}
                   style={{ left, width: Math.max(2, right - left) }}>
@@ -246,7 +266,10 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
                   if(index===0&&segments.length>1&&(stop-segment.at<120||segment.title===segments[1]!.title))return null
                   const left=Math.max(0,x(segment.at))
                   const right=Math.min(worldWidth,x(stop))
-                  return <span key={segment.id} className="rp-branch__block" data-tone={row.tone} title={segment.title}
+                  return <span key={segment.id} className="rp-branch__block" tabIndex={0} data-tone={row.tone}
+                    data-overview-title={segment.title}
+                    data-overview-meta={overviewMeta(row.name, segment.at, segments[index + 1]?.at ?? row.endedAt, L)}
+                    data-overview-detail={index === 0 ? assignmentOverview(row.task, segment.title) : undefined}
                     data-live={row.state==='running' && index===segments.length-1 ? '' : undefined}
                     data-failed={row.state==='failed' && index===segments.length-1 ? '' : undefined}
                     style={{left,width:Math.max(2,right-left)}}>
@@ -257,7 +280,7 @@ export default function AgentBranches({ assistants, calls, start, end, running, 
             })}
           </div>}
           {follow && <div className="rp-branch__now-line" aria-hidden="true" />}
-        </div>
+        </TimelineTrack>
       </div>
     </div>
     {selected && <div className="rp-branch__details">

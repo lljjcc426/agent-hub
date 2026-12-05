@@ -25,16 +25,18 @@ interface TerminalScreen {
 }
 export interface TerminalDriver {
   available?(scope:TerminalScope): boolean
+  temporaryDirectory?(scope:TerminalScope): string | undefined
   network(): boolean
   error(code:string, message:string, status?:number):Error
   screen(cols:number,rows:number):{terminal:TerminalScreen; serialize:()=>string}
   spawn(command:string,args:string[],options:{name:string;cols:number;rows:number;cwd:string;env:Record<string,string>}):TerminalProcess
   kill(pty: TerminalProcess):void
+  resized?(scope:TerminalScope,pty:TerminalProcess):void
   launch(scope:TerminalScope, scratch:string, network:boolean, shell:string, zsh:boolean, bash:boolean):{
     command:string; args:string[]; env:Record<string,string>
   }
 }
-export interface TerminalScope { taskId?: string; localCommands?:boolean; conversation: string; owner: string; source: string; cwd: string; sandbox: 'read-only'|'workspace-write' }
+export interface TerminalScope { taskId?: string; localCommands?:boolean; commandMode?:'host'|'srt'; conversation: string; owner: string; source: string; cwd: string; sandbox: 'read-only'|'workspace-write' }
 type Author = 'user' | 'agent'
 type Session = {
   id: string; scope: TerminalScope; author: Author; agentKey?: string; label?: string; request: string; number: number; shell: string
@@ -93,7 +95,7 @@ export class TerminalSessions {
       throw this.driver.error('terminal_limit', 'Close an existing terminal before opening another.', 429)
     const shell = systemShell()
     if (!shell) throw this.driver.error('terminal_unavailable', 'No supported system shell was found.')
-    const scratch = mkdtempSync(join(tmpdir(), 'roppo-terminal-'))
+    const scratch = mkdtempSync(join(this.driver.temporaryDirectory?.(scope) ?? tmpdir(), 'roppo-terminal-'))
     let screen: TerminalScreen | undefined
     try {
       const isZsh=shell.endsWith('/zsh'), isBash=shell.endsWith('/bash')
@@ -154,6 +156,7 @@ export class TerminalSessions {
     const s = this.get(scope, id)
     if (s.ended !== undefined || s.screen.cols === cols && s.screen.rows === rows) return
     s.pty.resize(cols, rows)
+    this.driver.resized?.(s.scope,s.pty)
     s.screen.resize(cols, rows)
   }
   write(scope: TerminalScope, id: string, data: string, request: string) {
@@ -209,6 +212,8 @@ export class TerminalSessions {
       return this.read(s, input.lines ?? 60)
     }
     if (s.author !== 'agent' || s.agentKey !== agentKey) throw this.driver.error('terminal_user_input', 'Read this terminal or open your own terminal for commands.', 403)
+    if (input.action === 'run' && s.scope.commandMode !== scope.commandMode)
+      throw this.driver.error('terminal_mode_changed', 'Open a terminal for the current request’s execution mode.', 409)
     if (input.action === 'close') this.release(s)
     else this.write(scope, s.id, input.action === 'interrupt' ? '\x03' : input.command! + '\r', operation)
     return { id: s.id, action: input.action, cursor: s.cursor }

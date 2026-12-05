@@ -18,9 +18,8 @@ export async function chatTerminalRequest(runtime: Runtime, req: IncomingMessage
   if (!id && req.method === 'GET') return runtime.terminals.list(scope())
   if (!id && req.method === 'POST') {
     const { requestId, ifEmpty } = openTerminal.parse(await body())
-    await runtime.chat.prepareTerminal(conversation!, owner)
+    const current = await runtime.chat.prepareTerminal(conversation!, owner)
     authorize()
-    const current = scope()
     if (ifEmpty) {
       const list = runtime.terminals.list(current)
       const existing = list.sessions.find(s => s.id === list.selectedId)

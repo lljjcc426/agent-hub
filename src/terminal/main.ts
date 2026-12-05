@@ -25,6 +25,7 @@ const help = () =>
   git diff | roppo -p "Review"    Send piped text with an instruction
   roppo login | logout | init     Connect an account or start local setup
   roppo harness --help            Run the standalone local Harness
+  roppo sandbox setup             Prepare the system sandbox on this host
 
   --json                         Return a single JSON result in print mode
   --file PATH                    Attach a file (repeatable)
@@ -48,6 +49,7 @@ const help = () =>
   roppo -p "消息"              运行一次并输出回复，可接收管道输入
   roppo login | logout | init  登录、退出账号或初始化本机实例
   roppo harness --help         使用独立的本地 Harness
+  roppo sandbox setup          初始化当前系统的沙箱
   roppo lang zh | en           保存界面语言
 
   --lang zh | en               仅切换此次运行的界面语言
@@ -471,6 +473,30 @@ export async function main(args: string[]): Promise<number> {
   if (args[0] === 'harness') {
     const cli = await import('#roppo-harness/cli')
     return cli.main(args.slice(1))
+  }
+  if (args[0] === 'sandbox') {
+    if (args.length !== 2 || args[1] !== 'setup') {
+      console.error('Usage: roppo sandbox setup')
+      return 2
+    }
+    if (process.platform === 'win32') {
+      const { directSandboxCli } = await import('../direct-sandbox.ts')
+      const child = spawn(process.execPath, [directSandboxCli(), 'windows-install', '--skip-profile-grant'], { stdio: 'inherit' })
+      return new Promise(resolve => {
+        child.once('error', error => { console.error(error.message); resolve(1) })
+        child.once('exit', code => resolve(code ?? 1))
+      })
+    }
+    if (process.platform === 'linux') {
+      console.log('Install bubblewrap and socat for native Linux. Interactive terminals also need script (util-linux) and ps. Roppo includes them in its container image.')
+      return 0
+    }
+    if (process.platform === 'darwin') {
+      console.log('The ordinary-mode sandbox is installed with Roppo.')
+      return 0
+    }
+    console.error('The sandbox runtime does not support this platform.')
+    return 1
   }
   let json = args.includes('--json')
   try {

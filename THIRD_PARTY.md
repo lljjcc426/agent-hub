@@ -40,6 +40,9 @@ versions and integrity hashes are retained in package-lock.json.
 - Workspace terminals use xterm.js and its official addons for rendering, search and replay, and node-pty for the native PTY. Both projects distribute their MIT notices with the installed packages. [xterm.js](https://github.com/xtermjs/xterm.js) · [node-pty](https://github.com/microsoft/node-pty)
 - Browser execution uses agent-browser (Apache-2.0) and ws (MIT). See
   [docs/THIRD_PARTY_BROWSER.md](docs/THIRD_PARTY_BROWSER.md).
+- Ordinary-mode sandboxing uses [Anthropic Sandbox Runtime](https://github.com/anthropics/sandbox-runtime)
+  and the [VS Code ripgrep package](https://github.com/microsoft/vscode-ripgrep).
+  Both retain the notices included in their installed npm packages.
 - The MCP SDK and other installed dependencies retain the licenses shipped
   in their npm packages. This list is not a replacement for those notices.
 

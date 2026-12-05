@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { execFile, spawn } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { hostPrivateFiles } from './private-files.ts'
@@ -11,6 +11,11 @@ export function startSandboxRunner(specPath:string,interactive=false){
  const runner=fileURLToPath(new URL('./work-runner.ts',import.meta.url))
  const loader=fileURLToPath(new URL('../node_modules/tsx/dist/loader.mjs',import.meta.url))
  return spawn(process.execPath,['--import',loader,runner,specPath],{detached:process.platform!=='win32',stdio:interactive?['ignore','ignore','ignore','ipc']:'ignore',shell:false})
+}
+/** Windows does not deliver POSIX signals to the runner. Terminate the owned process tree. */
+export function stopWindowsProcessTree(pid:number) {
+ const taskkill=join(process.env.SystemRoot??'C:\\Windows','System32','taskkill.exe')
+ spawnSync(taskkill,['/PID',String(pid),'/T','/F'],{stdio:'ignore',windowsHide:true,timeout:2000})
 }
 /** Check actual namespace/process startup, rather than just finding bwrap on PATH. */
 export async function probeSandbox(driver:SandboxDriver,codex:string){

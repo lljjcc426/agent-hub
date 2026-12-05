@@ -138,6 +138,7 @@ it('exchanges a question at the depth limit and projects team progress without a
       const board=await use(req,'team_status',{})
       expect(board.members.map((m:any)=>m.name).sort()).toEqual(['API','Client'])
       expect(JSON.stringify(board)).not.toContain('private Q17')
+      expect(board.members.find((m:any)=>m.name==='API').blocked).toBeUndefined()
       cursor=board.cursor
       expect(await use(req,'team_status',{since:cursor})).toEqual({cursor,members:[]})
       return 'accepted'
@@ -153,7 +154,7 @@ it('exchanges a question at the depth limit and projects team progress without a
       }
       return 'confirmed Q17'
     }
-    if(body.task==='api'){await asked.promise;return 'API ready'}
+    if(body.task==='api'){await use(req,'assistant_progress',{title:'Waiting for Client',blocked:true});await asked.promise;return 'API ready'}
     const peers=await use(req,'assistant_message',{scope:'peer',list:true})
     expect(peers.peers.map((p:any)=>p.name)).toEqual(['API'])
     const args={scope:'peer',id:peers.peers[0].id,message:'which code?',question:true}

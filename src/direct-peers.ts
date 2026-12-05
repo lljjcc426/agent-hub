@@ -74,7 +74,7 @@ export class DirectPeers {
     const member:PeerMember={id,parent:item.assistantParentId??(parent ? assistantIdentity(parent):this.scope(item.assignmentId)),activation:item.id,
       name:item.timelineTitle??previous?.name,state:item.userStopped?'stopped':item.state,
       ...(stage && {phase:'title' in stage ? safePhase?stage.title:undefined : stage.activity}),
-      ...((stage && 'blocked' in stage && stage.blocked || result?.attention) && {blocked:true}),
+      ...((item.state==='running' && stage && 'blocked' in stage && stage.blocked || result?.attention) && {blocked:true}),
       ...(item.dependencies?.length && {dependencies:item.dependencies}),
       ...(result?.workspace?.changeSetId || result?.artifacts?.length ? {artifact:result.workspace?.changeSetId??result.artifacts![0]!.id}:{}),
     }

@@ -1,4 +1,4 @@
-// node --import tsx tools/benchmarks/peer-messaging.mjs <output-dir> <relay|peer|after> <pair>
+// node --import tsx tools/benchmarks/peer-messaging.mjs <output-dir> <relay|peer|after> <pair> [--route-only]
 import {execFileSync} from 'node:child_process'
 import {randomUUID,createHash} from 'node:crypto'
 import {mkdirSync,mkdtempSync,realpathSync,writeFileSync} from 'node:fs'
@@ -7,7 +7,9 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {Runtime} from '../../src/runtime.ts'
 import {configSchema} from '../../src/config.ts'
 
-const [output,route,pair]=process.argv.slice(2)
+const [output,route,pair,mode]=process.argv.slice(2)
+const routeOnly=mode==='--route-only'
+if(mode&&!routeOnly)throw Error('Unknown benchmark mode')
 if(!output||!['peer','relay','after'].includes(route)||!pair)throw Error('Supply an output directory, route and pair ID')
 const out=resolve(output);mkdirSync(out,{recursive:true})
 const root=realpathSync(mkdtempSync(join(out,route+'-'+pair+'-'))),cwd=join(root,'project')
@@ -28,7 +30,18 @@ const runModel=h.runModel.bind(h)
 h.runModel=(request,...rest)=>{
   const invoke=request.onTool
   if(!request.directTurn || !invoke)return runModel(request,...rest)
-  return runModel({...request,onTool:async(name,args,id)=>{
+  const child=request.role==='subagent'
+  // Disable the other transport in the controlled comparison. Luna still chooses each tool, argument and response.
+  const hideMessage=routeOnly && (route==='relay' && child || route==='peer' && !child)
+  const tools=hideMessage ? request.tools?.filter(t=>t.name!=='assistant_message') : request.tools
+  let input=request.input
+  if(routeOnly && route==='relay' && child){
+    const payload=JSON.parse(input)
+    delete payload.peers
+    input=JSON.stringify(payload)
+  }
+  return runModel({...request,tools,input,onTool:async(name,args,id)=>{
+    if(hideMessage && name==='assistant_message')return {success:false,contentItems:[{type:'inputText',text:'This communication route is disabled for this comparison.'}]}
     const row={name,agent:request.activity?.agentId,args}
     activity.push(row)
     const result=await invoke(name,args,id)
@@ -77,7 +90,7 @@ try{
   const verified=job?.state==='done'&&correct&&readOK&&work.every(w=>w.state==='completed')&&usage.length>0&&usage.every(u=>u.model==='gpt-6-luna'&&u.steps.length&&u.steps.every(s=>s.inputTokens!=null&&s.outputTokens!=null))&&
     (route==='peer'?parents===0&&letters.some(l=>l.question&&l.state==='entered'&&who(l.from)==='Client'&&who(l.to)==='API'&&l.text.includes(key))&&letters.some(l=>l.replyTo&&l.state==='entered'&&who(l.from)==='API'&&who(l.to)==='Client'&&l.text.includes(answer)):route==='relay'?letters.length===0&&relays.some(r=>who(r.args.id)==='API'&&r.args.message.includes(key))&&relays.some(r=>who(r.args.id)==='Client'&&r.args.message.includes(answer)):true)
   const sha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()
-  const data={route,pair,sha,runId,elapsedMs,job,verified,correct,readOK,readPaths,parents,relays,totals,usage,work,tools,letters,final}
+  const data={route,pair,routeOnly,sha,runId,elapsedMs,job,verified,correct,readOK,readPaths,parents,relays,totals,usage,work,tools,letters,final}
   writeFileSync(join(out,route+'-'+pair+'.json'),JSON.stringify(data,null,2))
   console.log(JSON.stringify({route,pair,elapsedMs,verified,correct,parents,totals,final,job}))
   if(!verified)process.exitCode=1

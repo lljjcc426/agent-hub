@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { createRequire } from 'node:module'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { tmpdir } from 'node:os'
 import { ToolNotExecutedError, type JsonObject, type ToolContext } from '#roppo-harness'
 import { z } from 'zod'
 import { chatUploadLimits } from '../execution-limits.ts'
@@ -45,9 +46,12 @@ type WordNode = z.infer<typeof cliNode> & { children?: WordNode[] }
 const node: z.ZodType<WordNode> = cliNode.extend({ children: z.lazy(() => node.array()).optional() })
 const blockPage = z.object({ totalElements: z.number().int().nonnegative(), elements: cliNode.array() })
 const addressed = z.object({ results: node.array() })
-const batchResults = z.object({ results: z.array(z.object({
-  index: z.number().int(), success: z.literal(true), output: z.unknown().optional(),
-})) })
+const batchResults = z.object({
+  results: z.array(z.object({index:z.number().int(),success:z.literal(true),output:z.unknown().optional()})),
+  outputFile: z.string().optional(),
+  outputSize: z.number().int().nonnegative().optional(),
+})
+const maxBatchBytes = 2 * 1024 * 1024
 const failure = (message: string) => new ToolNotExecutedError(message)
 
 const sheetPage = z.object({ sheets: z.array(z.object({
@@ -117,11 +121,11 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
       throw failure(label + ' attachment is unavailable in this conversation')
     }
   }
-  async function invoke(args: string[], directory: string, signal: AbortSignal): Promise<unknown> {
+  async function invoke(args: string[], directory: string, signal: AbortSignal, temporary = process.env.TMPDIR): Promise<unknown> {
     try {
       const { stdout } = await exec(binary, args, {
-        cwd: directory, signal, timeout: 30000, maxBuffer: 2 * 1024 * 1024,
-        env: { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: process.env.TMPDIR, OFFICECLI_SKIP_UPDATE: '1' },
+        cwd: directory, signal, timeout: 30000, maxBuffer: maxBatchBytes,
+        env: { PATH: process.env.PATH, LANG: process.env.LANG, TMPDIR: temporary, OFFICECLI_SKIP_UPDATE: '1' },
       })
       const value = z.object({ success: z.literal(true), data: z.unknown().optional() }).parse(JSON.parse(stdout))
       return value.data
@@ -200,18 +204,41 @@ export function officeConnection(host: Runtime, owner: WorkOwner, principal: str
     // Use a private argument file so user text never becomes command syntax or a CLI option.
     const input = join(directory, 'batch.json')
     await writeFile(input, JSON.stringify(commands), { mode: 0o600 })
-    const result = batchResults.safeParse(await invoke(['batch', path, '--input', input, '--stop-on-error', '--json'], directory, signal))
-    if (!result.success || result.data.results.length !== commands.length ||
-      result.data.results.some((item, index) => item.index !== index))
-      throw failure('OfficeCLI did not complete the full ' + label + ' batch')
-    return result.data.results
+    // OfficeCLI puts detailed results in TMPDIR, but falls back to a global directory
+    // when TMPDIR is too long for its resident socket. Use a short, private directory.
+    const temporaryRoot = await realpath('/tmp').catch(()=>realpath(tmpdir()))
+    const temporary = await mkdtemp(join(temporaryRoot,'roppo-office-'))
+    try {
+      let result = batchResults.safeParse(await invoke(['batch',path,'--input',input,'--stop-on-error','--json'],
+        directory,signal,temporary))
+      if (result.success && result.data.outputFile !== undefined) {
+        const name = basename(result.data.outputFile)
+        if (!/^officecli_batch_[a-f0-9]{32}\.json$/u.test(name) || (result.data.outputSize ?? 0)>maxBatchBytes)
+          throw failure('OfficeCLI batch output is outside the allowed size or file naming convention')
+        try {
+          const details = await fileBytes(temporary,name,maxBatchBytes)
+          result = batchResults.safeParse(JSON.parse(details.toString('utf8')))
+        } catch {
+          signal.throwIfAborted()
+          throw failure('OfficeCLI did not return readable details for the ' + label + ' batch')
+        }
+      }
+      if (!result.success || result.data.results.length !== commands.length ||
+        result.data.results.some((item, index) => item.index !== index))
+        throw failure('OfficeCLI did not complete the full ' + label + ' batch')
+      return result.data.results
+    } finally {
+      await rm(temporary, { recursive:true, force:true })
+    }
   }
+
   async function inspect(path: string, directory: string, edits: OfficeEdit[], signal: AbortSignal) {
     const results = await batch(path, directory, edits.map(edit => ({ command: 'get', path: edit.target, depth: 0 })), signal)
     return results.map((result, index) => {
-      const selection = addressed.parse(result.output).results
-      if (selection.length !== 1) throw failure('Selection is ambiguous at ' + edits[index]!.target)
-      return selection[0]!
+      const selection = addressed.safeParse(result.output)
+      if (!selection.success) throw failure('OfficeCLI did not return a selection at ' + edits[index]!.target)
+      if (selection.data.results.length !== 1) throw failure('Selection is ambiguous at ' + edits[index]!.target)
+      return selection.data.results[0]!
     })
   }
   function checkEdits(edits: OfficeEdit[], nodes: WordNode[]): OfficeEdit[] {

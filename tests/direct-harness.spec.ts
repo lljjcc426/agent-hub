@@ -3468,15 +3468,19 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WO
 it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY))(
   'lets four scoped assistants commit and preview independent Word edits on a single shared path',async()=>{
     const binary=process.env.ROPPO_TEST_WORD_BINARY!, connection='app:office-word'
-    const targets=['00000001','00000002','00000003','00000004'].map(id=>'/body/p[@paraId='+id+']/r[1]')
-    const initial=targets.map((_,i)=>'Paragraph '+(i+1))
+    const batchSize=12
+    const ids=Array.from({length:4*batchSize},(_,i)=>(i+1).toString(16).toUpperCase().padStart(8,'0'))
+    const targets=ids.map(id=>'/body/p[@paraId='+id+']/r[1]')
+    const initial=targets.map((_,i)=>'Paragraph '+(i+1)+' — '+ 'Long enough for detailed batch output. '.repeat(5).trim())
+    const updated=initial.map(text=>text+' verified')
+    const Zip=createRequire(import.meta.url)('adm-zip')
     const createFixture=()=> {
-      const archive=new (createRequire(import.meta.url)('adm-zip'))()
+      const archive=new Zip()
       archive.addFile('[Content_Types].xml',Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'))
       archive.addFile('_rels/.rels',Buffer.from('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'))
       archive.addFile('word/document.xml',Buffer.from(
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body>'+
-        initial.map((text,i)=>'<w:p w14:paraId="0000000'+(i+1)+'"><w:r><w:t>'+text+'</w:t></w:r></w:p>').join('')+
+        initial.map((text,i)=>'<w:p w14:paraId="'+ids[i]+'"><w:r><w:t>'+text+'</w:t></w:r></w:p>').join('')+
         '</w:body></w:document>'))
       return archive.toBuffer() as Buffer
     }
@@ -3487,7 +3491,7 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY))(
       const call=(tool:string,args:unknown)=>({connection,tool,arguments:args,requestId:randomUUID()})
       const office=(tool:string,args:unknown)=>use(req,'connector_tool_call',call(tool,args))
       if(req.role==='subagent'){
-        const input=JSON.parse(req.input), index=Number(input.task), target=targets[index]!
+        const input=JSON.parse(req.input), index=Number(input.task), start=index*batchSize, target=targets[start]!
         expect(input.sharedWord).toBe(filePath)
         expect((await req.onTool!('connector_tool_call',call('word_read',{filePath:source}),randomUUID())).success).toBe(false)
         const read=await office('word_read',{filePath,target})
@@ -3495,10 +3499,12 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY))(
         if(++ready===4)gate.resolve()
         await gate.promise
         const args=call('word_batch_edit',{filePath,revision:read.revision,
-          edits:[{target,oldText:read.selection.text,newText:'Edited by '+(index+1)}]})
+          edits:targets.slice(start,start+batchSize).map((path,i)=>({
+            target:path,oldText:initial[start+i],newText:updated[start+i],
+          }))})
         const out=await use(req,'code_mode',{source:'const r = await tools.connector_tool_call('+JSON.stringify(args)+
           '); if(!r.success) throw Error(r.contentItems[0].text); return JSON.parse(r.contentItems[0].text)'})
-        expect(out).toMatchObject({filePath,appliedEdits:1})
+        expect(out).toMatchObject({filePath,appliedEdits:batchSize})
         receipts.push(out.revision)
         return 'Saved to shared copy'
       }
@@ -3507,7 +3513,7 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY))(
       before=created.revision
       expect(filePath).not.toBe(source)
       expect((await req.onTool!('direct_delegate',{tasks:[{task:'try original',sharedWord:source}]},randomUUID())).success).toBe(false)
-      const jobs=await use(req,'direct_delegate',{tasks:targets.map((_,i)=>({
+      const jobs=await use(req,'direct_delegate',{tasks:Array.from({length:4},(_,i)=>({
         task:String(i),title:'Editor '+(i+1),sharedWord:filePath,
       }))})
       expect(jobs.map((job:{state:string})=>job.state)).toEqual(Array(4).fill('completed'))
@@ -3528,17 +3534,17 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY))(
     expect(revisions).toEqual(new Set([before]))
     expect(new Set(receipts).size).toBe(4)
     expect(readFileSync(source)).toEqual(original)
-    for(const [index,target] of targets.entries()){
-      const result=execFileSync(binary,['get',filePath,target,'--json'],{encoding:'utf8',env:{...process.env,OFFICECLI_SKIP_UPDATE:'1'}})
-      expect(JSON.parse(result).data.results[0].text).toBe('Edited by '+(index+1))
-    }
+    const editedXml = new Zip(readFileSync(filePath)).readAsText('word/document.xml')
+    for(const text of updated) expect(editedXml).toContain('>'+text+'</')
     const [summary]=f.h.chat.view(f.c.id,'owner').wordPreviews
     expect(summary).toMatchObject({shared:true,phase:'applied',sharedHead:expect.any(String)})
     const group=summary!.collaborators!.map(member=>member.key)
     const preview=f.h.chat.wordPreview(f.c.id,'owner',summary!.attachmentId,summary!.key,group)
     const actors=preview.edits.map(edit=>edit.participant)
     expect(new Set(actors.map(actor=>actor?.id)).size).toBe(4)
-    expect(actors.map(actor=>actor?.name).sort()).toEqual(['Editor 1','Editor 2','Editor 3','Editor 4'])
+    expect(preview.edits).toHaveLength(4*batchSize)
+    for (let index=1;index<=4;index++)
+      expect(actors.filter(actor=>actor?.name==='Editor '+index)).toHaveLength(batchSize)
     const head=f.h.chat.wordPreview(f.c.id,'owner',summary!.attachmentId,summary!.sharedHead!)
     expect(Buffer.from(await f.h.chat.wordPreviewBytes(f.c.id,'owner',head,false))).toEqual(readFileSync(filePath))
   },45000)

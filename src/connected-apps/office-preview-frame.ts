@@ -375,6 +375,8 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
   let ready = false
   let playback: AbortController | undefined
   let scroll: AbortController | undefined
+  const viewWaiters = new Set<()=>void>()
+  const visibleEdits = new Set<HTMLElement>()
   let watching = false
   const tracks = new Map<string,Promise<void>>()
   const blocks = new WeakMap<HTMLElement,Promise<void>>()
@@ -492,42 +494,89 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
     return entry
   }
 
-  async function bringIntoView(anchor: HTMLElement, signal: AbortSignal) {
-    if (visibleAnchor(anchor) || scroll || [...cursors.values()].some(entry=>entry.active && visibleAnchor(entry.anchor))) return
-    const current = new AbortController()
-    scroll = current
-    try { await scrollToAnchor(anchor,AbortSignal.any([signal,current.signal])) }
-    finally { if (scroll===current) scroll=undefined }
+  function viewChanged() {
+    for (const wake of viewWaiters) wake()
+  }
+
+  function waitForView(signal: AbortSignal) {
+    return new Promise<void>(resolve=>{
+      if (signal.aborted) { resolve(); return }
+      const wake = () => {
+        viewWaiters.delete(wake)
+        signal.removeEventListener('abort',wake)
+        resolve()
+      }
+      viewWaiters.add(wake)
+      signal.addEventListener('abort',wake,{once:true})
+    })
+  }
+
+  function editFitsView(anchor: HTMLElement) {
+    if (!visibleAnchor(anchor)) return false
+    const box = anchor.getBoundingClientRect()
+    const bounds = getStyleRoot()?.getBoundingClientRect() ?? {top:0,bottom:innerHeight}
+    return box.top>=bounds.top+12 && (box.bottom<=bounds.bottom-12 || box.height>=bounds.bottom-bounds.top-24)
+  }
+
+  async function bringIntoView(anchor: HTMLElement, signal: AbortSignal): Promise<(() => void) | undefined> {
+    while (!signal.aborted && anchor.isConnected) {
+      if (!scroll && editFitsView(anchor)) return
+      // Each track can start as soon as it is visible. Only moving the one pane needs a lease.
+      if (!scroll && ![...visibleEdits].some(visibleAnchor)) {
+        const current = new AbortController()
+        scroll = current
+        const release = () => {
+          if (scroll!==current) return
+          scroll=undefined
+          viewChanged()
+        }
+        try {
+          await scrollToAnchor(anchor,AbortSignal.any([signal,current.signal]))
+          return release
+        } catch (error) {
+          release()
+          throw error
+        }
+      }
+      await waitForView(signal)
+    }
   }
 
   async function playMarker(id: string, marker: Marker, signal: AbortSignal, undo?: EditUndo) {
     const {anchor,edit} = marker
     if (signal.aborted) return
-    await bringIntoView(anchor,signal)
-    if (signal.aborted) return
-    if (reducedMotion) { await showEdit(anchor,edit,signal,undefined,undo); return }
-    const entry = cursorFor(id,marker)
-    entry.active = true
-    entry.moving = true
-    entry.pointer.idle(false,visibleAnchor(anchor))
-    entry.pointer.describe(edit)
-    const target = destination(anchor)
-    const from = entry.pointer.point()
-    if (Math.hypot(from.x-target.x,from.y-target.y)<4 || !visibleAnchor(entry.anchor))
-      entry.pointer.position({ x:Math.max(4,target.x-27), y:Math.min(innerHeight-18,target.y+14) })
+    const release = await bringIntoView(anchor,signal)
+    if (signal.aborted || !anchor.isConnected) { release?.(); return }
+    visibleEdits.add(anchor)
+    release?.()
+    let entry: Cursor | undefined
     try {
+      if (reducedMotion) { await showEdit(anchor,edit,signal,undefined,undo); return }
+      entry = cursorFor(id,marker)
+      entry.active = true
+      entry.moving = true
+      entry.pointer.idle(false,visibleAnchor(anchor))
+      entry.pointer.describe(edit)
+      const target = destination(anchor)
+      const from = entry.pointer.point()
+      if (Math.hypot(from.x-target.x,from.y-target.y)<4 || !visibleAnchor(entry.anchor))
+        entry.pointer.position({ x:Math.max(4,target.x-27), y:Math.min(innerHeight-18,target.y+14) })
       await glide(entry.pointer,anchor,410,signal)
       if (signal.aborted) return
       entry.moving = false
       entry.anchor = anchor
       entry.pointer.land()
       position()
-      await showEdit(anchor,edit,signal,node=>{ entry.anchor=node; position() },undo)
+      await showEdit(anchor,edit,signal,node=>{ entry!.anchor=node; position() },undo)
       await dwell(170,signal)
     } finally {
-      entry.active = false
-      entry.moving = false
+      if (entry) {
+        entry.active = false
+        entry.moving = false
+      }
+      visibleEdits.delete(anchor)
       position()
+      viewChanged()
     }
   }
 
@@ -643,7 +692,7 @@ export async function officePreviewFrame(kind: OfficeKind, edits: WordPreview['e
   window.addEventListener('scroll', () => {
     if (queued) return
     queued = true
-    requestAnimationFrame(() => { queued = false; position(); report() })
+    requestAnimationFrame(() => { queued = false; position(); report(); if (!scroll) viewChanged() })
   }, true)
   window.addEventListener('resize', () => { fitSlides(); for(const {pointer} of cursors.values())pointer.refresh(); position() })
 

@@ -48,7 +48,7 @@ async function chat(perform: (req: ModelRequest) => Promise<string>) {
     return value
   }
   const {templates} = await http('collaboration-templates') as {templates:CollaborationTemplate[]}
-  const research = templates.find(t=>t.id==='research')!
+  const research = templates.find(t=>t.id==='research' && t.version==='1.0.0')!
   const open = async () => 'conversations/' + (await http('conversations?mode=direct', 'POST', {})).id
   const path = await open()
   const load = (template:CollaborationTemplate) => http(path + '/collaboration-template', 'PUT', {template})
@@ -76,10 +76,50 @@ async function chat(perform: (req: ModelRequest) => Promise<string>) {
       }
     }finally{await reader.cancel()}
   }
-  return { http, path, open, send, settle, load, requests, research, observeChanges, get runtime(){return h},
+  return { http, path, open, send, settle, load, requests, research, templates, observeChanges, get runtime(){return h},
     async restart() { await server.shutdown(); h = new Runtime(config,{model}); server = await serve(h) },
   }
 }
+
+it('keeps research v3 suggestions out of tool filters and loads only the delegated prompt', async () => {
+  const tools = new Map<string, string[]>()
+  const f = await chat(async req => {
+    const input = JSON.parse(req.input)
+    if (req.role === 'subagent') {
+      const role = template.roles.find(r => r.id === input.task)
+      const guidance = [template.sharedInstructions,role?.instructions].filter(Boolean).join('\n')
+      expect(input.roleGuidance === guidance).toBe(true)
+      tools.set(input.task, req.tools!.map(t => t.name).sort())
+      // This tool is allowed by the host, even though the workbook did not recommend it.
+      expect((await call(req,'chat_plan_read',{})).current.version).toBe(0)
+      return 'checked'
+    }
+    expect(input.collaborationTemplate.mainInstructions === template.mainInstructions).toBe(true)
+    expect(input.assistantTemplates.map((r:{id:string}) => r.id)).toEqual(template.roles.map(r => r.id))
+    expect(template.roles.some(r => req.input.includes(JSON.stringify(r.instructions)))).toBe(false)
+    const tasks = [{task:'baseline',files:[]}, ...template.roles.map(r=>({task:r.id,template:r.id,files:[]}))]
+    for(let i=0;i<tasks.length;i+=2){
+      const jobs = await call(req,'direct_delegate',{tasks:tasks.slice(i,i+2)})
+      expect(jobs.map((j:{state:string})=>j.state)).toEqual(['completed','completed'])
+    }
+    return 'done'
+  })
+  const template = f.templates[0]!
+  expect([template.id,template.version,template.todoMaintainer]).toEqual(['research','3.0.0','main'])
+  expect(template.roles.map(r=>r.id)).toEqual(['ideation','planning','execution','verification','writing'])
+  expect(template.sharedInstructions.match(/【共同协议 /g)).toHaveLength(6)
+  expect(template.mainInstructions.includes('【工具建议】')).toBe(true)
+  for(const role of template.roles){
+    expect(role.tools).toBeUndefined()
+    expect(role.instructions.includes('【工具建议】')).toBe(true)
+    expect(role.instructions.includes('【共同协议 ')).toBe(false)
+  }
+  await f.load(template)
+  expect(f.requests).toHaveLength(0)
+  await f.settle(await f.send('compare available tools'))
+  expect(tools.size).toBe(6)
+  for (const role of template.roles) expect(tools.get(role.id)).toEqual(tools.get('baseline'))
+})
 
 it('uses a subset of research roles, lets the experimenter delegate and the reviewer address its peer, and restores the plan and goal', async () => {
   let reviewer = '', experimenter = '', reopened = false, releasePeer!: () => void

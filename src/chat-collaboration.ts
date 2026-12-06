@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { CollaborationTemplate } from '#roppo-harness'
+import { readFileSync } from 'node:fs'
+import { collaborationTemplateSchema, type CollaborationTemplate } from '#roppo-harness'
 import { stableDigest } from './sources.ts'
 import type { Store } from './store.ts'
 
-/** Starter authored for ordinary Chat. Inheriting tools keeps it portable across user configurations. */
+/** Keep the original lightweight starter available to existing users. */
 const research: CollaborationTemplate = {
   id: 'research', version: '1.0.0', name: '科研协作', description: '组织资料研究、实验、审阅、论文写作和科研绘图，可按任务选择分工。',
   sharedInstructions: '遵循用户给出的目标、材料、授权和约束。记录数据与文件来源，区分实测、推断和待核实内容。需要核对问题时，可在授权范围内直接联系同级。',
@@ -24,8 +25,13 @@ const libraryKind = 'collaboration-template-library'
 const sessionKind = 'chat-collaboration-template'
 const key = (template:CollaborationTemplate) => template.id+'@'+template.version
 
+// Load the full prompt set only when someone browses the catalog. Runs use their saved snapshot.
+let researchV3: CollaborationTemplate | undefined
 export function listCollaborationTemplates(store:Store, owner:string) {
-  const templates = new Map([[key(research), research]])
+  researchV3 ??= collaborationTemplateSchema.parse(JSON.parse(
+    readFileSync(new URL('./collaboration-templates/research@3.0.0.json', import.meta.url), 'utf8'),
+  ))
+  const templates = new Map([[key(researchV3), researchV3], [key(research), research]])
   const rows = store.db.prepare("SELECT body FROM records WHERE kind=? AND json_extract(body,'$.owner')=? ORDER BY id").all(libraryKind,owner)
   for (const row of rows) {
     const {template} = JSON.parse(String(row.body)) as SavedTemplate

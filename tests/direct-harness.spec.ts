@@ -35,6 +35,9 @@ import { AssistantPatches } from '../src/direct-proposals.ts'
 import { assistantReport, needsParent } from '../src/direct-coordination.ts'
 
 const cleanup: (() => void | Promise<void>)[] = []
+// reviewer and experimenter belong to the v1 catalog, regardless of the default preview.
+const starterResearch = (store: Store) => listCollaborationTemplates(store,'owner')
+  .find(template=>template.id==='research' && template.version==='1.0.0')!
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn()
 })
@@ -164,7 +167,7 @@ it.each([false,true])('exchanges a question at the depth limit without a parent 
     calls.push(first.id);asked.resolve()
     return 'client pending'
   },{execution:{router:{mode:'assessment'},workers:[],direct:{assistantMaxDepth:1}}})
-  if(sessionRoles)setCollaborationTemplate(f.h.store,f.c.id,listCollaborationTemplates(f.h.store,'owner')[0]!)
+  if(sessionRoles)setCollaborationTemplate(f.h.store,f.c.id,starterResearch(f.h.store))
   const run=f.send('exchange');await f.settle(run)
   const saved=f.h.store.get<any>('direct-team',run)!.team
   expect(calls).toHaveLength(1);expect(seen).toEqual(['which code?','private Q17'])
@@ -679,7 +682,7 @@ it('assembles selected Chat roles on dispatch and keeps the original assistant a
       expect(input.assistantTemplates.map((r:any)=>r.id)).toContain('reviewer')
       expect(input.assistantTemplates.map((r:any)=>r.id)).not.toContain('experimenter')
       expect(req.input).not.toContain('role-private research')
-      const initial=listCollaborationTemplates(f.h.store,'owner')[0]!
+      const initial=starterResearch(f.h.store)
       const selected={...initial,id:'updated',sharedInstructions:'snapshot shared',roles:initial.roles.filter(r=>r.id==='experimenter').map(role=>({
         ...role,instructions:'role-private research',model:'child-model',backendId:'codex',effort:'low' as const,
         tools:['direct_delegate','nonexistent_tool'],skills:['available','missing']}))}
@@ -712,7 +715,7 @@ it('assembles selected Chat roles on dispatch and keeps the original assistant a
   })
   vi.spyOn(f.h.direct.skillCatalog,'roleSkill').mockImplementation(async(_h,_endpoint,_project,key)=>
     key==='available'?{id:'available',name:'Research',instructions:'Read granted skill'}:undefined)
-  const base=listCollaborationTemplates(f.h.store,'owner')[0]!
+  const base=starterResearch(f.h.store)
   setCollaborationTemplate(f.h.store,f.c.id,{...base,roles:base.roles.filter(role=>role.id!=='experimenter')})
   const first=f.send('begin')
   await f.settle(first)

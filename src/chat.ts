@@ -1,5 +1,6 @@
 import { localFiles } from './local-files.ts'
 import { restoreWebActivities } from './web-activity.ts'
+import { siteHostname } from './tool-sites.ts'
 import type {WordPreview} from './connected-apps/word-preview.ts'
 import { sharedWordBusy } from './connected-apps/shared-word.ts'
 import {checkpointNow,displayCheckpoint,ensureCheckpointIndex,checkpointPage,checkpointForkHistory,inheritedCheckpoints,checkpointModelContext,transcriptText,type CheckpointFork} from './chat-checkpoints.ts'
@@ -301,12 +302,23 @@ export class ChatSessions {
     const run=this.host.store.get<ChatRun>('chat-run',runId)
     if(run)this.changed(run.conversationId)
   }
-  toolSite(conversation:string,owner:string,callId:string,index:number){
-    this.get(conversation,owner)
+  toolSite(conversation:string,owner:string,callId:string,index:number,web=false){
+    const chat=this.get(conversation,owner)
     const call=this.host.store.get<ChatCall>('chat-call',callId)
     if(call?.conversationId!==conversation||call.permission||!['completed','running'].includes(call.state)||
        this.host.memory.cleanup.blocked('chat-call',callId,call))return
-    const host=call.trace?.sites?.[index]
+    if(web && !call.trace?.webActivity && call.state==='completed' && chat.executionMode==='direct' &&
+       (call.name==='connector_tool_call' || call.name==='direct_connector_read')){
+      const rows=this.host.store.db.prepare(`SELECT rowid AS position,body FROM records WHERE kind='chat-call'
+        AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.runId')=?
+        AND coalesce(json_extract(body,'$.agentId'),'')=?
+        AND json_extract(body,'$.name') IN ('connector_tool_call','direct_connector_read')`)
+        .all(conversation,call.runId,call.agentId??'')
+        .map(row=>({position:Number(row.position),call:JSON.parse(String(row.body)) as ChatCall}))
+      restoreWebActivities(this.host,rows,callId)
+      call.trace=rows.find(row=>row.call.id===callId)?.call.trace
+    }
+    const host=web ? siteHostname(call.trace?.webActivity?.sources[index]?.url) : call.trace?.sites?.[index]
     if(host)return {host,allowFetch:call.state==='completed'}
   }
   output(jobId:string,runId:string,event:ModelOutput,authorize?:()=>void){

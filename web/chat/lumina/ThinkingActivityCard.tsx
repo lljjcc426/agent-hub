@@ -88,7 +88,7 @@ function ProcessStep({entry,animate,...props}:StepProps & {entry:ProcessEntry;an
     const label=entry.actor==='main' ? L('Main agent','主 Agent')
       : entry.actor?.name || (entry.actor && L('Agent '+entry.actor.number,'智能体 '+entry.actor.number))
     return <li {...attributes} className="ah-rv-row-wrap">{web
-      ? <WebActivityStep activity={web} actor={label} open={props.open} toggle={props.toggle} L={L}/>
+      ? <WebActivityStep activity={web} call={entry.call} visible={props.visible} actor={label} open={props.open} toggle={props.toggle} L={L}/>
       : <ToolStep {...props} call={entry.call}/>}</li>
   }
   if(entry.kind==='agents')

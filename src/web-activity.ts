@@ -45,7 +45,7 @@ export function resultWebActivity(result: object) {
 type StoredCall = { position: number; call: ExecutionCall & { runId: string } }
 
 /** Old connectors claimed their receipts after the activity row was inserted, before the call returned. */
-export function restoreWebActivities(host: Runtime, rows: StoredCall[]) {
+export function restoreWebActivities(host: Runtime, rows: StoredCall[], target?: string) {
   const actors = new Map<string, StoredCall[]>()
   for (const row of rows) {
     const {call} = row
@@ -61,7 +61,7 @@ export function restoreWebActivities(host: Runtime, rows: StoredCall[]) {
   for (const group of actors.values()) {
     group.sort((a,b) => a.position - b.position)
     for (const [i, {call, position}] of group.entries()) {
-      if (call.trace?.webActivity || call.state !== 'completed' || !call.endedAt || call.permission) continue
+      if ((target && call.id !== target) || call.trace?.webActivity || call.state !== 'completed' || !call.endedAt || call.permission) continue
       // Parallel calls or multiple receipts in one interval cannot be attributed to a single old activity.
       const previous = group[i-1], next = group[i+1]
       if ((previous && (previous.call.endedAt ?? Infinity) > call.startedAt) ||

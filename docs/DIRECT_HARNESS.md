@@ -167,7 +167,9 @@ Docker 镜像和 macOS 桌面包在构建时加入归档。直接从源码运行
 
 主 Agent 和临时助手都可以按行和内容版本读取，内容搜索支持 RE2 正则和最多三行上下文。助手可按一个路径、路径列表或整个授权快照搜索。委派固定快照时把现有文件填入 `files`，新文件名填入 `createFiles` 并启用 `proposeEdits`。编辑助手的输入可直接附带已授权短文件的原文（单项最多 256 字节，每位助手累计最多 512 字节，按正文 JSON 计量）。较大文件仍可按行读取。助手用 `file_patch` 在私有快照中编辑，主 Agent 用 `read_artifact` 按 ID 审阅、`apply_artifact` 落盘。审阅支持批量 ID 及 `view: "hunks"` 分页。主 Agent 用 `file_change` 在确定版本上移动、重命名、删除文件，当前审批和工作区权限仍生效。
 
-`workspace_shell` 启动时设置 `inputMode: "terminal"` 可获得真实 PTY，设置 `"pipe"` 可向标准输入写入内容。`job_control` 的 `action: "input"` 接受当前作业 ID、`text` 和可选 `eof`。普通模式在「请求批准」下使用随 Roppo 安装的 Anthropic Sandbox Runtime。需要批准的命令在确认后从工作区运行，沙箱限制文件访问及联网。「无需审批」直接执行。切换只影响之后提交的请求。已经运行、排队或等待审批的请求沿用提交时的策略，现有终端保持打开。新请求要在不同策略下执行时，请新建 Agent 终端。
+`workspace_shell` 启动时设置 `inputMode: "terminal"` 可获得真实 PTY，设置 `"pipe"` 可向标准输入写入内容。主会话收到交互式作业 ID 后，命令可以在回复结束后继续运行，同一会话可以处理新消息并用 `job_control` 读取输出、发送输入或停止作业。`action: "input"` 接受作业 ID、`text` 和可选 `eof`。
+
+普通模式在「请求批准」下使用随 Roppo 安装的 Anthropic Sandbox Runtime。需要批准的命令在确认后从工作区运行，沙箱限制文件访问及联网。「无需审批」直接执行。切换只影响之后提交的请求。已经运行、排队或等待审批的请求沿用提交时的策略，现有终端保持打开。新请求要在不同策略下执行时，请新建 Agent 终端。
 
 macOS 使用系统的沙箱能力。Roppo 的 Linux 容器镜像包含 Bubblewrap、socat 和交互终端所需的 script、ps，裸机 Linux 需要安装这些工具。Windows 的 SRT 后端处于 Alpha，首次在该宿主使用请求批准模式的命令前，运行 `roppo sandbox setup` 并完成系统管理员确认。沙箱启动失败会返回命令错误。
 

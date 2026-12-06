@@ -2702,6 +2702,68 @@ it('publishes two live phases for one assistant and keeps timeline labels out of
   expect(assistant()!.stages![1]!.at).toBeGreaterThanOrEqual(assistant()!.stages![0]!.at)
 })
 
+it.runIf(process.platform==='darwin').each(['terminal','pipe'] as const)(
+  'answers the next chat request while an interactive %s command is still running',
+  async inputMode => {
+    const releaseReply = gateForSibling()
+    let jobId = ''
+    const f = fixture(async request => {
+      const {message} = JSON.parse(request.input)
+      if (message === 'open terminal') {
+        const job = await use(request, 'workspace_shell', {
+          command: "printf 'ready\\n'; IFS= read -r line; printf 'received %s\\n' \"$line\"",
+          inputMode, yieldMs: 250,
+        })
+        expect(job.state).toBe('running')
+        jobId = job.id
+        await releaseReply.promise
+        return 'Terminal ready'
+      }
+      if (message === 'next question') {
+        const job = await use(request, 'job_control', {action:'read',id:jobId})
+        expect(job).toMatchObject({id:jobId,state:'running',exitCode:null})
+        return 'Answered while the terminal is open'
+      }
+      if (message === 'different chat') {
+        const result = await request.onTool!('job_control', {action:'read',id:jobId}, randomUUID())
+        expect(result.success).toBe(false)
+        return 'Outside this conversation'
+      }
+      expect(message).toBe('send terminal input')
+      expect(await use(request, 'job_control', {
+        action:'input', id:jobId, text:inputMode==='terminal'?'continue\r':'continue\n',
+      })).toMatchObject({id:jobId,accepted:true})
+      const exit = await use(request, 'job_control', {action:'wait',id:jobId,yieldMs:3000})
+      expect(exit).toMatchObject({id:jobId,state:'completed',exitCode:0})
+      expect(exit.output).toContain('received continue')
+      return 'Terminal exited'
+    })
+    f.h.chat.setApprovalMode('owner','full')
+    const first = f.send('open terminal')
+    try {
+      await f.wait(() => !!jobId)
+      const next = f.send('next question')
+      expect(f.state(next)?.state).toBe('pending')
+      releaseReply.resolve()
+      await expect.poll(async () => {
+        await f.h.tick()
+        return [f.state(first)?.state, f.state(next)?.state]
+      }, {timeout:3500}).toEqual(['done','done'])
+      expect(f.h.store.get('work',jobId)).toMatchObject({state:'running',backgroundSession:f.c.id})
+
+      const other = f.h.chat.create('owner',undefined,'direct')
+      const denied = f.h.chat.send(other.id,'owner',{text:'different chat',clientMessageId:randomUUID()})
+      await f.settle(denied.runId)
+      await f.settle(f.send('send terminal input'))
+      expect(f.h.chat.view(f.c.id,'owner').messages.filter(m=>m.role==='assistant').map(m=>m.text))
+        .toEqual(['Terminal ready','Answered while the terminal is open','Terminal exited'])
+    } finally {
+      releaseReply.resolve()
+    }
+  },
+  15000,
+)
+
 it.runIf(process.platform==='darwin')('returns a background job ID and reads its actual exit in the same chat on a later run', async () => {
   let jobId = ''
   const f = fixture(async r => {

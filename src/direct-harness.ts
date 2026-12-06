@@ -155,7 +155,7 @@ const workspaceTerminalTool = {...terminalDefinition, description:
   'Run, interrupt and close only your own session. Use the returned cursor as after to read new output.'}
 const shellTool = spec(
   'workspace_shell',
-  'Run a command from the workspace under the current request policy. Set inputMode=pipe or terminal to allow input. Set yieldMs to inspect an ongoing command. Use background=true when the user wants a job ID while it continues after the reply. Add wakeOnCompletion=true to automatically report the exit result. Use job_control to inspect or stop it. Use outputMode=summary for a log preview or full for its first page.',
+  'Run a command in the workspace under the current request policy. Set inputMode=pipe or terminal for interactive input. Use yieldMs to get a job ID while it runs. Interactive jobs in the main chat can stay open after the reply. Set background=true to return immediately, and add wakeOnCompletion=true to automatically report the exit result. Use job_control to read, send input, or stop a job. Use outputMode=summary for a log preview or full for its first page.',
   directShellInput
 )
 const receiptTool = spec(
@@ -165,7 +165,7 @@ const receiptTool = spec(
 )
 const jobTool = spec(
   'job_control',
-  'Read, wait, stop or send input to a job from this turn or an explicitly backgrounded command in this conversation. For action=input send text (include a newline) or eof=true. Use offset and limit to page through command output.',
+  'Read, wait, stop or send input to a job from this turn or an interactive or background command started in this chat. For action=input send text (include a newline) or eof=true. Use offset and limit to page through command output.',
   directJobInput
 )
 const assistantJobTool = spec('job_control',
@@ -2257,9 +2257,11 @@ export class DirectHarness {
           const {wakeOnCompletion,...input} = directShellInput.parse(args)
           this.admitBackgroundWake(owner,input.background??false,wakeOnCompletion)
           return await executeWorkspaceShell(input,{cwd:owner.cwd, network:true, background:!owner.agentId},async (action,facts,outputMode) => {
+            const backgroundSession = !owner.agentId && (action.background || action.inputMode !== undefined)
+              ? this.context(owner.assignmentId).conversation.id : undefined
             const present = (job: ReturnType<Runtime['work']['read']>) => {
               const {commands,wakeJobs}=this.active.get(owner.assignmentId)!
-              if (!owner.agentId && (wakeOnCompletion || !action.background) && (job.state === 'starting' || job.state === 'running')) {
+              if (!owner.agentId && (wakeOnCompletion || !job.backgroundSession) && (job.state === 'starting' || job.state === 'running')) {
                 commands.set(job.id,outputMode)
                 if(wakeOnCompletion)wakeJobs.add(job.id)
               }else commands.delete(job.id)
@@ -2267,8 +2269,7 @@ export class DirectHarness {
             }
             return this.effect(owner,name,action,{...facts,...(wakeOnCompletion && {notification:'wake_on_completion'})},signal,
               async id => present(await this.host.work.shell({...owner,network:true},action.command,id,
-                action.background ? 0 : action.yieldMs, undefined, name, action.inputMode,
-                action.background ? this.context(owner.assignmentId).conversation.id : undefined,
+                action.background ? 0 : action.yieldMs, undefined, name, action.inputMode, backgroundSession,
                 !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess)),
               callId, id => present(this.host.work.read(owner,id)))
           })

@@ -70,7 +70,7 @@ it('requires a subscription owner and explicit background authorization before i
  await expect(registry.run({cwd:'/tmp',input:'test',instructions:'test',schema:{},principal:{source:'local',actor:'bob'}})).rejects.toThrow('owner')
 })
 
-it('runs ordinary Chat with a subscription credential and returns namespaced tool results to Responses',async()=>{
+async function ordinarySubscriptionChat(){
  const f=fixture(),{callback}=await f.login()
  expect((await fetch(callback)).status).toBe(200)
  const cwd=join(f.root,'workspace')
@@ -83,10 +83,21 @@ it('runs ordinary Chat with a subscription credential and returns namespaced too
   execution:{backend:'codex',workers:[]},
   sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],workspace:{mode:'source'}}],
  }))
- const requests:{url:string;authorization:string|null;body:any}[]=[]
+ return host
+}
+
+it.each(['none', 'connect', 'stream'] as const)(
+ 'runs ordinary subscription Chat and preserves completed tool results (%s)',
+ async fault=>{
+ const host=await ordinarySubscriptionChat()
+ const requests:{url:string;authorization:string|null;body:any;wire:string}[]=[]
  const call={type:'function_call',namespace:'roppo',call_id:'read-fixture',name:'direct_read',arguments:'{"path":"note.txt"}'}
  vi.stubGlobal('fetch',async(url:URL|string,init:RequestInit)=>{
-  requests.push({url:String(url),authorization:new Headers(init.headers).get('authorization'),body:JSON.parse(String(init.body))})
+  const wire=String(init.body)
+  requests.push({url:String(url),authorization:new Headers(init.headers).get('authorization'),body:JSON.parse(wire),wire})
+  if(requests.length===2 && fault==='connect')throw new TypeError('Simulated connection reset')
+  if(requests.length===2 && fault==='stream')
+   return new Response('data: {"type":"response.created"}\n\n',{headers:{'content-type':'text/event-stream'}})
   const output=requests.length===1?[call]:[{type:'message',role:'assistant',content:[{type:'output_text',text:'I read the subscription fixture.'}]}]
   const frame=new TextEncoder().encode('data: '+JSON.stringify({type:'response.completed',response:{status:'completed',output}})+'\n\n')
   // Real subscription responses sometimes omit this header. A byte body preserves its absence.
@@ -100,8 +111,13 @@ it('runs ordinary Chat with a subscription credential and returns namespaced too
   await expect.poll(async()=>{
    await host.tick()
    return host.store.db.prepare('SELECT state,error FROM jobs WHERE id=?').get('direct:'+runId)
-  }).toMatchObject({state:'done'})
-  expect(requests).toHaveLength(2)
+  },{timeout:5000}).toMatchObject({state:'done'})
+  expect(requests).toHaveLength(fault==='none'?2:3)
+  if(fault!=='none'){
+   expect(requests[2]!.wire).toBe(requests[1]!.wire)
+   expect(host.store.db.prepare("SELECT json_extract(body,'$.scope') AS scope FROM audit WHERE json_extract(body,'$.type')='model.retry'").all())
+    .toEqual([{scope:'inference'}])
+  }
   for(const request of requests){
    expect(request).toMatchObject({url:'https://api.openai.com/v1/responses',authorization:'Bearer synthetic-access',
     body:{model:'sol',store:false,stream:true,reasoning:{effort:'low'}}})
@@ -114,9 +130,94 @@ it('runs ordinary Chat with a subscription credential and returns namespaced too
   expect(requests[1]!.body.input).toContainEqual({type:'function_call_output',namespace:'roppo',call_id:call.call_id,name:call.name,
    output:[{type:'input_text',text:expect.stringContaining('subscription fixture marker')}]})
   expect(host.store.list('backend-binding')).toMatchObject([{id:'plan',harnessMode:'model-api'}])
+  expect(host.store.list<{name:string;runId:string}>('chat-call').filter(item=>item.runId===runId&&item.name==='direct_read'))
+   .toHaveLength(1)
   expect(host.chat.view(chat.id,'owner').messages.at(-1)?.text).toBe('I read the subscription fixture.')
  } finally {
   vi.unstubAllGlobals()
   await host.close()
  }
+},10000)
+
+it.each([
+ { name:'visible output', event:{type:'response.output_text.delta', delta:'partial reply'}, attempts:1 },
+ { name:'reported usage', event:{type:'response.created', response:{usage:{input_tokens:23, output_tokens:0}}}, attempts:1 },
+ { name:'an exhausted connection retry budget', event:undefined, attempts:4 },
+])('does not replay an ordinary subscription chat after $name',async({event,attempts})=>{
+ const host=await ordinarySubscriptionChat()
+ const sent:string[]=[]
+ vi.stubGlobal('fetch',async(_url:URL|string,init:RequestInit)=>{
+  sent.push(String(init.body))
+  if(!event)throw new TypeError('Simulated connection reset')
+  return new Response('data: '+JSON.stringify(event)+'\n\n',{headers:{'content-type':'text/event-stream'}})
+ })
+ try {
+  const chat=host.chat.chooseDirectModel(undefined,'owner',{backendId:'plan'})
+  const {runId}=host.chat.send(chat.id,'owner',{text:'Answer once.',clientMessageId:'fixture-no-replay'})
+  await expect.poll(async()=>{
+   await host.tick()
+   return host.store.db.prepare('SELECT state,error FROM jobs WHERE id=?').get('direct:'+runId)
+  },{timeout:12000}).toMatchObject({state:'failed',error:'connection_network_failed'})
+  expect(sent).toHaveLength(attempts)
+  expect(new Set(sent).size).toBe(1)
+  const retries=host.store.db.prepare("SELECT json_extract(body,'$.scope') AS scope FROM audit WHERE json_extract(body,'$.type')='model.retry'").all()
+  expect(retries).toEqual(Array.from({length:attempts-1},()=>({scope:'inference'})))
+ } finally {
+  vi.unstubAllGlobals()
+  await host.close()
+ }
+},15000)
+
+it('cancels an ordinary subscription chat during inference backoff',async()=>{
+ const host=await ordinarySubscriptionChat()
+ const fetch=vi.fn(async()=>{throw new TypeError('Simulated connection reset')})
+ vi.stubGlobal('fetch',fetch)
+ try {
+  const chat=host.chat.chooseDirectModel(undefined,'owner',{backendId:'plan'})
+  const {runId}=host.chat.send(chat.id,'owner',{text:'Stop during retry.',clientMessageId:'fixture-cancel-retry'})
+  await expect.poll(async()=>{
+   await host.tick()
+   return host.store.db.prepare("SELECT 1 AS queued FROM audit WHERE json_extract(body,'$.scope')='inference'").get()
+  },{interval:10,timeout:4500}).toEqual({queued:1})
+  await host.chat.cancel(chat.id,'owner',runId)
+  expect(host.store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+runId))
+   .toEqual({state:'cancelled'})
+  expect(fetch).toHaveBeenCalledTimes(1)
+ } finally {
+  vi.unstubAllGlobals()
+  await host.close()
+ }
 })
+
+it('retries a parent inference after a completed assistant without creating another assistant',async()=>{
+ const host=await ordinarySubscriptionChat()
+ const sent:string[]=[]
+ const toolCall={type:'function_call',namespace:'roppo',call_id:'delegate-once',name:'direct_delegate',
+  arguments:JSON.stringify({tasks:[{title:'Verify marker',task:'Report the fixture marker.',files:[]}]})}
+ const answer=(text:string)=>{return {type:'message',role:'assistant',content:[{type:'output_text',text}]}}
+ vi.stubGlobal('fetch',async(_url:URL|string,init:RequestInit)=>{
+  sent.push(String(init.body))
+  if(sent.length===3)throw new TypeError('Simulated parent connection reset')
+  const output=sent.length===1?[toolCall]:[answer(sent.length===2?'Marker confirmed.':'Assistant confirmed the marker.')]
+  const frame={type:'response.completed',response:{status:'completed',output}}
+  return new Response('data: '+JSON.stringify(frame)+'\n\n',{headers:{'content-type':'text/event-stream'}})
+ })
+ try{
+  const chat=host.chat.chooseDirectModel(undefined,'owner',{backendId:'plan'})
+  const {runId}=host.chat.send(chat.id,'owner',{text:'Ask one assistant to confirm the marker.',
+   clientMessageId:'fixture-assistant-once',allowSubagents:true})
+  await expect.poll(async()=>{
+   await host.tick()
+   return host.store.db.prepare('SELECT state,error FROM jobs WHERE id=?').get('direct:'+runId)
+  },{timeout:6000}).toMatchObject({state:'done'})
+  expect(sent).toHaveLength(4)
+  expect(sent[2]).toContain('Marker confirmed.')
+  expect(sent[3]).toBe(sent[2])
+  expect(host.work.list('direct:'+runId).filter(work=>work.kind==='agent'))
+   .toMatchObject([{state:'completed'}])
+  expect(host.chat.view(chat.id,'owner').messages.at(-1)?.text).toBe('Assistant confirmed the marker.')
+ }finally{
+  vi.unstubAllGlobals()
+  await host.close()
+ }
+},10000)

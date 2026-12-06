@@ -49,6 +49,44 @@ it('assembles Anthropic text, signatures and tools while exposing only text bloc
 it.each([readResponsesStream,readChatStream,readAnthropicStream])('does not equate disconnected transport with successful completion (%#)',async parse=>{
   await expect(parse(reader('data: {}\n\n'),1000,signal())).rejects.toBeInstanceOf(TransientModelError)
 })
+it('returns a completed Responses result while reading the remaining body to EOF', async () => {
+  const encode = new TextEncoder()
+  const output: ModelOutput[] = []
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  let cancelled = false
+  const stream = new ReadableStream<Uint8Array>({
+    start(value) { controller = value },
+    cancel() { cancelled = true },
+  })
+  const body = stream.getReader()
+  const response = { status: 'completed', output: [] }
+  controller.enqueue(encode.encode(frame({ type: 'response.completed', response })))
+  await expect(readResponsesStream(body, 4096, signal(), event => output.push(event))).resolves.toEqual(response)
+  expect(cancelled).toBe(false)
+
+  controller.enqueue(encode.encode(frame({ type: 'response.output_text.delta', delta: 'late bytes' })))
+  controller.close()
+  await body.closed
+  expect(cancelled).toBe(false)
+  expect(output).toEqual([])
+})
+
+it.each(['stalled', 'oversized'])('cancels a %s body after a completed Responses result', async tail => {
+  const completed = new TextEncoder().encode(frame({ type: 'response.completed', response: { status: 'completed' } }))
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  let cancelled = false
+  const stream = new ReadableStream<Uint8Array>({
+    start(value) { controller = value },
+    cancel() { cancelled = true },
+  })
+  controller.enqueue(completed)
+  await expect(readResponsesStream(stream.getReader(), completed.byteLength + 8, signal()))
+    .resolves.toEqual({ status: 'completed' })
+  expect(cancelled).toBe(false)
+  if (tail === 'oversized') controller.enqueue(new Uint8Array(9))
+  await expect.poll(() => cancelled, { timeout: 2000 }).toBe(true)
+})
+
 it.each([readResponsesStream,readChatStream,readAnthropicStream])('rejects provider error events and excessive stream size (%#)',async parse=>{
   await expect(parse(reader(frame({type:'error',error:{code:'bad'}})),1000,signal())).rejects.toThrow('stream failed')
   await expect(parse(reader('x'.repeat(100)),10,signal())).rejects.toThrow('size limit')

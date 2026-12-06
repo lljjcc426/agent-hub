@@ -3,9 +3,31 @@ import {ApiFailure} from './api-failure.ts'
 import {OperationError} from '../operation-errors.ts'
 type Output=ModelRequest['onOutput']
 type Usage=(value:any)=>void
+const responseTailTimeoutMs = 350
+const responseTailMaxBytes = 16 * 1024
+
+async function drainResponseTail(reader: ReadableStreamDefaultReader<Uint8Array>, remainingBytes: number) {
+  const deadline = AbortSignal.timeout(responseTailTimeoutMs)
+  const cancel = () => { void reader.cancel().catch(() => {}) }
+  deadline.addEventListener('abort', cancel, { once: true })
+  let remaining = Math.min(remainingBytes, responseTailMaxBytes)
+  try {
+    while (!deadline.aborted && remaining >= 0) {
+      const chunk = await reader.read()
+      if (chunk.done) return
+      remaining -= chunk.value.byteLength
+    }
+  } catch {
+    // The terminal response is already valid. A broken tail only affects connection reuse.
+    return
+  } finally {
+    deadline.removeEventListener('abort', cancel)
+  }
+  if (!deadline.aborted) cancel()
+}
 
 /** SSE framing across UTF-8 and CR/LF chunk boundaries. EOF alone never means model success. */
-async function* events(reader:ReadableStreamDefaultReader<Uint8Array>,maxBytes:number,signal:AbortSignal){
+async function* events(reader:ReadableStreamDefaultReader<Uint8Array>,maxBytes:number,signal:AbortSignal,completed?:()=>boolean){
   const decoder=new TextDecoder();let buffer='',bytes=0,data:string[]=[]
   const abort=()=>{void reader.cancel().catch(()=>{})};signal.addEventListener('abort',abort,{once:true})
   try{
@@ -25,7 +47,11 @@ async function* events(reader:ReadableStreamDefaultReader<Uint8Array>,maxBytes:n
       }
       if(chunk.done){if(buffer.startsWith('data:'))data.push(buffer.slice(5).replace(/^ /,''));if(data.length)yield data.join('\n');return}
     }
-  }finally{signal.removeEventListener('abort',abort);await reader.cancel().catch(()=>{})}
+  }finally{
+    signal.removeEventListener('abort',abort)
+    if(completed?.()&&!signal.aborted)void drainResponseTail(reader,maxBytes-bytes)
+    else await reader.cancel().catch(()=>{})
+  }
 }
 function parse(data:string){try{return JSON.parse(data)}catch{throw Error('Invalid backend stream event')}}
 function providerError(value:any){if(value.error||value.type==='error')throw new OperationError('backend_stream',value.error?.code??value.error?.type)}
@@ -46,7 +72,8 @@ export function finishResponsesCommentary(output:any[],onOutput?:Output,finished
 export async function readResponsesStream(reader:ReadableStreamDefaultReader<Uint8Array>,maxBytes:number,signal:AbortSignal,onOutput?:Output,onUsage?:Usage){
   const commentary=new Set<string>(),started=new Set<string>(),finished=new Set<string>()
   const withPhase=(item:any)=>item?.type==='message'&&item.phase==null&&commentary.has(item.id)?{...item,phase:'commentary'}:item
-  for await(const data of events(reader,maxBytes,signal)){
+  let completed=false
+  for await(const data of events(reader,maxBytes,signal,()=>completed)){
     if(data==='[DONE]')continue
     const value=parse(data);if(value.response?.usage)onUsage?.(value.response.usage);providerError(value)
     if(value.type==='response.incomplete'&&value.response?.incomplete_details?.reason==='max_output_tokens')throw new ApiFailure('model_output_truncated')
@@ -68,6 +95,7 @@ export async function readResponsesStream(reader:ReadableStreamDefaultReader<Uin
         value.response.output=value.response.output.map(withPhase)
         finishResponsesCommentary(value.response.output,onOutput,finished)
       }
+      completed=true
       return value.response
     }
   }

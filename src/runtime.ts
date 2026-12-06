@@ -57,6 +57,7 @@ import {ChatPermissions,routerRisk,permissionInstructions,nativePermissionInstru
 import { Approvals,withinNativeTask } from './approvals.ts'
 import type { NativeControl } from './model.ts'
 import {TransientModelError} from './model.ts'
+import {ApiNetworkFailure} from './backends/api-failure.ts'
 import {backendFailure,safeWorkerFailure} from './execution-failure.ts'
 import { Settings } from './settings.ts'
 import {compose,promptStatus,digest} from './prompts.ts'
@@ -936,6 +937,7 @@ export class Runtime {
           this.store.put('context-rebuild',context.ticketId??activity,{...context,activity,threadId,scopeId,state:'held',reason:'context_budget_exceeded',receipt:error instanceof ContextBudgetExceeded?error.receipt:undefined,at:Date.now()})
           throw error
         }
+        if(error instanceof ApiNetworkFailure&&error.retryScope==='inference')throw error
         const transient=typed?typed.code==='transient':error instanceof TransientModelError||/HTTP (408|429|5\d\d)|ECONNRESET|ECONNREFUSED|ETIMEDOUT|connection reset|stream disconnected|temporar(?:y|ily)|error sending request/i.test(String(error))
         if(request.signal?.aborted||invokedEffect||attempt>=3||!transient||
          !request.suppliedText&&typed&&(role==='worker'||turnId&&!typed.diagnostic?.effectFree||typed.diagnostic?.readOnlyHistory)||

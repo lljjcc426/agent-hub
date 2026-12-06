@@ -5,6 +5,7 @@ import {maxToolArgumentBytes,maxWireBytes,toolParallelism} from '../execution-li
 import {apiHeaders,apiOutputFormat} from './api-request.ts'
 import {randomUUID,createHash} from 'node:crypto'
 import {resolve} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
 import {Ajv} from 'ajv'
 import {Agent} from 'undici'
 import type {ApiDefinition} from '../backend-config.ts'
@@ -21,7 +22,12 @@ export {readResponsesStream} from './stream.ts'
 
 import {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
 export {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
-export interface ThreadStore {get<T>(kind:string,id:string):T|undefined;put(kind:string,id:string,value:unknown):void;atomic?<T>(write:()=>T):T}
+export interface ThreadStore {
+ get<T>(kind:string,id:string):T|undefined
+ put(kind:string,id:string,value:unknown):void
+ atomic?<T>(write:()=>T):T
+ audit?(body:unknown):void
+}
 type Call={id:string;name:string;arguments:string;namespace?:string}
 type ToolResult={contentItems:ToolContent[];success:boolean}
 type Effect={call:Call;digest:string;state:'started'|'completed';result?:ToolResult}
@@ -31,6 +37,7 @@ interface ApiThread {
 const ajv=new Ajv({strict:false,allErrors:true})
 const unboundedResponse=new Agent({headersTimeout:0,bodyTimeout:0})
 const subscriptionToolNamespace = 'roppo'
+const subscriptionRetryDelaysMs = [1000, 2000, 4000]
 // ChatGPT plan usage restricts Responses over HTTP and uses host tools only.
 const subscriptionExcludedParameters = new Set([
   'background', 'conversation', 'max_output_tokens', 'max_tool_calls', 'metadata', 'moderation',
@@ -47,45 +54,57 @@ export class ApiModel implements Model {
  constructor(readonly id:string,readonly definition:ApiDefinition,private store:ThreadStore,private turnTimeoutMs:number,private credential?:()=>string|undefined|Promise<string|undefined>){}
  describe():BackendDescription{return {id:this.id,kind:this.definition.kind,model:this.definition.model,nativeTakeover:false,images:this.definition.images,resume:true,tools:true,steering:true,promptRefresh:true}}
  private endpoint(path:string){return this.definition.baseUrl.replace(/\/+$/,'')+'/'+path}
- private async http(path:string,signal:AbortSignal,body?:unknown,onOutput?:ModelRequest['onOutput'],onUsage?:(value:any)=>void):Promise<any>{
+ private async http(path:string,signal:AbortSignal,body?:string,onOutput?:ModelRequest['onOutput'],onUsage?:(value:any)=>void):Promise<any>{
   const d=this.definition,credential=this.credential?await this.credential():d.apiKeyEnv?process.env[d.apiKeyEnv]:undefined
   if(d.apiKeyEnv&&!credential?.trim())throw Error('Backend '+this.id+' requires environment variable '+d.apiKeyEnv)
   const headers=apiHeaders(d,credential)
-  let response:Response
   const timeout=d.requestTimeoutMs?AbortSignal.timeout(d.requestTimeoutMs):undefined
   const requestSignal=timeout?AbortSignal.any([signal,timeout]):signal
-  try{response=await fetch(this.endpoint(path),{
-   method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal:requestSignal,redirect:'error',
-   ...(timeout?{}:{dispatcher:unboundedResponse}),
-  })}
-  catch(error){signal.throwIfAborted();throw new ApiNetworkFailure(timeout?.aborted||error instanceof Error&&(error.name==='TimeoutError'||(error.cause as any)?.code==='UND_ERR_CONNECT_TIMEOUT')?'connection_timeout':'connection_network_failed')}
-  if(!response.ok){try{throw await apiResponseError(response,[credential??'',...Object.values(headers)],requestSignal)}catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');throw error}}
-  const contentType=response.headers.get('content-type')
-  const subscriptionInference=Boolean(d.subscription&&body)
-  // The subscription endpoint can omit Content-Type on successful Responses streams.
-  const eventStream=contentType?.includes('text/event-stream')||(subscriptionInference&&!contentType)
-  if(subscriptionInference&&!eventStream){
-   await response.body?.cancel()
-   throw Error('Subscription response must be an event stream')
+  // Forward turn cancellation until the response is parsed. A completed Responses stream
+  // hands its remaining HTTP body to the bounded drain before the task closes its signal.
+  const transport=path==='responses'?new AbortController():undefined
+  const abortTransport=()=>transport?.abort(requestSignal.reason)
+  if(transport){
+   requestSignal.throwIfAborted()
+   requestSignal.addEventListener('abort',abortTransport,{once:true})
   }
-  const reader=response.body?.getReader();if(!reader)throw Error('Backend response is empty')
   try{
-   if(eventStream)return await (d.kind==='anthropic'?readAnthropicStream(reader,d.maxContextBytes,requestSignal,onOutput,'anthropic',onUsage):d.kind==='openai-chat'?readChatStream(reader,d.maxContextBytes,requestSignal,onOutput,'chat',onUsage):readResponsesStream(reader,d.maxContextBytes,requestSignal,onOutput,onUsage))
-   const chunks:Uint8Array[]=[];let bytes=0
-   const abort=()=>{void reader.cancel().catch(()=>{})};requestSignal.addEventListener('abort',abort,{once:true})
-   try{for(;;){
-    requestSignal.throwIfAborted()
-    let value:ReadableStreamReadResult<Uint8Array>
-    try{value=await reader.read()}catch{requestSignal.throwIfAborted();throw new ApiNetworkFailure('connection_network_failed')}
-    requestSignal.throwIfAborted()
-    if(value.done)break;bytes+=value.value.length;if(bytes>d.maxContextBytes){await reader.cancel();throw Error('Backend response size limit exceeded')}chunks.push(value.value)
-   }}finally{requestSignal.removeEventListener('abort',abort)}
-   let value:any;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error('Backend returned invalid JSON')}
+   let response:Response
+   try{response=await fetch(this.endpoint(path),{
+    method:body===undefined?'GET':'POST',headers,body,signal:transport?.signal??requestSignal,redirect:'error',
+    ...(timeout?{}:{dispatcher:unboundedResponse}),
+   })}
+   catch(error){signal.throwIfAborted();throw new ApiNetworkFailure(timeout?.aborted||error instanceof Error&&(error.name==='TimeoutError'||(error.cause as any)?.code==='UND_ERR_CONNECT_TIMEOUT')?'connection_timeout':'connection_network_failed')}
+   if(!response.ok){try{throw await apiResponseError(response,[credential??'',...Object.values(headers)],requestSignal)}catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');throw error}}
+   const contentType=response.headers.get('content-type')
+   const subscriptionInference=Boolean(d.subscription&&body)
+   // The subscription endpoint can omit Content-Type on successful Responses streams.
+   const eventStream=contentType?.includes('text/event-stream')||(subscriptionInference&&!contentType)
+   if(subscriptionInference&&!eventStream){
+    await response.body?.cancel()
+    throw Error('Subscription response must be an event stream')
+   }
+   const reader=response.body?.getReader();if(!reader)throw Error('Backend response is empty')
+   try{
+    if(eventStream)return await (d.kind==='anthropic'?readAnthropicStream(reader,d.maxContextBytes,requestSignal,onOutput,'anthropic',onUsage):d.kind==='openai-chat'?readChatStream(reader,d.maxContextBytes,requestSignal,onOutput,'chat',onUsage):readResponsesStream(reader,d.maxContextBytes,requestSignal,onOutput,onUsage))
+    const chunks:Uint8Array[]=[];let bytes=0
+    const abort=()=>{void reader.cancel().catch(()=>{})};requestSignal.addEventListener('abort',abort,{once:true})
+    try{for(;;){
+     requestSignal.throwIfAborted()
+     let value:ReadableStreamReadResult<Uint8Array>
+     try{value=await reader.read()}catch{requestSignal.throwIfAborted();throw new ApiNetworkFailure('connection_network_failed')}
+     requestSignal.throwIfAborted()
+     if(value.done)break;bytes+=value.value.length;if(bytes>d.maxContextBytes){await reader.cancel();throw Error('Backend response size limit exceeded')}chunks.push(value.value)
+    }}finally{requestSignal.removeEventListener('abort',abort)}
+    let value:any;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error('Backend returned invalid JSON')}
 
-   if(value.usage)onUsage?.(value.usage)
-   if(d.kind==='openai-responses'&&value.status==='completed'&&Array.isArray(value.output))finishResponsesCommentary(value.output,onOutput)
-   return value
-  }catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');if(error instanceof TransientModelError)throw new ApiNetworkFailure('connection_network_failed');throw error}
+    if(value.usage)onUsage?.(value.usage)
+    if(d.kind==='openai-responses'&&value.status==='completed'&&Array.isArray(value.output))finishResponsesCommentary(value.output,onOutput)
+    return value
+   }catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');if(error instanceof TransientModelError)throw new ApiNetworkFailure('connection_network_failed');throw error}
+  }finally{
+   if(transport)requestSignal.removeEventListener('abort',abortTransport)
+  }
  }
  async catalog(provider?:string){
   if(provider&&provider!==this.id&&provider!==this.definition.kind)throw Error('Unknown backend model catalog: '+provider)
@@ -168,7 +187,7 @@ export class ApiModel implements Model {
     const available = window.context - d.maxOutputTokens
     const trigger = Math.min(Math.ceil(window.context * window.triggerRatio), available + 1)
     const count = async (candidate: ReturnType<ApiModel['body']>) => {
-      const result = await this.http('chat/completions/input_tokens', signal, candidate)
+      const result = await this.http('chat/completions/input_tokens', signal, JSON.stringify(candidate))
       if (!Number.isSafeInteger(result?.input_tokens) || result.input_tokens < 0)
         throw Error('The model connection did not report a valid input token count')
       return result.input_tokens as number
@@ -196,6 +215,41 @@ export class ApiModel implements Model {
     // Preserve the current request even if its required content alone crosses the trigger.
     if (tokens <= available) return {body: best, requestInputTokens: tokens}
     throw Error('The current request requires ' + tokens + ' input tokens after context compaction. The model has room for ' + available + '.')
+  }
+  private async subscriptionInference(
+    threadId: string,
+    stepId: string,
+    signal: AbortSignal,
+    body: string,
+    onOutput: ModelRequest['onOutput'],
+    onUsage: (value: any) => void,
+  ) {
+    // A retry can reuse the admitted body until this request has published output or usage.
+    let reported = false
+    const publish: NonNullable<ModelRequest['onOutput']> = event => {
+      if (event.text) reported = true
+      onOutput?.(event)
+    }
+    const recordUsage = (value: any) => {
+      reported = true
+      onUsage(value)
+    }
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted()
+      try {
+        return await this.http('responses', signal, body, publish, recordUsage)
+      } catch (error) {
+        if (!(error instanceof ApiNetworkFailure)) throw error
+        signal.throwIfAborted()
+        const backoff = subscriptionRetryDelaysMs[attempt]
+        if (reported || backoff === undefined) throw new ApiNetworkFailure(error.code, 'inference')
+        this.store.audit?.({ type:'model.retry', scope:'inference', threadId, stepId, attempt:attempt+1, error:String(error) })
+        await delay(backoff, undefined, { signal }).catch(reason => {
+          signal.throwIfAborted()
+          throw reason
+        })
+      }
+    }
   }
   private async infer(
     t: ApiThread,
@@ -271,7 +325,7 @@ export class ApiModel implements Model {
     const path =
       d.kind === 'openai-chat' ? 'chat/completions' : d.kind === 'anthropic' ? 'messages' : 'responses'
     let usage: HarnessUsage | undefined
-    const response = await this.http(path, signal, body, r.onOutput, (value) => {
+    const onUsage = (value: any) => {
       const snapshot = providerUsage(usageId, d.kind, value)
       r.onUsage?.(snapshot)
       const { inputTokens, outputTokens, cachedInputTokens, totalTokens } = snapshot
@@ -282,7 +336,11 @@ export class ApiModel implements Model {
           ...(cachedInputTokens !== undefined && { cachedInputTokens }),
           ...(totalTokens !== undefined && { totalTokens }),
         }
-    })
+    }
+    const wire = JSON.stringify(body)
+    const response = path === 'responses' && d.subscription
+      ? await this.subscriptionInference(t.id, usageId, signal, wire, r.onOutput, onUsage)
+      : await this.http(path, signal, wire, r.onOutput, onUsage)
     if (typeof response.model === 'string') r.onModel?.(response.model)
     return {
       ...this.accept(response, t),

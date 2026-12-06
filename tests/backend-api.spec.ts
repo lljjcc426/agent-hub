@@ -1,4 +1,6 @@
-import {createServer,type Server} from 'node:http'
+import {channel} from 'node:diagnostics_channel'
+import {createServer,type Server,type ServerResponse} from 'node:http'
+import type {Socket} from 'node:net'
 import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -90,6 +92,70 @@ it.each(kinds)('%s integrates streaming text with the managed tool loop without 
   expect(requests[1].input).toContainEqual({type:'message',role:'assistant',phase:'commentary',content:[{type:'output_text',text:'Reading the marker.',annotations:[]}]})
  }
 })
+it('returns a completed API turn before EOF and reuses the connection after Harness cleanup',async()=>{
+ const sockets=new Set<Socket>()
+ const replies:ServerResponse[]=[]
+ const fixture=createServer((req,res)=>{
+  req.once('end',()=>{
+   sockets.add(req.socket)
+   replies.push(res)
+   res.writeHead(200,{'content-type':'text/event-stream'})
+   const response=output('openai-responses','Completed reply.')
+   res.write('data: '+JSON.stringify({type:'response.completed',response})+'\n\n')
+  })
+  req.resume()
+ })
+ servers.push(fixture)
+ await new Promise<void>(resolve=>fixture.listen(0,'127.0.0.1',resolve))
+ const url='http://127.0.0.1:'+(fixture.address() as {port:number}).port
+ const model=new ApiModel('test',definition('openai-responses',url),memory(),5000)
+ const trailers=channel('undici:request:trailers')
+ let drained=0
+ const observe=(event:unknown)=>{
+  const {request}=event as {request?:{origin?:string;path?:string}}
+  if(request?.origin===url&&request.path==='/v1/responses')drained++
+ }
+ trailers.subscribe(observe)
+ try{
+  for(const index of [0,1]){
+   const result=await model.run(request({directTurn:true,schema:{},tools:[],onOutput:()=>{}}))
+   expect(result.text).toBe('Completed reply.')
+   expect(replies[index]?.writableEnded).toBe(false)
+   replies[index]!.end('data: [DONE]\n\n')
+   await expect.poll(()=>drained,{timeout:2000}).toBe(index+1)
+  }
+  expect(sockets.size).toBe(1)
+ }finally{
+  trailers.unsubscribe(observe)
+  for(const reply of replies)if(!reply.writableEnded)reply.end()
+ }
+})
+
+it('closes an unfinished Responses body when the active request is aborted',async()=>{
+ let opened!:()=>void
+ const openedResponse=new Promise<void>(resolve=>{opened=resolve})
+ let closed=false
+ const fixture=createServer((req,res)=>{
+  req.once('end',()=>{
+   res.once('close',()=>{closed=true})
+   res.writeHead(200,{'content-type':'text/event-stream'})
+   res.write('data: {"type":"response.created"}\n\n')
+   opened()
+  })
+  req.resume()
+ })
+ servers.push(fixture)
+ await new Promise<void>(resolve=>fixture.listen(0,'127.0.0.1',resolve))
+ const url='http://127.0.0.1:'+(fixture.address() as {port:number}).port
+ const model=new ApiModel('test',definition('openai-responses',url),memory(),5000)
+ const controller=new AbortController()
+ const stopped=expect(model.run(request({signal:controller.signal,onOutput:()=>{}}))).rejects.toThrow('Operator stopped')
+ await openedResponse
+ controller.abort(Error('Operator stopped'))
+ await stopped
+ await expect.poll(()=>closed,{timeout:1500}).toBe(true)
+})
+
 function results(kind:Kind,b:any){return kind==='openai-chat'?b.messages.filter((m:any)=>m.role==='tool'):kind==='anthropic'?b.messages.flatMap((m:any)=>Array.isArray(m.content)?m.content.filter((c:any)=>c.type==='tool_result'):[]):b.input.filter((i:any)=>i.type==='function_call_output')}
 it.each(kinds)('forks an in-flight %s thread without executing the parent tool twice',async kind=>{
  let effects=0,parent='',child=''

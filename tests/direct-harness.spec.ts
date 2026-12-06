@@ -2527,6 +2527,11 @@ it('projects website domains from main and delegated connector calls, including 
   const view = () => f.h.chat.view(f.c.id,'owner').calls.filter(call => call.trace?.webActivity)
   const live = view()
   expect(live).toHaveLength(3)
+  const mainCall = live.find(call => !call.agentId)!
+  const iconTarget = (index:number) => f.h.chat.toolSite(f.c.id,'owner',mainCall.id,index,true)
+  expect(iconTarget(8)).toEqual({host:'docs8.example.com',allowFetch:true})
+  expect(iconTarget(9)).toBeUndefined()
+  expect(()=>f.h.chat.toolSite(f.c.id,'another owner',mainCall.id,0,true)).toThrow()
   expect(live.find(call => !call.agentId)?.trace?.webActivity).toEqual({
     kind:'search', queryCount:1, sources:candidates.slice(0,9).map((_,i) => ({
       host:'docs'+i+'.example.com',url:'https://docs'+i+'.example.com',
@@ -2541,10 +2546,12 @@ it('projects website domains from main and delegated connector calls, including 
     f.h.store.put('chat-call',call.id,{...call,trace:oldTrace})
   }
   expect(view().map(call=>call.trace?.webActivity)).toEqual(live.map(call=>call.trace?.webActivity))
+  expect(iconTarget(8)).toEqual({host:'docs8.example.com',allowFetch:true})
   const receipts = f.h.store.list<{id:string;ticketId:string;tool:string}>('tool-receipt')
   const mainReceipt = receipts.find(receipt => receipt.ticketId === 'direct:'+runId && receipt.tool === 'web_search')!
   f.h.store.put('tool-receipt','ambiguous-web-receipt',{...mainReceipt,id:'ambiguous-web-receipt'})
   expect(view()).toHaveLength(2)
+  expect(iconTarget(0)).toBeUndefined()
 })
 
 it('exposes a single account-bound GitHub issue action to Direct and fails closed on account replacement',async()=>{

@@ -905,11 +905,13 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         if(req.method==='GET'){send(res,200,{conversations:runtime.chat.list(owner,query.get('archived')==='true')});return}
         if(req.method==='POST'){const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined);const from=query.get('from');send(res,201,from?runtime.chat.createRelated(owner,z.string().uuid().parse(from),mode??'team'):runtime.chat.create(owner,undefined,mode));return}
       }
-      const icon=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/calls\/([a-f0-9-]{36})\/icons\/([0-7])$/)
+      const icon=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})\/calls\/([a-f0-9-]{36})\/icons\/([0-7]|web-\d{1,3})$/)
       if(icon && req.method==='GET'){
-        const target=runtime.chat.toolSite(icon[1]!,owner,icon[2]!,Number(icon[3]))
+        const source=icon[3]!
+        const web=source.startsWith('web-')
+        const target=runtime.chat.toolSite(icon[1]!,owner,icon[2]!,Number(web?source.slice(4):source),web)
         const value=target && await siteIcon(target.host,target.allowFetch)
-        if(!value){res.writeHead(404,{'cache-control':target?.allowFetch?'private, max-age=600':'no-store'});res.end();return}
+        if(!value){res.writeHead(404,{'cache-control':target?.allowFetch?'private, max-age=60':'no-store'});res.end();return}
         res.writeHead(200,{'content-type':value.type,'x-content-type-options':'nosniff','cache-control':'private, max-age=600'})
         res.end(value.bytes);return
       }

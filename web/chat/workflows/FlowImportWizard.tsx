@@ -1,4 +1,4 @@
-import {Check, ShieldAlert} from 'lucide-react'
+import {Check} from 'lucide-react'
 import type {FlowDocument} from '../../../src/flow-contract.ts'
 import {SelectField} from '../../ui/controls.tsx'
 import {GlassButton, GlassModal} from '../lumina/LuminaPrimitives.tsx'
@@ -92,7 +92,6 @@ export function FlowImportDialog({
   bindings,
   onBindingsChange,
   busy,
-  error,
   onConfirm,
   L,
 }: {
@@ -102,7 +101,6 @@ export function FlowImportDialog({
   bindings: BindingChoices
   onBindingsChange: (next: BindingChoices) => void
   busy: boolean
-  error: string
   onConfirm: () => void
   L: Labels
 }) {
@@ -130,12 +128,6 @@ export function FlowImportDialog({
           </p>
         )}
 
-        {error && (
-          <div className="wf-alert-banner" role="alert">
-            <ShieldAlert size={14} />
-            <span>{error}</span>
-          </div>
-        )}
 
         {preview && <FlowImportWizard suggestions={preview.suggestions} value={bindings} change={onBindingsChange} L={L} />}
 

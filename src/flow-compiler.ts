@@ -33,7 +33,7 @@ export async function compileFlowDocument(doc:FlowDocument){
     if('outputSchema' in b)validate(b.outputSchema,'outputSchema',b.id)
     if(b.type==='code'){
       if(b.inputSchema)validate(b.inputSchema,'inputSchema',b.id)
-      const error=await checkFlowSource(b.source)
+      const error=b.variant==='template'||b.language==='python3'?undefined:await checkFlowSource(b.source)
       if(error)diagnostics.push({code:'invalid_script',nodeId:b.id,field:'source',...error})
     }
     for(const list of childLists(b))for(const child of list)await visit(child)

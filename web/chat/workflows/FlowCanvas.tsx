@@ -1,4 +1,6 @@
-import {transforms, transformKind, type StepKind,type Transform} from './transforms.ts'
+import {catalog,nodeGroups} from './node-catalog.ts'
+import {nodeKind} from './transforms.ts'
+import {type StepKind} from './transforms.ts'
 import {CanvasNote} from './CanvasNote.tsx'
 import {TextField} from '../../ui/controls.tsx'
 import {useCallback, useMemo, useState, type DragEvent} from 'react'
@@ -16,7 +18,7 @@ import {
   ReactFlowProvider,
   applyEdgeChanges,
   applyNodeChanges,
-  getSmoothStepPath,
+  getBezierPath,
   useReactFlow,
   type Edge,
   type EdgeProps,
@@ -33,7 +35,7 @@ import {
   Flag,
   GitBranch,
   Layers,
-  LayoutGrid,
+  LayoutGrid, Bot, BookOpen, FileText, Globe, Braces, Tags, ListFilter, Combine, Pencil, ScanText,
   MousePointer2, Hand, StickyNote,
   Map as MapIcon,
   Maximize2,
@@ -61,91 +63,20 @@ import {canMoveStepInGraph, getHandleLabels} from './editor.ts'
 
 export type Labels = (en: string, zh: string) => string
 
-export const STEP_CATALOG: {
-  group: 'action' | 'control'
-  type: StepKind
-  enTitle: string
-  zhTitle: string
-  enDesc: string
-  zhDesc: string
-}[] = [
-  ...(Object.keys(transforms) as Transform[]).map(type=>({type,group:'action' as const,enTitle:transforms[type].en,zhTitle:transforms[type].zh,enDesc:'',zhDesc:''})),
-  {
-    group: 'action',
-    type: 'llm',
-    enTitle: 'AI Step',
-    zhTitle: 'AI 推理',
-    enDesc: 'Summarize, extract JSON, or classify using a model.',
-    zhDesc: '调用大模型分析理解、提取结构或生成内容',
-  },
-  {
-    group: 'action',
-    type: 'code',
-    enTitle: 'Script Compute',
-    zhTitle: '脚本处理',
-    enDesc: 'Run deterministic JS expressions to transform data.',
-    zhDesc: '运行隔离 JS 脚本做精确计算、过滤或格式转换',
-  },
-  {
-    group: 'action',
-    type: 'tool',
-    enTitle: 'Tool Call',
-    zhTitle: '工具调用',
-    enDesc: 'Invoke a workspace or connector tool cleanly.',
-    zhDesc: '读取文件、查询状态或执行已连接的外部工具',
-  },
-  {
-    group: 'action',
-    type: 'approval',
-    enTitle: 'Human Approval',
-    zhTitle: '人工审批',
-    enDesc: 'Pause and ask a person before sensitive actions.',
-    zhDesc: '执行高风险写入前暂停，弹出审批卡片确认',
-  },
-  {
-    group: 'control',
-    type: 'branch',
-    enTitle: 'Condition Branch',
-    zhTitle: '条件分支',
-    enDesc: 'Route execution down different paths by rule.',
-    zhDesc: '根据上游字段值动态走不同处理路径',
-  },
-  {
-    group: 'control',
-    type: 'forEach',
-    enTitle: 'Loop Each',
-    zhTitle: '循环批处理',
-    enDesc: 'Repeat a subflow over an upstream array.',
-    zhDesc: '遍历上游数组，逐项批量执行同一子步骤',
-  },
-  {
-    group: 'control',
-    type: 'parallel',
-    enTitle: 'Parallel Lanes',
-    zhTitle: '并行分支',
-    enDesc: 'Run independent paths concurrently and join.',
-    zhDesc: '多条分支同时并发执行并汇总结果',
-  },
-  {
-    group: 'control',
-    type: 'tryCatch',
-    enTitle: 'Error Fallback',
-    zhTitle: '异常兜底',
-    enDesc: 'Recover gracefully when a step fails.',
-    zhDesc: '捕获执行异常并自动切换备用处理流程',
-  },
-]
+export const STEP_CATALOG = catalog
 
 export function friendlyKindName(type: StepKind, L: Labels): string {
   const item = STEP_CATALOG.find((x) => x.type === type)
   if (item) return L(item.enTitle, item.zhTitle)
-  return type === 'sequence' ? L('Subflow', '顺序流程') : type
+  const legacy = {text:'文本处理',extract:'字段提取',sequence:'顺序流程',tryCatch:'异常兜底',parallel:'并行分支',tool:'工具调用'}
+  return L(type,legacy[type as keyof typeof legacy] ?? type)
 }
 
 type StepNodeData = CanvasNode['data'] & {
   state?: string
   invalid: boolean
   diagnostic?: string
+  title?: string
   description?: string
   label: string
   selectedNode: boolean
@@ -158,7 +89,7 @@ type StepNodeData = CanvasNode['data'] & {
   ports: {id: string; label: string}[]
   onDelete?: (id: string) => void
   onMove?: (id: string, dir: 'up' | 'down') => void
-  onOpenAddPicker?: (anchor: {afterNodeId: string}) => void
+  onOpenAddPicker?: (anchor: {afterNodeId: string;sourcePort?:string}) => void
   L: Labels
 }
 
@@ -174,8 +105,20 @@ type FlowEdgeData = {
 }
 type VisualEdge = Edge<FlowEdgeData, 'flow'>
 
-function kindIcon(type?: StepKind) {
+export function kindIcon(type?: StepKind) {
   switch (type) {
+    case 'agent': return Bot
+    case 'knowledge': case 'agentKnowledge': return BookOpen
+    case 'http': return Globe
+    case 'document': return FileText
+    case 'template': return Braces
+    case 'assign': return Pencil
+    case 'aggregate': return Combine
+    case 'parameters': return ScanText
+    case 'list': return ListFilter
+    case 'classifier': return Tags
+    case 'output': return Flag
+    case 'loop': return Repeat
     case 'code':
       return Code2
     case 'llm':
@@ -195,50 +138,6 @@ function kindIcon(type?: StepKind) {
     default:
       return Layers
   }
-}
-
-function summarizeBlockHuman(block: FlowBlock, L: Labels): string {
-  switch (block.type) {
-    case 'tool':
-      return block.toolName ? `${L('Tool', '工具')}: ${block.toolName}` : L('Select a tool in config panel', '请在右侧配置调用工具')
-    case 'llm': {
-      const text = (block.promptTemplate || block.instructions || '').trim()
-      return text.length > 56 ? `${text.slice(0, 56)}…` : text || L('Configured model step', '模型推理节点')
-    }
-    case 'code': {
-      const preset=transformKind(block)
-      if(preset) return String(block.inputBindings[transforms[preset].field] ?? '')
-      const compact = block.source
-        .split('\n')
-        .map((s) => s.trim())
-        .filter((s) => s && !s.startsWith('//'))
-        .join(' ')
-      if (!compact) return L('Empty script', '空脚本')
-      return compact.length > 58 ? `${compact.slice(0, 58)}…` : compact
-    }
-    case 'approval':
-      return block.summaryTemplate || (block.riskLevel === 'high' ? L('High-risk gate', '需高级别确认后继续') : L('Wait for user confirmation', '等待人工确认后继续'))
-    case 'forEach':
-      return `${L('Iterate', '遍历')} ${block.collectionRef.replace('$.', '')} (≤${block.maxIterations})`
-    case 'branch':
-      return `${block.cases.length} ${L('condition paths', '个判断条件')}${block.default ? L(' + fallback', ' + 默认兜底') : ''}`
-    case 'parallel':
-      return `${block.branches.length} ${L('concurrent branches', '条并行支路')}`
-    case 'tryCatch':
-      return block.finally ? L('Try / Catch / Finally', '正常尝试 · 异常兜底 · 收尾') : L('Try / Catch fallback', '正常执行 · 异常兜底')
-    case 'sequence':
-      return `${block.steps.length} ${L('steps', '个步骤')}`
-  }
-}
-
-function formatInputChips(block: FlowBlock, L: Labels): string[] {
-  if (!('inputBindings' in block) || !block.inputBindings || typeof block.inputBindings !== 'object') return []
-  return Object.entries(block.inputBindings).slice(0, 2).map(([k, v]) => {
-    const ref = v && typeof v === 'object' && '$ref' in v ? String((v as {$ref: string}).$ref) : undefined
-    if (!ref) return `${k}`
-    const shortRef = ref.replace(/^\$\.inputs\./, L('in.', '输入.')).replace(/^\$\.steps\./, '').replace(/\.output\.?/, '.')
-    return `${k} ← ${shortRef}`
-  })
 }
 
 function stateBadgeText(state: string | undefined, L: Labels): string | undefined {
@@ -274,7 +173,6 @@ export function friendlyEdgeLabel(rawLabel: string | undefined, L: Labels): stri
 }
 
 function StartNodeCard({data}: NodeProps<VisualNode>) {
-  const keys = data.ioKeys ?? []
   return (
     <div
       className={`lg-glass wf-terminal-node wf-start-node ${data.selectedNode ? 'wf-node-selected' : ''}`}
@@ -284,10 +182,7 @@ function StartNodeCard({data}: NodeProps<VisualNode>) {
         <Play size={13} />
       </div>
       <div className="wf-terminal-meta">
-        <strong>{data.L('Start & Inputs', '开始 · 输入参数')}</strong>
-        <span>
-          {keys.length > 0 ? keys.slice(0, 3).join(', ') + (keys.length > 3 ? ` +${keys.length - 3}` : '') : data.L('No input params', '无入参要求 · 直接触发')}
-        </span>
+        <strong>{data.L('Workflow start', '工作流开始')}</strong>
       </div>
       {data.ports.map((port, idx) => {
         const left = `${((idx + 1) / (data.ports.length + 1)) * 100}%`
@@ -295,6 +190,7 @@ function StartNodeCard({data}: NodeProps<VisualNode>) {
           <Handle
             key={port.id}
             id={port.id}
+              onClick={e=>{e.stopPropagation();data.onOpenAddPicker?.({afterNodeId:data.block!.id,sourcePort:port.id})}}
             type="source"
             position={Position.Right}
             className="wf-handle wf-handle-source"
@@ -307,7 +203,6 @@ function StartNodeCard({data}: NodeProps<VisualNode>) {
 }
 
 function EndNodeCard({data}: NodeProps<VisualNode>) {
-  const keys = data.ioKeys ?? []
   return (
     <div className={`lg-glass wf-terminal-node wf-end-node ${data.selectedNode ? 'wf-node-selected' : ''}`} data-kind="end">
       <Handle className="wf-handle wf-handle-target" type="target" position={Position.Left} />
@@ -315,8 +210,7 @@ function EndNodeCard({data}: NodeProps<VisualNode>) {
         <Flag size={13} />
       </div>
       <div className="wf-terminal-meta">
-        <strong>{data.L('End & Output', '结束 · 输出结果')}</strong>
-        <span>{keys.length > 0 ? keys.slice(0, 3).join(', ') : data.L('Return final result', '输出执行结果')}</span>
+        <strong>{data.L('Output', '输出')}</strong>
       </div>
     </div>
   )
@@ -336,14 +230,13 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
   const spotlight = useSpotlight()
   const block = data.block
   if (!block) return null
-  const Icon = kindIcon(block.type)
+  const Icon = kindIcon(nodeKind(block))
   const isRunning = data.state === 'running'
   const isPassed = data.state === 'passed'
   const isWaiting = data.state === 'waiting_approval' || data.state === 'paused'
   const isRegion = childLists(block).length > 0
   const stateLabel = stateBadgeText(data.state, data.L)
   const ports = data.ports.length ? data.ports : [{id: 'next', label: ''}]
-  const ioChips = formatInputChips(block, data.L)
 
   return (
     <div
@@ -357,7 +250,8 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
         data.invalid ? 'wf-node-invalid' : '',
         data.selectedNode ? 'wf-node-selected' : '',
       ].filter(Boolean).join(' ')}
-      data-kind={block.type}
+      data-kind={nodeKind(block)}
+      style={ports.length>1?{minHeight:ports.length*32+24}:undefined}
       data-state={data.state ?? 'idle'}
       onPointerMove={spotlight.onPointerMove}
       onPointerLeave={spotlight.onPointerLeave}
@@ -366,10 +260,10 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
       <Handle className="wf-handle wf-handle-target" type="target" position={Position.Left} />
 
       <div className="wf-node-head">
-        <span className="wf-node-icon" data-kind={block.type} aria-hidden="true">
+        <span className="wf-node-icon" data-kind={nodeKind(block)} aria-hidden="true">
           <Icon size={13} />
         </span>
-        <span className="wf-node-kind">{friendlyKindName(transformKind(block) ?? block.type, data.L)}</span>
+        <span className="wf-node-kind" title={data.description || friendlyKindName(nodeKind(block),data.L)}>{data.title || friendlyKindName(nodeKind(block), data.L)}</span>
         {data.invalid ? (
           <span className="gate-risk-badge is-denied" title={data.diagnostic}>
             <X size={11} aria-hidden="true" />
@@ -388,27 +282,8 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
             ) : null}
             <span>{stateLabel}</span>
           </span>
-        ) : (
-          <code className="wf-node-id-chip">{block.id}</code>
-        )}
+        ) : null}
       </div>
-
-      <div className="wf-node-summary">{data.description || summarizeBlockHuman(block, data.L)}</div>
-
-      {ioChips.length > 0 && (
-        <div className="wf-node-io-chips">
-          {ioChips.map((chip) => (
-            <span key={chip}>{chip}</span>
-          ))}
-        </div>
-      )}
-
-      {data.diagnostic && (
-        <div className="wf-node-diag" title={data.diagnostic}>
-          <ShieldAlert size={11} aria-hidden="true" />
-          <span>{data.diagnostic}</span>
-        </div>
-      )}
 
       {(data.onOpenAddPicker || data.canMoveUp || data.canMoveDown || (!data.isRoot && data.onDelete)) && (
         <div className="wf-node-actions nodrag nopan">
@@ -491,6 +366,7 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
             <Handle
               id={port.id}
               type="source"
+              onClick={e=>{e.stopPropagation();data.onOpenAddPicker?.({afterNodeId:block.id,sourcePort:port.id})}}
               position={Position.Right}
               className="wf-handle wf-handle-source"
               style={{top:left}}
@@ -503,14 +379,14 @@ function StepNodeCard({data}: NodeProps<VisualNode>) {
 }
 
 function FlowEdgeLine({id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, selected}: EdgeProps<VisualEdge>) {
-  const [edgePath, labelX, labelY] = getSmoothStepPath({
+  const [edgePath, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
     targetX,
     targetY,
     sourcePosition: sourcePosition ?? Position.Right,
     targetPosition: targetPosition ?? Position.Left,
-    borderRadius: 14,
+
   })
   const invalid = !!data?.invalid
   return (
@@ -583,7 +459,7 @@ interface InnerCanvasProps {
   onNodesEdgesChange: (nodes: CanvasNode[], edges: CanvasEdge[]) => void
   onSelectNode: (id: string) => void
   onSelectEdge: (id: string) => void
-  onInsertStepType: (type: StepKind, options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}; tool?: CanvasTool}) => void
+  onInsertStepType: (type: StepKind, options: {sourcePort?:string; edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}; tool?: CanvasTool}) => void
   onDeleteNode: (id: string) => void
   onMoveStep: (id: string, dir: 'up' | 'down') => void
   onNotesChange: (notes: NonNullable<NonNullable<FlowDocument['meta']>['notes']>) => void
@@ -616,10 +492,16 @@ function FlowCanvasInner({
   const [tools,setTools] = useState<CanvasTool[]>([])
   const [catalogStatus,setCatalogStatus] = useState('')
   const [stepQuery, setStepQuery] = useState('')
-  const [pickerTarget, setPickerTarget] = useState<{edgeId?: string; afterNodeId?: string} | null>(null)
+  const [menuPoint,setMenuPoint]=useState({x:8,y:8})
+  const locateMenu=(clientX:number,clientY:number,shell:Element)=>{
+    const rect=shell.getBoundingClientRect()
+    setMenuPoint({x:Math.max(6,Math.min(clientX-rect.left+8,rect.width-382)),y:Math.max(6,Math.min(clientY-rect.top-20,rect.height-Math.min(500,rect.height-16)-8))})
+  }
+  const [pickerTarget, setPickerTarget] = useState<{position?:{x:number;y:number};sourcePort?:string; edgeId?: string; afterNodeId?: string} | null>(null)
   const [mode, setMode] = useState<'pointer'|'hand'>('pointer')
   const [issuesOpen, setIssuesOpen] = useState(false)
   const notes = document.meta?.notes ?? {}
+  const [focusedNote,setFocusedNote]=useState<string>()
   const [showMiniMap, setShowMiniMap] = useState(true)
 
   const matchingSteps = STEP_CATALOG.filter(item =>
@@ -642,9 +524,9 @@ function FlowCanvasInner({
     setPickerTarget({edgeId})
   }, [])
 
-  const openAddAfterNode = useCallback((anchor: {afterNodeId: string}) => {
+  const openAddAfterNode = useCallback((anchor: {afterNodeId: string;sourcePort?:string}) => {
     setStepQuery('')
-    setPickerTarget({afterNodeId: anchor.afterNodeId})
+    setPickerTarget({...anchor,sourcePort:anchor.sourcePort??"next"})
   }, [])
 
   const visualNodes = useMemo<VisualNode[]>(
@@ -654,7 +536,7 @@ function FlowCanvasInner({
         const diag = diagnostics.find((d) => d.nodeId === n.id)
         const labels = block ? getHandleLabels(block) : []
         const ports = labels.length
-          ? block && childLists(block).length > 0
+          ? block && (childLists(block).length > 0 || labels.length>1 || block.type==='llm' && block.variant==='classifier')
             ? labels.map((label, i) => ({id: String(i), label}))
             : [{id: 'next', label: labels[0] ?? 'next'}]
           : [{id: 'next', label: ''}]
@@ -677,6 +559,7 @@ function FlowCanvasInner({
             label: block?.id ?? `${n.data.owner}`,
             invalid: !!diag,
             diagnostic: diag?.message,
+            title: document.meta?.nodeTitles?.[n.id],
             description: document.meta?.nodeDescriptions?.[n.id],
             state: states[n.id],
             selectedNode: n.id === selectedNodeId,
@@ -687,14 +570,14 @@ function FlowCanvasInner({
             canMoveUp: block ? canMoveStepInGraph(nodes, edges, n.id, 'up') : false,
             canMoveDown: block ? canMoveStepInGraph(nodes, edges, n.id, 'down') : false,
             ports,
-            onOpenAddPicker: block && !isStartSequence ? openAddAfterNode : undefined,
+            onOpenAddPicker: block ? openAddAfterNode : undefined,
             onMove: block && !isStartSequence ? onMoveStep : undefined,
             onDelete: block && !isStartSequence ? onDeleteNode : undefined,
             L,
           },
         }
       }),
-    [document.meta?.nodeDescriptions, nodes, edges, diagnostics, states, selectedNodeId, measuredMap, targets, rootId, inputKeys, outputKeys, openAddAfterNode, onMoveStep, onDeleteNode, L],
+    [document.meta?.nodeTitles, document.meta?.nodeDescriptions, nodes, edges, diagnostics, states, selectedNodeId, measuredMap, targets, rootId, inputKeys, outputKeys, openAddAfterNode, onMoveStep, onDeleteNode, L],
   )
 
   const visualEdges = useMemo<VisualEdge[]>(
@@ -704,7 +587,7 @@ function FlowCanvasInner({
         const sourceNode = nodeMap.get(e.source)
         const block = sourceNode?.data.block
         let label: string | undefined
-        if (block && childLists(block).length > 0 && e.sourceHandle !== undefined && e.sourceHandle !== 'next') {
+        if (block && (childLists(block).length > 0 || block.type==='branch' || block.type==='llm' && block.variant==='classifier') && e.sourceHandle !== undefined && e.sourceHandle !== 'next') {
           const labels = getHandleLabels(block)
           label = friendlyEdgeLabel(labels[Number(e.sourceHandle)], L)
         }
@@ -744,7 +627,7 @@ function FlowCanvasInner({
     }))
 
   return (
-    <div className="wf-canvas-shell" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
+    <div className="wf-canvas-shell" onPointerDownCapture={e=>{if(!(e.target as Element).closest('.wf-step-picker'))locateMenu(e.clientX,e.clientY,e.currentTarget)}} onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
       {diagnostics.length > 0 && (
         <div className="wf-canvas-overlay-bar">
           <button
@@ -771,7 +654,7 @@ function FlowCanvasInner({
 
       {pickerTarget && (
         <div className="wf-step-picker-backdrop" onClick={() => setPickerTarget(null)}>
-          <div className="lg-glass ah-glass-elevated wf-step-picker" role="dialog" aria-label={L('Choose step type', '添加流程步骤')} onClick={(e) => e.stopPropagation()}>
+          <div style={{left:menuPoint.x,top:menuPoint.y}} className="lg-glass ah-glass-elevated wf-step-picker" role="dialog" aria-label={L('Choose step type', '添加流程步骤')} onClick={(e) => e.stopPropagation()}>
             <div className="wf-card-row">
               <strong>{L('Add step to workflow', '选择要添加的步骤')}</strong>
               <button type="button" className="wf-node-mini-btn" aria-label={L('Close', '关闭')} onClick={() => setPickerTarget(null)}>
@@ -802,10 +685,10 @@ function FlowCanvasInner({
             </>}
             {pickerTab === 'nodes' && <>
             {!matchingSteps.length && <span role="status">{L('No matching steps', '没有匹配的步骤')}</span>}
-            {(['action', 'control'] as const).filter(group => matchingSteps.some(item => item.group === group)).map((groupKey) => (
+            {nodeGroups.filter(([group]) => matchingSteps.some(item => item.group === group)).map(([groupKey,groupTitle]) => (
               <div key={groupKey} className="wf-picker-group">
                 <div className="wf-kicker">
-                  {groupKey === 'action' ? L('Actions', '执行动作') : L('Flow Control', '流程控制')}
+                  {L(groupKey,groupTitle)}
                 </div>
                 <div className="wf-picker-grid">
                   {matchingSteps.filter((s) => s.group === groupKey).map((item) => {
@@ -825,7 +708,6 @@ function FlowCanvasInner({
                         </span>
                         <div>
                           <strong>{L(item.enTitle, item.zhTitle)}</strong>
-                          <span>{L(item.enDesc, item.zhDesc)}</span>
                         </div>
                       </button>
                     )
@@ -844,7 +726,7 @@ function FlowCanvasInner({
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         fitView
-        fitViewOptions={{padding: 0.22}}
+        fitViewOptions={{padding: 0.22,maxZoom:1}}
         panOnScroll={mode === 'pointer'}
         zoomOnScroll={mode === 'hand'}
         panOnDrag={mode === 'hand' ? true : [1,2]}
@@ -855,7 +737,7 @@ function FlowCanvasInner({
         deleteKeyCode={mode === 'pointer' ? ['Backspace', 'Delete'] : null}
         onReconnect={(old, connection) => {
           const handle = connection.sourceHandle ?? 'next'
-          const rest = edges.filter(e => e.id !== old.id && !(e.source === connection.source && (e.sourceHandle ?? 'next') === handle))
+          const rest = edges.filter(e => e.id !== old.id)
           onNodesEdgesChange(nodes,[...rest,{id:[connection.source,handle,connection.target].join(':'),source:connection.source,target:connection.target,sourceHandle:handle}])
         }}
         onPaneClick={() => {
@@ -923,9 +805,33 @@ function FlowCanvasInner({
             })),
           )
         }}
+        isValidConnection={connection=>{
+          if(connection.source===connection.target || edges.some(edge=>edge.source===connection.source&&edge.target===connection.target&&edge.sourceHandle===connection.sourceHandle))return false
+          const pending=[connection.target],seen=new Set<string>()
+          while(pending.length){
+            const id=pending.pop()!
+            if(id===connection.source)return false
+            if(seen.has(id))continue
+            seen.add(id)
+            pending.push(...edges.filter(edge=>edge.source===id).map(edge=>edge.target))
+          }
+          return true
+        }}
+        onPaneContextMenu={e=>{
+          e.preventDefault()
+          setStepQuery('')
+          setPickerTarget({position:screenToFlowPosition({x:e.clientX,y:e.clientY})})
+        }}
+        onConnectEnd={(event,state)=>{
+          if(state.toNode||state.fromHandle?.type!=='source'||!(event.target instanceof Element)||!event.target.closest('.react-flow__pane'))return
+          const point='changedTouches' in event?event.changedTouches[0]!:event
+          locateMenu(point.clientX,point.clientY,event.target.closest('.wf-canvas-shell')!)
+          setStepQuery('')
+          setPickerTarget({afterNodeId:state.fromHandle.nodeId,sourcePort:state.fromHandle.id??'next',position:screenToFlowPosition({x:point.clientX,y:point.clientY})})
+        }}
         onConnect={(connection) => {
           const handle = connection.sourceHandle ?? 'next'
-          const filtered = edges.filter((e) => !(e.source === connection.source && (e.sourceHandle ?? 'next') === handle))
+          const filtered = edges
           onNodesEdgesChange(nodes, [
             ...filtered,
             {
@@ -939,7 +845,7 @@ function FlowCanvasInner({
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--lum-rim-strong)" />
         <ViewportPortal>
-          {Object.entries(notes).map(([id,note]) => <CanvasNote key={id} note={note} L={L} editing={mode === 'pointer'}
+          {Object.entries(notes).map(([id,note]) => <CanvasNote key={id} focusOnMount={focusedNote===id} note={note} L={L} editing={mode === 'pointer'}
             patch={patch => onNotesChange({...notes,[id]:{...note,...patch}})}
             remove={() => {const remaining = {...notes}; delete remaining[id]; onNotesChange(remaining)}}
             duplicate={() => onNotesChange({...notes,['note_'+crypto.randomUUID()]:{...note,x:note.x+32,y:note.y+32}})} />)}
@@ -947,6 +853,11 @@ function FlowCanvasInner({
         <Controls showInteractive={false} showFitView={false} />
         {showMiniMap && (
           <MiniMap
+            ariaLabel={L('Workflow overview','工作流小地图')}
+            nodeBorderRadius={4}
+            nodeStrokeWidth={3}
+            nodeStrokeColor={n=>n.id===selectedNodeId?'var(--lum-blue)':'transparent'}
+            onNodeClick={(_,n)=>{onSelectNode(n.id);void fitView({nodes:[n],maxZoom:1,duration:180})}}
             pannable
             zoomable
             nodeColor={(n) => {
@@ -967,7 +878,9 @@ function FlowCanvasInner({
           const rect = e.currentTarget.closest('.wf-canvas-shell')!.getBoundingClientRect()
           const point = screenToFlowPosition({x:rect.left+rect.width/3,y:rect.top+rect.height/3})
           setMode('pointer')
-          onNotesChange({...notes,['note_'+crypto.randomUUID()]:{...point,text:''}})
+          const id='note_'+crypto.randomUUID()
+          setFocusedNote(id)
+          onNotesChange({...notes,[id]:{...point,text:''}})
         }}><StickyNote size={15}/></button></GlassTooltip>
         <GlassTooltip text={L('Add step', '添加步骤')}><button aria-label={L('Add step', '添加步骤')}
           type="button"

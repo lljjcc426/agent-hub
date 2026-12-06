@@ -1,6 +1,10 @@
+import {NodeRevision,type NodeProposal} from './NodeRevision.tsx'
+import {NodeTrial} from './NodeTrial.tsx'
+import {createPortal} from 'react-dom'
+import {BranchSettings} from './BranchSettings.tsx'
 import {getHandleLabels} from './editor.ts'
-import {transformKind, type StepKind} from './transforms.ts'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {nodeKind, type StepKind} from './transforms.ts'
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,6 +22,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react'
@@ -28,12 +33,13 @@ import {
   GlassButton,
   GlassIconButton,
   GlassModal,
+  JsonTreeInspector,
   GlassTooltip,
 
 } from '../lumina/LuminaPrimitives.tsx'
 import {useSpotlight} from '../lumina/use-spotlight.ts'
 import {useWorkspaceTransport} from '../workspace-context.tsx'
-import {FlowCanvas, STEP_CATALOG, type CanvasTool, friendlyEdgeLabel, friendlyKindName, type Labels} from './FlowCanvas.tsx'
+import {FlowCanvas, kindIcon, STEP_CATALOG, type CanvasTool, friendlyEdgeLabel, friendlyKindName, type Labels} from './FlowCanvas.tsx'
 import {FlowImportDialog, type BindingChoices, type ImportPreviewPayload} from './FlowImportWizard.tsx'
 import {FlowInspector, WorkflowVerifyPanel, type FlowRunDetail} from './FlowInspector.tsx'
 import {
@@ -51,6 +57,7 @@ import {
 import './workflows.css'
 
 interface FlowSummary {
+  description?: string
   id: string
   name: string
   version: string
@@ -83,9 +90,10 @@ function hasAllDefaultMatches(preview: ImportPreviewPayload): boolean {
 }
 
 function formatFlowError(cause: unknown, L: Labels): string {
-  const obj = cause as {payload?: {code?: unknown; diagnostics?: unknown}; message?: string} | null
+  const obj = cause as {payload?: {code?: unknown;error?:string; diagnostics?: unknown}; message?: string} | null
   const code = typeof obj?.payload?.code === 'string' ? obj.payload.code : obj?.message ?? String(cause)
   const messages: Record<string, [string, string]> = {
+    validation_error: ['Check the workflow settings and input values, then try again.', '请检查工作流配置和输入内容后重试。'],
     flow_size_exceeded: ['Workflow file exceeds the 512 KB limit.', '工作流文件超过 512 KB 上限。'],
     flow_depth_exceeded: ['Workflow JSON nesting exceeds depth limit (24).', '工作流 JSON 嵌套深度超过上限 (24)。'],
     flow_invalid_json: ['Valid JSON without comments or trailing commas is required.', '仅支持标准 JSON 格式。'],
@@ -94,7 +102,7 @@ function formatFlowError(cause: unknown, L: Labels): string {
     flow_compile_failed: ['Workflow graph has configuration errors.', '流程图存在待修正的节点或连线问题。'],
     binding_required: ['Workflow needs capability configuration before running.', '当前工作流引用的模型或工具未完成配置。'],
   }
-  const base = messages[code] ? L(...messages[code]) : code
+  const base = messages[code] ? L(...messages[code]) : (obj?.payload?.error??obj?.message??code).replace(/^Error: /,'')
   if (Array.isArray(obj?.payload?.diagnostics) && obj.payload.diagnostics.length) {
     return `${base} — ${obj.payload.diagnostics.map((d: any) => d.message ?? JSON.stringify(d)).join('; ')}`
   }
@@ -108,7 +116,7 @@ export default function FlowsWorkspace({
 }: {
   L: Labels
   selected?: string
-  onBuild?: (description: string) => Promise<void>
+  onBuild: (description: string) => Promise<void>
 }) {
   const workspace = useWorkspaceTransport()
   const api = workspace.binding
@@ -120,10 +128,15 @@ export default function FlowsWorkspace({
   const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'draft'>('all')
 
   const [doc, setDoc] = useState<FlowDocument>()
-  const [savedNotes, setSavedNotes] = useState('{}')
+  const [savedEditor, setSavedEditor] = useState('')
+  const [confirmExit, setConfirmExit] = useState(false)
+  const {managed,activeId,accountId} = workspace.context
+  const draftKey = 'roppo:canvas:' + JSON.stringify([managed,activeId,accountId,selected])
   const [baselineSemantics, setBaselineSemantics] = useState<string>('')
   const [graph, setGraph] = useState<{nodes: CanvasNode[]; edges: CanvasEdge[]}>({nodes: [], edges: []})
   const {nodes, edges} = graph
+  const [trialNode,setTrialNode]=useState('')
+  const [nodeHistory,setNodeHistory]=useState<string|null>(null)
   const [pickedNode, setPickedNode] = useState('')
   const [pickedEdge, setPickedEdge] = useState('')
   const [reportOpen, setReportOpen] = useState(false)
@@ -133,10 +146,10 @@ export default function FlowsWorkspace({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 1500)
+    if (!error && !notice) return
+    const timer = window.setTimeout(() => { setError(''); setNotice('') }, error ? 4500 : 1500)
     return () => window.clearTimeout(timer)
-  }, [notice])
+  }, [error, notice])
 
   const [input, setInput] = useState('{}')
   const [run, setRun] = useState<FlowRunDetail>()
@@ -155,7 +168,18 @@ export default function FlowsWorkspace({
   const [preview, setPreview] = useState<ImportPreviewPayload>()
   const [bindings, setBindings] = useState<BindingChoices>(emptyBindings)
 
+  const [editId, setEditId] = useState<string | null>(null)
+  const [descriptionDraft, setDescriptionDraft] = useState('')
+  const [inlineId, setInlineId] = useState<string | null>(null)
+  const openMetadata = (item?: {id:string; name:string; description?:string}) => {
+    setError('')
+    setEditId(item?.id ?? null)
+    setBlankName(item?.name ?? '')
+    setDescriptionDraft(item?.description ?? '')
+  }
   const [blankName, setBlankName] = useState<string | null>(null)
+  const [revisionTarget,setRevisionTarget]=useState('')
+  const [revisionNumber,setRevisionNumber]=useState(0)
   const [buildOpen, setBuildOpen] = useState(false)
   const [nlDescription, setNlDescription] = useState('')
   const [copiedRaw, setCopiedRaw] = useState(false)
@@ -170,6 +194,7 @@ export default function FlowsWorkspace({
     [api],
   )
 
+  const loadTools=useCallback(()=>request<CanvasTool[]>('/catalog/tools'),[request])
   const refreshList = useCallback(async () => {
     const items = await request<FlowSummary[]>('')
     setList(items)
@@ -177,11 +202,15 @@ export default function FlowsWorkspace({
     return items
   }, [request])
 
-  const loadDocumentIntoEditor = useCallback((nextDoc: FlowDocument) => {
-    setSavedNotes(JSON.stringify([nextDoc.meta?.notes, nextDoc.meta?.nodeDescriptions]))
+  const loadDocumentIntoEditor = useCallback((nextDoc: FlowDocument, restoreKey?: string) => {
     const g = initialGraph(nextDoc)
-    const positions = Object.fromEntries(g.nodes.filter(node => node.data.block).map(node => [node.id, node.position]))
-    setDoc({...nextDoc, meta: {...nextDoc.meta, layout: {...nextDoc.meta?.layout, nodes: positions}}})
+    const positions = Object.fromEntries(g.nodes.map(node => [node.id, node.position]))
+    const normalized = {...nextDoc, meta: {...nextDoc.meta, layout: {...nextDoc.meta?.layout, nodes: positions}}}
+    setSavedEditor(JSON.stringify({doc:normalized,graph:g}))
+    const cached = restoreKey && sessionStorage.getItem(restoreKey)
+    const draft = cached ? JSON.parse(cached) as {doc:FlowDocument;graph:typeof g} : undefined
+    setDoc(draft?.doc ?? normalized)
+    setGraph(draft?.graph ?? g)
     setBaselineSemantics(
       JSON.stringify({
         apiVersion: nextDoc.apiVersion,
@@ -194,7 +223,6 @@ export default function FlowsWorkspace({
         execution: nextDoc.execution,
       }),
     )
-    setGraph({nodes: g.nodes, edges: g.edges})
     setPickedNode('')
     setPickedEdge('')
     setReportOpen(false)
@@ -202,7 +230,9 @@ export default function FlowsWorkspace({
     setVerifyPendingApprovalRunId(null)
     setStudioRenaming(false)
     setError('')
-    setInput(JSON.stringify(nextDoc.fixtures.samples[0]?.inputs ?? {}, null, 2))
+    const defaults=Object.fromEntries(Object.entries(nextDoc.inputs.properties??{}).flatMap(([key,field])=>
+      field&&typeof field==='object'&&!Array.isArray(field)&&field.default!==undefined?[[key,field.default]]:[]))
+    setInput(JSON.stringify({...defaults,...nextDoc.fixtures.samples[0]?.inputs},null,2))
   }, [])
 
   const tryAutoActivate = useCallback(
@@ -231,7 +261,7 @@ export default function FlowsWorkspace({
         if (!alive) return
         if (selected) {
           const loaded = await request<FlowDocument>('/' + encodeURIComponent(selected))
-          if (alive) loadDocumentIntoEditor(loaded)
+          if (alive) loadDocumentIntoEditor(loaded,draftKey)
         } else {
           setDoc(undefined)
           if (items.length === 0) setListLoaded(true)
@@ -243,7 +273,7 @@ export default function FlowsWorkspace({
     return () => {
       alive = false
     }
-  }, [selected, workspace.contextKey, refreshList, request, loadDocumentIntoEditor])
+  }, [selected, draftKey, workspace.contextKey, refreshList, request, loadDocumentIntoEditor])
 
   const runAction = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -270,7 +300,26 @@ export default function FlowsWorkspace({
 
   const currentDoc = graphState?.draftDocument ?? doc
   const selectedBlock = nodes.find((n) => n.id === pickedNode)?.data.block
-  const hasUnsavedChanges = !!(graphState?.semanticChanged || graphState?.layoutChanged || savedNotes !== JSON.stringify([doc?.meta?.notes, doc?.meta?.nodeDescriptions]))
+  useEffect(()=>setTrialNode(''),[pickedNode])
+  const pickedStart=pickedNode===currentDoc?.execution.root.id
+  const pickedKind=selectedBlock?nodeKind(selectedBlock):'output'
+  const PickedIcon=pickedStart?Play:kindIcon(pickedKind)
+  const editorSnapshot = useMemo(() => JSON.stringify({doc,graph}), [doc,graph])
+  const latestSnapshot = useRef(editorSnapshot)
+  useLayoutEffect(() => { latestSnapshot.current = editorSnapshot }, [editorSnapshot])
+  const hasUnsavedChanges = !!doc && editorSnapshot !== savedEditor
+  useLayoutEffect(() => {
+    if (!doc || doc.id !== selected) return
+    if (hasUnsavedChanges) sessionStorage.setItem(draftKey, editorSnapshot)
+    else sessionStorage.removeItem(draftKey)
+  }, [doc, selected, draftKey, hasUnsavedChanges, editorSnapshot])
+
+  function returnToList() {
+    sessionStorage.removeItem(draftKey)
+    setConfirmExit(false)
+    setDoc(undefined)
+    location.hash = 'workflows'
+  }
 
   const runStates = useMemo(
     () => Object.fromEntries((run?.steps ?? []).map((s) => [s.nodeId, s.state])),
@@ -313,13 +362,7 @@ export default function FlowsWorkspace({
     setStudioRenaming(false)
     if (!nextName || nextName === currentDoc.name) return
     setDoc((curr) => (curr ? {...curr, name: nextName} : curr))
-    if (list.some((item) => item.id === currentDoc.id)) {
-      await runAction(async () => {
-        const renamed = await request<FlowDocument>('/' + encodeURIComponent(currentDoc.id) + '/rename', {name: nextName})
-        await refreshList()
-        setDoc((curr) => (curr ? {...curr, name: renamed.name, version: renamed.version} : renamed))
-      })
-    }
+
   }
 
   const confirmDelete = async () => {
@@ -339,9 +382,10 @@ export default function FlowsWorkspace({
   const handleSave = async (): Promise<FlowDocument | undefined> => {
     if (!graphState?.document) return undefined
     const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(graphState.document)})
+    if (latestSnapshot.current === editorSnapshot) loadDocumentIntoEditor(saved)
+    else setSavedEditor(editorSnapshot)
     const act = await tryAutoActivate(saved)
     await refreshList()
-    loadDocumentIntoEditor(saved)
     if (!act.activated && act.preview) {
       setPendingImportId(saved.id)
       setPreview(act.preview)
@@ -365,33 +409,23 @@ export default function FlowsWorkspace({
     setError('')
     setNotice('')
     try {
-      let targetDoc = currentDoc
-      if (hasUnsavedChanges || !list.some((i) => i.id === currentDoc.id)) {
-        const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(graphState?.document ?? currentDoc)})
-        const act = await tryAutoActivate(saved)
-        if (!act.activated && act.preview) {
-          setPendingImportId(saved.id)
-          setPreview(act.preview)
-          setBindings(prefillBindings(act.preview))
-          setImportDialogOpen(true)
-          return
-        }
-        targetDoc = saved
-      }
+      const draft = hasUnsavedChanges ? JSON.stringify(graphState?.document) : undefined
       const res = await request<{verified: boolean; document: FlowDocument; run: FlowRunDetail}>(
-        '/' + encodeURIComponent(targetDoc.id) + '/verify',
-        {inputs: parsed.value},
+        '/' + encodeURIComponent(currentDoc.id) + '/verify',
+        {inputs: parsed.value, draft},
       )
       setRun(res.run)
-      if (res.run.state === 'waiting_approval') {
+      if (!draft && res.run.state === 'waiting_approval') {
         setVerifyPendingApprovalRunId(res.run.runId)
       } else {
         setVerifyPendingApprovalRunId(null)
       }
       await refreshList()
       if (res.verified) {
-        setSavedNotes(JSON.stringify([res.document.meta?.notes, res.document.meta?.nodeDescriptions]))
-        setDoc(res.document)
+        if (!draft) {
+          setDoc(curr=>curr && ({...curr,status:res.document.status,executionDigest:res.document.executionDigest}))
+          setSavedEditor(JSON.stringify({doc:{...doc,status:res.document.status,executionDigest:res.document.executionDigest},graph}))
+        }
         setNotice(L('Workflow verification passed.', '效果验证通过，流程可正常跑通。'))
       }
     } catch (e) {
@@ -441,10 +475,11 @@ export default function FlowsWorkspace({
 
   const handleInsertStep = async (
     type: StepKind,
-    options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}; tool?:CanvasTool},
+    options: {sourcePort?:string; edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}; tool?:CanvasTool},
   ) => {
     if (!currentDoc) return
     const block = newBlock(type, currentDoc, nodes)
+    if(block.type==='branch'){block.routed=true;block.cases[0]!.when={op:'and',args:[]}}
     if (options.tool) {
       const tool=options.tool
       if (block.type === 'llm') {
@@ -466,6 +501,7 @@ export default function FlowsWorkspace({
     }
     const inserted = insertBlockIntoGraph(nodes, edges, block, {
       edgeId: options.edgeId,
+      sourcePort:options.sourcePort,
       afterNodeId: options.afterNodeId,
       position: options.position,
     })
@@ -499,17 +535,8 @@ export default function FlowsWorkspace({
   const handleBuildSubmit = async () => {
     const prompt = nlDescription.trim()
     if (!prompt) return
-    if (onBuild) {
-      setBuildOpen(false)
-      await onBuild(prompt)
-      return
-    }
-    const res = await request<{draft: FlowDocument}>('/distill', {nlDescription: prompt})
-    const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(res.draft)})
-    await tryAutoActivate(saved)
-    await refreshList()
+    await onBuild(prompt)
     setBuildOpen(false)
-    location.hash = 'workflows/' + encodeURIComponent(saved.id)
   }
 
   const hiddenImportInput = (
@@ -528,9 +555,79 @@ export default function FlowsWorkspace({
     />
   )
 
-  const modalOpen = blankName !== null || importDialogOpen || buildOpen || !!deleteTarget
+  const feedback = (error || notice) && createPortal(
+    <div className="wf-feedback lg-glass" data-error={!!error}>
+      {error ? <ShieldAlert size={15}/> : <Check size={15}/>}
+      <span role={error ? 'alert' : 'status'}>{error || notice}</span>
+      <button type="button" aria-label={L('Dismiss notification','关闭提示')} onClick={() => { setError(''); setNotice('') }}>
+        <X size={14}/>
+      </button>
+    </div>, document.body)
+
 
   // ==================== DIRECTORY VIEW ====================
+  const descriptionControl = (item: {id:string; description?:string}) => inlineId === item.id ? (
+    <TextField label={L('Description', '描述')} autoFocus defaultValue={item.description ?? ''}
+      onBlur={event => {
+        const description = event.currentTarget.value.trim()
+        setInlineId(null)
+        if (description === (item.description ?? '')) return
+        void runAction(async () => {
+          if (doc?.id === item.id) {
+            setDoc({...doc,description})
+            return
+          }
+          await request('/' + encodeURIComponent(item.id) + '/rename', {description})
+          await refreshList()
+        })
+      }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Escape') {
+          event.currentTarget.value = item.description ?? ''
+          event.currentTarget.blur()
+        }
+      }} />
+  ) : <button type="button" className="wf-description" onClick={() => setInlineId(item.id)}>
+    {item.description || L('Add description', '添加描述')}
+  </button>
+  const metadataModal = (<GlassModal open={blankName !== null} title={editId ? L('Edit workflow', '修改工作流') : L('Create blank workflow', '空白创建')} closeLabel={L('Close', '关闭')} width="md" onClose={() => { if (!busy) setBlankName(null) }}>
+          <form className="wf-dialog-stack" onSubmit={event => {
+            event.preventDefault()
+            const name = blankName?.trim()
+            if (!name || busy) return
+            void runAction(async () => {
+              if (editId) {
+                const metadata = {name, description: descriptionDraft}
+                if (doc?.id === editId) setDoc({...doc,...metadata})
+                else {
+                  await request('/' + encodeURIComponent(editId) + '/rename', metadata)
+                  await refreshList()
+                }
+                setBlankName(null)
+                return
+              }
+              const blank = createBlankWorkflow('workflow-' + crypto.randomUUID(), name)
+              const saved = await request<FlowDocument>('/save', {raw: JSON.stringify({...blank, description: descriptionDraft})})
+              setBlankName(null)
+              location.hash = 'workflows/' + saved.id
+            })
+          }}>
+            <div className="wf-field">
+              <label htmlFor="blank-workflow-name">{L('Workflow name', '工作流名称')}</label>
+              <TextField id="blank-workflow-name" label={L('Workflow name', '工作流名称')} autoFocus required value={blankName ?? ''} onChange={event => setBlankName(event.target.value)} />
+            </div>
+            <label className="wf-field">
+              {L('Description (optional)', '描述（可选）')}
+              <TextAreaField rows={3} value={descriptionDraft} onChange={e => setDescriptionDraft(e.target.value)} />
+            </label>
+            <div className="wf-btn-row wf-btn-row-end">
+              <GlassButton disabled={busy} onClick={() => setBlankName(null)}>{L('Cancel', '取消')}</GlassButton>
+              <GlassButton type="submit" tone="primary" busy={busy} disabled={!blankName?.trim()}>{editId ? L('Save', '保存') : L('Create', '创建')}</GlassButton>
+            </div>
+          </form>
+        </GlassModal>)
   if (!selected && !doc) {
     return (
       <section className="wf-page roppo-ui" aria-label={L('Workflows', '工作流')}>
@@ -561,7 +658,7 @@ export default function FlowsWorkspace({
               </GlassButton>
               <GlassButton
                 icon={<Plus size={15} />}
-                onClick={() => { setError(''); setBlankName('') }}
+                onClick={() => openMetadata()}
               >
                 <span>{L('Blank flow', '空白创建')}</span>
               </GlassButton>
@@ -571,12 +668,7 @@ export default function FlowsWorkspace({
             </div>
           </header>
 
-          {error && !modalOpen && (
-            <div className="wf-alert-banner" role="alert">
-              <ShieldAlert size={15} />
-              <span>{error}</span>
-            </div>
-          )}
+          {feedback}
           <div className="wf-filter-bar">
             <label className="rp-input wf-search-box">
               <span aria-hidden="true">
@@ -664,9 +756,7 @@ export default function FlowsWorkspace({
                       </h3>
                     )}
 
-                    <p className="wf-muted-text">
-                      {item.id} · v{item.version}
-                    </p>
+                    {descriptionControl(item)}
 
                     <div className="wf-card-foot">
                       <GlassButton
@@ -681,11 +771,11 @@ export default function FlowsWorkspace({
                       </GlassButton>
 
                       <div className="wf-btn-row">
-                        <GlassTooltip text={L('Rename', '重命名')} pos="bottom">
+                        <GlassTooltip text={L('Edit', '修改')} pos="bottom">
                           <GlassIconButton
                             size="sm"
-                            label={L('Rename', '重命名')}
-                            onClick={() => startCardRename(item)}
+                            label={L('Edit', '修改')}
+                            onClick={() => openMetadata(item)}
                           >
                             <Pencil size={13} />
                           </GlassIconButton>
@@ -718,29 +808,7 @@ export default function FlowsWorkspace({
           )}
         </div>
 
-        <GlassModal open={blankName !== null} title={L('Create blank workflow', '空白创建')} closeLabel={L('Close', '关闭')} width="md" onClose={() => { if (!busy) setBlankName(null) }}>
-          <form className="wf-dialog-stack" onSubmit={event => {
-            event.preventDefault()
-            const name = blankName?.trim()
-            if (!name || busy) return
-            void runAction(async () => {
-              const blank = createBlankWorkflow('workflow-' + crypto.randomUUID(), name)
-              const saved = await request<FlowDocument>('/save', {raw: JSON.stringify(blank)})
-              setBlankName(null)
-              location.hash = 'workflows/' + saved.id
-            })
-          }}>
-            <div className="wf-field">
-              <label htmlFor="blank-workflow-name">{L('Workflow name', '工作流名称')}</label>
-              <TextField id="blank-workflow-name" label={L('Workflow name', '工作流名称')} autoFocus required value={blankName ?? ''} onChange={event => setBlankName(event.target.value)} />
-            </div>
-            {error && <div className="wf-alert-banner" role="alert">{error}</div>}
-            <div className="wf-btn-row wf-btn-row-end">
-              <GlassButton disabled={busy} onClick={() => setBlankName(null)}>{L('Cancel', '取消')}</GlassButton>
-              <GlassButton type="submit" tone="primary" busy={busy} disabled={!blankName?.trim()}>{L('Create', '创建')}</GlassButton>
-            </div>
-          </form>
-        </GlassModal>
+        {metadataModal}
         <FlowImportDialog
           open={importDialogOpen}
           onClose={() => setImportDialogOpen(false)}
@@ -748,7 +816,6 @@ export default function FlowsWorkspace({
           bindings={bindings}
           onBindingsChange={setBindings}
           busy={busy}
-          error={importDialogOpen ? error : ''}
           onConfirm={() =>
             void runAction(async () => {
               if (!pendingImportId) return
@@ -770,7 +837,6 @@ export default function FlowsWorkspace({
           nlDescription={nlDescription}
           onNlChange={setNlDescription}
           busy={busy}
-          error={buildOpen ? error : ''}
           onSubmit={() => void runAction(handleBuildSubmit)}
           L={L}
         />
@@ -790,16 +856,22 @@ export default function FlowsWorkspace({
   return (
     <section className="wf-studio roppo-ui" aria-label={L('Workflow studio', '工作流画布')}>
       {hiddenImportInput}
+      {metadataModal}
+      <GlassModal open={confirmExit} role="alertdialog" width="sm" onClose={()=>setConfirmExit(false)}
+        closeLabel={L('Cancel','取消')} title={L('Unsaved changes. Confirm exit?', '当前方案未保存，是否确认退出？')}>
+        <div className="wf-btn-row wf-btn-row-end">
+          <GlassButton tone="secondary" onClick={()=>setConfirmExit(false)}>{L('Cancel','取消')}</GlassButton>
+          <GlassButton tone="primary" onClick={returnToList}>{L('Confirm','确认')}</GlassButton>
+        </div>
+      </GlassModal>
       <header className="wf-studio-bar">
         <div className="wf-bar-left">
           <GlassButton
             tone="quiet"
             size="sm"
             icon={<ArrowLeft size={15} />}
-            onClick={() => {
-              setDoc(undefined)
-              location.hash = 'workflows'
-            }}
+            disabled={busy || runningVerify}
+            onClick={() => hasUnsavedChanges ? setConfirmExit(true) : returnToList()}
           >
             <span>{L('All workflows', '返回列表')}</span>
           </GlassButton>
@@ -843,16 +915,12 @@ export default function FlowsWorkspace({
                   {currentDoc?.name ?? selected ?? 'Workflow'}
                 </strong>
                 {currentDoc && (
-                  <GlassTooltip text={L('Rename', '重命名')} pos="bottom">
+                  <GlassTooltip text={L('Edit', '修改')} pos="bottom">
                     <GlassIconButton
                       size="sm"
                       tone="quiet"
-                      label={L('Rename', '重命名')}
-                      onClick={() => {
-                        renameCommitLockRef.current = false
-                        setStudioRenameDraft(currentDoc.name)
-                        setStudioRenaming(true)
-                      }}
+                      label={L('Edit', '修改')}
+                      onClick={() => openMetadata(currentDoc)}
                     >
                       <Pencil size={12} />
                     </GlassIconButton>
@@ -861,6 +929,7 @@ export default function FlowsWorkspace({
               </div>
             )}
 
+            {currentDoc && descriptionControl(currentDoc)}
           </div>
 
           {currentDoc && (
@@ -908,7 +977,7 @@ export default function FlowsWorkspace({
                 busy={runningVerify}
                 disabled={!!graphState?.diagnostics.length}
                 icon={<Play size={14} />}
-                onClick={() => void handleVerifyRun()}
+                onClick={() => setReportOpen(true)}
               >
                 <span>{L('Test run', '测试运行')}</span>
               </GlassButton>
@@ -937,28 +1006,13 @@ export default function FlowsWorkspace({
         </div>
       </header>
 
-      {(error && !modalOpen) && (
-        <div className="wf-banners">
-          {error && !modalOpen && (
-            <div className="wf-alert-banner" role="alert">
-              <ShieldAlert size={14} />
-              <span>{error}</span>
-            </div>
-          )}
-        </div>
-      )}
-      {notice && (
-            <div className="wf-save-toast lg-glass" role="status">
-              <Check size={14} />
-              <span>{notice}</span>
-            </div>
-      )}
+      {feedback}
 
       {currentDoc && (
         <div className="wf-studio-split">
           <div className="wf-canvas-pane">
             <FlowCanvas
-              loadTools={()=>request<CanvasTool[]>('/catalog/tools')}
+              loadTools={loadTools}
               document={currentDoc}
               nodes={nodes}
               edges={edges}
@@ -983,69 +1037,128 @@ export default function FlowsWorkspace({
             />
           </div>
 
+          {selectedBlock&&revisionTarget===pickedNode&&<NodeRevision key={pickedNode} flow={currentDoc} node={selectedBlock} L={L} close={()=>setRevisionTarget('')}
+            request={instruction=>request<NodeProposal>('/'+encodeURIComponent(currentDoc.id)+'/propose-edit',{draft:JSON.stringify({...currentDoc,status:'draft'}),nodeId:pickedNode,instruction})}
+            apply={({next,nodeDescription,workflowDescription})=>{
+              if(nodeDescription!==undefined||workflowDescription!==undefined)setDoc(doc=>doc&&({...doc,description:workflowDescription??doc.description,
+                meta:nodeDescription===undefined?doc.meta:{...doc.meta,nodeDescriptions:{...doc.meta?.nodeDescriptions,[next.id]:nodeDescription}}}))
+              setGraph(prev=>({...prev,nodes:replaceBlockInGraph(prev.nodes,next)}))
+              setRevisionNumber(n=>n+1)
+              setRevisionTarget('')
+              setNotice(L('Changes applied to draft','已应用到当前草稿'))
+            }}/>}
           <div className="wf-card-layer">
             {pickedNode && <section className="wf-floating-card" aria-label={L('Node settings','节点设置')}>
-              <header><strong>{selectedBlock && selectedBlock.id !== currentDoc.execution.root.id ? friendlyKindName(transformKind(selectedBlock) ?? selectedBlock.type,L) : pickedNode.endsWith(':exit') ? L('Output','输出') : L('Workflow input','工作流输入')}</strong>
-                <GlassIconButton label={L('Close settings','关闭节点设置')} onClick={()=>setPickedNode('')}><X size={15}/></GlassIconButton>
+              <header><div className="wf-detail-name"><span className="wf-node-icon" data-kind={pickedStart?'start':pickedKind}><PickedIcon size={15}/></span><strong>{selectedBlock && !pickedStart && currentDoc.meta?.nodeTitles?.[pickedNode] || (selectedBlock && selectedBlock.id !== currentDoc.execution.root.id ? friendlyKindName(nodeKind(selectedBlock),L) : pickedNode.endsWith(':exit') ? L('Output','输出') : L('Workflow start','工作流开始'))}</strong></div>
+                <span className="wf-node-actions">
+                {selectedBlock&&!['sequence','tryCatch'].includes(selectedBlock.type)&&<GlassTooltip text={L('Edit with Agent','让 Agent 修改节点')}><GlassIconButton label={L('Edit with Agent','让 Agent 修改节点')} onClick={()=>setRevisionTarget(pickedNode)}><Sparkles size={14}/></GlassIconButton></GlassTooltip>}
+                {selectedBlock&&!pickedStart&&<GlassIconButton label={L('Run this step','运行此步骤')} onClick={()=>{setTrialNode(trialNode===pickedNode?'':pickedNode);setNodeHistory(null)}}><Play size={14}/></GlassIconButton>}
+                <GlassIconButton label={L('Close settings','关闭节点设置')} onClick={()=>setPickedNode('')}><X size={15}/></GlassIconButton></span>
               </header>
               <div className="wf-card-content">
-                <FlowInspector
-                  key={pickedNode}
+                {trialNode===pickedNode&&selectedBlock?<NodeTrial document={currentDoc} block={selectedBlock} L={L} decide={async (id,actionId)=>{
+                  const result=await request<FlowRunDetail>('/approvals/'+encodeURIComponent(id)+'/decide',{approve:true,actionId})
+                  const detail=await request<FlowRunDetail>('/runs/'+encodeURIComponent(result.runId))
+                  setRun(detail)
+                  return detail
+                }} run={async (document,inputs)=>{
+                  const result=await request<FlowRunDetail>('/'+encodeURIComponent(currentDoc.id)+'/run',{draft:JSON.stringify(document),inputs})
+                  const detail=await request<FlowRunDetail>('/runs/'+encodeURIComponent(result.runId))
+                  setRun(detail)
+                  return detail
+                }}/> : <>
+                  <label className="wf-field">{L('Description', '描述')}
+                    <TextAreaField rows={2} placeholder={L('Add description…', '添加描述…')}
+                      value={currentDoc.meta?.nodeDescriptions?.[pickedNode.replace(/:exit$/,'_exit')] ?? ''}
+                      onChange={e => {
+                        const value = e.target.value
+                        setDoc(curr => curr && ({...curr, meta: {...curr.meta, nodeDescriptions: {...curr.meta?.nodeDescriptions, [pickedNode.replace(/:exit$/,'_exit')]: value}}}))
+                      }} />
+                  </label>
+                <nav className="wf-detail-tabs">
+                  <button aria-pressed={nodeHistory!==pickedNode} onClick={()=>setNodeHistory(null)}>{L('Settings','设置')}</button>
+                  <button aria-pressed={nodeHistory===pickedNode} onClick={()=>setNodeHistory(pickedNode)}>{L('Last run','上次运行')}</button>
+                </nav>
+                <div hidden={nodeHistory===pickedNode}>
+                {selectedBlock?.type==='branch' ? <BranchSettings key={pickedNode} block={selectedBlock} flow={currentDoc} L={L} change={next=>{
+                  setGraph(prev=>{
+                    const remapped=prev.edges.flatMap(edge=>{
+                      if(!next.routed||edge.source!==next.id||!/^\d+$/.test(edge.sourceHandle??''))return [edge]
+                      const oldPort=Number(edge.sourceHandle)
+                      const port=oldPort===selectedBlock.cases.length?next.cases.length:next.cases.findIndex(c=>c.block.id===selectedBlock.cases[oldPort]?.block.id)
+                      return port<0?[]:[{...edge,id:[edge.source,port,edge.target].join(':'),sourceHandle:String(port)}]
+                    })
+                    return {nodes:replaceBlockInGraph(prev.nodes,next),edges:remapped}
+                  })
+                }}/> : <FlowInspector
+                  key={pickedNode+revisionNumber}
                   outputOnly={pickedNode === currentDoc.execution.root.id + ':exit'}
                   block={selectedBlock?.id === currentDoc.execution.root.id ? undefined : selectedBlock}
                   document={currentDoc}
+                  loadTools={loadTools}
                   validateSource={validateSource}
-                  apply={async (value, toolRequirement) => {
-                    if (!selectedBlock) return
-                    const validated = await request<FlowBlock>('/validate/node', {
-                      nodeId: selectedBlock.id,
-                      nodeType: selectedBlock.type,
-                      value,
-                    })
+                  apply={(validated, toolRequirement) => {
                     if (validated.type === 'tool' && toolRequirement) {
                       setDoc(curr => {
-                        if (!curr || curr.requirements.toolSlots[validated.toolSlot]) return curr
+                        if (!curr) return curr
                         const toolSlots = {...curr.requirements.toolSlots, [validated.toolSlot]: toolRequirement}
                         return {...curr, requirements: {...curr.requirements, toolSlots}, status: 'draft'}
                       })
                     }
-                    setGraph((prev) => ({...prev, nodes: replaceBlockInGraph(prev.nodes, validated)}))
-                    setNotice(L('Step updated. Click Save to persist.', '步骤已更新，记得点击保存使其生效。'))
+                    setGraph(prev=>{
+                      const nodes=replaceBlockInGraph(prev.nodes,validated)
+                      if(validated.type!=='llm'||validated.variant!=='classifier'||!selectedBlock)return {...prev,nodes}
+                      const before=getHandleLabels(selectedBlock),after=getHandleLabels(validated)
+                      if(after.length>=before.length)return {...prev,nodes}
+                      const edges=prev.edges.flatMap(edge=>{
+                        if(edge.source!==validated.id)return [edge]
+                        const index=after.indexOf(before[Number(edge.sourceHandle)]!)
+                        return index<0?[]:[{...edge,sourceHandle:String(index),id:[edge.source,index,edge.target].join(':')}]
+                      })
+                      return {nodes,edges}
+                    })
                   }}
                   updateDocMeta={(patch) => {
                     setDoc((curr) => (curr ? {...curr, ...patch, status: 'draft'} : curr))
-                    setNotice(L('Settings updated. Click Save to persist.', '工作流配置已更新，点击保存即可生效。'))
                   }}
                   L={L}
-                />
-                {selectedBlock && <div className="lg-glass wf-info-card">
-                  <label className="wf-field">{L('Description', '节点描述')}
-                    <TextAreaField rows={2} placeholder={L('What is this step for?', '这一步用来做什么？')}
-                      value={currentDoc.meta?.nodeDescriptions?.[selectedBlock.id] ?? ''}
-                      onChange={e => {
-                        const value = e.target.value
-                        setDoc(curr => curr && ({...curr, meta: {...curr.meta, nodeDescriptions: {...curr.meta?.nodeDescriptions, [selectedBlock.id]: value}}}))
-                      }} />
-                  </label>
-                  {!edges.some(edge => edge.source === selectedBlock.id || edge.source === selectedBlock.id + ':exit') &&
-                    <label className="wf-field">{L('Next step','下一步')}
-                      <SelectField value="" onChange={e => handleInsertStep(e.target.value as StepKind, {afterNodeId:selectedBlock.id})}>
-                        <option disabled value="">{L('Choose a step','选择下一个步骤')}</option>
-                        {STEP_CATALOG.map(item => <option key={item.type} value={item.type}>{L(item.enTitle,item.zhTitle)}</option>)}
-                      </SelectField>
-                    </label>}
-                  {edges.filter(edge => edge.source === selectedBlock.id || edge.source === selectedBlock.id + ':exit').map(edge => {
-                    const target = nodes.find(node => node.id === edge.target)?.data.block
-                    const nextName = target ? friendlyKindName(transformKind(target) ?? target.type, L) : L('Finish', '结束')
-                    return <label key={edge.id} className="wf-field">
-                      {L('Next step', '下一步')} · {edge.sourceHandle && edge.sourceHandle !== 'next' ? (friendlyEdgeLabel(getHandleLabels(selectedBlock)[Number(edge.sourceHandle)], L) ?? '') + ' → ' : ''}{nextName}
-                      <SelectField value="" onChange={e => handleInsertStep(e.target.value as StepKind, {edgeId:edge.id})}>
-                        <option value="" disabled>{L('Insert a step here', '在此连线上插入步骤')}</option>
-                        {STEP_CATALOG.map(item => <option key={item.type} value={item.type}>{L(item.enTitle,item.zhTitle)}</option>)}
-                      </SelectField>
-                    </label>
+                />}
+                {selectedBlock && <section className="wf-successors">
+                  <strong>{L('Next step','下一步')}</strong>
+                  {getHandleLabels(selectedBlock).map((label,i,ports)=>{
+                    const port=ports.length>1||label==='steps'||label==='Body'||selectedBlock.type==='llm'&&selectedBlock.variant==='classifier'?String(i):'next'
+                    const isContainer=!!nodes.find(n=>n.id===selectedBlock.id+':exit')
+                    const source=isContainer&&!pickedStart?selectedBlock.id+':exit':selectedBlock.id
+                    const sourcePort=source===selectedBlock.id?port:'next'
+                    const outgoing=edges.filter(e=>e.source===source&&(e.sourceHandle??'next')===sourcePort)
+                    return <div className="wf-successor-group" key={port}>
+                      {ports.length>1&&<b>{friendlyEdgeLabel(label,L)??label}</b>}
+                      {outgoing.map(edge=>{
+                        const target=nodes.find(n=>n.id===edge.target)?.data.block
+                        const nextName=currentDoc.meta?.nodeTitles?.[edge.target] ?? (target?friendlyKindName(nodeKind(target),L):L('Output','输出'))
+                        return <div className="wf-successor" key={edge.id}>
+                          <button onClick={()=>setPickedNode(edge.target)}>{nextName}<ChevronRight size={14}/></button>
+                          <button title={L('Disconnect','断开连接')} aria-label={L('Disconnect','断开连接')} onClick={()=>setGraph(prev=>({...prev,edges:prev.edges.filter(e=>e.id!==edge.id)}))}><X size={13}/></button>
+                        </div>
+                      })}
+                      <label className="wf-next-picker"><Plus size={14}/><SelectField aria-label={L('Select next node','选择下一个节点')} value="" onChange={e=>handleInsertStep(e.target.value as StepKind,{afterNodeId:source,sourcePort})}>
+                        <option disabled value="">{outgoing.length?L('Add parallel node','添加并行节点'):L('Select next node','选择下一个节点')}</option>
+                        {STEP_CATALOG.map(item=><option key={item.type} value={item.type}>{L(item.enTitle,item.zhTitle)}</option>)}
+                      </SelectField></label>
+                    </div>
                   })}
+                </section>}
+                </div>
+                {nodeHistory===pickedNode && <div className="wf-inspector-stack">
+                  {(run?.steps??[]).filter(step=>step.nodeId===pickedNode).map((step,i)=><div key={i}>
+                    <strong>{step.state}</strong>
+                    <JsonTreeInspector title={L('Input','输入')} value={step.inputs}/>
+                    <JsonTreeInspector title={L('Output','输出')} value={step.output}/>
+                    {step.error && <p role="alert">{step.error}</p>}
+                  </div>)}
+                  {!run?.steps?.some(step=>step.nodeId===pickedNode) && <p>{L('No execution recorded for this node.','此节点暂无运行记录。')}</p>}
                 </div>}
+                </>}
               </div>
             </section>}
             {reportOpen && <section className="wf-floating-card" aria-label={L('Test run','测试运行')}>
@@ -1065,11 +1178,12 @@ export default function FlowsWorkspace({
                     void runAction(async () => {
                       const parsed = safeJsonParse(input)
                       if (!parsed.ok) throw Error(parsed.error)
-                      if (hasUnsavedChanges) await handleSave()
+
                       await showRun(
                         await request<FlowRunDetail>('/' + encodeURIComponent(currentDoc.id) + '/run', {
                           inputs: parsed.value,
                           debug: true,
+                          draft: hasUnsavedChanges ? JSON.stringify(graphState?.document) : undefined,
                         }),
                       )
                     })
@@ -1081,9 +1195,9 @@ export default function FlowsWorkspace({
                       await showRun(detail)
                     })
                   }
-                  onDecideApproval={(approvalId, approve) =>
+                  onDecideApproval={(approvalId, approve,actionId) =>
                     void runAction(async () => {
-                      const next = await request<FlowRunDetail>('/approvals/' + encodeURIComponent(approvalId) + '/decide', {approve})
+                      const next = await request<FlowRunDetail>('/approvals/' + encodeURIComponent(approvalId) + '/decide', {approve,actionId})
                       const detail = await request<FlowRunDetail>('/runs/' + encodeURIComponent(next.runId))
                       setRun(detail)
                       if (verifyPendingApprovalRunId === detail.runId && detail.state === 'passed') {
@@ -1092,7 +1206,11 @@ export default function FlowsWorkspace({
                           {runId: detail.runId},
                         )
                         if (sealedRes.verified) {
-                          setDoc(sealedRes.document)
+                          setDoc(curr=>curr && ({...curr,status:sealedRes.document.status,executionDigest:sealedRes.document.executionDigest}))
+                          setSavedEditor(previous => {
+                            const saved=JSON.parse(previous)
+                            return JSON.stringify({...saved,doc:{...saved.doc,status:sealedRes.document.status,executionDigest:sealedRes.document.executionDigest}})
+                          })
                           await refreshList()
                           setNotice(L('Workflow verification passed.', '审批通过且流程跑通，状态已更新为「已验证」。'))
                         }
@@ -1117,7 +1235,6 @@ export default function FlowsWorkspace({
         bindings={bindings}
         onBindingsChange={setBindings}
         busy={busy}
-        error={importDialogOpen ? error : ''}
         onConfirm={() =>
           void runAction(async () => {
             if (!pendingImportId) return
@@ -1139,7 +1256,6 @@ export default function FlowsWorkspace({
         nlDescription={nlDescription}
         onNlChange={setNlDescription}
         busy={busy}
-        error={buildOpen ? error : ''}
         onSubmit={() => void runAction(handleBuildSubmit)}
         L={L}
       />
@@ -1211,7 +1327,6 @@ function NLBuildDialog({
   nlDescription,
   onNlChange,
   busy,
-  error,
   onSubmit,
   L,
 }: {
@@ -1220,7 +1335,6 @@ function NLBuildDialog({
   nlDescription: string
   onNlChange: (v: string) => void
   busy: boolean
-  error: string
   onSubmit: () => void
   L: Labels
 }) {
@@ -1236,6 +1350,7 @@ function NLBuildDialog({
         <label className="wf-field">
           <span>{L('Requirements', '需求描述')}</span>
           <TextAreaField
+            className="wf-build-requirement"
             rows={4}
             placeholder={L(
               'e.g., Refer to our previous release checklist pattern and build a structured validation workflow…',
@@ -1246,19 +1361,13 @@ function NLBuildDialog({
           />
         </label>
 
-        {error && (
-          <div className="wf-alert-banner" role="alert">
-            <ShieldAlert size={14} />
-            <span>{error}</span>
-          </div>
-        )}
 
         <div className="wf-btn-row wf-btn-row-end">
           <GlassButton tone="secondary" onClick={onClose} disabled={busy}>
             {L('Cancel', '取消')}
           </GlassButton>
           <GlassButton tone="primary" disabled={!nlDescription.trim()} busy={busy} onClick={onSubmit}>
-            <span>{L('Build in conversation', '在对话中构建')}</span>
+            <span>{L('Generate workflow', '生成工作流')}</span>
           </GlassButton>
         </div>
       </div>

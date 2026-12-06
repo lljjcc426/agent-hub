@@ -12,33 +12,35 @@ const positive = z.number().int().positive()
 const object = z.record(z.string(), z.json())
 const schema = object
 const byId = <T extends z.ZodType>(value: T) => z.record(id, value)
-const op = z.enum(['eq','ne','gt','gte','lt','lte','in','contains','matches','exists','and','or','not'])
+const op = z.enum(['eq','ne','gt','gte','lt','lte','in','contains','notContains','startsWith','endsWith','empty','notEmpty','matches','exists','and','or','not'])
 const predicate = z.strictObject({op, args: z.array(z.json())})
 const assertions = z.array(z.union([predicate, criterionSchema.shape.check.unwrap()])).optional()
+const loopVariable=z.strictObject({type:z.enum(['string','number','boolean','object','array']),initial:z.json()})
+const loopVariables=z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/),loopVariable)
 const leaf = {id, inputBindings: object, outputSchema: schema, assertions}
 const retry = z.strictObject({maxAttempts: positive}).optional()
 const onError = z.enum(['fail','skip']).optional()
 const primitives = z.discriminatedUnion('type', [
-  z.strictObject({...leaf, type: z.literal('tool'), toolName: text, toolSlot: id, retry, onError}),
-  z.strictObject({...leaf, type: z.literal('code'), source: text.max(32_768), usesTools: z.array(id),
+  z.strictObject({...leaf, type: z.literal('tool'), variant:z.enum(['agent','knowledge','agentKnowledge','http']).optional(), toolName: text, toolSlot: id, retry, onError}),
+  z.strictObject({...leaf, type: z.literal('code'), language:z.enum(['python3','javascript']).optional(), variant:z.enum(['output','aggregate','assign','list','document','template']).optional(), source: text.max(32_768), usesTools: z.array(id),
     inputSchema: schema.optional(), timeoutMs: positive.optional(), retry, onError}),
-  z.strictObject({...leaf, type: z.literal('llm'), modelSlot: id, instructions: text, promptTemplate: text,
+  z.strictObject({...leaf, type: z.literal('llm'), variant:z.enum(['classifier','parameters','agent']).optional(), agentTools:z.array(id).optional(), agentResources:z.array(z.strictObject({kind:z.enum(['skill','file']),name:text,text:z.string()})).optional(), maxRounds:positive.max(32).optional(), modelSlot: id, instructions: text, promptTemplate: text, messages:z.array(z.strictObject({role:z.enum(['system','user','assistant']),content:z.string()})).optional(),
     repair: z.strictObject({maxAttempts: z.number().int().min(0).max(3)})}),
-  z.strictObject({id, type: z.literal('approval'), summaryTemplate: text, riskLevel: z.enum(['normal','high']), timeoutMs: positive.optional()}),
+  z.strictObject({id, type: z.literal('approval'), form:z.strictObject({webapp:z.boolean(),content:z.string(),actions:z.array(z.strictObject({id:text,label:text}))}).optional(),summaryTemplate: text, riskLevel: z.enum(['normal','high']), timeoutMs: positive.optional()}),
 ])
 export type FlowBlock = z.infer<typeof primitives>
-  | {type: 'sequence'; id: string; steps: FlowBlock[]}
+  | {type: 'sequence'; id: string; steps: FlowBlock[]; links?: {source:string;target:string;port?:string}[]}
   | {type: 'parallel'; id: string; branches: FlowBlock[][]; maxConcurrency: number}
-  | {type: 'branch'; id: string; cases: {when: z.infer<typeof predicate>; block: FlowBlock}[]; default?: FlowBlock}
-  | {type: 'forEach'; id: string; collectionRef: string; maxIterations: number; body: FlowBlock}
+  | {type: 'branch'; id: string; routed?:boolean; cases: {when: z.infer<typeof predicate>; block: FlowBlock}[]; default?: FlowBlock}
+  | {type: 'forEach'; id: string; collectionRef: string; parallelism?:number; iterationError?:'terminate'|'continue'|'remove'; flatten?:boolean; resultRef?:string; variables?:z.infer<typeof loopVariables>; until?: z.infer<typeof predicate>; maxIterations: number; body: FlowBlock}
   | {type: 'tryCatch'; id: string; try: FlowBlock; catch: FlowBlock; finally?: FlowBlock}
 
 const block: z.ZodType<FlowBlock> = z.lazy(() => z.discriminatedUnion('type', [
   ...primitives.options,
-  z.strictObject({id, type: z.literal('sequence'), steps: z.array(block)}),
+  z.strictObject({id, type: z.literal('sequence'), steps: z.array(block),links:z.array(z.strictObject({source:text,target:text,port:text.optional()})).optional()}),
   z.strictObject({id, type: z.literal('parallel'), branches: z.array(z.array(block)).min(1), maxConcurrency: positive}),
-  z.strictObject({id, type: z.literal('branch'), cases: z.array(z.strictObject({when: predicate, block})).min(1), default: block.optional()}),
-  z.strictObject({id, type: z.literal('forEach'), collectionRef: text, maxIterations: positive.max(1000), body: block}),
+  z.strictObject({id, type: z.literal('branch'), routed:z.boolean().optional(), cases: z.array(z.strictObject({when: predicate, block})).min(1), default: block.optional()}),
+  z.strictObject({id, type: z.literal('forEach'), collectionRef: text, parallelism:positive.max(10).optional(), iterationError:z.enum(['terminate','continue','remove']).optional(),flatten:z.boolean().optional(),resultRef:text.optional(),variables:loopVariables.optional(), until:predicate.optional(), maxIterations: positive.max(1000), body: block}),
   z.strictObject({id, type: z.literal('tryCatch'), try: block, catch: block, finally: block.optional()}),
 ]))
 const description = z.string().optional()
@@ -58,7 +60,7 @@ export const FlowDocumentSchema = z.strictObject({
   apiVersion: z.literal(1), format: z.literal('roppo-workflow'), id, version: z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[\w.-]+)?(?:\+[\w.-]+)?$/),
   name: text, description: z.string(), status: z.enum(['draft','verified']), executionDigest: digest,
   requirements, inputs: schema, outputs: schema,
-  execution: z.strictObject({limits: z.strictObject({maxWallMs: positive, maxTotalIterations: positive, maxToolCalls: z.number().int().nonnegative()}), root: block}),
+  execution: z.strictObject({limits: z.strictObject({maxWallMs: positive, maxTotalIterations: positive, maxToolCalls: z.number().int().nonnegative()}), root: block, outputBindings:object.optional()}),
   fixtures: z.strictObject({samples: z.array(z.strictObject({id, name: text, inputs: object,
     mockWriteReceipts: byId(z.strictObject({toolName: text, args: object, requestDigest: digest, mockResult: z.json()})),
     recordedSteps: z.array(z.strictObject({nodeId:id,inputDigest:digest,output:z.json()})).optional(),
@@ -66,9 +68,9 @@ export const FlowDocumentSchema = z.strictObject({
   provenance: z.strictObject({distilledFrom: z.enum(['router-goal','direct-harness','manual']).optional(),
     trialDurationMs: z.number().nonnegative().optional(), trialTotalTokens: z.number().int().nonnegative().optional(),
     compiledAt: description, replayVerifiedAt: description}).optional(),
-  meta: z.strictObject({nodeDescriptions: byId(z.string()).optional(), notes: byId(z.strictObject({...point, text:z.string(), html:z.string().optional(),
+  meta: z.strictObject({nodeTitles: byId(text).optional(),nodeDescriptions: byId(z.string()).optional(), notes: byId(z.strictObject({...point, text:z.string(), html:z.string().optional(),
     color:z.enum(['blue','cyan','green','yellow','pink','purple']).optional(), size:z.enum(['small','medium','large']).optional(),
-    width:z.number().positive().optional(), height:z.number().positive().optional(), author:z.string().optional(), showAuthor:z.boolean().optional()})).optional(), layout: z.strictObject({nodes: byId(z.strictObject(point)),
+    width:z.number().positive().optional(), height:z.number().positive().optional(), author:z.string().optional(), showAuthor:z.boolean().optional()})).optional(), layout: z.strictObject({nodes: z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,63}(:exit)?$/), z.strictObject(point)),
     viewport: z.strictObject({...point, zoom: z.number().positive()}).optional()}).optional()}).optional(),
 })
 export type FlowDocument = z.infer<typeof FlowDocumentSchema>

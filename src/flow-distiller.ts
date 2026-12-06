@@ -1,3 +1,4 @@
+import {workflowAuthoringGuide} from './flow-authoring.ts'
 import {randomUUID} from 'node:crypto'
 import {sealFlowDocument,FlowDocumentSchema,type FlowDocument,type FlowBlock} from './flow-contract.ts'
 import {compileFlowDocument} from './flow-compiler.ts'
@@ -9,9 +10,17 @@ import {runShadowReplay} from './flow-replay.ts'
 import type {FlowBindings} from './flow-engine.ts'
 
 type Host=Pick<Runtime,'model'>&Partial<Pick<Runtime,'store'|'usage'>>
-interface DistillOptions {runtime:Host;source:ExecutionTraceSource;nlDescription:string;backendId?:string;model?:string;maxCompileRepairs?:number;signal?:AbortSignal}
+interface DistillOptions {runtime:Host;source:ExecutionTraceSource;nlDescription:string;backendId?:string;model?:string;flowId?:string;useConnectionDefault?:boolean;availableTools?:string[];validateBuild?:(doc:FlowDocument,toolExamples:Record<string,unknown>)=>Promise<FlowDocument>;maxCompileRepairs?:number;signal?:AbortSignal}
 const candidateSchema=FlowDocumentSchema.pick({id:true,version:true,name:true,description:true,requirements:true,inputs:true,outputs:true,execution:true})
 type Candidate=z.infer<typeof candidateSchema>
+// Ask for readable text in generated file examples; the host owns wire encoding.
+function exampleFile(value:unknown){
+  if(typeof value==='string' && value.trim())return {name:'sample.txt',data:Buffer.from(value).toString('base64')}
+  const file=z.object({name:z.string().min(1),data:z.string().min(1)}).parse(value)
+  if(Buffer.from(file.data,'base64').toString('base64')===file.data)return file
+  if(!/\.(txt|md|markdown)$/i.test(file.name))throw Error('Supply a plain text excerpt for the sample file')
+  return {...file,data:Buffer.from(file.data).toString('base64')}
+}
 export function translateDataCommand(command:string):string|undefined{
   const projection=/^jq\s+'\.([A-Za-z_]\w*)\[\]\.([A-Za-z_]\w*)'$/.exec(command.trim())
   if(projection)return 'return inputs.data['+JSON.stringify(projection[1])+'].map(row => row['+JSON.stringify(projection[2])+'])'
@@ -74,12 +83,8 @@ async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:Execu
     const source=step.transpilableToQuickJS?translateDataCommand(String(step.args.command)):undefined
     return source?[{index,source,inputKey:'data'}]:[]
   })
-  const schema=z.toJSONSchema(candidateSchema,{target:'draft-7',io:'input'})
-  // Keep the provider response contract compact; the recursive grammar and
-  // full local parser are independent of a provider's schema dialect limits.
-  const responseSchema={type:'object',required:Object.keys(candidateSchema.shape),
-    properties:Object.fromEntries(Object.keys(candidateSchema.shape).map(k=>[k,{}])),additionalProperties:false}
-  const instructions='Produce a portable structured workflow. Bind a runtime input with an object, for example inputBindings: {"rows":{"$ref":"$.inputs.rows"}}. A string such as "$.inputs.rows" is literal text. Code source is the body of an async function: access the bound value as inputs.rows and return a JSON value. Only inputBindings keys are available on inputs. Bind a prior result with {"$ref":"$.steps.step_id.outputs"}. Tool inputBindings resolve to the arguments object passed directly to the tool. Preserve the tool argument names and result envelope seen in the trace. Translate pure data processing into bounded QuickJS code. Use parallel branches only for independent reads and bounded forEach for repeated items. Return the candidate JSON described by the grammar.'
+  const responseSchema={type:'object',anyOf:[{required:['name','execution']},{required:['missingCapability']}],
+    properties:Object.fromEntries([...Object.keys(candidateSchema.shape),'nodeTitles','nodeDescriptions','sampleInputs','expectedOutput','toolExamples','missingCapability'].map(k=>[k,{}])),additionalProperties:false}
   const start=Date.now(),maxRepairs=Math.min(3,Math.max(0,options.maxCompileRepairs??3))
   const reports:unknown[]=[]
   let feedback:unknown=initialFeedback??null
@@ -88,28 +93,43 @@ async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:Execu
     runtime.usage?.begin(callId,'subagent',{agentId:'flow-distill'},'workflow_distill')
     let candidate:unknown
     try{
-      const result=await executeFlowLlmNode({model:runtime.model,backendId:options.backendId,modelName:options.model,instructions,
-        prompt:JSON.stringify({requirement:options.nlDescription,trace,translated,grammar:schema,feedback}),
-        promptOnlySchema:true,outputSchema:responseSchema,repairMaxAttempts:1,runContext:{cwd:process.cwd()},signal,onUsage:u=>runtime.usage?.record(callId,0,u)})
+      const result=await executeFlowLlmNode({model:runtime.model,backendId:options.backendId,modelName:options.model,useConnectionDefault:options.useConnectionDefault,instructions:workflowAuthoringGuide,
+        prompt:JSON.stringify({requirement:options.nlDescription,availableTools:options.availableTools,trace,translated,feedback}),
+        managed:true,promptOnlySchema:true,outputSchema:responseSchema,repairMaxAttempts:1,runContext:{cwd:process.cwd()},signal,onUsage:u=>runtime.usage?.record(callId,0,u)})
       runtime.usage?.finish(callId,'completed')
       candidate=result.output
     }catch(e){runtime.usage?.finish(callId,'failed');throw e}
+    if(candidate && typeof candidate==='object' && 'missingCapability' in candidate && typeof candidate.missingCapability==='string')
+      throw Error('工作流缺少所需能力：'+candidate.missingCapability)
     try{
-      const body=candidateSchema.parse(candidate)
+      const {nodeTitles,nodeDescriptions,sampleInputs,expectedOutput,toolExamples,...plan}=candidate as Record<string,unknown>
+      const execution=plan.execution as Record<string,unknown>
+      const body=candidateSchema.parse({id:'workflow-'+callId,version:'1.0.0',description:'',inputs:{type:'object',properties:{}},outputs:{type:'null'},...plan,...(options.flowId?{id:options.flowId}:{}),
+        requirements:{modelSlots:{},toolSlots:{},connectorSlots:{},...plan.requirements as object},
+        execution:{limits:{maxWallMs:120000,maxTotalIterations:100,maxToolCalls:20},...execution}})
+
       const receipts:FlowDocument['fixtures']['samples'][number]['mockWriteReceipts']={}
       if(trace){
         const remaining=new Set(trace.steps.map((_,i)=>i))
         body.execution.root=addGates(body.execution.root,body,trace,receipts,remaining)
         if([...remaining].some(i=>trace.steps[i]!.mode==='write'))throw Error('A trial write is missing from the candidate')
       }
+      const sample=z.record(z.string(),z.json()).parse(sampleInputs??{})
+      for(const [key,spec] of Object.entries(body.inputs.properties??{})){
+        if(!spec||typeof spec!=='object'||Array.isArray(spec))continue
+        if(!(key in sample))continue
+        if(spec.title==='File')sample[key]=exampleFile(sample[key])
+        if(spec.title==='Array[File]')sample[key]=z.array(z.unknown()).parse(sample[key]).map(exampleFile)
+      }
       const draft=sealFlowDocument({...body,format:'roppo-workflow',apiVersion:1,
-        fixtures:{samples:trace?[{id:'trial',name:'Accepted trial',inputs:trace.inputs,mockWriteReceipts:receipts,expectedOutputs:trace.outputs,expectedAssertionsPass:true}]:[]},
+        meta:{nodeTitles,nodeDescriptions},
+        fixtures:{samples:trace?[{id:'trial',name:'Accepted trial',inputs:trace.inputs,mockWriteReceipts:receipts,expectedOutputs:trace.outputs,expectedAssertionsPass:true}]:options.validateBuild?[{id:'example',name:'构建验证样例',inputs:sample,expectedOutputs:expectedOutput,mockWriteReceipts:{},expectedAssertionsPass:true}]:[]},
         provenance:{distilledFrom:source?(source.kind==='router-goal'?'router-goal':'direct-harness'):undefined,compiledAt:new Date().toISOString()}},false)
       const compiled=await compileFlowDocument(draft)
-      if(compiled.ok)return {draft,report:{repairRounds:round,diagnostics:reports,durationMs:Date.now()-start}}
+      if(compiled.ok)return {draft:options.validateBuild?await options.validateBuild(draft,z.record(z.string(),z.json()).parse(toolExamples??{})):draft,report:{repairRounds:round,diagnostics:reports,durationMs:Date.now()-start}}
       feedback={candidate,diagnostics:compiled.diagnostics}
     }catch(e){feedback={candidate,diagnostics:[{message:String(e)}]}}
-    reports.push(feedback)
+    reports.push((feedback as {diagnostics:unknown}).diagnostics)
   }
-  throw Error('Distillation repair limit reached: '+JSON.stringify(feedback))
+  throw Error('Distillation repair limit reached: '+JSON.stringify(reports.at(-1)))
 }

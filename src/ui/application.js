@@ -156,10 +156,12 @@ async function api(path, body, publicRead = false, scope = workspaceContext.acti
   const headers = {}
   if (!publicRead && S.token) headers.authorization = 'Bearer ' + S.token
   if (body !== undefined) headers['content-type'] = 'application/json'
-  const deadline = AbortSignal.timeout(
+  // Workflow runs have a server-enforced wall-clock limit, which can exceed the UI request timeout.
+  const workflowRun = body !== undefined && /^\/api\/flows\/(?:build|distill|[^/]+\/(?:run|verify|propose-edit)|runs\/[^/]+\/resume|approvals\/[^/]+\/decide)$/.test(path)
+  const deadline = workflowRun ? undefined : AbortSignal.timeout(
     ['/setup-check', '/onboarding/check', '/onboarding/apply', '/entry-setup/probe', '/entry-setup/apply', '/entry-setup/install', '/entry-setup/model/check', '/entry-setup/model/apply'].includes(path) ? 120000 : 30000
   )
-  const requestSignal=signal ? AbortSignal.any([deadline,signal]) : deadline
+  const requestSignal=signal && deadline ? AbortSignal.any([deadline,signal]) : signal ?? deadline
   const res = await fetch(workspacePath(path, publicRead, scope), {
     method: body === undefined ? 'GET' : 'POST',
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -170,7 +172,7 @@ async function api(path, body, publicRead = false, scope = workspaceContext.acti
     signal: requestSignal,
   })
   const payload = await res.json().catch(() => null)
-  if(body===undefined)requestSignal.throwIfAborted()
+  if(body===undefined)requestSignal?.throwIfAborted()
   if (epoch !== workspaceContext.epoch || activeId!==workspaceContext.activeId || accountId!==workspaceAccountId() || sessionIsolation!==workspaceContext.sessionIsolation) throw new ApiError(409, { code: 'workspace_obsolete', error: 'Workspace changed during request' })
   if (res.status === 401 && !publicRead) workspaceSessionEnded()
   if (res.status === 401 && entryState.account?.configured && !publicRead) { location.replace(location.pathname + location.search + location.hash); throw new ApiError(res.status, payload) }

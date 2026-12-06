@@ -332,7 +332,8 @@ export class ApiModel implements Model {
         }
       turn.wireStart = t.messages.length
       t.turns.push(turn)
-      appendUser(r.input)
+      if (r.promptMessages?.length) t.messages.push(...r.promptMessages)
+      else appendUser(r.input)
       persist()
       r.onThread?.(t.id)
       r.onTurn?.(turn.id)

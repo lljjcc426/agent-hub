@@ -37,7 +37,7 @@ afterEach(async () => {
   for (const r of roots.splice(0)) rmSync(r, {recursive: true, force: true})
 })
 
-it('keeps layout changes verified, excludes :exit keys from schema layout, downgrades semantic edits and locates invalid edges', () => {
+it('keeps layout changes verified, downgrades semantic edits and locates invalid edges', () => {
   const doc = sealFlowDocument(
     {
       format: 'roppo-workflow',
@@ -244,6 +244,14 @@ it('completes the full Flows UI HTTP lifecycle: save, export, import unbound, fi
   expect(saved.status).toBe(200)
   expect(saved.data.status).toBe('draft')
 
+  const trial = structuredClone(blank)
+  const trialRoot = trial.execution.root
+  if (trialRoot.type !== 'sequence' || trialRoot.steps[0]?.type !== 'code') throw Error('fixture')
+  trialRoot.steps[0].source = 'return {result: 21}'
+  const previewRun = await req<{run:{output:unknown}}>('/ui-e2e/verify', {inputs:{value:7},draft:JSON.stringify(trial)})
+  expect(previewRun.data.run.output).toEqual({result:21})
+  expect((await req<typeof blank>('/ui-e2e')).data).toEqual(saved.data)
+
   const srcBad = await req<{error?: {line: number; message: string}}>('/validate/source', {source: 'return ('})
   expect(srcBad.data.error?.line).toBe(1)
 
@@ -323,7 +331,9 @@ it('executes canvas transformation presets in the workflow sandbox', async () =>
   const {runFlowCodeNode} = await import('../src/code-mode.ts')
   const doc = createBlankWorkflow()
   const cases = [
-    {kind: 'template', inputs: {value: 'A', template: '{{input}}/{{input}}'}, expected: 'A/A'},
+    {kind: 'list', inputs: {items: [7,3,9,2], filter: 2, operator: 'gt', nth: 2, order: 'descending', limit: 1}, expected: {result:[3],first_record:3,last_record:3}},
+    {kind: 'list', inputs: {items: [], order:'descending'}, expected: {result:[],first_record:null,last_record:null}},
+    {kind: 'aggregate', inputs: {groups:{left:[null,false,true],right:[null,0,1]}}, expected:{left:false,right:0}},
     {kind: 'text', inputs: {value: ' a ', operation: 'trim'}, expected: 'a'},
     {kind: 'extract', inputs: {value: {rows: [{count: 3}]}, path: 'rows.0.count'}, expected: 3},
   ] as const

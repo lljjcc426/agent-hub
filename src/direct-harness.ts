@@ -1,5 +1,5 @@
 import { executeFlowTool, flowSpecs } from './flow-tools.ts'
-import { buildScopedFlow } from './flow-triggers.ts'
+import { buildFlowForChat } from './flow-triggers.ts'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { stableDigest } from './sources.ts'
 import { basename, join } from 'node:path'
@@ -1264,6 +1264,7 @@ export class DirectHarness {
         privateState: this.host.config.stateDir,
         instructions: [
           'You are Roppo, the main agent in a direct conversation. Answer questions directly. When asked to do work, use the available tools yourself, verify the results, and reply in the user’s language. Use actual tool receipts when reporting commands, tests, files and failures.',
+          'When asked to build and save a workflow, use flow_build. Report the saved ID or the specific missing capability from its receipt.',
           'Use direct_list, direct_search and direct_read to inspect the workspace, direct_edit for exact edits, and superagent_shell for commands. Use direct_deliver when the user needs a downloadable artifact.',
           active.adaptive ? dispatchGuidance : undefined,
           active.adaptive
@@ -1289,7 +1290,7 @@ export class DirectHarness {
           if (name === 'flow_build') {
             const scopeId = scoped?.route.scopeId ?? ''
             const built = await executeFlowTool(this.host.flows, {
-              scopeId, owner, build: request => buildScopedFlow(this.host, scopeId, request)
+              scopeId, owner, build: request => buildFlowForChat(this.host, scopeId, request, {backendId:binding.backendId,model:binding.model,signal})
             }, name, args)
             grant()
             return response(built)

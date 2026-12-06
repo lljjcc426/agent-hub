@@ -1,3 +1,4 @@
+import type {CatalogKind} from './node-catalog.ts'
 import type {FlowBlock} from '../../../src/flow-contract.ts'
 
 // These presets export as ordinary sandboxed code steps so imported files need no UI runtime.
@@ -26,8 +27,14 @@ return value`,
   },
 } as const
 export type Transform = keyof typeof transforms
-export type StepKind = FlowBlock['type'] | Transform
+export type StepKind = FlowBlock['type'] | Transform | CatalogKind
 export function transformKind(block:FlowBlock) {
   if(block.type === 'code') return (Object.keys(transforms) as Transform[]).find(kind => transforms[kind].source === block.source)
 }
 export function isTransform(kind:StepKind):kind is Transform { return Object.hasOwn(transforms,kind) }
+
+export function nodeKind(block:FlowBlock):StepKind {
+  if ('variant' in block && block.variant) return block.variant
+  if (block.type === 'forEach' && block.until) return 'loop'
+  return transformKind(block) ?? block.type
+}

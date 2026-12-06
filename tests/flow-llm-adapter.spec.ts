@@ -20,6 +20,14 @@ it('includes the instance pointer in a fresh tool-free repair',async()=>{
   expect(requests[1]?.input).toContain('/score')
   expect(requests.every(r=>!r.tools && !r.threadId && r.ephemeral)).toBe(true)
 })
+it('sends ordered role messages on the first request and the validation feedback on repair',async()=>{
+  const {options,requests}=setup(['{"score":"high"}','{"score":9}'])
+  const messages=[{role:'user' as const,content:'First'},{role:'assistant' as const,content:'Example'},{role:'user' as const,content:'Second'}]
+  await executeFlowLlmNode({...options,messages,prompt:JSON.stringify(messages)})
+  expect(requests[0]?.promptMessages).toEqual(messages)
+  expect(requests[1]?.promptMessages).toBeUndefined()
+  expect(requests[1]?.input).toContain('Example')
+})
 it('stops on exhausted assertion repairs',async()=>{
   const {options,requests}=setup(['{"score":12}','{"score":13}'])
   await expect(executeFlowLlmNode({...options,assertions:[{op:'lte',args:[{$ref:'$.outputs.score'},10]}]})).rejects.toThrow(/lte/)

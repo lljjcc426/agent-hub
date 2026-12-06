@@ -109,7 +109,7 @@ import {reconcileBackendReceipts} from './backend-receipt-recovery.ts'
 import {WorkflowActions} from './workflow-actions.ts'
 import {FlowEngine} from './flow-engine.ts'
 import {executeFlowTool,flowSpecs} from './flow-tools.ts'
-import {buildScopedFlow} from './flow-triggers.ts'
+import {buildFlowForChat} from './flow-triggers.ts'
 import {SavedSkills,skillSpecs} from './saved-skills.ts'
 import {turnContext,withTurnContext} from './turn-context.ts'
 import {RouterProactive,proactiveSpecs,type Intervention} from './router-proactive.ts'
@@ -1743,7 +1743,9 @@ export class Runtime {
             if(name==='router_skill'&&scoped)return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(this.skills.readTool(args,scoped))}]}
             if((scoped||browserOwner&&name==='flow_build')&&flowSpecs.some(spec=>spec.name===name)){
               const scopeId=scoped?.route.scopeId??''
-              const result=await executeFlowTool(this.flows,{scopeId,build:r=>buildScopedFlow(this,scopeId,r)},name,args)
+              const result=await executeFlowTool(this.flows,{scopeId,build:r=>buildFlowForChat(this,scopeId,r,{
+                backendId:request.backendId,model:request.model,useConnectionDefault:request.useConnectionDefault,signal:request.signal
+              })},name,args)
               return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
             }
             if(name==='router_goal'&&scoped){

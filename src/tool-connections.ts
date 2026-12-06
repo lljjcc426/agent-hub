@@ -179,7 +179,7 @@ export class ToolConnections {
     const timeout=AbortSignal.any([signal,this.shutdown.signal,AbortSignal.timeout(config.timeoutMs)])
     const tool=(await this.listDeclared(id,config,current,timeout)).find(t=>t.name===name)
     if(!tool)throw Error('Bound tool unavailable')
-    return {readOnly:tool.annotations?.readOnlyHint===true&&tool.annotations.destructiveHint!==true,
+    return {inputSchema:tool.inputSchema,readOnly:tool.annotations?.readOnlyHint===true&&tool.annotations.destructiveHint!==true,
       call:async(args:Record<string,unknown>,requestId:string,runId:string)=>{
         const check=schemas.getValidator(tool.inputSchema)(args)
         if(!check.valid)throw Error('Invalid flow tool arguments: '+check.errorMessage)

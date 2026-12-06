@@ -1,3 +1,4 @@
+import {specializedBlock, type CatalogKind} from './node-catalog.ts'
 import {isTransform, transforms, type StepKind} from './transforms.ts'
 import dagre from '@dagrejs/dagre'
 import type {FlowBlock, FlowDocument} from '../../../src/flow-contract.ts'
@@ -65,20 +66,30 @@ export function newBlock(type: StepKind, doc: FlowDocument, nodes: CanvasNode[] 
     steps: [],
   })
   const leafBase = {id, inputBindings: {}, outputSchema: {type: 'object'}}
+  if(type==='template')return {id,type:'code',variant:'template',usesTools:[],source:'{{ arg1 }}',inputBindings:{arg1:{$ref:'$.inputs'}},outputSchema:{type:'object',properties:{output:{type:'string'}},required:['output']}}
   if (isTransform(type)) {
     const preset = transforms[type]
     return {id,type:'code',source:preset.source,usesTools:[],outputSchema:type==='extract'?{}:{type:'string'},
       inputBindings:{value:{$ref:'$.inputs'},[preset.field]:preset.initial,...(type==='text'?{operation:'prefix'}:{})}}
   }
+  const specialized = specializedBlock(type as CatalogKind, id, doc)
+  if (specialized) return specialized
   switch (type) {
+    case 'loop':
+      return {id,type:'forEach',collectionRef:'$.inputs',variables:{},until:{op:'and',args:[]},maxIterations:Math.min(10,doc.execution.limits.maxTotalIterations),body:empty('body')}
+
     case 'code':
-      return {...leafBase, type, source: 'return inputs', usesTools: []}
+      return {...leafBase,type,language:'python3',usesTools:[],inputBindings:{arg1:'',arg2:''},
+        source:'def main(arg1: str, arg2: str):\n    return {"result": arg1 + arg2}',
+        outputSchema:{type:'object',properties:{result:{type:'string'}},required:['result']}}
     case 'llm':
       return {
         ...leafBase,
         type,
         modelSlot: Object.keys(doc.requirements.modelSlots)[0] ?? 'model',
         instructions: 'Return one JSON object matching the output schema.',
+        messages:[{role:'system',content:''}],
+        outputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']},
         promptTemplate: 'Process the supplied input.',
         repair: {maxAttempts: 1},
       }
@@ -113,7 +124,8 @@ export function newBlock(type: StepKind, doc: FlowDocument, nodes: CanvasNode[] 
     case 'sequence':
       return {type, id, steps: []}
     case 'approval':
-      return {type, id, riskLevel: 'normal', summaryTemplate: 'Approve this workflow step?'}
+      return {type, id, riskLevel:'normal',summaryTemplate:'Human input',timeoutMs:3*86400000,form:{webapp:false,content:'',actions:[]}}
+    default: throw Error('Unknown workflow node: '+type)
   }
 }
 
@@ -131,7 +143,7 @@ export function createBlankWorkflow(id = 'custom-workflow', name = 'Custom workf
     inputs: {type:'object', properties:{}},
     outputs: {},
     execution: {
-      limits: {maxWallMs:30_000, maxTotalIterations:50, maxToolCalls:20},
+      limits: {maxWallMs:120_000, maxTotalIterations:50, maxToolCalls:20},
       root: {id:'main', type:'sequence', steps:[]},
     },
     fixtures: {samples:[]},
@@ -141,12 +153,17 @@ export function createBlankWorkflow(id = 'custom-workflow', name = 'Custom workf
 }
 
 export function getHandleLabels(block: FlowBlock): string[] {
+  if(block.type==='llm' && block.variant==='classifier'){
+    const property=(block.outputSchema.properties as {class_name?:{enum?:string[]}}|undefined)?.class_name
+    return property?.enum??[]
+  }
   switch (block.type) {
     case 'sequence':
       return ['steps']
     case 'parallel':
       return block.branches.map((_, i) => `Branch ${i + 1}`)
     case 'branch':
+      if(block.routed)return [...block.cases.map((_,i)=>i?'ELIF '+i:'IF'),'ELSE']
       return [
         ...block.cases.map((_, i) => `Case ${i + 1}`),
         ...(block.default ? ['Default'] : []),
@@ -227,7 +244,7 @@ export function insertBlockIntoGraph(
   nodes: CanvasNode[],
   edges: CanvasEdge[],
   block: FlowBlock,
-  options: {edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}} = {},
+  options: {sourcePort?:string; edgeId?: string; afterNodeId?: string; position?: {x: number; y: number}} = {},
 ): {nodes: CanvasNode[]; edges: CanvasEdge[]; insertedId: string} {
   const sub = astToCanvasGraph(block)
   const offsetNodes = layoutGraphWithDagre(sub.nodes, sub.edges, undefined, true).map((n) =>
@@ -235,6 +252,12 @@ export function insertBlockIntoGraph(
   )
   const {entry, exit} = blockEntryExit(block)
 
+  if(options.afterNodeId && options.sourcePort){
+    const source=options.afterNodeId,handle=options.sourcePort
+    const linked=[...edges,...sub.edges,{id:[source,handle,entry].join(':'),source,sourceHandle:handle,target:entry}]
+    const all=[...nodes,...offsetNodes]
+    return {nodes:options.position?all:layoutGraphWithDagre(all,linked,undefined,true),edges:linked,insertedId:entry}
+  }
   const targetEdge = options.edgeId
     ? edges.find((e) => e.id === options.edgeId)
     : options.afterNodeId
@@ -284,7 +307,7 @@ export function insertBlockIntoGraph(
       id: `${exit}:next:${targetEdge.target}`,
       source: exit,
       target: targetEdge.target,
-      sourceHandle: 'next',
+      sourceHandle: getHandleLabels(block).length>1 && exit===entry?'0':'next',
     },
   )
   const allNodes = [...nodes, ...offsetNodes]
@@ -447,7 +470,7 @@ export function moveStepInGraph(
   }
 }
 
-export type SchemaFieldType = 'string' | 'number' | 'boolean' | 'array' | 'object'
+export type SchemaFieldType = 'file' | 'files' | 'string' | 'number' | 'boolean' | 'array' | 'object'
 
 export interface VisualSchemaField {
   name: string
@@ -464,6 +487,10 @@ export function schemaToFields(schema: Record<string, unknown>): {fields: Visual
   const fields: VisualSchemaField[] = []
   let simple = schema.type === 'object' || schema.type === undefined
   for (const [name, def] of Object.entries(props)) {
+    if(def?.title==='File' || def?.title==='Array[File]'){
+      fields.push({name,type:def.title==='File'?'file':'files',required:requiredSet.has(name)})
+      continue
+    }
     const rawType = typeof def?.type === 'string' ? def.type : 'string'
     const normalized: SchemaFieldType =
       rawType === 'integer' || rawType === 'number'
@@ -497,8 +524,10 @@ export function fieldsToSchema(
     const cleanName = field.name.trim()
     if (!cleanName) continue
     const prevDef = prevProps[cleanName] ?? {}
-    properties[cleanName] = {
-      ...prevDef,
+    const fileSchema={type:'object',title:'File',properties:{name:{type:'string'},data:{type:'string',contentEncoding:'base64'}},required:['name','data']}
+    properties[cleanName] = field.type==='file'?fileSchema:field.type==='files'?{type:'array',title:'Array[File]',items:fileSchema}:{
+
+      ...(prevDef.title==='File'||prevDef.title==='Array[File]'?{}:prevDef),
       type: field.type,
       ...(field.description?.trim() ? {description: field.description.trim()} : {}),
     }
@@ -547,7 +576,7 @@ export function editedFlow(
       layoutChanged: false,
     }
   }
-  const layoutNodes = Object.fromEntries(nodes.filter((n) => n.data.block).map((n) => [n.id, n.position]))
+  const layoutNodes = Object.fromEntries(nodes.map((n) => [n.id, n.position]))
   const prevLayout = Object.fromEntries(Object.entries(original.meta?.layout?.nodes ?? {}))
   const layoutChanged = JSON.stringify(layoutNodes) !== JSON.stringify(prevLayout)
   const candidate: FlowDocument = {

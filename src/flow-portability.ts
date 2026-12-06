@@ -37,7 +37,7 @@ export function runtimeFlowPortability(runtime:Runtime){
   })
 }
 export class FlowPortability{
-  constructor(readonly host:Host,private catalog:()=>Promise<FlowCatalog>,private modelAvailable?:(backend:string,model:string)=>Promise<boolean>){}
+  constructor(readonly host:Host,readonly catalog:()=>Promise<FlowCatalog>,private modelAvailable?:(backend:string,model:string)=>Promise<boolean>){}
   async previewImport(raw:string){
     const document=readFlowDocument(raw),catalog=await this.catalog(),risks:string[]=[]
     if(document.status==='draft')risks.push('unverified_draft')
@@ -45,6 +45,7 @@ export class FlowPortability{
     for(const [id,slot] of Object.entries(document.requirements.toolSlots)){
       if(slot.mode==='write'||slot.highRisk||['sandbox_shell','browser'].includes(slot.kind))risks.push(id+':'+slot.kind+':'+slot.mode)
       tools[id]=catalog.tools.filter(t=>t.enabled&&slot.tools.every(name=>t.tools.includes(name))).map(t=>t.id)
+      if(slot.description && tools[id]!.includes(slot.description)) tools[id]=[slot.description,...tools[id]!.filter(connection=>connection!==slot.description)]
     }
     for(const [id,slot] of Object.entries(document.requirements.modelSlots))
       models[id]=catalog.models.filter(m=>slot.capabilities.every(c=>m.capabilities.includes(c))).map(m=>m.id)

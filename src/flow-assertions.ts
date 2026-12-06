@@ -24,6 +24,10 @@ function testPredicate(op:string,args:unknown[],context:unknown):boolean{
   })
   const [a,b]=values
   if(op==='exists')return values.length===1 && a!==undefined
+  if(op==='empty'||op==='notEmpty'){
+    const empty=a==null||a===''||(Array.isArray(a)&&a.length===0)||(typeof a==='object'&&a!==null&&!Object.keys(a).length)
+    return op==='empty'?empty:!empty
+  }
   if(values.includes(undefined))return false
   if(op==='and')return values.length>0 && values.every(v=>v===true)
   if(op==='or')return values.some(v=>v===true)
@@ -33,6 +37,9 @@ function testPredicate(op:string,args:unknown[],context:unknown):boolean{
     case 'eq':return isDeepStrictEqual(a,b)
     case 'ne':return !isDeepStrictEqual(a,b)
     case 'in':return Array.isArray(b)&&b.some(v=>isDeepStrictEqual(a,v))
+    case 'startsWith':return typeof a==='string'&&typeof b==='string'&&a.startsWith(b)
+    case 'endsWith':return typeof a==='string'&&typeof b==='string'&&a.endsWith(b)
+    case 'notContains':return Array.isArray(a)?!a.some(v=>isDeepStrictEqual(v,b)):typeof a==='string'&&typeof b==='string'&&!a.includes(b)
     case 'contains':return Array.isArray(a)?a.some(v=>isDeepStrictEqual(v,b)):typeof a==='string'&&typeof b==='string'&&a.includes(b)
     case 'matches':return typeof a==='string' && typeof b==='string' && b.length<=256 && a.length<=32000 &&
       runInNewContext('new RegExp(pattern,"u").test(value)',{pattern:b,value:a},{timeout:50})===true

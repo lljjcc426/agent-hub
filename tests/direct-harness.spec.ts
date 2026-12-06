@@ -795,7 +795,7 @@ it('pages retained receipts in the same Chat and refuses another conversation or
 it('builds a saved workflow from an ordinary direct thread', async () => {
   const f = fixture(async request => {
     if (request.role === 'subagent') return JSON.stringify({
-      id:'double', version:'1.0.0', name:'Double', description:'Double an integer',
+      id:'double', version:'1.0.0', name:'Double', description:'Double an integer',sampleInputs:{n:3},
       requirements:{modelSlots:{},toolSlots:{},connectorSlots:{}},
       inputs:{type:'object',properties:{n:{type:'integer'}},required:['n']},outputs:{type:'integer'},
       execution:{limits:{maxWallMs:1000,maxToolCalls:0,maxTotalIterations:1},root:{
@@ -807,7 +807,7 @@ it('builds a saved workflow from an ordinary direct thread', async () => {
     return JSON.stringify({reply:'Saved'})
   })
   await f.settle(f.send('Create a doubling workflow'))
-  expect(f.h.flows.listFlows().map(flow=>flow.name)).toEqual(['Double'])
+  expect(f.h.flows.listFlows()).toMatchObject([{name:'Double',status:'verified',fixtures:{samples:[{inputs:{n:3}}]}}])
 })
 
 it('holds pre-crash queued turns of the interrupted session once and accepts a new user turn after the hold', async () => {

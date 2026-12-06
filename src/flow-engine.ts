@@ -1,3 +1,5 @@
+import {prepareHttpArguments} from './flow-http-request.ts'
+import {flowLayers} from './flow-graph-shared.ts'
 import {randomUUID} from 'node:crypto'
 import {Ajv} from 'ajv'
 import {Ajv2020} from 'ajv/dist/2020.js'
@@ -19,28 +21,31 @@ export interface FlowBindings {
   modelBindings:Record<string,{backendId:string;model?:string}>
   toolBindings:Record<string,{connection:string}>
 }
-interface Options {mode?:RunMode;owner?:WorkOwner;sampleId?:string;stopAfterNodeId?:string}
+interface Options {buildToolExamples?:Record<string,unknown>;userId?:string;mode?:RunMode;owner?:WorkOwner;sampleId?:string;stopAfterNodeId?:string}
 export interface FlowRun {
   runId:string;flowId:string;doc:FlowDocument;inputs:unknown;options:Options;state:RunState
+  pendingForm?:{content:string;actions:{id:string;label:string}[];expiresAt?:number}
+  previewBindings?:FlowBindings
   started:number;ended?:number;toolCalls:number;approvalId?:string;output?:unknown;error?:string
 }
 interface Step {runId:string;nodeId:string;state:string;output?:unknown;inputs?:unknown}
-interface Approval {id:string;runId:string;state:'waiting'|'approved'|'declined';summary:string}
+interface Approval {id:string;runId:string;state:'waiting'|'approved'|'declined';summary:string;actionId?:string}
 class Pause extends Error {constructor(readonly state:RunState,readonly approvalId?:string){super(state)}}
 function check(schema:FlowDocument['inputs'],value:unknown){
   const dialect=schema.$schema==='https://json-schema.org/draft/2020-12/schema'?Ajv2020:Ajv
   const ajv=new dialect({allErrors:true}), validate=ajv.compile(schema)
   if(!validate(value))throw Error(ajv.errorsText(validate.errors))
 }
-function bind(value:unknown,context:Record<string,unknown>):unknown{
+function bind(value:unknown,context:Record<string,unknown>,allowMissing=false):unknown{
   if(!value||typeof value!=='object')return value
-  if(Array.isArray(value))return value.map(v=>bind(v,context))
+  if(Array.isArray(value))return value.map(v=>bind(v,context,allowMissing))
   if('$ref' in value && typeof value.$ref==='string'){
     const found=referenceValue(context,value.$ref)
+    if(found===undefined&&allowMissing)return null
     if(found===undefined)throw Error('Missing reference '+value.$ref)
     return found
   }
-  return Object.fromEntries(Object.entries(value).map(([key,v])=>[key,bind(v,context)]))
+  return Object.fromEntries(Object.entries(value).map(([key,v])=>[key,bind(v,context,allowMissing)]))
 }
 export class FlowEngine {
   private active=new Map<string,Promise<FlowRun>>()
@@ -52,7 +57,11 @@ export class FlowEngine {
     }
   }
   private saveRun(run:FlowRun){this.host.store.put('flow-run',run.runId,run);return run}
-  getRun(id:string){const run=this.host.store.get<FlowRun>('flow-run',id);if(!run)throw Error('Unknown flow run');return run}
+  getRun(id:string){const run=this.host.store.get<FlowRun>('flow-run',id);if(!run)throw Error('Unknown flow run')
+    if(run.state==='waiting_approval'&&run.pendingForm?.expiresAt&&Date.now()>=run.pendingForm.expiresAt){
+      return this.saveRun({...run,state:'failed',error:'表单已超时',ended:Date.now(),approvalId:undefined,pendingForm:undefined})
+    }
+    return run}
   getFlow(id:string){const doc=this.host.store.get<FlowDocument>('flow-definition',id);if(!doc)throw Error('Unknown flow');return doc}
   listFlows(){return this.host.store.list<FlowDocument>('flow-definition')}
   activeFlows(scopeId:string){return this.listFlows().filter(doc=>{
@@ -60,12 +69,13 @@ export class FlowEngine {
     return binding?.state==='active'&&binding.scopeId===scopeId&&binding.digest===computeFlowExecutionDigest(doc)
   })}
   runsFor(id:string){return this.host.store.list<FlowRun>('flow-run').filter(r=>r.flowId===id)}
-  async saveFlow(document:FlowDocument){
+  async saveFlow(document:FlowDocument,bindings?:FlowBindings){
     const doc=readFlowDocument(JSON.stringify(document)),result=await compileFlowDocument(doc)
     if(!result.ok)throw Error(JSON.stringify(result.diagnostics))
     this.host.store.atomic(()=>{
       this.host.store.requireFlowEngineSchema()
       this.host.store.put('flow-definition',doc.id,doc)
+      if(bindings)this.host.store.put('flow-binding',doc.id,bindings)
     })
     return doc
   }
@@ -76,6 +86,12 @@ export class FlowEngine {
   }
   async startRun(flowId:string,inputs:unknown,options:Options={}){
     return this.start(flowId,inputs,options,randomUUID())
+  }
+  async startPreview(doc:FlowDocument,inputs:unknown,bindings:FlowBindings,debug:boolean,userId?:string){
+    return this.start(doc.id,inputs,{userId,mode:debug?'debug_step':'live'},randomUUID(),doc,bindings)
+  }
+  async testBuild(doc:FlowDocument,inputs:unknown,bindings:FlowBindings,toolExamples:Record<string,unknown>){
+    return this.start(doc.id,inputs,{buildToolExamples:toolExamples},randomUUID(),doc,bindings)
   }
   async startTriggered(scopeId:string,eventId:string,flowId:string,inputs:unknown){
     const doc=this.getFlow(flowId)
@@ -88,11 +104,15 @@ export class FlowEngine {
     }
     return this.start(flowId,inputs,{},runId)
   }
-  private start(flowId:string,inputs:unknown,options:Options,runId:string){
-    const doc=this.getFlow(flowId)
-    if(options.mode!=='fixture')this.bindings(doc)
+  private start(flowId:string,inputs:unknown,options:Options,runId:string,doc=this.getFlow(flowId),previewBindings?:FlowBindings){
+    if(!previewBindings&&options.mode!=='fixture')this.bindings(doc)
+    if (inputs && typeof inputs==='object' && !Array.isArray(inputs)) {
+      const properties=doc.inputs.properties as Record<string,FlowDocument['inputs']>|undefined
+      const defaults=Object.entries(properties??{}).filter(([,field])=>field?.default!==undefined)
+      inputs={...Object.fromEntries(defaults.map(([name,field])=>[name,field.default])),...inputs}
+    }
     check(doc.inputs,inputs)
-    const run:FlowRun={runId,flowId,doc,inputs,options,state:'running',started:Date.now(),toolCalls:0}
+    const run:FlowRun={runId,flowId,doc,inputs,options,previewBindings,state:'running',started:Date.now(),toolCalls:0}
     this.saveRun(run)
     return this.drive(run)
   }
@@ -103,14 +123,16 @@ export class FlowEngine {
   }
   cancelRun(id:string){return this.saveRun({...this.getRun(id),state:'cancelled'})}
   stepDebug(id:string){return this.host.store.list<Step>('flow-step').filter(s=>s.runId===id)}
-  async approveStep(id:string,approve:boolean){
+  async approveStep(id:string,approve:boolean,actionId?:string){
     const a=this.host.store.get<Approval>('flow-approval',id)
     if(!a)throw Error('Unknown approval')
     const run=this.getRun(a.runId)
     if(a.state!=='waiting')return this.active.get(run.runId)??run
     if(run.state!=='waiting_approval'||run.approvalId!==id)throw Error('Approval is no longer pending')
+    if(run.pendingForm&&approve&&!run.pendingForm.actions.some(action=>action.id===actionId))throw Error('请选择表单中的操作')
     this.host.store.atomic(()=>{
-      this.host.store.put('flow-approval',id,{...a,state:approve?'approved':'declined'})
+      this.host.store.put('flow-approval',id,{...a,state:approve?'approved':'declined',actionId})
+      delete run.pendingForm
       delete run.approvalId
       this.saveRun({...run,state:approve?'running':'cancelled'})
     })
@@ -127,7 +149,8 @@ export class FlowEngine {
     const {doc,runId,options}=run, store=this.host.store
     const steps:Record<string,{outputs:unknown}>=Object.create(null)
     const signal=AbortSignal.timeout(doc.execution.limits.maxWallMs)
-    const context={inputs:run.inputs,steps}
+    const context={inputs:run.inputs,steps,sys:{user_id:options.userId??'',app_id:doc.id,workflow_id:doc.id,workflow_run_id:runId,timestamp:Math.floor(run.started/1000)}}
+    const runBindings=()=>run.previewBindings??this.bindings(doc)
     let iterations=0
     const requireApproval=(key:string,summary:string)=>{
       const a=store.get<Approval>('flow-approval',key)
@@ -140,11 +163,50 @@ export class FlowEngine {
       signal.throwIfAborted()
       if(this.getRun(runId).state==='cancelled')throw new Pause('cancelled')
       const key=stableDigest([runId,path,b.id]),saved=store.get<Step>('flow-step',key)
-      if(saved?.state==='passed'){steps[b.id]={outputs:saved.output};return saved.output}
+      const localSteps=ctx.steps as typeof steps
+      const loopValues=referenceValue(ctx,'$.loop.variables') as Record<string,unknown>|undefined
+      function restoreAssignment(value:unknown){
+        if(b.type==='code'&&b.variant==='assign'&&loopValues&&value&&typeof value==='object'){
+          for(const [name,result] of Object.entries(value))if(Object.hasOwn(loopValues,name))loopValues[name]=result
+        }
+      }
+      if(saved?.state==='passed'){
+        restoreAssignment(saved.output)
+        localSteps[b.id]={outputs:saved.output}
+        return saved.output
+      }
       const started=Date.now()
       let output:unknown=null
       switch(b.type){
         case 'sequence':
+          if(b.links){
+            const results=new Map<string,unknown>()
+            const selectedPorts=new Map<string,string>()
+            function active(link:{source:string;port?:string}){
+              return (link.source===b.id||results.has(link.source)) && (!selectedPorts.has(link.source)||selectedPorts.get(link.source)===link.port)
+            }
+            for(const group of flowLayers(b)){
+              const layer=group.filter(child=>b.links!.some(link=>link.target===child.id&&active(link)))
+              const settled=await Promise.allSettled(layer.map(child=>visit(child,path,ctx)))
+              for(const [i,result] of settled.entries()){
+                if(result.status==='rejected')throw result.reason
+                const child=layer[i]!
+                results.set(child.id,result.value)
+                if(child.type==='branch' && child.routed){
+                  const route=(result.value as {selected_case_id:string}).selected_case_id
+                  const index=route==='true'?0:route==='false'?-1:child.cases.findIndex(c=>c.block.id===route)
+                  selectedPorts.set(child.id,String(index<0?child.cases.length:index))
+                }
+                if(child.type==='llm' && child.variant==='classifier'){
+                  const names=(child.outputSchema.properties as {class_name:{enum:string[]}}).class_name.enum
+                  selectedPorts.set(child.id,String(names.indexOf((result.value as {class_name:string}).class_name)))
+                }
+              }
+            }
+            const ends=b.links.filter(link=>link.target===b.id+':exit'&&active(link)).map(link=>link.source)
+            const leaves=ends.length?ends:b.steps.filter(step=>results.has(step.id)&&!b.links!.some(link=>link.source===step.id)).map(step=>step.id)
+            return leaves.length===1?results.get(leaves[0]!)??null:Object.fromEntries(leaves.map(id=>[id,results.get(id)??null]))
+          }
           for(const child of b.steps)output=await visit(child,path,ctx)
           return output
         case 'parallel':{
@@ -161,13 +223,54 @@ export class FlowEngine {
           return results
         }
         case 'forEach':{
+          if (b.until) {
+            const variables=Object.fromEntries(Object.entries(b.variables??{}).map(([name,spec])=>{
+              const value=bind(spec.initial,ctx)
+              check({type:spec.type},value)
+              return [name,value]
+            }))
+            for (let index=0;index<b.maxIterations;index++) {
+              if (++iterations>doc.execution.limits.maxTotalIterations) throw Error('Iteration limit exceeded')
+              const scope={...ctx,steps:{...localSteps},loop:{index,item:output,variables}}
+              output=await visit(b.body,path+'/'+index,scope)
+              scope.loop.item=output
+              if (evaluateFlowAssertions([b.until],scope).passed) break
+            }
+            if(b.variables)output=variables
+            break
+          }
           const items=referenceValue(ctx,b.collectionRef)
           if(!Array.isArray(items)||items.length>b.maxIterations||(iterations+=items.length)>doc.execution.limits.maxTotalIterations)throw Error('Iteration limit exceeded')
-          const result:unknown[]=[]
-          for(const [index,item] of items.entries())result.push(await visit(b.body,path+'/'+index,{...ctx,loop:{index,item}}))
-          return result
+          const result:unknown[]=new Array(items.length)
+          let cursor=0
+          let stopped=false
+          const worker=async()=>{
+            while(cursor<items.length&&!stopped){
+              const index=cursor++
+              const iteration={...ctx,steps:{...localSteps},loop:{index,item:items[index]}}
+              try{
+                const last=await visit(b.body,path+'/'+index,iteration)
+                result[index]=b.resultRef?bind({$ref:b.resultRef},iteration):last
+              }catch(error){
+                if(error instanceof Pause || signal.aborted || !b.iterationError || b.iterationError==='terminate'){
+                  stopped=true
+                  throw error
+                }
+                if(b.iterationError==='continue')result[index]=null
+              }
+            }
+          }
+          const workers=await Promise.allSettled(Array.from({length:Math.min(b.parallelism??1,items.length)},worker))
+          for(const worker of workers)if(worker.status==='rejected')throw worker.reason
+          output=b.flatten?result.flat():result.filter(()=>true)
+          break
         }
         case 'branch':{
+          if(b.routed){
+            const index=b.cases.findIndex(c=>evaluateFlowAssertions([c.when],ctx).passed)
+            output={result:index>=0,selected_case_id:index<0?'false':index===0?'true':b.cases[index]!.block.id}
+            break
+          }
           const choice=b.cases.find(c=>evaluateFlowAssertions([c.when],ctx).passed)?.block??b.default
           return choice?visit(choice,path,ctx):null
         }
@@ -186,9 +289,26 @@ export class FlowEngine {
           }
           return output
         }
-        case 'approval':requireApproval(key,b.summaryTemplate);break
+        case 'approval':{
+          if(!b.form){requireApproval(key,b.summaryTemplate);break}
+          if(!b.form.webapp||!b.form.actions.length)throw Error('请先选择提交方式并添加用户操作')
+          const prior=store.get<Approval>('flow-approval',key)
+          const content=b.form.content.replace(/\{\{\s*(\$\.[a-zA-Z0-9_.-]+)\s*\}\}/g,(_,path:string)=>{
+            const value=referenceValue(ctx,path)
+            return typeof value==='string'?value:JSON.stringify(value)??''
+          })
+          if(prior?.state==='approved'){
+            const action=b.form.actions.find(item=>item.id===prior.actionId)!
+            output={__action_id:action.id,__action_value:action.label,__rendered_content:prior.summary}
+          }else{
+            run.pendingForm={content,actions:b.form.actions,expiresAt:b.timeoutMs?Date.now()+b.timeoutMs:undefined}
+            requireApproval(key,content)
+          }
+          break
+        }
         default:{
-          const inputs=bind(b.inputBindings,ctx) as Record<string,unknown>
+          // A skipped branch contributes no value to its downstream aggregator.
+          const inputs=bind(b.inputBindings,ctx,b.type==='code'&&b.variant==='aggregate') as Record<string,unknown>
           const sample=doc.fixtures.samples.find(s=>s.id===options.sampleId)??doc.fixtures.samples[0]
           const offline=options.mode==='fixture'&&(b.type==='llm'||b.type==='tool'&&doc.requirements.toolSlots[b.toolSlot]?.mode==='read')
           const dispatch=async(slot:string,name:string,args:Record<string,unknown>,callId:string)=>{
@@ -206,15 +326,21 @@ export class FlowEngine {
               if(!fixture||fixture.toolName!==name||fixture.requestDigest!==requestDigest)throw Error('Missing fixture receipt for '+b.id)
               return fixture.mockResult
             }
-            const bindings=this.bindings(doc),connection=bindings.toolBindings[slot]?.connection
+            const bindings=runBindings(),connection=bindings.toolBindings[slot]?.connection
             const owner=options.owner,tools=this.host.toolConnections
             if(!tools||!connection)throw Error('Missing scoped tool connection')
             const scopedTool=owner?undefined:await tools.flowTool(connection,name,()=>{
-              if(this.getRun(runId).state!=='running'||this.bindings(doc).toolBindings[slot]?.connection!==connection)throw Error('Flow binding changed')
+              if(this.getRun(runId).state!=='running'||runBindings().toolBindings[slot]?.connection!==connection)throw Error('Flow binding changed')
             },signal)
             const permission=scopedTool??await tools.permission(owner!,connection,name)
             if(spec.mode==='read'&&!permission.readOnly)throw Error('Binding exceeds declared permission')
             const write=spec.mode==='write'||!permission.readOnly
+            if(options.buildToolExamples && (write||spec.highRisk)){
+              if(!scopedTool||!Object.hasOwn(options.buildToolExamples,name))throw Error('Missing test response for '+name)
+              check(scopedTool.inputSchema as FlowDocument['inputs'],args)
+              if(++run.toolCalls>doc.execution.limits.maxToolCalls)throw Error('Tool budget exhausted')
+              return options.buildToolExamples[name]
+            }
             if(write && options.mode==='shadow'){
               if(!fixture || fixture.toolName!==name || fixture.requestDigest!==requestDigest || stableDigest(fixture.args)!==stableDigest(args))throw Error('Shadow write mismatch: '+b.id)
               store.put('flow-command',callId,{runId,nodeId:b.id,toolName:name,state:'confirmed',shadow:true,requestDigest,output:fixture.mockResult})
@@ -240,8 +366,25 @@ export class FlowEngine {
               if(!recorded)throw Error('Missing recorded fixture output: '+b.id)
               output=recorded.output
             }
-            if(b.type==='tool'&&!offline)output=await dispatch(b.toolSlot,b.toolName,inputs,key)
-            if(b.type==='code'){
+            if(b.type==='tool'&&!offline){
+              const args=b.variant==='http'&&('bodyType' in inputs||'params' in inputs||'auth' in inputs)?prepareHttpArguments(inputs):inputs
+              output=await dispatch(b.toolSlot,b.toolName,args,key)
+            }
+            if(b.type==='code' && b.variant==='template'){
+              const {Environment}=await import('minijinja-js')
+              const environment=new Environment()
+              try{
+                environment.fuel=100_000
+                output={output:environment.renderStr(b.source,inputs)}
+              }finally{environment.free()}
+            } else if(b.type==='code' && b.variant==='document') {
+              const {extractFlowDocument}=await import('./flow-document-text.ts')
+              output=await extractFlowDocument(inputs.file)
+            } else if(b.type==='code' && b.language==='python3'){
+              if(b.inputSchema)check(b.inputSchema,inputs)
+              const {runFlowPython}=await import('./flow-python.ts')
+              output=await runFlowPython(b.source,inputs,Math.min(b.timeoutMs??Infinity,Math.max(1,run.started+doc.execution.limits.maxWallMs-Date.now())))
+            } else if(b.type==='code'){
               if(b.inputSchema)check(b.inputSchema,inputs)
               const tools:ToolSpec[]=[],slots=new Map<string,string>()
               for(const slot of b.usesTools)for(const name of doc.requirements.toolSlots[slot]!.tools){
@@ -262,14 +405,45 @@ export class FlowEngine {
               }catch(e){throw interrupted??e}
             }
             if(b.type==='llm'&&!offline){
-              const binding=this.bindings(doc).modelBindings[b.modelSlot],model=this.host.model
+              const binding=runBindings().modelBindings[b.modelSlot],model=this.host.model
               if(!binding||!model)throw Error('Missing model slot')
               const usage=this.host.usage
               usage?.begin(key,'subagent',{agentId:'flow:'+runId},'workflow')
               try{
-                output=(await executeFlowLlmNode({model,backendId:binding.backendId,modelName:binding.model,instructions:b.instructions,
-                  prompt:b.promptTemplate+'\n'+JSON.stringify(inputs),outputSchema:b.outputSchema,assertions:b.assertions,
-                  repairMaxAttempts:b.repair.maxAttempts,signal,runContext:{cwd:options.owner?.cwd??process.cwd()},onUsage:u=>usage?.record(key,0,u)})).output
+                const resources=b.variant==='agent' ? b.agentResources??[] : []
+                const messages=b.messages?.map(message=>({...message,content:message.content.replace(/\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}/g,(token,name:string)=>{
+                  if(!Object.hasOwn(inputs,name))return token
+                  const value=inputs[name]
+                  return typeof value==='string'?value:JSON.stringify(value)??''
+                })})).filter(message=>message.content.trim())
+                if(b.messages&&!messages?.length)throw Error('请至少填写一条提示词')
+                const chat=messages?.flatMap(message=>message.role==='system'?[]:[{role:message.role,content:message.content}])
+                const instructions=[messages?messages.filter(m=>m.role==='system').map(m=>m.content).join('\n\n'):b.instructions,...resources.filter(r=>r.kind==='skill').map(r=>r.text)].join('\n\n')
+                const common={model,managed:true,promptOnlySchema:true,backendId:binding.backendId,modelName:binding.model,instructions,repairMaxAttempts:b.repair.maxAttempts,
+                  signal,runContext:{cwd:options.owner?.cwd??process.cwd()},onUsage:(u:Parameters<NonNullable<import('./model.ts').ModelRequest['onUsage']>>[0])=>usage?.record(key,0,u)}
+                const files=resources.filter(r=>r.kind==='file')
+                const inputContext=Object.keys(inputs).length?JSON.stringify(inputs):''
+                if(messages&&(inputContext||!chat?.length))chat!.push({role:'user',content:inputContext||b.promptTemplate})
+                const prompt=messages?JSON.stringify(chat):b.promptTemplate+'\n'+JSON.stringify(inputs)+(files.length?'\n'+JSON.stringify({files}):'')
+                const history:{tool:string;result:unknown}[]=[]
+                if(b.variant==='agent' && b.agentTools?.length){
+                  const grants=b.agentTools.flatMap(slot=>doc.requirements.toolSlots[slot]!.tools.map(name=>({slot,name})))
+                  for(let round=0;round<(b.maxRounds??3);round++){
+                    const decisionKey=stableDigest([key,'decision',round])
+                    let decision=store.get<{choice:number;args:Record<string,unknown>}>('flow-agent-decision',decisionKey)
+                    if(!decision){
+                      const schema={type:'object',properties:{choice:{type:'integer',minimum:-1,maximum:grants.length-1},args:{type:'object'}},required:['choice','args']}
+                      decision=(await executeFlowLlmNode({...common,outputSchema:schema,prompt:JSON.stringify({request:prompt,tools:grants,observations:history,
+                        instruction:'Choose the index of a tool to call, or -1 when ready to answer. Supply the tool arguments in args.'})})).output as {choice:number;args:Record<string,unknown>}
+                      store.put('flow-agent-decision',decisionKey,decision)
+                    }
+                    if(decision.choice<0)break
+                    const grant=grants[decision.choice]!
+                    const result=await dispatch(grant.slot,grant.name,decision.args,decisionKey+':call')
+                    history.push({tool:grant.name,result})
+                  }
+                }
+                output=(await executeFlowLlmNode({...common,messages:chat,prompt:history.length?JSON.stringify({request:prompt,observations:history}):prompt,outputSchema:b.outputSchema,assertions:b.assertions})).output
                 usage?.finish(key,'completed')
               }catch(e){usage?.finish(key,'failed');throw e}
             }
@@ -295,7 +469,8 @@ export class FlowEngine {
           break
         }
       }
-      steps[b.id]={outputs:output}
+      restoreAssignment(output)
+      localSteps[b.id]={outputs:output}
       store.put('flow-step',key,{...store.get<Step>('flow-step',key),runId,nodeId:b.id,state:'passed',output,started,ended:Date.now()})
       if(options.mode==='debug_step'||options.stopAfterNodeId===b.id)throw new Pause('paused')
       return output
@@ -303,7 +478,8 @@ export class FlowEngine {
     run.state='running'
     this.saveRun(run)
     try{
-      const output=await visit(doc.execution.root,'root',context)
+      const last=await visit(doc.execution.root,'root',context)
+      const output=doc.outputs.type==='null'?null:doc.execution.outputBindings ? bind(doc.execution.outputBindings,context) : last
       check(doc.outputs,output)
       return this.saveRun({...run,state:'passed',ended:Date.now(),output})
     }catch(e){

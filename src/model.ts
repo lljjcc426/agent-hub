@@ -20,6 +20,9 @@ export interface ToolContent {type:'inputText'|'inputImage';text?:string;imageUr
 /** Public assistant output only. Provider reasoning and tool arguments never enter this channel. */
 export interface ModelOutput {id:string;type:'start'|'delta'|'end';text?:string;phase:'answer'|'commentary'}
 export interface ModelRequest {
+  /** Ordered workflow prompt, when the provider accepts native chat messages. */
+  promptMessages?:{role:'user'|'assistant';content:string}[]
+
   /** The caller validates this fresh tool-free response against the supplied schema. */
   callerValidatesOutput?:boolean
   /** Chat owns this model turn and supplies its entire tool surface. */

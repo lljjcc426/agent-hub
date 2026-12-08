@@ -6,6 +6,8 @@ import {join} from 'node:path'
 import {Store} from '../src/store.ts'
 import {buildGeneratedTool,generatedConnection} from '../src/generated-tools.ts'
 import {ToolConnections} from '../src/tool-connections.ts'
+import {FlowEngine} from '../src/flow-engine.ts'
+import {sealFlowDocument} from '../src/flow-contract.ts'
 import {toolConnectionsSchema} from '../src/connector-config.ts'
 import type {Runtime} from '../src/runtime.ts'
 
@@ -26,6 +28,21 @@ it('registers only tested tools and runs them on fresh workflow inputs',async()=
     expect(await tools.workflowCatalog()).toContainEqual({id:generatedConnection,enabled:true,tools:[tool.name]})
     const action=await tools.flowTool(generatedConnection,tool.name,()=>{},new AbortController().signal)
     expect((await action.call({n:8},'one','run')).contentItems[0]?.text).toBe('16')
+    const engine=new FlowEngine({store,toolConnections:tools})
+    const bindings={state:'active' as const,digest:'',modelBindings:{},toolBindings:{calc:{connection:generatedConnection}}}
+    const document=sealFlowDocument({format:'roppo-workflow',apiVersion:1,id:'double',version:'1.0.0',name:'Double',description:'',
+      inputs:tool.inputSchema,outputs:{},requirements:{modelSlots:{},connectorSlots:{},toolSlots:{calc:{kind:'mcp',mode:'read',tools:[tool.name]}}},
+      execution:{limits:{maxWallMs:5000,maxToolCalls:1,maxTotalIterations:1},root:{type:'tool',toolName:tool.name,id:'calc',toolSlot:'calc',
+        generatedOutput:'value',outputSchema:{},inputBindings:{n:{$ref:'$.inputs.n'}}}},fixtures:{samples:[]}},true)
+    await engine.saveFlow(document,{...bindings,digest:document.executionDigest})
+    expect(await engine.startRun(document.id,{n:9})).toMatchObject({state:'passed',output:18})
+    // Older nodes with permissive schemas retain the original envelope.
+    if(document.execution.root.type!=='tool')throw Error('Expected tool')
+    delete document.execution.root.generatedOutput
+    const legacy=sealFlowDocument(document,false)
+    expect(await engine.testBuild(legacy,{n:9},{...bindings,digest:legacy.executionDigest},{})).toMatchObject({
+      state:'passed',output:{success:true,contentItems:[{type:'inputText',text:'18'}]},
+    })
   }finally{store.close();rmSync(dir,{recursive:true,force:true})}
 })
 

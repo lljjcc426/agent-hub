@@ -154,6 +154,7 @@ async function compileDraft(options:Omit<DistillOptions,'source'>&{source?:Execu
       const execution=(steps?{root:{id:'main',type:'sequence',steps}}:plan.execution) as {root:FlowBlock}
       const requirements={modelSlots:{},toolSlots:{},connectorSlots:{},...plan.requirements as object} as Candidate['requirements']
       async function expand(block:FlowBlock){
+        if(block.type==='tool' && !trace)block.generatedOutput??='value'
         if(block.type==='code')block.usesTools??=[]
         if(block.type==='llm'){
           block.modelSlot??='model'

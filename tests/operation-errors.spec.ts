@@ -46,6 +46,13 @@ it.each(parsers)('projects untrusted SSE error code/type/body into fixed diagnos
  }
  const result=await rejected(parse(stream({type:'error',error:{...raw,code:'quota_exhausted'}}).body!.getReader(),10000,new AbortController().signal));safe(result);expect((result as OperationError).code).toBe('quota_exhausted')
 })
+it.each([
+ [{type:'error',code:'usage_limit_reached',message:sentinel},'quota_exhausted'],
+ [{type:'response.failed',response:{error:{code:'rate_limit_exceeded',message:sentinel}}},'rate_limited'],
+])('classifies Responses API errors at their wire location',async(event,code)=>{
+ const result=await rejected(readResponsesStream(stream(event).body!.getReader(),10000,new AbortController().signal))
+ safe(result);expect((result as OperationError).code).toBe(code)
+})
 it.each(kinds)('%s retains only a safe error in the actual ApiModel thread, with no retry or real network',async kind=>{
  let fetches=0,threadId='';const values=new Map<string,unknown>()
  const store:ThreadStore={get:<T>(k:string,id:string)=>structuredClone(values.get(k+':'+id)) as T|undefined,put:(k,id,value)=>{values.set(k+':'+id,structuredClone(value))}}

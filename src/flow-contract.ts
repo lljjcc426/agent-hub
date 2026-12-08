@@ -21,7 +21,7 @@ const leaf = {id, inputBindings: object, outputSchema: schema, assertions}
 const retry = z.strictObject({maxAttempts: positive}).optional()
 const onError = z.enum(['fail','skip']).optional()
 const primitives = z.discriminatedUnion('type', [
-  z.strictObject({...leaf, type: z.literal('tool'), variant:z.enum(['agent','knowledge','agentKnowledge','http']).optional(), toolName: text, toolSlot: id, retry, onError}),
+  z.strictObject({...leaf, type: z.literal('tool'), variant:z.enum(['agent','knowledge','agentKnowledge','http']).optional(), toolName: text, toolSlot: id, generatedOutput:z.enum(['value','receipt']).optional(), retry, onError}),
   z.strictObject({...leaf, type: z.literal('code'), language:z.enum(['python3','javascript']).optional(), variant:z.enum(['output','aggregate','assign','list','document','template']).optional(), source: text.max(32_768), usesTools: z.array(id),
     inputSchema: schema.optional(), timeoutMs: positive.optional(), retry, onError}),
   z.strictObject({...leaf, type: z.literal('llm'), variant:z.enum(['classifier','parameters','agent']).optional(), agentTools:z.array(id).optional(), agentResources:z.array(z.strictObject({kind:z.enum(['skill','file']),name:text,text:z.string()})).optional(), maxRounds:positive.max(32).optional(), modelSlot: id, instructions: text, promptTemplate: text, messages:z.array(z.strictObject({role:z.enum(['system','user','assistant']),content:z.string()})).optional(),

@@ -99,6 +99,7 @@ export function newBlock(type: StepKind, doc: FlowDocument, nodes: CanvasNode[] 
         ...leafBase,
         type,
         toolSlot: slot,
+        generatedOutput: 'value',
         toolName: doc.requirements.toolSlots[slot]?.tools[0] ?? 'tool',
       }
     }

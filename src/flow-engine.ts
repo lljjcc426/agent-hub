@@ -31,12 +31,22 @@ export interface FlowRun {
   started:number;ended?:number;toolCalls:number;approvalId?:string;output?:unknown;error?:string
 }
 interface Step {runId:string;nodeId:string;state:string;output?:unknown;inputs?:unknown}
+function isGeneratedToolReceipt(value:unknown):value is {success:true;contentItems:[{type:'inputText';text:string}]} {
+  if(!value || typeof value!=='object' || !('success' in value) || value.success!==true || !('contentItems' in value))return false
+  const items=value.contentItems
+  return Array.isArray(items) && items.length===1 && items[0]?.type==='inputText' && typeof items[0].text==='string'
+}
 interface Approval {id:string;runId:string;state:'waiting'|'approved'|'declined';summary:string;actionId?:string}
 class Pause extends Error {constructor(readonly state:RunState,readonly approvalId?:string){super(state)}}
-function check(schema:FlowDocument['inputs'],value:unknown){
+function check(schema:FlowDocument['inputs'],value:unknown,legacyToolValue?:()=>unknown){
   const dialect=schema.$schema==='https://json-schema.org/draft/2020-12/schema'?Ajv2020:Ajv
   const ajv=new dialect({allErrors:true}), validate=ajv.compile(schema)
-  if(!validate(value))throw Error(ajv.errorsText(validate.errors))
+  if(validate(value))return value
+  if(legacyToolValue){
+    value=legacyToolValue()
+    if(validate(value))return value
+  }
+  throw Error(ajv.errorsText(validate.errors))
 }
 function bind(value:unknown,context:Record<string,unknown>,allowMissing=false):unknown{
   if(!value||typeof value!=='object')return value
@@ -367,6 +377,7 @@ export class FlowEngine {
           }
           store.put('flow-step',key,{runId,nodeId:b.id,state:'running',started,inputs})
           for(let attempt=1;;attempt++){
+          let legacyToolValue:(()=>unknown)|undefined
           const activity=this.host.activity?.begin(b.type==='llm'?'subagent':'tool',b.id,{agentId:'flow:'+runId})
           try{
             if(offline){
@@ -377,6 +388,12 @@ export class FlowEngine {
             if(b.type==='tool'&&!offline){
               const args=b.variant==='http'&&('bodyType' in inputs||'params' in inputs||'auth' in inputs)?prepareHttpArguments(inputs):inputs
               output=await dispatch(b.toolSlot,b.toolName,args,key)
+              if(b.generatedOutput!=='receipt' && options.mode!=='fixture' && runBindings().toolBindings[b.toolSlot]?.connection===generatedConnection && isGeneratedToolReceipt(output)){
+                const text=output.contentItems[0].text
+                if(b.generatedOutput==='value')output=JSON.parse(text)
+                // Keep an old node's receipt if its schema accepts it, otherwise validate the tool's value.
+                else legacyToolValue=()=>JSON.parse(text)
+              }
             }
             if(b.type==='code' && b.variant==='template'){
               const {Environment}=await import('minijinja-js')
@@ -459,7 +476,7 @@ export class FlowEngine {
                 usage?.finish(key,'completed')
               }catch(e){usage?.finish(key,'failed');throw e}
             }
-            check(b.outputSchema,output)
+            output=check(b.outputSchema,output,legacyToolValue)
             const checks=evaluateFlowAssertions(b.assertions??[],{...ctx,outputs:output,cwd:options.owner?.cwd})
             if(!checks.passed)throw Error(JSON.stringify(checks.failures))
             if(activity)this.host.activity!.finish(activity,'completed')

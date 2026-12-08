@@ -54,7 +54,19 @@ async function* events(reader:ReadableStreamDefaultReader<Uint8Array>,maxBytes:n
   }
 }
 function parse(data:string){try{return JSON.parse(data)}catch{throw Error('Invalid backend stream event')}}
-function providerError(value:any){if(value.error||value.type==='error')throw new OperationError('backend_stream',value.error?.code??value.error?.type)}
+const streamErrorCodes = new Map([
+  ['rate_limit_exceeded','rate_limited'], ['rate_limit_error','rate_limited'],
+  ['insufficient_quota','quota_exhausted'], ['usage_limit_reached','quota_exhausted'],
+  ['invalid_api_key','auth_required'], ['authentication_error','auth_required'],
+  ['permission_error','provider_rejected'], ['context_length_exceeded','context_budget_exceeded'],
+  ['server_error','transient'], ['overloaded_error','transient'],
+])
+function providerError(value:any){
+  const error=value.error ?? (value.type==='response.failed' ? value.response?.error : undefined)
+  if(!error && value.type!=='error' && value.type!=='response.failed')return
+  const code=error?.code ?? value.code ?? error?.type
+  throw new OperationError('backend_stream',streamErrorCodes.get(code) ?? code)
+}
 
 export function finishResponsesCommentary(output:any[],onOutput?:Output,finished=new Set<string>()){
   if(!onOutput)return
@@ -77,7 +89,7 @@ export async function readResponsesStream(reader:ReadableStreamDefaultReader<Uin
     if(data==='[DONE]')continue
     const value=parse(data);if(value.response?.usage)onUsage?.(value.response.usage);providerError(value)
     if(value.type==='response.incomplete'&&value.response?.incomplete_details?.reason==='max_output_tokens')throw new ApiFailure('model_output_truncated')
-    if(['response.failed','response.incomplete'].includes(value.type))throw Error('Responses stream '+value.type)
+    if(value.type==='response.incomplete')throw Error('Responses stream '+value.type)
     if(value.type==='response.output_item.added'||value.type==='response.output_item.done'){
       const item=value.item
       if(item?.type==='message'&&item.phase==='commentary'&&typeof item.id==='string')commentary.add(item.id)

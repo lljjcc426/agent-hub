@@ -30,8 +30,10 @@ import type { DiffTarget, WorkerReports } from '../worker-report-groups.ts';
 import { WorkerFileDiffCard } from './WorkerFileDiffCard.tsx';
 import { useConversationSetting } from '../use-conversation-state.ts';
 import '../chat-workbench.css';
+import {WorkspaceTransportOwner} from '../workspace-context.tsx';
 
 const WorkspaceTerminal = lazy(() => import('../workspace-terminal.tsx'));
+const WorkflowStudio = lazy(() => import('../workflows/FlowsWorkspace.tsx'));
 const ICONS = {
   home: Plus,
   files: FolderOpen,
@@ -42,6 +44,7 @@ const ICONS = {
   context: CircleGauge,
   commits: GitCommitHorizontal,
   branches: Workflow,
+  workflow: Workflow,
   word: FileText,
 };
 type Tab = keyof typeof ICONS;
@@ -54,7 +57,7 @@ const isWeb = (key: Entry): key is WebEntry => key === 'browser' || key.startsWi
 const paneFor = (key: Entry): Tab => (isWeb(key) ? 'browser' : isWord(key) ? 'word' : key);
 const paneKey = (key: Entry): Entry => isWeb(key) ? 'browser' : key;
 const webKey = (session: string, page: string): Entry => `web:${session}/${page}`;
-const TOOLS: Exclude<Tab, 'home' | 'word'>[] = ['files', 'terminal', 'diff', 'browser', 'checkpoints'];
+const TOOLS: Exclude<Tab, 'home' | 'word'>[] = ['files', 'terminal', 'diff', 'browser', 'checkpoints','workflow'];
 const fileIndexFreshFor = 30_000;
 
 function WordPane({conversation, summary, active, L}: {
@@ -72,7 +75,8 @@ function WordPane({conversation, summary, active, L}: {
 
 export type BenchRequest = {
   serial: number;
-  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal' | 'context' | 'word' | 'branches';
+  kind: 'resume' | 'diff' | 'browser' | 'checkpoints' | 'terminal' | 'context' | 'word' | 'branches' | 'workflow';
+  workflow?: string;
   target?: DiffTarget;
   browser?: BrowserOpenRequest;
   word?: string[];
@@ -93,6 +97,7 @@ export function WorkspaceWorkbenchCard({
   close,
   createConversation,
   quoteTerminal,
+  quoteWorkflow,
   L,
 }: {
   open: boolean;
@@ -109,9 +114,12 @@ export function WorkspaceWorkbenchCard({
   close: () => void;
   createConversation: (tool?: 'browser'|'terminal') => Promise<void>;
   quoteTerminal: (value:string) => void;
+  quoteWorkflow: (value:string, contextFile?:File) => Promise<void>;
   L: Localize;
 }) {
   const stateId = conversation ?? null;
+  const [flow,setFlow] = useConversationSetting<{id:string;fresh:boolean}|null>(stateId,'workbench-flow',()=>null);
+  const [blankId,setBlankId] = useConversationSetting<string|null>(stateId,'workbench-flow-draft',()=>null);
   const initialPane = (): 'terminal' | 'home' => conversation && sessionStorage.getItem('roppo.terminal-view.'+conversation)==='1' ? 'terminal' : 'home';
   const [tabs, setTabs] = useConversationSetting<Entry[]>(stateId,'workbench-tabs',() => [initialPane()]);
   const [active, setActive] = useConversationSetting<Tab>(stateId,'workbench-active',initialPane);
@@ -142,6 +150,7 @@ export function WorkspaceWorkbenchCard({
     commits: L('Commit trail', '提交轨迹'),
     branches: L('Collaboration timeline', '协作时间线'),
     word: 'Word',
+    workflow: L('Workflow canvas','工作流画布'),
   };
 
   const files = useMemo(() => {
@@ -232,6 +241,11 @@ export function WorkspaceWorkbenchCard({
   }
 
   function launch(tab: Exclude<Tab,'word'>) {
+    if (tab === 'workflow') {
+      const id=blankId??'workflow-'+crypto.randomUUID();
+      setBlankId(id);
+      setFlow({id,fresh:true});
+    }
     if (tab === 'browser') browse();
     else if (tab === 'terminal' && !conversation) void createConversation('terminal');
     else activate(tab, active === 'home');
@@ -268,6 +282,9 @@ export function WorkspaceWorkbenchCard({
     if (request.kind === 'diff' || request.kind === 'checkpoints' || request.kind === 'terminal' ||
       ((request.kind === 'context' || request.kind === 'branches') && sessionTools)) {
       activate(request.kind, active === 'home');
+    } else if (request.kind === 'workflow' && request.workflow) {
+      setFlow({id:request.workflow,fresh:false});
+      activate('workflow',active==='home');
     } else if (request.kind === 'word' && request.word) {
       openWords(request.word);
     } else if (request.kind === 'browser') {
@@ -582,6 +599,15 @@ export function WorkspaceWorkbenchCard({
                 </div>
               )}
 
+              {tab === 'workflow' && flow && <Suspense fallback={<div role="status">{L('Loading canvas…','正在加载画布…')}</div>}>
+                <WorkspaceTransportOwner language={L('en','zh-CN')==='en'?'en':'zh-CN'}>
+                <WorkflowStudio key={flow.id} selected={flow.id} embedded fresh={flow.fresh} onSaved={()=>{
+                  setBlankId(previous=>previous===flow.id?null:previous);
+                  setFlow(previous=>previous?.id===flow.id?{...previous,fresh:false}:previous);
+                }}
+                  onBuild={quoteWorkflow} L={L}/>
+                </WorkspaceTransportOwner>
+              </Suspense>}
               {tab === 'files' && <>
                 {fileStatus}
                 {(sourceFiles || files.length > 0) && <FileManager

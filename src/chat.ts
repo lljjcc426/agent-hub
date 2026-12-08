@@ -137,6 +137,7 @@ interface ChatRun {
   collaborationTemplate?: CollaborationTemplate
   todoMaintainerEpoch?: string
   wordPreviews?: Record<string, WordPreview>
+  workflowPreviews?: {id:string;name:string}[]
   /** Older persisted turns may carry a narrower ceiling for delegated work. */
   delegationGrant?: {scope:'project'} | {scope:'files';paths:string[]}
   delegationRoot?: string
@@ -1096,7 +1097,7 @@ export class ChatSessions {
     const run=this.host.store.get<ChatRun>('chat-run',triggerId)
     if(!run||run.cancelRequested||run.cancelled||run.feedback)throw new ChatError('decision_unavailable','A current Chat request is required.')
     const c=this.host.store.get<Conversation>('chat-conversation',run.conversationId)!
-    this.get(c.id,c.owner);this.host.routerIngress.authority(triggerId,c.discussion)
+    this.get(c.id,c.owner);this.authorizeOutput(run,c)
     return {run,c}
   }
   sendImages(context:ExecutionContext,cwd:string,args:unknown,assignmentId?:string):ToolResult{
@@ -1154,6 +1155,22 @@ export class ChatSessions {
       return result({code:error.code,message:error.message},false)
     }
   }
+  directInboxQuestions(owner:string){
+    const rows=this.host.store.db.prepare(`SELECT m.body FROM records m
+      JOIN records c ON c.kind='chat-conversation' AND c.id=json_extract(m.body,'$.conversationId')
+      WHERE m.kind='chat-message' AND json_type(m.body,'$.decision')='object'
+      AND json_extract(m.body,'$.decision.replyRunId') IS NULL
+      AND json_extract(m.body,'$.decision.defaultOption') IS NULL
+      AND json_extract(c.body,'$.owner')=? AND json_extract(c.body,'$.executionMode')='direct'`).all(owner)
+    return rows.flatMap(row=>{
+      const m=JSON.parse(String(row.body)) as Message
+      if(m.decision?.closed||this.host.memory.cleanup.blocked('chat-message',m.id,m))return []
+      try{
+        const {c}=this.cardTarget(m.runId)
+        return c.archived||c.id!==m.conversationId?[]:[{id:m.id,conversationId:c.id,question:m.decision!.question,sourceId:c.sourceId,at:m.createdAt}]
+      }catch{return []}
+    })
+  }
   requestDecision(triggerId:string,value:unknown){
     const {run,c}=this.cardTarget(triggerId)
     const {pendingNotice,...terms}=decisionSchema.parse(value)
@@ -1175,7 +1192,7 @@ export class ChatSessions {
       }
       const run=this.host.store.get<ChatRun>('chat-run',m.runId)
       if(!run||run.cancelled||run.cancelRequested)throw new ChatError('request_closed','This request is no longer active.')
-      if(!run.planningId)this.host.routerIngress.authority(run.triggerId,c.discussion)
+      if(!run.planningId)this.authorizeOutput(run,c)
       return this.send(id,owner,{clientMessageId:randomUUID(),text:answer,locale:locale??run.locale,timeZone:timeZone??run.timeZone,quote:{messageId},planningId:run.planningId})
     })
   }
@@ -1358,6 +1375,13 @@ export class ChatSessions {
     return {role:message.role,text:quote.excerpt??messageText(message.text).slice(0,16000)}
   }
   sharedWordDrained(conversationId: string) { this.changed(conversationId) }
+
+  recordWorkflowPreview(runId:string, preview:{id:string;name:string}) {
+    const run=this.host.store.get<ChatRun>('chat-run',runId)
+    if (!run) return
+    this.host.store.put('chat-run',runId,{...run,workflowPreviews:[...(run.workflowPreviews??[]).filter(p=>p.id!==preview.id),preview]})
+    this.changed(run.conversationId)
+  }
 
   setWordPreview(runId: string, preview: WordPreview) {
     const run = this.host.store.get<ChatRun>('chat-run', runId)
@@ -2182,6 +2206,8 @@ export class ChatSessions {
         quote:approval?{messageId:approval.messageId}:input.quote,
         ...(attachments.length?{attachments}:{}),...(skill?{skill:{id:skill.id,name:skill.name}}:{})})
       if(c.executionMode==='direct'){
+        if(sourceMessage?.decision&&!sourceMessage.decision.replyRunId)
+          this.host.store.put('chat-message',sourceMessage.id,{...sourceMessage,decision:{...sourceMessage.decision,answer:text,replyRunId:run.id}})
         this.host.store.enqueue('direct:'+run.id,'direct',{conversationId:id,triggerId:run.id})
         this.changed(id)
         return {runId:run.id,duplicate:false}
@@ -2524,7 +2550,9 @@ export class ChatSessions {
       if(m.planningOnly){
         if(planning?.state!=='question'||planning.messageId!==m.id||planning.turns.at(-1)!==m.runId)continue
       }else{
-        try{this.host.routerIngress.authority(m.runId,c.discussion)}catch{continue}
+        const run=this.host.store.get<ChatRun>('chat-run',m.runId)
+        if(!run)continue
+        try{this.authorizeOutput(run,c)}catch{continue}
       }
       const base={id:m.id,runId:m.runId,createdAt:m.createdAt}
       if(m.decision&&!m.decision.closed)cards.push({...base,kind:'choice',decision:m.decision})
@@ -2715,9 +2743,19 @@ export class ChatSessions {
     }
     const assistantsByRun = this.host.direct.assistantsByRun(assistantRuns)
     const wordPreviews=this.latestWordPreviews(runs).map(({edits:_edits,...preview})=>preview)
+    const workflowPreviews=Object.fromEntries(runs.filter(run=>run.workflowPreviews?.length).map(run=>[run.id,run.workflowPreviews!]))
+    for (const message of page) {
+      if (message.role!=='assistant' || message.commentary || workflowPreviews[message.runId]) continue
+      const ids=new Set(message.text.match(/\bworkflow-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi))
+      const previews=[...ids].flatMap(id=>{
+        const flow=this.host.store.get<{name:string}>('flow-definition',id)
+        return flow?[{id,name:flow.name}]:[]
+      })
+      if(previews.length)workflowPreviews[message.runId]=previews
+    }
     const template=c.executionMode==='direct'?collaborationBadge(this.host.store,id):undefined
     const todo=c.executionMode==='direct'?readChatTodo(this.host.store,id):undefined
-    const result={...(todo?.version && {sharedTodo:todo}),backgroundRuns,wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:{...this.publicConversation(c),...(template && {collaborationTemplate:template})},messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
+    const result={...(todo?.version && {sharedTodo:todo}),backgroundRuns,workflowPreviews,wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:{...this.publicConversation(c),...(template && {collaborationTemplate:template})},messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
     // Older captures had no publication event. Keep their historical presentation.
     const screenshots=this.host.browser.screenshots(id,true)
     for(const message of [...result.messages].reverse()){

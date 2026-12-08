@@ -70,7 +70,17 @@
     "wrap-ansi": "9.0.2",
     "ws": "8.22.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@dagrejs/dagre": "^3.1.4",
+    "@kenjiuno/msgreader": "1.29.0",
+    "@runno/sandbox": "0.10.3",
+    "@xmldom/xmldom": "0.8.15",
+    "@xyflow/react": "^12.12.1",
+    "mammoth": "^1.13.0",
+    "minijinja-js": "^3.1.0",
+    "pdfjs-dist": "^6.5.438",
+    "postal-mime": "4.2.1",
+    "word-extractor": "1.0.4"
   },
   "devDependencies": {
     "@types/node": "26.0.0",

@@ -35,11 +35,12 @@ export const webhookGrantSchema=z.object({
  namespace:id,eventSource:z.string().url().max(1000),eventTypes:z.array(z.string().min(1).max(200)).min(1).max(30),subjects:z.array(z.string().max(1000)).min(1).max(100).optional(),
  secretEnvs:z.array(env).min(1).max(2),parameters:z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),parameter).refine(p=>Object.keys(p).length<=30),
  template:automationTemplateSchema,skill:skillRefSchema.optional(),
+ flowTarget:z.strictObject({flowId:id,parameterMap:z.record(id,id)}).optional(),
  expiresAt:z.number().int().positive(),maxEvents:z.number().int().min(1).max(100000),maxConcurrent:z.number().int().min(1).max(10).default(1),perMinute:z.number().int().min(1).max(600).default(60),
  callback:z.object({url:z.string().url(),secretEnv:env,idempotent:z.literal(true),events:z.array(z.enum(eventTypes)).min(1).max(20).default(['goal.completed','goal.cancelled','goal.needs_input','goal.held']),resultFiles:z.array(z.string().min(1).max(1000)).max(10).default([]),maxAttempts:z.number().int().min(1).max(50).default(12)}).strict(),
 }).strict()
 export type WebhookGrant=z.infer<typeof webhookGrantSchema>&{id:string;version:1;rehearsalRequired?:true;rehearsalEpoch?:number;active:boolean;receiving:boolean;deliveryPaused:boolean;scopeId:string;entryId:string;tenantId:string;bindingRevision:number;triggerHash:string;policyHash:string;mandate:Mandate;at:number}
-export interface WebhookReceipt {id:string;grantId:string;identity:string;fingerprint:string;event:CloudEvent;state:'received'|'dispatched'|'held'|'consumed'|'ignored'|'expired';at:number;goalId?:string;triggerId?:string;error?:string;waitId?:string}
+export interface WebhookReceipt {id:string;grantId:string;identity:string;fingerprint:string;event:CloudEvent;state:'received'|'dispatched'|'held'|'consumed'|'ignored'|'expired';at:number;goalId?:string;flowRunId?:string;triggerId?:string;error?:string;waitId?:string}
 interface AutomationInput {id:string;grantId:string;receiptId:string;triggerHash:string;commandHash:string;mandate:Mandate}
 export interface WebhookDelivery {id:string;event_id:string;grant_id:string;goal_id:string;state:string;body:string;payload_hash:string;target:string;secret_env:string;attempts:number;next_at:number;created_at:number;error?:string}
 
@@ -105,6 +106,7 @@ export class Webhooks {
   if(this.host.scopes.binding(c.route.entryId).privateActor)throw new WebhookError(403,'automation_requires_group_entry')
   if(x.expiresAt<=this.now()||x.expiresAt>this.now()+366*86400000)throw new WebhookError(400,'invalid_grant_expiry')
   this.continuations.validate(x)
+  if(x.flowTarget&&(x.skill||x.continuations.length||Object.values(x.flowTarget.parameterMap).some(key=>!Object.hasOwn(x.parameters,key))))throw new WebhookError(400,'invalid_flow_target')
   if((x.transport.kind!=='standard'||x.normalizerSourceId)&&x.protocolVersion!==2)throw new WebhookError(400,'adapter_requires_protocol_2')
   if(x.normalizerSourceId){const source=this.host.sources.get(x.normalizerSourceId);if(!(source instanceof ProcessSource)||!source.pkg.manifest.methods.includes('webhook')||source.pkg.manifest.network||Object.keys(source.pkg.manifest.credentials).length||source.pkg.manifest.methods.some(m=>!['webhook','close'].includes(m))||!this.host.scopes.scope(c.route.scopeId).sourceIds.includes(x.normalizerSourceId))throw new WebhookError(403,'invalid_webhook_normalizer')}
   if(x.transport.kind==='github-workflow'&&x.eventSource!=='https://github.com/'+x.transport.repository)throw new WebhookError(400,'github_source_mismatch')
@@ -255,6 +257,19 @@ export class Webhooks {
   if(stableDigest(goalCommandSchema.parse(value))!==input.commandHash)throw new WebhookError(403,'automation_template_changed')
   return true
  }
+ async runFlow(receiptId:string){
+  const receipt=this.receipt(receiptId)
+  if(!receipt||receipt.state!=='dispatched'||!receipt.triggerId)return
+  try{
+   const grant=this.grant(receipt.grantId),target=grant.flowTarget
+   if(!target||!this.authority(receipt.triggerId))throw Error('Flow grant unavailable')
+   const inputs=Object.fromEntries(Object.entries(target.parameterMap).map(([key,source])=>[key,receipt.event.data[source]]))
+   const run=await this.host.flows.startTriggered(grant.scopeId,'webhook:'+receipt.id,target.flowId,inputs)
+   receipt.flowRunId=run.runId
+   if(run.state==='failed'){receipt.state='held';receipt.error=run.error}
+   this.saveReceipt(receipt)
+  }catch(error){receipt.state='held';receipt.error=String(error).slice(0,500);this.saveReceipt(receipt)}
+ }
  dispatch(){
   if(this.host.isPaused||this.closing)return
   // One candidate per grant prevents a full/paused grant starving other queues.
@@ -268,6 +283,10 @@ export class Webhooks {
     this.continuations.checkCorrelation(g,r)
     const active=this.host.store.db.prepare("SELECT COUNT(DISTINCT g.id) n FROM webhook_inbox i JOIN records g ON g.kind='router-goal' AND g.id=json_extract(i.body,'$.goalId') WHERE i.grant_id=? AND json_extract(g.body,'$.state') NOT IN ('completed','cancelled')").get(g.id)!
     if(Number(active.n)>=g.maxConcurrent)return
+    if(g.flowTarget){
+     const outstanding=this.receipts(g.id).filter(r=>r.state==='dispatched'&&(!r.flowRunId||!['passed','failed','cancelled'].includes(this.host.flows.getRun(r.flowRunId).state)))
+     if(outstanding.length>=g.maxConcurrent)return
+    }
     const triggerId='automation:'+r.id,actor='automation:'+g.id,discussion=approval.trigger.source+':'+r.id
     // The event is data, never interpolated into objective, authority or criteria.
     const command=goalCommandSchema.parse({action:'start',operationId:r.id,expectedRevision:0,authorizationQuote:g.authorizationQuote,...g.template})
@@ -280,6 +299,11 @@ export class Webhooks {
     this.host.store.put('router-admission',triggerId,{triggerId,discussion,policyVersion:mandate.policyVersion,state:'accepted',reason:'Human-approved automation grant',at:trigger.at,mandate})
     // Goal creation and inbox linkage commit together. Its nodes, independent
     // acceptance, repair, replanning and watchdog remain the existing machinery.
+    if(g.flowTarget){
+     r.state='dispatched';this.saveReceipt(r)
+     this.host.store.enqueue('webhook-flow:'+r.id,'webhook-flow',{receiptId:r.id})
+     dispatched++;return
+    }
     const goal=this.host.goals.command(command,c) as RouterGoal
     r.goalId=goal.id;r.state='dispatched';this.saveReceipt(r);this.continuations.bind(g,r);dispatched++
    })}catch(error){r.state='held';delete r.goalId;delete r.triggerId;r.error=error instanceof WebhookError?error.code:'dispatch_failed';this.saveReceipt(r);this.host.store.audit({type:'webhook.dispatch_held',receiptId:r.id,code:r.error})}

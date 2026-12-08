@@ -19,7 +19,22 @@ export class SubscriptionAccounts {
  private write(account:string,value:Account){mkdirSync(this.directory,{recursive:true,mode:0o700});atomicPrivateFile(this.file(account),JSON.stringify(value)+'\n')}
  signedInSubject(account:string){const a=this.read(account);return a?.access_token?a.subject:undefined}
  list(){return existsSync(this.directory)?readdirSync(this.directory).filter(f=>f.endsWith('.json')).map(f=>{const id=f.slice(0,-5),a=this.read(id)!;return {id,email:a.email,subject:a.subject,signedIn:!!a.access_token,expiresAt:a.expires_at,usage:'unknown'}}):[]}
- private async json(url:string,init:RequestInit={}){const r=await this.request(url,{...init,redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('Subscription authorization HTTP '+r.status);return r.json() as Promise<any>}
+ private async json(url:string,init:RequestInit={},retryRefresh=false){
+  for(let attempt=0;;attempt++){
+   const response=await this.request(url,{...init,redirect:'error',signal:AbortSignal.timeout(20000)})
+   if(response.ok)return response.json() as Promise<any>
+   const detail=await response.json().catch(()=>null)
+   const rawCode=typeof detail?.error==='string'?detail.error:detail?.error?.code??detail?.code
+   if(retryRefresh&&attempt===0&&response.status===403&&!rawCode){
+    await new Promise(resolve=>setTimeout(resolve,1000))
+    continue
+   }
+   const code=typeof rawCode==='string'&&/^[a-z][a-z0-9_.-]{0,63}$/i.test(rawCode)?rawCode:undefined
+   const id=response.headers.get('x-request-id')??response.headers.get('cf-ray')
+   const context=[new URL(url).pathname,code,id&&/^[a-z0-9_-]{1,100}$/i.test(id)?id:undefined].filter(Boolean)
+   throw Error('Subscription authorization HTTP '+response.status+' ('+context.join(', ')+')'+(code==='invalid_grant'?' — 请重新登录订阅账号':''))
+  }
+ }
  async begin(account:string){
   const accountPath=this.file(account),epoch=epochs.get(accountPath)??0
   if(signingOut.has(accountPath))throw Error('Sign-out is in progress')
@@ -55,14 +70,14 @@ export class SubscriptionAccounts {
   return {attempt:state,url:issuer+'/api/accounts/authorize?'+query,expiresIn:600}
  }
  status(id:string){const a=this.attempts.get(id);if(!a)throw Error('Unknown sign-in attempt');return {account:a.account,status:a.status,error:a.error}}
- private token(values:Record<string,string>){return this.json(issuer+'/api/accounts/oauth/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(values)})}
+ private token(values:Record<string,string>){return this.json(issuer+'/api/accounts/oauth/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(values)},values.grant_type==='refresh_token')}
  private async identity(token:string,client:string,nonce?:string){
   if(typeof token!=='string')throw Error('Missing identity token')
   const parts=token.split('.');if(parts.length!==3)throw Error('Invalid identity token')
   const header=JSON.parse(Buffer.from(parts[0]!,'base64url').toString()),claims=JSON.parse(Buffer.from(parts[1]!,'base64url').toString())
-  const metadata=await this.json(issuer+'/.well-known/openid-configuration')
+  const metadata=await this.json(issuer+'/.well-known/openid-configuration',{},nonce===undefined)
   if(metadata.issuer!==issuer||new URL(metadata.jwks_uri).origin!==issuer)throw Error('Unexpected identity issuer')
-  const keys=await this.json(metadata.jwks_uri),key=keys.keys?.find((k:any)=>k.kid===header.kid&&k.kty==='RSA')
+  const keys=await this.json(metadata.jwks_uri,{},nonce===undefined),key=keys.keys?.find((k:any)=>k.kid===header.kid&&k.kty==='RSA')
   if(header.alg!=='RS256'||!key||!verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),createPublicKey({key,format:'jwk'}),Buffer.from(parts[2]!,'base64url')))throw Error('Invalid identity signature')
   if(claims.iss!==issuer||!(Array.isArray(claims.aud)?claims.aud.includes(client):claims.aud===client)||Array.isArray(claims.aud)&&claims.aud.length>1&&claims.azp!==client||!Number.isFinite(claims.exp)||claims.exp<=Date.now()/1000||nonce!==undefined&&claims.nonce!==nonce||typeof claims.sub!=='string'||!claims.sub)throw Error('Invalid identity claims')
   return claims

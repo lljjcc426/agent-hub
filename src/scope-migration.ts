@@ -15,7 +15,7 @@ import {workflowEffectState} from './effect-receipt.ts'
 import {backupState,verifyBackup} from './backup.ts'
 
 // Persistent formats owned by this host. Unknown plugin kinds require an explicit migration adapter.
-export const migrationKinds=new Set(`workflow-action webhook-protocol skill-version skill-lifecycle trigger disposition thread ticket decision run clock settings settings-history settings-backends
+export const migrationKinds=new Set(`flow-definition flow-binding flow-run flow-step flow-command flow-approval workflow-action webhook-protocol skill-version skill-lifecycle trigger disposition thread ticket decision run clock settings settings-history settings-backends
 browser-profile browser-session browser-receipt browser-workspace chat-result-review chat-worker-patch execution-trace-meta native-context router-dispatch collaboration-template-library chat-collaboration-template chat-call chat-context-input chat-conversation chat-delivery chat-file-inspection chat-message chat-plan chat-planning chat-pending-reactions chat-permission chat-revision chat-run
 router-cancelled router-candidate router-candidate-job router-followup router-followup-notice router-followup-stop-attempt router-followup-stopped router-handback
 approval asset backend-binding backend-thread capabilities entry-client-event entry-client-install entry-client-receipt entry-invite entry-label entry-plan entry-verification

@@ -181,7 +181,7 @@ export class ConnectorManagement {
   const managementScopes=new Map(host.store.list<ManagementScope>('management-scope').map(scope=>[scope.id,scope]))
   const entries=host.scopes.bindings()
   const diagnostics=host.store.list<ConnectorDiagnostic>('connector-diagnostic').map(record=>{const safe=this.publicRecord(record);return safe.status==='running'&&!this.active.has(safe.id)?{...safe,status:'interrupted' as const,code:'probe_interrupted'}:safe})
-  return {revision:current,definitions,github:{...host.github.snapshot(),oauthConfigured:!!host.github.oauth.clientId()},officeApps:host.officeMcp.inventory(),instances:host.config.sources.filter(s=>!['local','delegation'].includes(s.kind)).map(config=>{
+  return {revision:current,definitions,github:{...host.github.snapshot(),oauthConfigured:!!host.github.oauth.clientId(),oauthEnvironmentManaged:host.github.oauth.environmentManaged},officeApps:host.officeMcp.inventory(),instances:host.config.sources.filter(s=>!['local','delegation'].includes(s.kind)).map(config=>{
    const definition=this.definition(config.kind),scopes=host.sourceRegistry.scopes(config)??(definition.scopesPath?pointer(config,definition.scopesPath):[])??[]
    const records=diagnostics.filter(d=>d.sourceId===config.id)
    const layers=Object.fromEntries((['configuration','reachable','authentication','capabilities'] as const).map(level=>{

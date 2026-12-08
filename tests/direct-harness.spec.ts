@@ -24,6 +24,7 @@ import * as workerPrograms from '../src/code-mode.ts'
 import * as workerCatalog from '../src/progressive-tools.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
+import { OperatorAttention } from '../src/operator-attention.ts'
 import { listCollaborationTemplates, setCollaborationTemplate } from '../src/chat-collaboration.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
@@ -107,6 +108,21 @@ function fixture(
 function projectFixture(perform?: Parameters<typeof fixture>[0], extra?: Parameters<typeof fixture>[1]) {
   return fixture(perform,extra,true)
 }
+it('resumes a direct workflow question from the owner inbox once',async()=>{
+  const f=fixture(async()=>'ok')
+  const run=f.send('Build a workflow to summarize news')
+  await f.settle(run)
+  const {messageId}=f.h.chat.requestDecision(run,{question:'Which news source can this workflow read?',options:[
+    {label:'Connect a news feed'},{label:'Use an uploaded file'}]})
+  const inbox=new OperatorAttention(()=>f.h)
+  const questions=(owner:string)=>inbox.snapshot(0,25,Date.now(),owner).items.filter(i=>i.kind==='chat_question')
+  expect(questions('another owner')).toEqual([])
+  expect(questions('owner')).toMatchObject([{question:'Which news source can this workflow read?',next:{kind:'conversation',id:f.c.id}}])
+  const reply=f.h.chat.answerDecision(f.c.id,'owner',messageId,'Use an uploaded file')
+  expect(f.h.chat.answerDecision(f.c.id,'owner',messageId,'Use an uploaded file')).toEqual({...reply,duplicate:true})
+  expect(questions('owner')).toEqual([])
+  await f.settle(reply.runId)
+})
 it('stops by client message ID before or after acceptance and preserves an already finished reply',async()=>{
   const f=fixture(async()=>'answer')
   const first={text:'do not dispatch',clientMessageId:randomUUID()}

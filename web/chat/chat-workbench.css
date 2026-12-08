@@ -121,3 +121,12 @@
 .bench-word-frame[data-visible="false"] { visibility:hidden; pointer-events:none; }
 .bench-word-error { position:absolute; inset:auto 8px 8px; z-index:1; display:flex; gap:8px; padding:8px; background:var(--lum-surface,#fff); font-size:12px; }
 .bench-word-shared-download { position:absolute; top:8px; right:8px; z-index:1; background:var(--bench-surface); }
+.chat-flow-preview{display:flex;align-items:center;gap:12px;width:100%;max-width:560px;margin:10px 0;padding:12px 14px;text-align:start;color:var(--lum-ink);background:var(--lum-surface);border:1px solid var(--lum-rim);border-radius:10px;cursor:pointer}
+.chat-flow-preview:hover{border-color:var(--lum-blue)}
+.chat-flow-preview>svg{color:var(--lum-blue);flex-shrink:0}
+.chat-flow-preview>span:first-of-type{display:grid;min-width:0;gap:2px}
+.chat-flow-preview strong{overflow-wrap:anywhere}
+.chat-flow-preview small{opacity:.67}
+.chat-flow-preview>span:last-child{display:flex;align-items:center;gap:4px;margin-inline-start:auto;white-space:nowrap}
+.bench-pane .wf-studio{min-width:0}
+.bench-pane .wf-floating-card{max-width:100%}

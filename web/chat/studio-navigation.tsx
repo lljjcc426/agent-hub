@@ -8,6 +8,7 @@ import {
   UserRoundCog,
   ArrowLeft,
   Boxes,
+  GitFork,
   Brain,
   Cable,
   ChartColumn,
@@ -114,6 +115,7 @@ function sections(L: L, views: { id: string; label: string }[], query: string) {
           L('Router workers roles', '团队 路由器 执行者'),
         ),
         row('worker-templates', L('Worker templates', 'Worker 模板'), UserRoundCog),
+        row('workflows', L('Workflows', '工作流'), GitFork, h => h === 'workflows' || h.startsWith('workflows/')),
         row('models', L('Model connections', '模型连接'), Boxes, undefined, L('Providers API keys LLM', '模型 服务商 API')),
         row('prompts', L('Behavior rules', '行为规则'), FileSliders, undefined, L('System prompts instructions', '提示词 规则')),
         row(

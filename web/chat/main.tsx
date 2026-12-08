@@ -30,6 +30,7 @@ import {
 
 import {
   ArrowDown,
+  Workflow,
   Box,
   FolderCode,
   ListChecks,
@@ -102,6 +103,7 @@ const TaskProgress=lazy(()=>import('./task-progress.tsx').then(m=>({default:m.Ta
 const MethodLibrary=lazy(()=>import('./method-library.tsx').then(m=>({default:m.MethodLibrary})));
 const CollaborationTemplates=lazy(()=>import('./collaboration-templates.tsx').then(m=>({default:m.CollaborationTemplates})));
 const WorkerTemplates=lazy(()=>import('./worker-templates.tsx').then(m=>({default:m.WorkerTemplates})));
+const FlowsWorkspace=lazy(()=>import('./workflows/FlowsWorkspace.tsx'));
 import {WorkspaceTransportOwner} from './workspace-context.tsx';
 const UsageStatisticsPage = lazy(() => import("./usage-statistics.tsx").then(module => ({default: module.UsageStatisticsPage})));
 const TaskDetail=lazy(()=>import("./task-detail.tsx").then(m=>({default:m.TaskDetail})));
@@ -200,6 +202,7 @@ const Context = createContext({
   previewFile: (_file:DeliveryFile)=>{},
   openAgent: (_id:string)=>{},
   inspectDiff: (_target:DiffTarget)=>{},
+  openWorkflow: (_id:string)=>{},
   arrivals: {since: Infinity, seen: new Set<string>()},
 });
 const useUI = () => useContext(Context);
@@ -366,7 +369,7 @@ function Markdown(){
   return <Suspense fallback={<PlainText/>}><RichMarkdown L={L} files={files}/></Suspense>
 }
 function AssistantMessage() {
-  const { L, openFile,previewFile,openAgent,inspectDiff } = useUI(),
+  const { L, openFile,previewFile,openAgent,inspectDiff,openWorkflow } = useUI(),
     deliveries=useAuiState(s=>s.message.metadata.custom?.deliveries) as ChatDelivery[]|undefined,
     workerReports=useAuiState(s=>s.message.metadata.custom?.workerReports) as WorkerReports|undefined,
     assignment=useAuiState(s=>s.message.metadata.custom?.assignment===true),
@@ -385,6 +388,7 @@ function AssistantMessage() {
     ),
     streaming = status?.type === "running";
   const proposal=useAuiState(s=>s.message.metadata.custom?.planProposal);
+  const workflows=useAuiState(s=>s.message.metadata.custom?.workflowPreviews) as {id:string;name:string}[]|undefined;
   const hasCard=!!(deliveries?.length||fileReview||decision||proposal);
   const patchReceipt=useAuiState(s=>s.message.metadata.custom?.workerPatchReceipt===true);
   if(patchReceipt && workerReports?.length)return <><div className="workflow-block worker-diff-standalone" data-message-id={id}>
@@ -428,6 +432,9 @@ function AssistantMessage() {
           </div>
         </div>
         {!!workerReports?.length && <WorkerFileDiffCard reports={workerReports} inspect={inspectDiff} openAgent={openAgent} L={L}/>}
+        {workflows?.map(flow=><button type="button" className="chat-flow-preview" key={flow.id} onClick={()=>openWorkflow(flow.id)}>
+          <Workflow size={21}/><span><strong>{flow.name}</strong><small>{L('Workflow canvas','工作流画布')}</small></span>
+          <span>{L('Open','打开')} <ChevronRight size={14}/></span></button>)}
         <Reactions id={id}/>
         <MessageFooter id={id} at={createdAt}/>
       </div>
@@ -1054,7 +1061,8 @@ function Chat(p: ChatProps) {
   const hash = route.split("#")[1] || "general";
   const general = configuring && hash === "general";
   const appearance = configuring && hash === "appearance";
-  const workView = configuring && (hash === 'attention' || hash === 'worker-templates' || hash === 'methods' || hash === 'execution-trace' || hash.startsWith('execution-trace/'));
+  const flowView=hash==='workflows'||hash.startsWith('workflows/');
+  const workView = configuring && (flowView || hash === 'attention' || hash === 'worker-templates' || hash === 'methods' || hash === 'execution-trace' || hash.startsWith('execution-trace/'));
   const workspaceIndex = configuring && hash === "workspace";
   const workspacePage = workspaceGroups(L).flatMap(group => group.items).find(item => hash === item.hash);
   const automationRoute=configuring&&hash==='automations';
@@ -1070,6 +1078,7 @@ function Chat(p: ChatProps) {
     attention: L("Needs my attention","待我处理"),
     methods: L("Reminders & methods","提醒与方法"),
     "worker-templates": L("Worker templates","Worker 模板"),
+    workflows: L("Workflows","工作流"),
     "execution-trace": L("Task progress","任务进度"),
     appearance: L("Appearance", "外观"),
     team: L("Agent team","Agent 团队"),
@@ -1098,7 +1107,7 @@ function Chat(p: ChatProps) {
   const pageGroup =
     ["general", "appearance", "advanced/memory", "advanced/chat"].includes(hash)
       ? L("Experience & Preferences", "外观与体验")
-      : hash === "team" || hash.startsWith("team/") || hash.startsWith("execution/configuration") || ["worker-templates", "models", "models/new", "prompts", "advanced/configuration"].includes(hash)
+      : hash === "team" || hash.startsWith("team/") || hash.startsWith("execution/configuration") || ["worker-templates", "models", "models/new", "prompts", "advanced/configuration"].includes(hash) || flowView
         ? L("Agents & Models", "智能体与模型")
         : hash === "attention" || hash === "methods" || hash === "automations" || hash === "execution-trace" || hash.startsWith("execution-trace/")
           ? L("Work & Automation", "工作与自动化")
@@ -1575,6 +1584,7 @@ function Chat(p: ChatProps) {
       role: m.role,
       createdAt: new Date(m.createdAt),
       metadata: { custom: {
+        workflowPreviews: m.role==='assistant' && !m.commentary && !m.recipient && !m.opening ? snapshot?.workflowPreviews?.[m.runId] : undefined,
         workerPatchReceipt:m.workerPatchReceipt,workerReports:workerReports.get(m.id),
         readReceipt: m.role==='user' && !readonly && !around && awaitingReply.has(m.runId),
         commentary: m.commentary,assignment:m.handoff==='assignment',
@@ -1998,6 +2008,7 @@ function Chat(p: ChatProps) {
         L,
         workers,
         openFile,previewFile:setFile,openAgent:readAgent,inspectDiff:target=>openBench('diff',target),
+        openWorkflow:workflow=>{openBench('workflow');setBenchRequest({serial:++benchSerial.current,kind:'workflow',workflow})},
         arrivals:arrivals.current,
       }}
     >
@@ -2104,7 +2115,14 @@ function Chat(p: ChatProps) {
               sendShortcut={p.sendShortcut} onSendShortcutChange={p.saveSendShortcut}
               onPersonalize={p.openPersonalization?()=>p.openPersonalization?.('edit'):undefined}/>:null}
             {workView && <div className="general-scroll roppo-ui"><Suspense fallback={<p role="status">{L('Loading…','正在读取…')}</p>}><WorkspaceTransportOwner language={lang}>
-              {hash==='attention'?<WorkInbox language={lang} L={L}/>:hash==='methods'?<MethodLibrary language={lang} L={L}/>:hash==='worker-templates'?<WorkerTemplates language={lang}/>:<TaskProgress key={hash} language={lang} L={L} requested={hash.split('/')[1]??''}/>}
+              {flowView?<FlowsWorkspace onBuild={async description=>{
+                const next=await api<Snapshot['conversation']>('/conversations?mode=direct',{},'POST')
+                await api('/conversations/'+next.id+'/messages',{
+                  clientMessageId:crypto.randomUUID(),text:L('Build and save a reusable workflow','请构建并保存工作流')+'\n'+description,
+                  locale:navigator.language,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+                },'POST')
+                await openConversation(next.id,'direct')
+              }} key={hash} L={L} selected={hash.split('/')[1]}/>:hash==='attention'?<WorkInbox language={lang} L={L}/>:hash==='methods'?<MethodLibrary language={lang} L={L}/>:hash==='worker-templates'?<WorkerTemplates language={lang}/>:<TaskProgress key={hash} language={lang} L={L} requested={hash.split('/')[1]??''}/>}
             </WorkspaceTransportOwner></Suspense></div>}
             {appearance && <Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading appearance…", "正在读取外观设置…")}</div>}><AppearanceSettings L={L}/></Suspense>}
             {marketRoute?<Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading plugins…","正在加载插件…")}</div>}><PluginMarketplace route={hash} language={lang}/></Suspense>:null}
@@ -2376,6 +2394,13 @@ function Chat(p: ChatProps) {
                 </ChatTray>
               </div>}
               {!configuring&&<WorkspaceWorkbenchCard key={id??'new'} open={bench} request={benchRequest} requestHandled={()=>setBenchRequest(null)} conversation={id??undefined} reports={workbenchReports} overlay={panelOverlay} wordPreviews={snapshot?.wordPreviews}
+                quoteWorkflow={async(value,contextFile)=>{
+                  const draft=runtime.thread.composer;
+                  if(contextFile)await draft.addAttachment(contextFile);
+                  draft.setText([draft.getState().text,value].filter(Boolean).join('\n\n'));
+                  if(panelOverlay)closeBench();
+                  requestAnimationFrame(()=>threadRef.current?.querySelector<HTMLTextAreaElement>('.composer-input')?.focus());
+                }}
                 quoteTerminal={value=>{
                   const draft=runtime.thread.composer, current=draft.getState().text;
                   draft.setText((current ? current+'\n\n' : '')+value.trimEnd().split('\n').map(line=>'> '+line).join('\n')+'\n\n');

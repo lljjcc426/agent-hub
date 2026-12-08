@@ -22,14 +22,14 @@ const settingsSchema=z.object({quietHours:quietHoursSchema.nullable().optional()
 const reminderSchema=z.object({id,name:id,triggerId:id,timezone:z.string(),startAt:z.string()}).strict()
 const commitmentSchema=reminderSchema.extend({time:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)}).strict()
 const isRecurringReminder=(plan:{reminder?:true;timing:Timing})=>plan.reminder===true&&plan.timing.kind!=='once'
-const scheduleSchema=z.object({id,name:id,triggerId:id,skill:skillRefSchema.optional(),prompt:z.string().min(1).max(16000),timing:timingSchema,mode:z.enum(['standalone','continue']),ticketId:id.optional(),notification:z.enum(['always','findings','silent']).default('findings'),active:z.boolean().default(true)}).strict().refine(x=>x.mode!=='continue'||!!x.ticketId,'Continuation requires ticketId')
+const scheduleSchema=z.object({id,target:z.strictObject({kind:z.literal('flow'),flowId:id,inputBindings:z.record(z.string(),z.json())}).optional(),name:id,triggerId:id,skill:skillRefSchema.optional(),prompt:z.string().min(1).max(16000),timing:timingSchema,mode:z.enum(['standalone','continue']),ticketId:id.optional(),notification:z.enum(['always','findings','silent']).default('findings'),active:z.boolean().default(true)}).strict().refine(x=>x.mode!=='continue'||!!x.ticketId,'Continuation requires ticketId').refine(x=>!x.target||(!x.skill&&x.mode==='standalone'),'Flow target requires standalone mode without a skill')
 export const proactiveCommandSchema=z.object({action:z.enum(['list','settings.put','duty.put','schedule.put','schedule.retime','schedule.pause','schedule.resume','schedule.run','schedule.cancel','reminder.put','commitment.put','run.cancel']),scopeId:id,operationId:id.optional(),expectedRevision:z.number().int().min(0).optional(),id:id.optional(),settings:settingsSchema.optional(),duty:dutySchema.optional(),schedule:scheduleSchema.optional(),reminder:reminderSchema.optional(),commitment:commitmentSchema.optional(),timing:timingSchema.optional()}).strict()
 type Command=z.infer<typeof proactiveCommandSchema>
 type Duty=z.infer<typeof dutySchema>&{scopeId:string;revision:number}
 type Controls=z.infer<typeof settingsSchema>&{scopeId:string;revision:number}
 type Schedule=z.infer<typeof scheduleSchema>&{scopeId:string;revision:number;entryId:string;bindingRevision:number;nextAt?:number;createdAt:number;reminder?:true;cancelledAt?:number;promotion?:{goalId:string;at:number}}
 export interface CommitmentOrigin {scheduleId:string;scopeId:string;entryId:string;discussion:string;owner:string;stopCondition:'explicit_cancel_or_authority_revoked'}
-export interface ScheduledRun {queuedAt?:number;startedAt?:number;firstDueAt?:number;triggerKind?:'scheduled'|'manual';goalId?:string;id:string;scheduleId:string;scopeId:string;revision:number;scheduledAt:number;createdAt:number;triggerId?:string;triggerHash?:string;spec:Schedule;state:'queued'|'running'|'waiting'|'completed'|'failed'|'cancelled'|'skipped';taskIds:string[];delivery:'none'|'pending'|'sent'|'failed';reason?:string;finishedAt?:number}
+export interface ScheduledRun {flowRunId?:string;queuedAt?:number;startedAt?:number;firstDueAt?:number;triggerKind?:'scheduled'|'manual';goalId?:string;id:string;scheduleId:string;scopeId:string;revision:number;scheduledAt:number;createdAt:number;triggerId?:string;triggerHash?:string;spec:Schedule;state:'queued'|'running'|'waiting'|'completed'|'failed'|'cancelled'|'skipped';taskIds:string[];delivery:'none'|'pending'|'sent'|'failed';reason?:string;finishedAt?:number}
 export interface MessageBatch {id:string;scopeId:string;entryId:string;discussion:string;actor:string;strength:'explicit'|'inferred';policyVersion:string;settingsRevision:number;triggerIds:string[];firstAt:number;dueAt:number;state:'pending'|'evaluating'|'decided'|'failed';decision?:Intervention;manifest?:ContextManifest;reason?:string}
 export type Intervention=Assessment|{action:'clarify';reason:string;question:string}
 const terminal=new Set(['completed','failed','cancelled','skipped'])
@@ -244,6 +244,7 @@ export class RouterProactive {
    }
    if(terminal.has(run.state)&&!this.unsettled(run)&&!this.pendingNotifications(run))return run
    const taskIds=this.ownedTasks(run)
+   if(run.flowRunId)this.host.flows.cancelRun(run.flowRunId)
    const goal=run.goalId&&this.host.goals.get(run.goalId)
    if(goal&&!['completed','cancelled'].includes(goal.state))store.put('router-goal',goal.id,{...goal,state:'cancelled',revision:goal.revision+1,reason:'Scheduled run stopped by a person',nextAt:undefined})
    for(const id of taskIds){const t=store.tickets.get(id);if(t&&!t.ended)this.host.engine.stopTicket(id,'Scheduled run stopped by a person')}
@@ -362,7 +363,7 @@ export class RouterProactive {
   if(context&&context.route.entryId!==entryId||!context&&e.privateActor)throw Error('Use the authorized entry to manage this object')
  }
  private validatePlan(p:Schedule){
-  scheduleSchema.parse(Object.fromEntries(Object.entries(p).filter(([k])=>['id','name','triggerId','prompt','timing','mode','ticketId','notification','active','skill'].includes(k))))
+  scheduleSchema.parse(Object.fromEntries(Object.entries(p).filter(([k])=>['id','name','triggerId','prompt','timing','mode','ticketId','notification','active','skill','target'].includes(k))))
   const trigger=this.host.store.triggers.get(p.triggerId)
   if(!trigger?.human||this.runForTrigger(p.triggerId))throw Error('Schedule authority unavailable')
   this.host.routerIngress.authority(p.triggerId)
@@ -390,6 +391,17 @@ export class RouterProactive {
   const {template}=this.host.skills.reusable(run.spec.skill,run.scopeId,run.spec.entryId,context)
   const expected=goalCommandSchema.parse({...template,action:'start',operationId:run.id,expectedRevision:0,authorizationQuote:run.spec.prompt})
   return stableDigest(input)===stableDigest(expected)
+ }
+ async runFlow(id:string){
+  const run=this.getRun(id)
+  if(!run?.triggerId||!run.spec.target)throw Error('Scheduled flow source unavailable')
+  if(run.state==='cancelled')return
+  this.authority(run.triggerId)
+  this.beforeTurn(run.triggerId)
+  const target=run.spec.target
+  const flow=await this.host.flows.startTriggered(run.scopeId,'schedule:'+id,target.flowId,target.inputBindings)
+  const current=this.getRun(id)
+  if(current&&current.state!=='cancelled')this.host.store.put('router-schedule-run',id,{...current,flowRunId:flow.runId,state:'running'})
  }
  runSkill(id:string){
   const run=this.getRun(id)
@@ -540,7 +552,7 @@ export class RouterProactive {
     store.put('router-schedule-run',id,next)
     return next
    }
-   store.enqueue('router:schedule:'+id,p.skill?'router-skill-run':p.mode==='continue'?'router-scheduled-followup':'router',{discussion,triggerId:trigger.id,runId:id})
+   store.enqueue('router:schedule:'+id,p.target?'router-flow-run':p.skill?'router-skill-run':p.mode==='continue'?'router-scheduled-followup':'router',{discussion,triggerId:trigger.id,runId:id})
    return run
   }catch(error){return skip(String(error))}
  }
@@ -577,6 +589,7 @@ export class RouterProactive {
     const busy=pendingReports||jobs.some(j=>['pending','running'].includes(String(j.state)))
     let state=r.state
     if(failed)state='failed'
+    else if(r.flowRunId){const flow=this.host.flows.getRun(r.flowRunId);state=flow.state==='passed'?'completed':flow.state==='failed'?'failed':flow.state==='cancelled'?'cancelled':flow.state==='running'?'running':'waiting'}
     else if(r.goalId){const goal=this.host.goals.get(r.goalId);state=goal?.state==='completed'?'completed':goal?.state==='cancelled'?'cancelled':['held','needs_input','paused'].includes(goal?.state??'')?'waiting':'running'}
     else if(!busy&&jobs.length&&tasks.every(t=>!!t?.ended))state='completed'
     else if(tasks.some(t=>!t?.ended&&t?.attention))state='waiting'

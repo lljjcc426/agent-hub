@@ -17,7 +17,7 @@ type Translate = (en: string, zh: string) => string
 type Tab = 'available' | 'connected' | 'apps'
 type Definition = { kind: string; label: string; pluginId?: string; setupAvailable: boolean }
 type Connection = { id: string; kind: string; label: string; enabled: boolean; scopeCount: number; officeManaged?: boolean; liveStatus?: string; observedGroups?: number }
-type GithubAccess = { status: string; account?: string; source?: 'oauth' | 'token' | 'cli'; oauthConfigured?: boolean; scopes?: string[]; tools?: string[]; taskAccess?: 'ready' | 'network_disabled' | 'account_unavailable' }
+type GithubAccess = { status: string; account?: string; source?: 'oauth' | 'token' | 'cli'; oauthConfigured?: boolean; oauthEnvironmentManaged?: boolean; scopes?: string[]; tools?: string[]; taskAccess?: 'ready' | 'network_disabled' | 'account_unavailable' }
 type GithubPermissions = {
   repository: string
   read: Record<'contents' | 'pullRequests' | 'issues' | 'actions', { status: string }>
@@ -112,16 +112,7 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
   const connected = instances.filter(item => matches(item.kind, item.label, nameFor(item.kind, item.label, L)))
   const github = data?.github
   const githubConnected = github?.status === 'connected'
-  const [githubStarting, setGithubStarting] = useState(false)
-  const [githubError, setGithubError] = useState('')
-  const openGithub = async () => {
-    if (githubStarting) return
-    setGithubError('')
-    if (githubConnected || !github?.oauthConfigured) { setGithubDialog(true); return }
-    setGithubStarting(true)
-    try { await startGithub() }
-    catch (error) { setGithubError(githubSetupError(error instanceof Error ? error.message : '', L)); setGithubStarting(false) }
-  }
+  const openGithub = () => setGithubDialog(true)
   const showGithub = !!github?.account && matches('GitHub', github.account)
   const startFeishu = () => { setOfficeNotice(''); setNotice(undefined); setPairing(true) }
   const openBot = (kind: OfficeBotKind, sourceId?: string) => {
@@ -157,7 +148,6 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
           { value: 'apps', label: L('Normal chat apps', '普通会话应用') },
         ]} />
       </div>
-      {githubError && <p className="connector-pairing-error" role="alert">{githubError}</p>}
       {officeNotice && <p className="connector-notice" role="status"><Check size={19} />{officeNotice}</p>}
       {notice && <p className="connector-notice" role="status"><Check size={19} />
         {notice.memberRequired
@@ -196,7 +186,7 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
             {item.kind === 'feishu'
               ? <Button aria-label={L('Connect Feishu', '连接飞书')} onClick={startFeishu}>{related.length ? L('Add', '添加') : L('Connect', '连接')}</Button>
               : item.kind === 'github' ? <Button aria-label={githubConnected ? L('Manage GitHub', '管理 GitHub') : L('Connect GitHub', '连接 GitHub')}
-                disabled={githubStarting} onClick={() => void openGithub()}>{githubConnected ? L('Manage', '管理') : L('Connect', '连接')}</Button>
+                onClick={openGithub}>{githubConnected ? L('Manage', '管理') : L('Connect', '连接')}</Button>
               : botKind(kind) ? <Button aria-label={(managed ? L('Manage ', '管理') : L('Connect ', '连接')) + name}
                 onClick={() => openBot(kind, managed?.id)}>{managed ? L('Manage', '管理') : L('Connect', '连接')}</Button>
               : <a className="rp-button connector-link" data-tone="secondary" href={manageLink(item.kind, related[0]?.id, item.pluginId)}
@@ -215,7 +205,7 @@ export function ConnectorsWorkspace({ language, initialTab='available' }: { lang
               : L('Reconnect required', '需要重新连接')}</span>
           </div>
           <Button tone="quiet" aria-label={L('Manage GitHub connection', '管理 GitHub 连接')}
-            disabled={githubStarting} onClick={() => void openGithub()}>{L('Manage', '管理')}<ChevronRight size={16} /></Button>
+            onClick={openGithub}>{L('Manage', '管理')}<ChevronRight size={16} /></Button>
         </li>}
         {connected.map(item => {
           const name = prettyLabel(item, L)
@@ -265,6 +255,8 @@ function GithubDialog({ github, revision, L, close, finish }: { github?: GithubA
   const repositoryId = useId()
   const connected = github?.status === 'connected'
   const [configured, setConfigured] = useState(!!github?.oauthConfigured)
+  const [replacing, setReplacing] = useState(false)
+  const editClient = !github?.oauthEnvironmentManaged && (!configured || replacing)
   const [clientId, setClientId] = useState('')
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
@@ -276,9 +268,9 @@ function GithubDialog({ github, revision, L, close, finish }: { github?: GithubA
   const authorize = async () => {
     setBusy(true); setError('')
     try {
-      if (!configured) {
+      if (editClient) {
         await request('/api/connected-apps/github/client', {clientId:clientId.trim(), clientSecret:secret.trim()})
-        setSecret(''); setConfigured(true)
+        setSecret(''); setConfigured(true); setReplacing(false)
       }
       await startGithub()
     } catch (problem) { setError(githubSetupError(problem instanceof Error ? problem.message : '', L)); setBusy(false) }
@@ -326,7 +318,7 @@ function GithubDialog({ github, revision, L, close, finish }: { github?: GithubA
     closeLabel={L('Close', '关闭')} onClose={() => { if (!locked) close() }}
     footer={<>
       {github?.account && <Button tone="quiet" disabled={locked} onClick={() => void disconnect()}>{L('Disconnect', '断开连接')}</Button>}
-      <Button tone="primary" busy={busy} disabled={locked || (!configured && (!clientId.trim() || !secret.trim()))}
+      <Button tone="primary" busy={busy} disabled={locked || (github?.oauthEnvironmentManaged && !configured) || (editClient && (!clientId.trim() || !secret.trim()))}
         onClick={() => void authorize()}>{L('Authorize on GitHub', '前往 GitHub 授权')}</Button>
     </>}>
     <div className="connector-github-fields">
@@ -335,7 +327,11 @@ function GithubDialog({ github, revision, L, close, finish }: { github?: GithubA
       <p>{L('GitHub will ask for account-wide access, including private repositories and administrative permissions you hold. Your chats use the permissions you grant.',
         'GitHub 将申请账号级访问，包括私有仓库及你拥有的管理权限。普通会话使用你在官方页面同意的权限。')}</p>
       {!!github?.scopes?.length && connected && <details><summary>{L('Granted permissions', 'GitHub 已授予的权限')}</summary><p>{github.scopes.join(', ')}</p></details>}
-      {!configured && <fieldset className="connector-github-field">
+      {github?.oauthEnvironmentManaged && <p>{L('This host uses ROPPO_GITHUB_CLIENT_ID and ROPPO_GITHUB_CLIENT_SECRET for GitHub authorization.', '此实例通过环境变量 ROPPO_GITHUB_CLIENT_ID 和 ROPPO_GITHUB_CLIENT_SECRET 配置 GitHub 授权。')}</p>}
+      {configured && !github?.oauthEnvironmentManaged && <Button tone="quiet" disabled={locked} onClick={()=>{
+        setReplacing(!replacing); setSecret(''); setError('')
+      }}>{replacing ? L('Use saved app', '使用已保存的应用') : L('Change OAuth app', '更换 OAuth 应用')}</Button>}
+      {editClient && <fieldset className="connector-github-field">
         <legend>{L('One-time host setup', '部署方一次性设置')}</legend>
         <a href="https://github.com/settings/applications/new" target="_blank" rel="noreferrer">{L('Register a GitHub OAuth App', '在 GitHub 登记 OAuth 应用')}</a>
         <p>{L('Authorization callback URL', '授权回调地址')} <code>{location.origin}/api/connected-apps/github/callback</code></p>

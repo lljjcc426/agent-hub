@@ -152,6 +152,7 @@ export class BackendRegistry implements Model {
       profileBackend === id && profile?.nativeTool === nativeToolFor(definition)
         ? profile?.nativeTool
         : undefined
+    if(r.workflowCachedSearch)throw Error('工作流模型节点无法使用交互式 Worker 的原生搜索，请绑定可用的搜索工具')
     r =
       interactive && granted
         ? {

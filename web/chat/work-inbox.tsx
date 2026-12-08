@@ -26,7 +26,7 @@ export function WorkInbox({ L, language }: WorkPageProps) {
   const workflowFor = (item: Item) => item.next.kind === 'workflow' ? work.data?.workflowActions.find(row => row.id === item.next.id) : undefined
   const linkedTask = (item: Item) => item.taskRef && tasks.get(item.taskRef.id)
   const names = {
-    task_question: L('Task question','任务提问'), native_question: L('Agent question','助手提问'),
+    task_question: L('Task question','任务提问'), native_question: L('Agent question','助手提问'), chat_question:L('Chat question','对话提问'),
     native_approval: L('Permission request','权限申请'), workflow_review: L('Proposed change','待确认的变更'),
     project_review: L('Delivery to review','待验收的交付'), effect_unknown: L('Delivery receipt','发布回执'),
     open_work: L('Ongoing task','正在跟进的任务'),
@@ -36,7 +36,7 @@ export function WorkInbox({ L, language }: WorkPageProps) {
     const project = item.next.kind === 'project_review' && work.data?.projectReviews.find(row => row.id === item.next.id)
     return workflowFor(item)?.view?.label || (project && project.title) || task?.displayTitle || names[item.kind]
   }
-  const isQuestion = (item: Item) => item.kind === 'task_question' || item.kind === 'native_question'
+  const isQuestion = (item: Item) => item.state==='needs_reply' || item.kind === 'task_question' || item.kind === 'native_question'
   const needsReply = items.filter(item => isQuestion(item) && item.state === 'needs_reply')
   const ongoing = items.filter(item => item.kind === 'open_work')
   const confirmations = items.filter(item => !needsReply.includes(item) && item.kind !== 'open_work')
@@ -86,7 +86,7 @@ export function WorkInbox({ L, language }: WorkPageProps) {
     const action = workflowFor(item)
     if (action?.state === 'pending') return <li key={item.id}>{approval(action)}</li>
     const task = linkedTask(item)
-    const prompt = item.kind === 'task_question' && task?.question
+    const prompt = item.question || (item.kind === 'task_question' && task?.question)
     const Icon = isQuestion(item) ? MessageCircle : item.kind === 'effect_unknown' ? ScanLine : item.kind === 'open_work' ? ClipboardCheck : CircleCheck
     const actionText = states[item.state] ? L('View item','查看事项') : isQuestion(item) ? L('View original request','查看原请求') : item.kind === 'effect_unknown' ? L('Check receipt','核对回执') : item.kind === 'open_work' ? L('View task','查看任务') : L('Review item','审核事项')
     return <li key={item.id} className="work-item"><span className="work-item-icon"><Icon size={21} aria-hidden="true"/></span>
@@ -96,6 +96,7 @@ export function WorkInbox({ L, language }: WorkPageProps) {
         {item.kind === 'open_work' && task?.updatedAt && <time dateTime={task.updatedAt}>{workDate(task.updatedAt, language)}</time>}
         {item.read && <span className="work-read"><CircleCheck size={15}/>{L('Read','已读')}</span>}</div>
       {
+        item.next.kind==='conversation' ? <a className="rp-button" data-tone="secondary" href={'/chat#conversation/'+encodeURIComponent(item.next.id)}>{L('Answer in chat','去原对话回答')}<ArrowRight size={16}/></a> :
         item.taskRef && ((item.kind==='native_question' && item.state==='needs_reply') || (item.kind==='native_approval' && item.state==='waiting_permission'))
           ? <a className="rp-button" data-tone="secondary" href={originalTaskHref(item.taskRef.id)}>{item.kind==='native_question'?L('Answer question','回答问题'):L('Review request','审核申请')}<ArrowRight size={16} aria-hidden="true"/></a>
           : <Button onClick={() => show(item)}>{actionText}<ArrowRight size={16} aria-hidden="true"/></Button>

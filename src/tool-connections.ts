@@ -1,4 +1,5 @@
 import {configuredConnections,connectorReceiptViews} from './connector-records.ts'
+import {generatedConnection,generatedTools,loadGeneratedTool,runGeneratedTool} from './generated-tools.ts'
 import {createToolSchemaCompiler,findTools,toolSummary,type JsonObject} from '#roppo-harness'
 import {maxMcpResultBytes} from './execution-limits.ts'
 import {verifyCliMcpGrant} from './cli-mcp-profile.ts'
@@ -16,7 +17,8 @@ import type {ToolConnection} from './connector-config.ts'
 import {officeAppKinds,type AppToolGrant,type OfficeMcp} from './office-mcp.ts'
 import {abortable} from './abortable.ts'
 
-interface Receipt {id:string;ticketId:string;agentId?:string;connection:string;tool:string;fingerprint:string;state:'running'|'complete'|'uncertain';result?:any;reason?:string}
+import {redactTrialValue,type TrialEvent} from './flow-trace-extractor.ts'
+interface Receipt {id:string;ticketId:string;agentId?:string;connection:string;tool:string;fingerprint:string;state:'running'|'complete'|'uncertain';result?:any;reason?:string;trialEvent?:TrialEvent}
 type ToolResult={success:boolean;contentItems:ToolContent[]}
 type AuthorizedConnection = { config: ToolConnection; app?: AppToolGrant; environment?:string }
 /** Outbound MCP is independent of conversation sources and model backends. */
@@ -27,6 +29,21 @@ export class ToolConnections {
   private readonly shutdown=new AbortController()
   constructor(private readonly host:Runtime,private readonly officeMcp?:OfficeMcp,private readonly sessions=new HostMcpSessions(officeMcp)) {}
   configured(){return configuredConnections(this.host.config.toolConnections)}
+  async workflowCatalog(){
+    // Canvas runs call flowTool without a Worker, so only direct MCP transports apply.
+    const connections=this.configured().filter(c=>c.enabled&&(c.transport==='stdio'||c.transport==='http'))
+    const readActions=new Map<string,Set<string>>()
+    const catalogs=await Promise.allSettled(connections.map(async c=>{
+      const advertised=await this.inspect(c.id)
+      readActions.set(c.id,new Set(advertised.filter(tool=>c.allowedTools.includes(tool.name)&&
+        tool.annotations?.destructiveHint!==true&&this.host.config.toolConnections[c.id]?.readOnlyTools?.includes(tool.name)).map(tool=>tool.name)))
+      return {id:c.id,enabled:true,tools:advertised.map(tool=>tool.name).filter(name=>c.allowedTools.includes(name))}
+    }))
+    const entries=catalogs.flatMap(result=>result.status==='fulfilled'?[result.value]:[])
+    const custom=generatedTools(this.host.store).filter(tool=>!tool.readFrom||readActions.get(tool.readFrom.connection)?.has(tool.readFrom.tool))
+    if(custom.length)entries.push({id:generatedConnection,enabled:true,tools:custom.map(tool=>tool.name)})
+    return entries
+  }
   receipts(ticketId?:string){return connectorReceiptViews(this.host.store,ticketId)}
   private personalOfficeTools(owner:WorkOwner){
     if(owner.agentId||!this.host.config.work.network||owner.network===false||this.host.delegation.forTicket(owner.ticketId))return false
@@ -83,6 +100,58 @@ export class ToolConnections {
     if(!tool)throw Error('Tool is not advertised by the configured connection')
     return {readOnly:config.transport.kind==='plugin'||config.readOnlyTools?.includes(name)===true,
       version:stableDigest([config,tool.inputSchema,...(app?[app.id]:[]),...(connection.environment?[connection.environment]:[])])}
+  }
+  async flowTool(id:string,name:string,assertBinding:()=>void,signal:AbortSignal,grantRead?:(connection:string,tool:string)=>Promise<void>,owner?:WorkOwner):Promise<{inputSchema:Tool['inputSchema'];readOnly:boolean;call:(args:Record<string,unknown>,requestId:string,runId:string)=>Promise<ToolResult>}>{
+    if(id===generatedConnection){
+      assertBinding()
+      const tool=loadGeneratedTool(this.host.store,name)
+      let reader
+      if(tool.readFrom){
+        const {connection,tool:name}=tool.readFrom
+        if(!this.host.config.toolConnections[connection]?.readOnlyTools?.includes(name))throw Error('Required read action unavailable: '+name)
+        await grantRead?.(connection,name)
+        reader=await this.flowTool(connection,name,assertBinding,signal)
+        if(!reader.readOnly)throw Error('Dependency requires write access')
+        if(owner)reader.call=(args,requestId)=>this.call(owner,{connection,tool:name,arguments:args,requestId},signal)
+      }
+      const action=reader
+      return {inputSchema:tool.inputSchema,readOnly:true,call:async(args:Record<string,unknown>,requestId,runId):Promise<ToolResult>=>{
+        assertBinding()
+        if(tool.readFrom)await grantRead?.(tool.readFrom.connection,tool.readFrom.tool)
+        const output=await runGeneratedTool(tool,args,signal,action?{action,requestId:requestId+':read',runId}:undefined)
+        return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(output)}]}
+      }}
+    }
+    const config=this.host.config.toolConnections[id]
+    if(!config||config.transport.kind!=='stdio'&&config.transport.kind!=='http')throw Error('Tool transport requires an assigned Worker')
+    const current=()=>{
+      assertBinding()
+      if(this.closing||!config.enabled||this.host.config.toolConnections[id]!==config||!config.allowedTools.includes(name))throw Error('Flow connection unavailable')
+    }
+    current()
+    const timeout=AbortSignal.any([signal,this.shutdown.signal,AbortSignal.timeout(config.timeoutMs)])
+    const session=await this.sessions.open(id,config,timeout)
+    const action=session.actions.get(name)
+    if(!action)throw Error('Bound tool unavailable')
+    const tool=action.definition
+    return {inputSchema:tool.inputSchema,readOnly:(config.readOnlyTools?.includes(name)===true||tool.annotations?.readOnlyHint===true)&&tool.annotations?.destructiveHint!==true,
+      call:async(args:Record<string,unknown>,requestId:string,runId:string)=>{
+        if(!action.accepts(args as JsonObject))throw Error('Invalid flow tool arguments')
+        current();timeout.throwIfAborted()
+        const fingerprint=stableDigest([id,config,name,args]),key=stableDigest(['flow',runId,requestId])
+        const old=this.host.store.get<Receipt>('tool-receipt',key)
+        if(old){if(old.fingerprint!==fingerprint)throw Error('Tool request conflict');return this.result(old)}
+        const receipt:Receipt={id:key,ticketId:runId,connection:id,tool:name,fingerprint,state:'running'}
+        this.host.store.put('tool-receipt',key,receipt)
+        try{
+          const result=await action.invoke(args as JsonObject,timeout,config.timeoutMs)
+          if(Buffer.byteLength(JSON.stringify(result))>maxMcpResultBytes)throw Error('Tool result exceeds receipt limit')
+          receipt.result=result;receipt.state='complete'
+        }catch{receipt.state='uncertain'}
+        this.host.store.put('tool-receipt',key,receipt)
+        current()
+        return this.result(receipt)
+      }}
   }
   async catalog(owner:WorkOwner,selection:{connection?:string;tool?:string;query?:string;offset?:number}={}){
     const ids=this.grants(owner)
@@ -173,6 +242,10 @@ export class ToolConnections {
       const result=action?await action.invoke(input.arguments as JsonObject,signal,config.timeoutMs):await abortable(this.pluginRead(owner,input),signal)
       if(Buffer.byteLength(JSON.stringify(result))>maxMcpResultBytes)throw Error('Tool result exceeds the durable receipt limit')
       receipt.state='complete';receipt.result=result
+      if(Buffer.byteLength(JSON.stringify([input.arguments,result]))<=64_000){
+        receipt.trialEvent=redactTrialValue({name:input.tool,args:input.arguments,result,success:!('isError' in result && result.isError),at:Date.now(),
+          annotations:{readOnlyHint:config.transport.kind==='plugin'||tool.annotations?.readOnlyHint===true,destructiveHint:tool.annotations?.destructiveHint===true}})
+      }
     }catch{
       if(config.transport.kind==='plugin'){receipt.state='complete';receipt.result={isError:true,content:[{type:'text',text:'Plugin resource read failed; this requestId retains the failure.'}]}}
       else {receipt.state='uncertain';receipt.reason='No confirmed tool result. Inspect the destination; this requestId will not execute again.'}

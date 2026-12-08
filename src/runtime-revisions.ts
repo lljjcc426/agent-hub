@@ -4,7 +4,7 @@ const memoryRecords=[
   'settings','management-scope','tenant-epoch','entry-binding','scope-migration','history-plan',
   'source-entry-state','source-member-state','source-identity','source-native-proof','source-invalid-trigger','identity-link',
   'trigger','router-route','router-admission','router-cancelled','router-input-set','router-duty',
-  'router-schedule','router-schedule-run','router-goal','goal-wake','delegation-inbound','delegation-peer','delegation-connection',
+  'router-schedule','router-schedule-run','flow-run','router-goal','goal-wake','delegation-inbound','delegation-peer','delegation-connection',
   'memory-generation','memory-policy','memory-personal','memory-evidence','memory-observation',
   'memory-fact','memory-vector','memory-suppression','memory-topic','memory-reflection','memory-reflection-history',
 ]

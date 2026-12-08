@@ -115,3 +115,4 @@ export function withCodeMode(
     },
   }
 }
+export {runFlowCodeNode} from './flow-code-cell.ts'

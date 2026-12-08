@@ -1,3 +1,4 @@
+import {flowHttp,FlowCompileError} from './flow-triggers.ts'
 import {collaborationTemplateSchema} from '#roppo-harness'
 import {listCollaborationTemplates,saveCollaborationTemplate} from './chat-collaboration.ts'
 import {siteIcon} from './chat-site-icons.ts'
@@ -160,12 +161,12 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     const expected = Buffer.from('Bearer ' + secret)
     return actual.length === expected.length && timingSafeEqual(actual, expected)
   }
-  async function body(request: IncomingMessage): Promise<any> {
+  async function body(request: IncomingMessage, limitMiB=4): Promise<any> {
     const chunks: Buffer[] = []
     let bytes = 0
     for await (const chunk of request) {
       bytes += chunk.length
-      if (bytes > 4 * 1024 * 1024) throw new Error('JSON request exceeds 4 MiB')
+      if (bytes > limitMiB * 1024 * 1024) throw new Error('JSON request exceeds '+limitMiB+' MiB')
       chunks.push(chunk)
     }
     try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw Error('Request body must be valid JSON')}
@@ -186,8 +187,8 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     if(!authorized(req)&&!(account.configured?account.authorized(req):sessions.authorized(req)))throw new OnboardingError('operator_session_ended','Operator session ended',401)
   }
   const httpDrain=new HttpDrain(server)
-  async function operatorBody(req: IncomingMessage) {
-    const input=await body(req)
+  async function operatorBody(req: IncomingMessage, limitMiB=4) {
+    const input=await body(req,limitMiB)
     requireCurrentOperator(req)
     return input
   }
@@ -431,6 +432,39 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         send(res,200,result);return
       }
       send(res,405,{code:'method_not_allowed'});return
+    }
+    if(path==='/api/flows'||path.startsWith('/api/flows/')){
+      requireCurrentOperator(req)
+      if (req.method === 'GET' && path.startsWith('/api/flows/catalog/')) {
+        const owner = account.status(req).user?.id ?? 'local-operator'
+        const project = runtime.chat.skillProject(owner, undefined)
+        if (path === '/api/flows/catalog/tools') {
+          const skills = library.chatSkills(runtime, endpoint, project).items.map(skill => ({kind:'skill',name:skill.name,id:skill.id}))
+          const tools = (await runtime.toolConnections.workflowCatalog()).flatMap(c =>
+            c.tools.map(name => ({kind:'mcp', name, id:c.id})))
+          send(res,200,[...skills,...tools])
+          return
+        }
+        if (path === '/api/flows/catalog/tool-schema') {
+          const params=new URL(req.url!,requestOrigin).searchParams
+          const tool=await runtime.toolConnections.flowTool(params.get('connection')??'',params.get('name')??'',()=>{},AbortSignal.timeout(15000)).catch(()=>undefined)
+          send(res,tool?200:404,tool?{schema:tool.inputSchema}:{code:'tool_unavailable'})
+          return
+        }
+        if (path === '/api/flows/catalog/skill') {
+          const id = new URL(req.url!,requestOrigin).searchParams.get('id') ?? ''
+          const skill = library.chatSkill(runtime,endpoint,project,id)
+          send(res,skill ? 200 : 404,skill ? {instructions:skill.instructions} : {code:'skill_unavailable'})
+          return
+        }
+      }
+      try{send(res,200,await flowHttp(runtime,req.method??'',path,req.method==='POST'?await operatorBody(req,/^\/api\/flows\/[^/]+\/(?:verify|run)$/.test(path)?64:4):undefined,account.status(req).user?.id??'local-operator'))}
+      catch(e){
+        if(e instanceof FlowCompileError)send(res,400,{code:e.message,diagnostics:e.diagnostics})
+        else if(e instanceof Error && e.message==='binding_required')send(res,403,{code:e.message})
+        else throw e
+      }
+      return
     }
     if(path==='/api/worker-templates'||path.startsWith('/api/worker-templates/')){
       requireCurrentOperator(req)

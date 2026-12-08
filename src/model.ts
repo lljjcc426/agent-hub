@@ -15,11 +15,16 @@ export class ModelOutputLimitError extends Error {
  constructor(){super('The model exhausted its output token budget before completing the reply')}
 }
 export interface NativeRequest { id:string; method:string; params:any }
-export interface ToolSpec {type:'function';name:string;description:string;inputSchema:Record<string,unknown>}
+export interface ToolSpec {effect?:'read'|'write';unmeteredInference?:true;type:'function';name:string;description:string;inputSchema:Record<string,unknown>}
 export interface ToolContent {type:'inputText'|'inputImage';text?:string;imageUrl?:string}
 /** Public assistant output only. Provider reasoning and tool arguments never enter this channel. */
 export interface ModelOutput {id:string;type:'start'|'delta'|'end'|'commit';text?:string;phase:'answer'|'commentary'}
 export interface ModelRequest {
+  /** Ordered workflow prompt, when the provider accepts native chat messages. */
+  promptMessages?:{role:'user'|'assistant';content:string}[]
+
+  /** The caller validates this fresh tool-free response against the supplied schema. */
+  callerValidatesOutput?:boolean
   /** Chat owns this model turn and supplies its entire tool surface. */
   directTurn?:boolean
   /** Host identity shared across tool loops, child executions and parent continuations. */
@@ -102,6 +107,8 @@ export interface ModelRequest {
   privateState?:string
   /** Exact host-owned attachment files, read-only even when nested under privateState. */
   attachments?:string[]
+  inputImageUrls?:string[]
+  workflowCachedSearch?:boolean
   onCapabilities?:(value:{mcpServers:string[];disabledPlugins:string[];managed:boolean;backend?:BackendDescription})=>void
   onActive?: (control:NativeControl)=>void
   onHumanRequest?: (request:NativeRequest)=>Promise<unknown>

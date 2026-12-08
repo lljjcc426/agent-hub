@@ -138,9 +138,11 @@ export class CodexModel implements Model {
       }finally{if(pending)context.toolReturned(pending)}
     }:undefined
     const search=request.nativeTool==='cached-web-search'?'cached':'disabled'
+    let searched=false
     let workerPatch:string|undefined
     let possibleNativeEffect=false
     const client = new AppServer(this.config.codex, [...this.extraArgs,...(request.managed?[...managedStartup,'-c','web_search='+JSON.stringify(search)]:[])], request.cwd,request.onHumanRequest,request.onProgress,guardedTool,this.environment,event=>{if(event.type!=='commit'||request.directTurn)request.onOutput?.(event)},(method,params)=>{
+      if(method==='item/completed'&&params?.threadId===client.threadId&&params?.item?.type==='webSearch')searched=true
       if(params?.threadId===client.threadId&&params?.turnId===client.turnId){
         if(method==='turn/diff/updated'&&request.onWorkerPatch&&typeof params.diff==='string')workerPatch=params.diff
         if(method==='item/started'&&!['userMessage','agentMessage','reasoning','plan'].includes(params.item?.type))possibleNativeEffect=true
@@ -256,7 +258,7 @@ export class CodexModel implements Model {
       request.onConfiguration?.({requested:options,sent:{model:result.model??request.model??this.config.model,effort,parameters:custom},confirmed:result.model?{model:result.model}:undefined})
       inferenceStarted=true
       const started = await client.call('turn/start', {
-        ...turnOptions,threadId, input: [{ type: 'text', text: request.input }],
+        ...turnOptions,threadId, input: [{ type: 'text', text: request.input },...(request.inputImageUrls??[]).map(url=>({type:'image',url}))],
         ...(!request.operator?{disabledPluginIds:['agent-hub@agent-hub-local','codex-superagent@codex-superagent-local']}:{}),
         effort,...(Object.keys(request.schema).length?{outputSchema:request.schema}:{}),
       })
@@ -281,6 +283,7 @@ export class CodexModel implements Model {
       }
       if (terminal.status !== 'completed') throw new Error('Codex turn ' + terminal.status + ': ' + (terminal.error?.message ?? ''))
       const text = client.answer
+      if(request.workflowCachedSearch&&!searched)throw Error('未收到缓存网页搜索的执行回执')
       if (!text.trim()) throw new Error('Codex completed without a final answer')
       return { threadId, turnId: client.turnId!, text }
     } finally {

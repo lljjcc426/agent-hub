@@ -60,6 +60,29 @@ it('uses PKCE, validates identity, keeps credentials separate, serializes refres
  expect(await f.a.logout('personal')).toEqual({signedOut:true,revoked:true});await expect(f.a.credential('personal')).rejects.toThrow('sign-in required')
  const again=await f.a.begin('personal');expect(new URL(again.url).searchParams.get('client_id')).toBe('oaiapp_test');expect(new URL(again.url).searchParams.get('agent_name_hint')).toBeNull()
 })
+it.each(['token','jwks','invalid_grant'])('handles an expired credential with a %s failure',async fault=>{
+ const f=fixture(),{callback}=await f.login()
+ expect((await fetch(callback)).status).toBe(200)
+ const path=join(f.root,'subscription-accounts/personal.json')
+ const saved=JSON.parse(readFileSync(path,'utf8'));saved.expires_at=0;writeFileSync(path,JSON.stringify(saved))
+ const request=(f.a as any).request as typeof fetch
+ let attempts=0
+ const client=new SubscriptionAccounts(f.root,async(url,init)=>{
+  if(String(url).endsWith(fault==='jwks'?'/jwks':'/token')&&++attempts===1){
+   if(fault==='invalid_grant')return Response.json({error:'invalid_grant'},{status:403})
+   return new Response(null,{status:403})
+  }
+  return request(url,init)
+ })
+ if(fault==='invalid_grant'){
+  await expect(client.credential('personal')).rejects.toThrow('invalid_grant')
+  expect(attempts).toBe(1)
+ }else{
+  expect(await client.credential('personal')).toBe('synthetic-access')
+  expect(attempts).toBe(2)
+  expect(f.refreshes()).toBe(1)
+ }
+})
 it.each(['scope','signature'])('does not save credentials when %s validation fails',async reason=>{
  const f=fixture();if(reason==='scope')f.setScope('openid');else f.setBadSignature()
  const {callback,attempt}=await f.login();expect((await fetch(callback)).status).toBe(400);expect(f.a.status(attempt.attempt).status).toBe('failed');expect(f.a.list()).toEqual([])

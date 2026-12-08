@@ -67,7 +67,7 @@ export function withDirectToolSurface(
   const surface = createHostedToolSurface<Result>({
     tools: definitions,
     inline: [...inline, reader],
-    discoveryOnly: ['latex_build'],
+    discoveryOnly: ['latex_build','tool_build','flow_build','flow_inspect',...programTools.filter(name=>name.startsWith('custom_'))],
     threshold: 20,
     maxCalls,
     programTools,

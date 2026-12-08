@@ -499,7 +499,19 @@ export class ApiModel implements Model {
         }
       turn.wireStart = t.messages.length
       t.turns.push(turn)
-      appendUser(r.input)
+      if(r.inputImageUrls?.length){
+        if(!this.definition.images)throw Error('Selected model does not accept images')
+        const kind=this.definition.kind
+        if(kind==='gemini')throw Error('Workflow image input is unavailable on this backend')
+        if(r.promptMessages?.length)t.messages.push(...r.promptMessages)
+        const content:any[]=[{type:kind==='openai-responses'?'input_text':'text',text:r.input}]
+        for(const url of r.inputImageUrls){
+          const {mime,data}=image(url)
+          content.push(kind==='anthropic'?{type:'image',source:{type:'base64',media_type:mime,data}}:kind==='openai-responses'?{type:'input_image',image_url:url}:{type:'image_url',image_url:{url}})
+        }
+        t.messages.push({role:'user',content})
+      }else if (r.promptMessages?.length) t.messages.push(...r.promptMessages)
+      else appendUser(r.input)
       persist()
       r.onThread?.(t.id)
       r.onTurn?.(turn.id)
@@ -518,7 +530,7 @@ export class ApiModel implements Model {
           instructions = text
         },
       })
-      const validateOutput = ajv.compile(r.schema)
+      const validateOutput = ajv.compile(r.callerValidatesOutput ? {} : r.schema)
       const ledger = new HarnessTurnStore((audit) => {
         Object.assign(turn, { harnessRunId: audit.runId, harnessAudit: audit })
         persist()
@@ -567,7 +579,8 @@ export class ApiModel implements Model {
         name: artifactBindings.get(spec.name) ?? spec.name,
         description: spec.description,
         inputSchema: spec.inputSchema as JsonObject,
-        effect: isParallelRead(spec.name) ? 'read' : 'write',
+        effect: spec.effect ?? (isParallelRead(spec.name) ? 'read' : 'write'),
+        ...(spec.unmeteredInference ? {unmeteredInference:true} : {}),
         execute: async (args, context) => {
           const call = calls.get(context.callId!)
           if (!call) throw Error('Missing provider call binding')
@@ -717,7 +730,7 @@ export class ApiModel implements Model {
                 throw Error('Backend returned an invalid or repeated tool call ID')
               seen.add(call.id)
             }
-            if (r.suppliedText && accepted.calls.length)
+            if ((r.suppliedText || r.callerValidatesOutput) && accepted.calls.length)
               throw Error('Unexpected tool in a text-only response')
             if (r.directTurn && accepted.calls.length && accepted.text.trim()) {
               // A final answer may share a Responses step with calls that lead to another answer.
@@ -797,7 +810,7 @@ export class ApiModel implements Model {
         acceptOutput: async (text) => {
           if (queue.length)
             return { accepted: false, feedback: 'Consider the latest steering before finishing.' }
-          if (r.directTurn) return finishInput()
+          if (r.directTurn || r.callerValidatesOutput) return finishInput()
           let value: unknown, parseError: string | undefined
           try {
             value = JSON.parse(

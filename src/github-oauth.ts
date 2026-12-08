@@ -54,6 +54,7 @@ export class GithubOAuth {
   private attempt?: Attempt
   constructor(private readonly stateDir: string) {}
   private get file() { return join(this.stateDir, 'setup', 'github-oauth-client.json') }
+  get environmentManaged() { return !!(process.env.ROPPO_GITHUB_CLIENT_ID || process.env.ROPPO_GITHUB_CLIENT_SECRET) }
   private client(): Client | undefined {
     const env = {clientId: process.env.ROPPO_GITHUB_CLIENT_ID, clientSecret: process.env.ROPPO_GITHUB_CLIENT_SECRET}
     if (env.clientId || env.clientSecret) return clientSchema.safeParse(env).data
@@ -65,7 +66,7 @@ export class GithubOAuth {
   configure(input: unknown) {
     const parsed = clientSchema.safeParse(input)
     if (!parsed.success) throw new GithubError('invalid_request')
-    if (process.env.ROPPO_GITHUB_CLIENT_ID || process.env.ROPPO_GITHUB_CLIENT_SECRET) throw new GithubError('conflict')
+    if (this.environmentManaged) throw new GithubError('conflict')
     atomicPrivateFile(this.file, JSON.stringify(parsed.data))
     this.cancel()
   }

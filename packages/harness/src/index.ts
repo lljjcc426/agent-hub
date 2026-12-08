@@ -107,3 +107,4 @@ export { collaborationTemplateSchema, collaborationDirectory, collaborationRoleI
   type CollaborationRole, type CollaborationTemplate } from './contracts/collaboration-template.js'
 
 export type { CollaborationBinding } from './runtime/collaboration.js'
+export { bindWorkflowTools, createWorkflowTools, invokeWorkflowTool, workflowHandlers, type WorkflowCaller, workflowDefinitions, type WorkflowHandlers, type WorkflowName, type FlowBuildRequest } from './tools/workflows.js'

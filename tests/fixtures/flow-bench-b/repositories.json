@@ -1,0 +1,6 @@
+[
+  {"repo":"sample/seed","issue":"Fix invoice rounding"},
+  {"repo":"accounts/export","issue":"Preserve quoted cells"},
+  {"repo":"support/archive","issue":"Restore archived reports"},
+  {"repo":"calendar/local","issue":"Correct timezone offsets"}
+]

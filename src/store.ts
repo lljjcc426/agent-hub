@@ -21,6 +21,7 @@ export const CHAT_RESULT_REVIEW_DB_SCHEMA=20
 export const CHAT_INTERJECTION_DB_SCHEMA=21
 export const HISTORY_SCOPE_REPAIR_SCHEMA=22
 export const WORKFLOW_COMMITMENTS_DB_SCHEMA=24
+export const FLOW_ENGINE_DB_SCHEMA=25
 export const GOAL_UPDATE_SOURCES_DB_SCHEMA=25
 export const DIRECT_CHAT_DB_SCHEMA=26
 export const MAX_DB_SCHEMA=DIRECT_CHAT_DB_SCHEMA
@@ -152,6 +153,10 @@ export class Store implements Repositories {
   requireGoalUpdateSourcesSchema(){
     retainWebhookProtocol(this.db)
     this.db.exec('PRAGMA user_version='+Math.max(GOAL_UPDATE_SOURCES_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))
+  }
+  requireFlowEngineSchema(){
+    retainWebhookProtocol(this.db)
+    this.db.exec('PRAGMA user_version='+Math.max(FLOW_ENGINE_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))
   }
   requireAsyncWorkerSchema(){this.db.exec('PRAGMA user_version='+Math.max(ASYNC_WORKER_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
   /** Older hosts would send a correlated result to the task creator instead of the asking message. */

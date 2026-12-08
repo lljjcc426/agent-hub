@@ -1,3 +1,7 @@
+import { executeFlowTool, flowSpecs } from './flow-tools.ts'
+import {buildGeneratedTool,buildToolSpec,generatedConnection,generatedTools,loadGeneratedTool} from './generated-tools.ts'
+import { buildFlowForChat, inspectChatFlow } from './flow-triggers.ts'
+import {decisionTool} from './chat-workflow.ts'
 import { DirectPeers, assertPeerGrants } from './direct-peers.ts'
 import { PeerInbox, peerInput, peerInstructions, type PeerTeam, type PeerLetter } from '#roppo-harness'
 import { spec, pathInput, delegateInput, delegateTool, delegateFilesHint, messageTool, peerTool, boardTool, boardInput, messageInput, planReads } from './direct-assistant-tools.ts'
@@ -2435,6 +2439,23 @@ export class DirectHarness {
       const trigger = store.triggers.get(id)!,
         scoped = this.host.scopes.context(trigger, conversation.discussion)
       let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, run.allowSubagents ? assistantJobTool : jobTool]
+      const buildTool = flowSpecs.find(tool => tool.name === 'flow_build')!
+      if(source.kind==='local' && this.toolAllowed(owner,'tool_build'))tools.push(buildToolSpec)
+      const canRead=(connection:string,tool:string)=>this.toolAllowed(owner,'connector_tool_call')&&this.connections(owner).includes(connection)&&
+        this.host.config.toolConnections[connection]?.readOnlyTools?.includes(tool)===true
+      const availableCustom=this.toolAllowed(owner,'custom_tool_call')?generatedTools(store).filter(t=>!t.readFrom||canRead(t.readFrom.connection,t.readFrom.tool)):[]
+      const directCustom=new Set<string>()
+      if(this.toolAllowed(owner,'custom_tool_call')){
+        tools.push({type:'function',name:'custom_tool_call',description:'Inspect a registered tool by name, or invoke it immediately after tool_build using fresh inputs.',inputSchema:{type:'object',properties:{name:{type:'string'},inputs:{type:'object'}},required:['name'],additionalProperties:false}})
+        for(const t of availableCustom){
+          if(t.name==='custom_tool_call')continue
+          directCustom.add(t.name)
+          tools.push({type:'function',name:t.name,description:t.description,inputSchema:t.inputSchema})
+        }
+      }
+      tools.push(buildTool,decisionTool,{...flowSpecs.find(tool=>tool.name==='flow_inspect')!,
+        description:'Read the saved canvas definition by flowId and the workflow IDs saved in this chat. Use it to reconcile a previous interrupted edit.',
+        inputSchema:{type:'object',properties:{flowId:{type:'string'}},required:['flowId'],additionalProperties:false}})
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       const mcpConnections = this.connections(owner)
       if (active.connectors.apps.size || mcpConnections.length) tools.push(...mcpSpecs)
@@ -2583,6 +2604,11 @@ export class DirectHarness {
             ? 'For parallel research, assign each child a distinct question. Include the relevant grants from ' + JSON.stringify(assistantReads) +
               ' in each task’s connectorReads so the child can choose its own search terms and open relevant results. Ask each child to return evidence and source links.'
             : undefined,
+          'When asked to build and save a workflow, use flow_build and report its receipt.',
+          'For equivalent workflow tools, honor the tool explicitly named for this task, otherwise use the effective default (including user-configured global preferences). With no configured preference choose an available suitable tool directly. Pass any named tool or applicable preference in nlDescription. Do not ask the user to rank interchangeable tools. If a mandatory tool or external input cannot be provided, ask one concrete question with chat_request_decision and no default.',
+          'For a reusable custom tool, discover tool_build and submit its implementation and examples. Use custom_tool_call for a fresh invocation after registration. Use tool_search to find existing tools.',
+          'For a canvas change, inspect the supplied workflow ID, then use flow_build with edit to save a revised draft. An earlier interrupted attempt can be checked against the saved graph and chat receipt IDs. If the change is missing, continue the requested edit.',
+          'For a requested optional input with fallback, use edit.action=add_condition, edit.optionalInputs mapping each new field to its JSON Schema, edit.when={op:"notEmpty",args:[{$ref:"$.inputs.FIELD"}]}, and edit.override={inputBindings,source} for the custom path. Return the target output shape. The host keeps its existing implementation as the default. Use the current tool schema and correct any pre-save validation errors before reporting.',
           active.adaptive ? dispatchGuidance : undefined,
           run.allowSubagents ? 'Siblings can ask each other directly with assistant_message(scope=peer). Use team_status for progress.' : undefined,
           run.delegationGrant?.scope==='files' ? 'The user granted only these files to assistants: '+JSON.stringify(run.delegationGrant.paths) : undefined,
@@ -2600,12 +2626,46 @@ export class DirectHarness {
             return response('Tool is unavailable for this turn', false)
           const callSignal = directCallSignal(signal)
           callSignal.throwIfAborted()
+          const grantReader=async(connection:string,tool:string)=>{
+            if(!canRead(connection,tool))throw Error('Read action is outside the current chat grant: '+tool)
+          }
+          if(name==='tool_build'){
+            if(!this.toolAllowed(owner,name))return response('Tool grant expired',false)
+            try{
+              return response(await buildGeneratedTool(store,args,callSignal,async(connection,tool)=>{
+                await grantReader(connection,tool)
+                return this.host.toolConnections.flowTool(connection,tool,grant,callSignal)
+              }))
+            }catch(error){
+              callSignal.throwIfAborted()
+              return response(report(error),false)
+            }
+          }
+          if(name==='custom_tool_call'||directCustom.has(name)){
+            if(!this.toolAllowed(owner,'custom_tool_call'))return response('Tool grant expired',false)
+            const p=name==='custom_tool_call'?z.strictObject({name:z.string(),inputs:z.record(z.string(),z.json()).optional()}).parse(args):{name,inputs:args as JsonObject}
+            const t=loadGeneratedTool(store,p.name)
+            if(t.readFrom)await grantReader(t.readFrom.connection,t.readFrom.tool)
+            if(!p.inputs)return response({name:t.name,inputSchema:t.inputSchema,description:t.description})
+            const action=await this.host.toolConnections.flowTool(generatedConnection,p.name,grant,callSignal,grantReader)
+            return action.call(p.inputs,callId,id)
+          }
           if (this.workspaceFenced(conversationId) && this.needsWorkspaceTool(name,args) && name!=='job_control')return response('Workspace integration is in progress',false)
           if (owner.cwd===this.workspaces.modelDirectory() && this.needsWorkspaceTool(name,args)){
             owner.cwd=await this.prepare(this.context(id).conversation,source,id,callSignal)
             binding.cwd=owner.cwd
           }
           if(['direct_edit','file_patch','file_change','apply_artifact','workspace_shell','workspace_terminal','latex_build'].includes(name))active.dirtyWorkspace=true
+          if (name === decisionTool.name)return response(this.host.chat.requestDecision(id,args))
+          if (name === 'flow_inspect')return response(inspectChatFlow(this.host,scoped?.route.scopeId??'',id,z.object({flowId:z.string()}).parse(args).flowId))
+          if (name === 'flow_build') {
+            const scopeId = scoped?.route.scopeId ?? ''
+            const built = await executeFlowTool(this.host.flows, {
+              scopeId, owner, build: request => buildFlowForChat(this.host, scopeId, request, {principal:{source:source.id,actor:conversation.actor},backendId:binding.backendId,model:binding.model,signal:callSignal},id)
+            }, name, args)
+            grant()
+            return response(built)
+          }
           const result =
             name === 'github__issue_get'
               ? await active.connectors!.issue(args as JsonObject, owner, callId, callSignal)

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ChevronRight,
+  Check,
   FolderOpen,
   MessageSquare,
   CalendarClock,
@@ -154,6 +155,16 @@ export function WorkspaceRail({
   const renderThreadRow = (thread: WorkspaceThreadItem) => {
     const selected = activeId === thread.id;
     const title = thread.title?.trim() || L('New thread', '新线程');
+    if (action?.kind === 'rename' && action.id === thread.id) return (
+      <form className="ws-thread-item ws-thread-rename" key={thread.id} ref={actionForm} onSubmit={submitAction}
+        onKeyDown={event=>{if(event.key==='Escape' && !event.nativeEvent.isComposing && !saving)setAction(null)}}>
+        <TextField label={L('Conversation name','会话名称')} required maxLength={100}
+          disabled={saving} value={name} onChange={event=>setName(event.target.value)} />
+        <IconButton type="submit" disabled={saving || !name.trim()} label={L('Save','保存')}><Check size={14}/></IconButton>
+        <IconButton disabled={saving} label={L('Cancel','取消')} onClick={()=>setAction(null)}><X size={14}/></IconButton>
+        {error && <p className="ws-thread-error" role="alert">{error}</p>}
+      </form>
+    );
     return (
       <div className="ws-thread-item" key={thread.id}>
         <button
@@ -344,9 +355,8 @@ export function WorkspaceRail({
               <small>{p.cwd}</small>
             </button>)}
       </Dialog>
-      <Dialog open={action !== null} className="ws-thread-dialog"
-        role={action?.kind === 'delete' ? 'alertdialog' : 'dialog'}
-        title={action?.kind === 'delete' ? L('Delete conversation?', '删除会话？') : L('Rename conversation', '重命名会话')}
+      <Dialog open={action?.kind === 'delete'} className="ws-thread-dialog"
+        role="alertdialog" title={L('Delete conversation?', '删除会话？')}
         closeLabel={L('Close', '关闭')}
         onClose={() => { if (!saving) setAction(null); }}
         onAfterClose={() => {
@@ -357,18 +367,13 @@ export function WorkspaceRail({
         }}
         footer={<>
           <Button disabled={saving} onClick={() => setAction(null)}>{L('Cancel', '取消')}</Button>
-          <Button className={action?.kind === 'delete' ? 'ws-thread-delete' : undefined}
-            type="submit" form={formId} tone={action?.kind === 'rename' ? 'primary' : 'secondary'}
-            busy={saving} disabled={action?.kind === 'rename' && !name.trim()}>
-            {action?.kind === 'delete' ? L('Delete', '删除') : L('Save', '保存')}
+          <Button className="ws-thread-delete" type="submit" form={formId} tone="secondary" busy={saving}>
+            {L('Delete','删除')}
           </Button>
         </>}>
-        {action && <form ref={actionForm} id={formId} onSubmit={submitAction}>
-          {action.kind === 'rename'
-            ? <TextField label={L('Conversation name', '会话名称')} required maxLength={100}
-                disabled={saving} value={name} onChange={event => setName(event.target.value)} />
-            : <p>{L('“' + action.title + '” will be removed from the conversation list and its link will no longer open.',
-              '「' + action.title + '」将从会话列表移除，原会话链接会失效。')}</p>}
+        {action?.kind === 'delete' && <form id={formId} onSubmit={submitAction}>
+          <p>{L('“' + action.title + '” will be removed from the conversation list and its link will no longer open.',
+              '「' + action.title + '」将从会话列表移除，原会话链接会失效。')}</p>
           {error && <p className="ws-thread-error" role="alert">{error}</p>}
         </form>}
       </Dialog>

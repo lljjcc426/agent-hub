@@ -2741,6 +2741,9 @@ button.ws-quick-link {
   --ws-thread-actions-space: 62px;
 }
 
+.ws-thread-rename {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:3px;align-items:center}
+.ws-thread-rename input {width:100%;min-width:0}
+.ws-thread-rename .ws-thread-error {grid-column:1 / -1}
 .ws-thread-row {
   display: flex;
   align-items: center;

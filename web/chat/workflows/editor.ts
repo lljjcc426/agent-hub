@@ -177,6 +177,12 @@ export function getHandleLabels(block: FlowBlock): string[] {
   }
 }
 
+export function outputPorts(block: FlowBlock) {
+  const labels = getHandleLabels(block)
+  const numbered = childLists(block).length > 0 || labels.length > 1 || block.type === 'llm' && block.variant === 'classifier'
+  return labels.map((label,i) => ({id: numbered ? String(i) : 'next', label}))
+}
+
 function nodeBoxSize(node: CanvasNode, rootId?: string): {width: number; height: number} {
   if (!node.data.block) {
     return rootId && node.data.owner === rootId ? {width: 210, height: 50} : {width: 112, height: 36}
@@ -207,12 +213,22 @@ export function layoutGraphWithDagre(
     const size = measured[n.id]
     g.setNode(n.id, {width: size?.width || fallback.width, height: size?.height || fallback.height})
   }
+  const portTargets = new Map<string, CanvasEdge[]>()
   for (const e of edges) {
     if (g.hasNode(e.source) && g.hasNode(e.target)) {
       g.setEdge(e.source, e.target)
+      if (e.sourceHandle && /^\d+$/.test(e.sourceHandle)) {
+        const ports = portTargets.get(e.source) ?? []
+        ports.push(e)
+        portTargets.set(e.source, ports)
+      }
     }
   }
-  dagre.layout(g)
+  const constraints = [...portTargets.values()].flatMap(ports => {
+    const ordered = [...new Set(ports.sort((a,b) => Number(a.sourceHandle)-Number(b.sourceHandle)).map(e => e.target))]
+    return ordered.slice(1).map((right,i) => ({left: ordered[i]!, right}))
+  })
+  dagre.layout(g, {constraints})
 
   return nodes.map((n) => {
     const existing = savedLayout?.nodes?.[n.id]

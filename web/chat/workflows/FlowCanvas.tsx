@@ -3,7 +3,7 @@ import {nodeKind} from './transforms.ts'
 import {type StepKind} from './transforms.ts'
 import {CanvasNote} from './CanvasNote.tsx'
 import {TextField} from '../../ui/controls.tsx'
-import {useCallback, useMemo, useState, type DragEvent} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type DragEvent} from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -21,6 +21,7 @@ import {
   getBezierPath,
   getNodesBounds,
   useReactFlow,
+  useStore,
   type Edge,
   type EdgeProps,
   type Node,
@@ -60,7 +61,7 @@ import {
 } from '../../../src/flow-graph-shared.ts'
 import {GlassTooltip} from '../lumina/LuminaPrimitives.tsx'
 import {useSpotlight} from '../lumina/use-spotlight.ts'
-import {canMoveStepInGraph, getHandleLabels, layoutGraphWithDagre} from './editor.ts'
+import {canMoveStepInGraph, getHandleLabels, layoutGraphWithDagre, outputPorts} from './editor.ts'
 
 export type Labels = (en: string, zh: string) => string
 
@@ -486,6 +487,13 @@ function FlowCanvasInner({
   L,
 }: InnerCanvasProps) {
   const {screenToFlowPosition, fitView, setViewport} = useReactFlow()
+  const viewportSize = useStore(s => s.width && s.height ? s.width+'x'+s.height : '')
+  const priorSize = useRef('')
+  useEffect(() => {
+    if (!viewportSize) return
+    if (priorSize.current && priorSize.current !== viewportSize) void fitView({padding:0.2,maxZoom:1})
+    priorSize.current = viewportSize
+  }, [viewportSize,fitView])
   const [measuredMap, setMeasuredMap] = useState<Record<string, {width?: number; height?: number}>>({})
   const [pickerTab,setPickerTab] = useState<'nodes'|'tools'>('nodes')
   const [tools,setTools] = useState<CanvasTool[]>([])
@@ -533,12 +541,7 @@ function FlowCanvasInner({
       nodes.map((n) => {
         const block = n.data.block
         const diag = diagnostics.find((d) => d.nodeId === n.id)
-        const labels = block ? getHandleLabels(block) : []
-        const ports = labels.length
-          ? block && (childLists(block).length > 0 || labels.length>1 || block.type==='llm' && block.variant==='classifier')
-            ? labels.map((label, i) => ({id: String(i), label}))
-            : [{id: 'next', label: labels[0] ?? 'next'}]
-          : [{id: 'next', label: ''}]
+        const ports = block ? outputPorts(block) : [{id:'next',label:''}]
         const isStartSequence = block?.id === rootId && block.type === 'sequence'
         const isEndTerminal = !block && n.data.owner === rootId
         const type: VisualNode['type'] = isStartSequence

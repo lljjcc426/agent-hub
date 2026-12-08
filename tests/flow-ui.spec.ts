@@ -203,6 +203,12 @@ it('provides human-readable port labels, auto-layout, safe JSON parsing, and rej
   const forced = layoutGraphWithDagre(nodes, edges, {nodes: {compute: {x: 999, y: 888}}}, true)
   expect(forced.find((n) => n.id === 'compute')?.position).not.toEqual({x: 999, y: 888})
 
+  const branch = astToCanvasGraph(newBlock('branch', doc))
+  const outputs = branch.edges.filter(edge => edge.source === branch.nodes[0]!.id)
+  const arranged = layoutGraphWithDagre(branch.nodes, [...branch.edges].reverse(), undefined, true)
+  const y = (port:string) => arranged.find(node => node.id === outputs.find(e => e.sourceHandle === port)!.target)!.position.y
+  expect(y('0')).toBeLessThan(y('1'))
+
   const block = {id: 'calc', type: 'code', source: 'return 1', usesTools: [], inputBindings: {}, outputSchema: {}} as const
   expect(() => parseNodeEdit('calc', 'code', {...block, usesTools: null})).toThrow()
   expect(() => parseNodeEdit('calc', 'code', {...block, id: 'other'})).toThrow()

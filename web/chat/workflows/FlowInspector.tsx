@@ -810,9 +810,9 @@ function NodeBlockEditor({
                 const refVal = v && typeof v === 'object' && '$ref' in v ? String((v as {$ref: string}).$ref) : JSON.stringify(v)
                 return (
                   <div key={k} className="wf-wiring-chip">
-                    <code>{k}</code>
+                    <code title={k}>{k}</code>
                     <span>←</span>
-                    <code>{refVal}</code>
+                    <code title={refVal}>{refVal}</code>
                     <button
                       type="button"
                       className="wf-node-mini-btn"
@@ -1095,7 +1095,7 @@ export function WorkflowVerifyPanel({
                   >
                     {isPassed ? <ShieldCheck size={11} /> : isFailed ? <ShieldAlert size={11} /> : null}
                     <span className="tabular">
-                      {doneCount}/{timelineItems.length} {L('steps', '步')}
+                      {L('Current path · completed records', '本次路径 · 已完成记录')} {doneCount}/{timelineItems.length}
                     </span>
                   </span>
                 </div>

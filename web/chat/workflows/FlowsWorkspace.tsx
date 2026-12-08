@@ -2,7 +2,7 @@ import {NodeRevision,type NodeProposal} from './NodeRevision.tsx'
 import {NodeTrial} from './NodeTrial.tsx'
 import {createPortal} from 'react-dom'
 import {BranchSettings} from './BranchSettings.tsx'
-import {getHandleLabels} from './editor.ts'
+import {getHandleLabels, outputPorts} from './editor.ts'
 import {nodeKind, type StepKind} from './transforms.ts'
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {
@@ -134,6 +134,7 @@ export default function FlowsWorkspace({
 
   const [doc, setDoc] = useState<FlowDocument>()
   const [savedEditor, setSavedEditor] = useState('')
+  const [restoredDraft,setRestoredDraft] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
   const {managed,activeId,accountId} = workspace.context
   const draftKey = 'roppo:canvas:' + JSON.stringify([managed,activeId,accountId,selected])
@@ -163,8 +164,6 @@ export default function FlowsWorkspace({
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const renameCommitLockRef = useRef(false)
-  const [studioRenaming, setStudioRenaming] = useState(false)
-  const [studioRenameDraft, setStudioRenameDraft] = useState('')
 
   const [deleteTarget, setDeleteTarget] = useState<{id: string; name: string} | null>(null)
 
@@ -173,14 +172,12 @@ export default function FlowsWorkspace({
   const [preview, setPreview] = useState<ImportPreviewPayload>()
   const [bindings, setBindings] = useState<BindingChoices>(emptyBindings)
 
-  const [editId, setEditId] = useState<string | null>(null)
   const [descriptionDraft, setDescriptionDraft] = useState('')
   const [inlineId, setInlineId] = useState<string | null>(null)
-  const openMetadata = (item?: {id:string; name:string; description?:string}) => {
+  const openCreate = () => {
     setError('')
-    setEditId(item?.id ?? null)
-    setBlankName(item?.name ?? '')
-    setDescriptionDraft(item?.description ?? '')
+    setBlankName('')
+    setDescriptionDraft('')
   }
   const [blankName, setBlankName] = useState<string | null>(null)
   const [revisionTarget,setRevisionTarget]=useState('')
@@ -215,6 +212,7 @@ export default function FlowsWorkspace({
     setSavedEditor(JSON.stringify({doc:normalized,graph:g}))
     const cached = restoreKey && sessionStorage.getItem(restoreKey)
     const draft = cached ? JSON.parse(cached) as {doc:FlowDocument;graph:typeof g} : undefined
+    setRestoredDraft(!!draft)
     setDoc(draft?.doc ?? normalized)
     setGraph(draft?.graph ?? g)
     setBaselineSemantics(
@@ -234,7 +232,8 @@ export default function FlowsWorkspace({
     setReportOpen(false)
     setRun(undefined)
     setVerifyPendingApprovalRunId(null)
-    setStudioRenaming(false)
+    setRenamingId(null)
+    setInlineId(null)
     setError('')
     const defaults=Object.fromEntries(Object.entries(nextDoc.inputs.properties??{}).flatMap(([key,field])=>
       field&&typeof field==='object'&&!Array.isArray(field)&&field.default!==undefined?[[key,field.default]]:[]))
@@ -309,6 +308,30 @@ export default function FlowsWorkspace({
   )
 
   const currentDoc = graphState?.draftDocument ?? doc
+  const [environmentTools,setEnvironmentTools]=useState<CanvasTool[]>()
+  const toolSlots = currentDoc?.requirements.toolSlots
+  const checkToolsFor = toolSlots && Object.keys(toolSlots).length ? currentDoc?.id : undefined
+  useEffect(()=>{
+    setEnvironmentTools(undefined)
+    if(!checkToolsFor)return
+    let active=true
+    loadTools().then(items=>{if(active)setEnvironmentTools(items)},()=>{})
+    return ()=>{active=false}
+  },[checkToolsFor,loadTools])
+  const unavailable = useMemo(()=>{
+    if (!environmentTools || !toolSlots) return []
+    const byConnection = new Map<string,Set<string>>()
+    for (const tool of environmentTools) {
+      if (tool.kind==='skill') continue
+      const names = byConnection.get(tool.id) ?? new Set<string>()
+      names.add(tool.name)
+      byConnection.set(tool.id,names)
+    }
+    const connections = [...byConnection.values()]
+    return [...new Set(Object.values(toolSlots)
+      .filter(slot=>slot.tools.length && !connections.some(names=>slot.tools.every(name=>names.has(name))))
+      .flatMap(slot=>slot.tools))]
+  },[environmentTools,toolSlots])
   const selectedBlock = nodes.find((n) => n.id === pickedNode)?.data.block
   useEffect(()=>setTrialNode(''),[pickedNode])
   const pickedStart=pickedNode===currentDoc?.execution.root.id
@@ -347,33 +370,45 @@ export default function FlowsWorkspace({
     [list, search, statusFilter],
   )
 
-  const startCardRename = (item: FlowSummary) => {
+  const startRename = (item: {id:string;name:string}) => {
     renameCommitLockRef.current = false
     setRenamingId(item.id)
     setRenameDraft(item.name)
   }
 
-  const commitCardRename = async (item: FlowSummary) => {
+  const saveMetadata = (id:string, patch:{name?:string;description?:string}) => runAction(async () => {
+    if (!fresh) {
+      await request('/' + encodeURIComponent(id) + '/rename', patch)
+      setList(items => items.map(item => item.id === id ? {...item,...patch} : item))
+      setSavedEditor(previous => {
+        if (!previous) return previous
+        const saved = JSON.parse(previous)
+        return saved.doc.id === id ? JSON.stringify({...saved,doc:{...saved.doc,...patch}}) : previous
+      })
+    }
+    setDoc(current => current?.id === id ? {...current,...patch} : current)
+  })
+
+  const commitRename = (item:{id:string;name:string}) => {
     if (renameCommitLockRef.current) return
     renameCommitLockRef.current = true
-    const nextName = renameDraft.trim()
     setRenamingId(null)
-    if (!nextName || nextName === item.name) return
-    await runAction(async () => {
-      await request('/' + encodeURIComponent(item.id) + '/rename', {name: nextName})
-      await refreshList()
-    })
+    const name = renameDraft.trim()
+    if (name && name !== item.name) void saveMetadata(item.id,{name})
   }
 
-  const commitStudioRename = async () => {
-    if (!currentDoc || renameCommitLockRef.current) return
-    renameCommitLockRef.current = true
-    const nextName = studioRenameDraft.trim()
-    setStudioRenaming(false)
-    if (!nextName || nextName === currentDoc.name) return
-    setDoc((curr) => (curr ? {...curr, name: nextName} : curr))
-
-  }
+  const nameEditor = (item:{id:string;name:string}) => (
+    <form className="wf-inline-rename-form" onSubmit={event=>{event.preventDefault();commitRename(item)}}>
+      <input autoFocus aria-label={L('Workflow name','工作流名称')} className="wf-inline-rename-input"
+        value={renameDraft} onFocus={event=>event.currentTarget.select()} onChange={event=>setRenameDraft(event.target.value)}
+        onBlur={()=>commitRename(item)} onKeyDown={event=>{
+          if(event.key==='Escape' && !event.nativeEvent.isComposing){
+            renameCommitLockRef.current=true
+            setRenamingId(null)
+          }
+        }} />
+    </form>
+  )
 
   const confirmDelete = async () => {
     if (!deleteTarget) return
@@ -583,14 +618,7 @@ export default function FlowsWorkspace({
         const description = event.currentTarget.value.trim()
         setInlineId(null)
         if (description === (item.description ?? '')) return
-        void runAction(async () => {
-          if (doc?.id === item.id) {
-            setDoc({...doc,description})
-            return
-          }
-          await request('/' + encodeURIComponent(item.id) + '/rename', {description})
-          await refreshList()
-        })
+        void saveMetadata(item.id,{description})
       }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return
@@ -603,22 +631,12 @@ export default function FlowsWorkspace({
   ) : <button type="button" className="wf-description" onClick={() => setInlineId(item.id)}>
     {item.description || L('Add description', '添加描述')}
   </button>
-  const metadataModal = (<GlassModal open={blankName !== null} title={editId ? L('Edit workflow', '修改工作流') : L('Create blank workflow', '空白创建')} closeLabel={L('Close', '关闭')} width="md" onClose={() => { if (!busy) setBlankName(null) }}>
+  const metadataModal = (<GlassModal open={blankName !== null} title={L('Create blank workflow', '空白创建')} closeLabel={L('Close', '关闭')} width="md" onClose={() => { if (!busy) setBlankName(null) }}>
           <form className="wf-dialog-stack" onSubmit={event => {
             event.preventDefault()
             const name = blankName?.trim()
             if (!name || busy) return
             void runAction(async () => {
-              if (editId) {
-                const metadata = {name, description: descriptionDraft}
-                if (doc?.id === editId) setDoc({...doc,...metadata})
-                else {
-                  await request('/' + encodeURIComponent(editId) + '/rename', metadata)
-                  await refreshList()
-                }
-                setBlankName(null)
-                return
-              }
               const blank = createBlankWorkflow('workflow-' + crypto.randomUUID(), name)
               const saved = await request<FlowDocument>('/save', {raw: JSON.stringify({...blank, description: descriptionDraft})})
               setBlankName(null)
@@ -635,7 +653,7 @@ export default function FlowsWorkspace({
             </label>
             <div className="wf-btn-row wf-btn-row-end">
               <GlassButton disabled={busy} onClick={() => setBlankName(null)}>{L('Cancel', '取消')}</GlassButton>
-              <GlassButton type="submit" tone="primary" busy={busy} disabled={!blankName?.trim()}>{editId ? L('Save', '保存') : L('Create', '创建')}</GlassButton>
+              <GlassButton type="submit" tone="primary" busy={busy} disabled={!blankName?.trim()}>{L('Create', '创建')}</GlassButton>
             </div>
           </form>
         </GlassModal>)
@@ -669,7 +687,7 @@ export default function FlowsWorkspace({
               </GlassButton>
               <GlassButton
                 icon={<Plus size={15} />}
-                onClick={() => openMetadata()}
+                onClick={openCreate}
               >
                 <span>{L('Blank flow', '空白创建')}</span>
               </GlassButton>
@@ -732,35 +750,10 @@ export default function FlowsWorkspace({
                       </span>
                     </div>
 
-                    {isEditingName ? (
-                      <form
-                        className="wf-inline-rename-form"
-                        onSubmit={(e) => {
-                          e.preventDefault()
-                          void commitCardRename(item)
-                        }}
-                      >
-                        <input
-                          autoFocus
-                          aria-label={L('Workflow name', '工作流名称')}
-                          className="wf-inline-rename-input"
-                          value={renameDraft}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          onBlur={() => void commitCardRename(item)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              e.preventDefault()
-                              renameCommitLockRef.current = true
-                              setRenamingId(null)
-                            }
-                          }}
-                        />
-                      </form>
-                    ) : (
+                    {isEditingName ? nameEditor(item) : (
                       <h3
                         className="wf-card-title"
-                        onDoubleClick={() => startCardRename(item)}
+                        onDoubleClick={() => startRename(item)}
                         title={L('Double-click to rename', '双击即可原地重命名')}
                       >
                         {item.name}
@@ -786,7 +779,7 @@ export default function FlowsWorkspace({
                           <GlassIconButton
                             size="sm"
                             label={L('Edit', '修改')}
-                            onClick={() => openMetadata(item)}
+                            onClick={() => startRename(item)}
                           >
                             <Pencil size={13} />
                           </GlassIconButton>
@@ -888,40 +881,10 @@ export default function FlowsWorkspace({
           </GlassButton>}
 
           <div className="wf-title-block">
-            {studioRenaming ? (
-              <form
-                className="wf-inline-rename-form"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void commitStudioRename()
-                }}
-              >
-                <input
-                  autoFocus
-                  aria-label={L('Workflow name', '工作流名称')}
-                  className="wf-inline-rename-input wf-inline-rename-studio"
-                  value={studioRenameDraft}
-                  onFocus={(e) => e.currentTarget.select()}
-                  onChange={(e) => setStudioRenameDraft(e.target.value)}
-                  onBlur={() => void commitStudioRename()}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.preventDefault()
-                      renameCommitLockRef.current = true
-                      setStudioRenaming(false)
-                    }
-                  }}
-                />
-              </form>
-            ) : (
+            {currentDoc && renamingId === currentDoc.id ? nameEditor(currentDoc) : (
               <div className="wf-studio-title-row">
                 <strong
-                  onDoubleClick={() => {
-                    if (!currentDoc) return
-                    renameCommitLockRef.current = false
-                    setStudioRenameDraft(currentDoc.name)
-                    setStudioRenaming(true)
-                  }}
+                  onDoubleClick={() => currentDoc && startRename(currentDoc)}
                 >
                   {currentDoc?.name ?? selected ?? 'Workflow'}
                 </strong>
@@ -931,7 +894,7 @@ export default function FlowsWorkspace({
                       size="sm"
                       tone="quiet"
                       label={L('Edit', '修改')}
-                      onClick={() => openMetadata(currentDoc)}
+                      onClick={() => startRename(currentDoc)}
                     >
                       <Pencil size={12} />
                     </GlassIconButton>
@@ -1037,6 +1000,15 @@ export default function FlowsWorkspace({
 
       {feedback}
 
+      {restoredDraft && hasUnsavedChanges && <div className="wf-draft-banner" role="status">
+        {L('Unsaved draft restored','已恢复未保存草稿')}
+        <button type="button" onClick={()=>loadDocumentIntoEditor(JSON.parse(savedEditor).doc)}>
+          {fresh ? L('Reset blank canvas','还原为空白画布') : L('Restore saved version','还原为已保存版本')}
+        </button>
+      </div>}
+      {unavailable.length>0 && <div className="wf-draft-banner" role="status"><AlertTriangle size={14}/>
+        {L('Required tool connection unavailable','当前缺少可用的工具连接')} · {unavailable.join(', ')}
+      </div>}
       {currentDoc && (
         <div className="wf-studio-split">
           <div className="wf-canvas-pane">
@@ -1155,17 +1127,15 @@ export default function FlowsWorkspace({
                 />}
                 {selectedBlock && <section className="wf-successors">
                   <strong>{L('Next step','下一步')}</strong>
-                  {getHandleLabels(selectedBlock).map((label,i,ports)=>{
-                    const port=ports.length>1||label==='steps'||label==='Body'||selectedBlock.type==='llm'&&selectedBlock.variant==='classifier'?String(i):'next'
-                    const isContainer=!!nodes.find(n=>n.id===selectedBlock.id+':exit')
-                    const source=isContainer&&!pickedStart?selectedBlock.id+':exit':selectedBlock.id
-                    const sourcePort=source===selectedBlock.id?port:'next'
+                  {[...outputPorts(selectedBlock).map(p=>({source:selectedBlock.id,sourcePort:p.id,label:friendlyEdgeLabel(p.label,L)??p.label})),
+                    ...(!pickedStart && nodes.some(n=>n.data.owner===selectedBlock.id)
+                      ? [{source:selectedBlock.id+':exit',sourcePort:'next',label:L('After merge','汇合后下一步')}] : [])].map(({source,sourcePort,label},_i,ports)=>{
                     const outgoing=edges.filter(e=>e.source===source&&(e.sourceHandle??'next')===sourcePort)
-                    return <div className="wf-successor-group" key={port}>
-                      {ports.length>1&&<b>{friendlyEdgeLabel(label,L)??label}</b>}
+                    return <div className="wf-successor-group" key={source+':'+sourcePort}>
+                      {ports.length>1&&<b>{label}</b>}
                       {outgoing.map(edge=>{
                         const target=nodes.find(n=>n.id===edge.target)?.data.block
-                        const nextName=currentDoc.meta?.nodeTitles?.[edge.target] ?? (target?friendlyKindName(nodeKind(target),L):L('Output','输出'))
+                        const nextName=currentDoc.meta?.nodeTitles?.[edge.target] ?? (target?friendlyKindName(nodeKind(target),L):edge.target===currentDoc.execution.root.id+':exit'?L('Output','输出'):L('Merge','分支汇合'))
                         return <div className="wf-successor" key={edge.id}>
                           <button onClick={()=>setPickedNode(edge.target)}>{nextName}<ChevronRight size={14}/></button>
                           <button title={L('Disconnect','断开连接')} aria-label={L('Disconnect','断开连接')} onClick={()=>setGraph(prev=>({...prev,edges:prev.edges.filter(e=>e.id!==edge.id)}))}><X size={13}/></button>

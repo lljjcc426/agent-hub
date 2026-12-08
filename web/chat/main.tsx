@@ -963,6 +963,7 @@ function Chat(p: ChatProps) {
     }
   };
   const changeTray=(open:boolean)=>{
+    if(open&&bench)closeBench(false);
     if(!open)clearSelection();
     setTrayOpen(open);
   };
@@ -1000,13 +1001,13 @@ function Chat(p: ChatProps) {
     setBenchRequest(kind==='resume' ? null : {serial:++benchSerial.current,kind,target,browser});
     if(trayOpen)changeTray(false);if(commitTrailOpen)closeCommitTrail(false);
   }
-  function closeBench(){
+  function closeBench(restoreFocus=true){
     if (chatLocation(location.hash)?.checkpoints && id) {
       history.replaceState(null,'','/chat#conversation/'+id);
       window.dispatchEvent(new Event('roppo:navigation'));
     }
     setBench(false);setBenchRequest(null);setBenchExpanded(false);
-    restorePanelFocus(()=>benchOrigin.current?.isConnected?benchOrigin.current:teamButton.current);
+    if(restoreFocus)restorePanelFocus(()=>benchOrigin.current?.isConnected?benchOrigin.current:teamButton.current);
   }
   const [selectedTask,setSelectedTask]=useConversationSetting<string|null>(id,'selected-task',() => null);
   const taskOpener=useRef<HTMLButtonElement>(null);
@@ -1793,6 +1794,7 @@ function Chat(p: ChatProps) {
     return () => {observer.disconnect(); body.style.removeProperty('--chat-tray-gutter')};
   }, [hasTray]);
   const openCommitTrail=(origin:HTMLElement|null)=>{
+    if(bench)closeBench(false);
     if(trayOpen)changeTray(false);
     if(panelOverlay&&panel)showPanel(false);
     commitOpener.current=origin;

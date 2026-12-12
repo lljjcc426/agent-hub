@@ -53,14 +53,10 @@ const purposes: Record<UsagePurpose, string> = {
   direct: '主助理', router: '协调者', worker: '执行助理', subagent: '子助理', verification: '验证',
   replanning: '重新规划', plan_review: '计划审查', memory: '记忆', auxiliary: '辅助任务', watchdog: '后台监测',
 };
-// Monochrome Roppo ink ramp for activity heatmap
-const HEATMAP_FILLS: Record<0 | 1 | 2 | 3 | 4, string> = {
-  0: '#F0F0F3',
-  1: '#D4D4DA',
-  2: '#A1A1AA',
-  3: 'var(--settings-muted)',
-  4: 'var(--settings-ink)',
-};
+// The calendar and its legend must use the same ordered intensity scale.
+const HEATMAP_FILLS = [
+  'var(--usage-empty)', 'var(--usage-low)', 'var(--usage-medium)', 'var(--usage-high)', 'var(--usage-peak)',
+] as const;
 
 function formatCompact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
@@ -250,19 +246,9 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
   const cumSvgArea = `${cumSvgLine} L560,88 L0,88 Z`;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* 1. Five-Metric Overview Strip (Roppo Light Monochrome Adaptation) */}
-      <div
-        style={{
-          background: 'var(--settings-paper)',
-          border: '1px solid var(--settings-line)',
-          borderRadius: 16,
-          padding: '14px 8px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.018)',
-        }}
-      >
+    <div className="settings-usage">
+      {/* 1. Five-Metric Overview Strip */}
+      <div className="usage-summary">
         {[
           { label: '累计 Token 数', value: formatWan(headlineStats.total) },
           { label: '峰值 Token 数', value: formatWan(headlineStats.peak) },
@@ -278,15 +264,8 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
             label: '最长连续天数',
             value: `${headlineStats.longestStreak} 天`,
           },
-        ].map((stat, idx) => (
-          <div
-            key={stat.label}
-            style={{
-              textAlign: 'center',
-              padding: '2px 6px',
-              borderLeft: idx > 0 ? '1px solid #EFEFF2' : undefined,
-            }}
-          >
+        ].map(stat => (
+          <div key={stat.label}>
             <div
               style={{
                 fontSize: 15.5,
@@ -298,7 +277,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
             >
               {stat.value}
             </div>
-            <div style={{ fontSize: 11, color: '#8E8E95', marginTop: 4 }}>
+            <div style={{ fontSize: 11, color: 'var(--settings-muted)', marginTop: 4 }}>
               {stat.label}
             </div>
           </div>
@@ -398,6 +377,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                   {col.map((cell, dIdx) => (
                     <span
                       key={dIdx}
+                      data-usage-level={cell.level}
                       onMouseEnter={() => setHoveredCell(cell)}
                       title={`${cell.dateLabel} · ${cell.missing ? '未上报' : cell.tokens > 0 ? formatWan(cell.tokens) + ' Tokens' : '无活动'}`}
                       style={{
@@ -414,7 +394,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
               ))}
             </div>
 
-            {/* Months + Monochrome Legend */}
+            {/* Months + Activity Legend */}
             <div
               style={{
                 display: 'flex',
@@ -424,15 +404,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 gap: 8,
               }}
             >
-              <div
-                style={{
-                  flex: 1,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 10.5,
-                  color: '#8E8E95',
-                }}
-              >
+              <div className="usage-months">
                 {MONTH_LABELS.map((m) => (
                   <span key={m}>{m}</span>
                 ))}
@@ -443,7 +415,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                   alignItems: 'center',
                   gap: 3,
                   fontSize: 10.5,
-                  color: '#8E8E95',
+                  color: 'var(--settings-muted)',
                   marginLeft: 10,
                   flexShrink: 0,
                 }}
@@ -452,6 +424,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 {([0, 1, 2, 3, 4] as const).map((lvl) => (
                   <span
                     key={lvl}
+                    data-legend-level={lvl}
                     style={{
                       width: 8,
                       height: 8,
@@ -478,7 +451,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 gridTemplateColumns: `repeat(${weeklyRollup.length}, minmax(0, 1fr))`,
                 gap: 6,
                 alignItems: 'end',
-                borderBottom: '1px solid #F0F0F2',
+                borderBottom: '1px solid var(--settings-line)',
                 paddingBottom: 6,
               }}
             >
@@ -509,8 +482,8 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                         borderRadius: '5px 5px 2px 2px',
                         background:
                           w.idx === weeklyRollup.length - 1
-                            ? 'var(--settings-ink)'
-                            : 'var(--settings-muted)',
+                            ? 'var(--usage-input)'
+                            : 'var(--usage-cache)',
                       }}
                     />
                   </div>
@@ -523,7 +496,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 justifyContent: 'space-between',
                 marginTop: 6,
                 fontSize: 10.8,
-                color: '#8E8E95',
+                color: 'var(--settings-muted)',
               }}
             >
               <span>{weeklyRollup[0]?.label}</span>
@@ -565,7 +538,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 justifyContent: 'space-between',
                 marginTop: 4,
                 fontSize: 10.8,
-                color: '#8E8E95',
+                color: 'var(--settings-muted)',
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
@@ -577,20 +550,8 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
       </div>
 
       {/* 3. Live Current Session Context Link Banner */}
-      <div
-        style={{
-          padding: '11px 15px',
-          borderRadius: 15,
-          border: '1px solid #E8E8ED',
-          background: '#FAFAFB',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ minWidth: 0, flex: 1 }}>
+      <div className="usage-context">
+        <div style={{ minWidth: 0, flex: '1 1 190px' }}>
           <div
             style={{
               display: 'flex',
@@ -611,18 +572,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
             <span style={{ fontSize: 12.6, fontWeight: 600, color: 'var(--settings-ink)' }}>
               当前会话上下文 · {activeBotName}
             </span>
-            <span
-              style={{
-                fontSize: 11,
-                fontFamily: 'SF Mono, ui-monospace, monospace',
-                color: 'var(--settings-muted)',
-                background: '#EFEFF2',
-                padding: '1px 7px',
-                borderRadius: 999,
-              }}
-            >
-              {currentUsage.model}
-            </span>
+            {currentUsage.model && <span className="usage-context-model">{currentUsage.model}</span>}
           </div>
           <div
             style={{
@@ -754,18 +704,18 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 alignItems: 'center',
                 gap: 10,
                 fontSize: 11,
-                color: '#7A7A84',
+                color: 'var(--settings-muted)',
               }}
             >
               {metric === 'tokens' ? (
                 <>
-                  {days.some(day => day.unsplit > 0) && <LegendDot color="#9683b6" label="未拆分" />}
-                  <LegendDot color="var(--settings-ink)" label="输入" />
-                  <LegendDot color="#71717A" label="输出" />
-                  <LegendDot color="#D4D4D8" label="缓存命中" />
+                  {days.some(day => day.unsplit > 0) && <LegendDot color="var(--usage-unsplit)" label="未拆分" />}
+                  <LegendDot color="var(--usage-input)" label="输入" />
+                  <LegendDot color="var(--usage-output)" label="输出" />
+                  <LegendDot color="var(--usage-cache)" label="缓存命中" />
                 </>
               ) : (
-                <LegendDot color="var(--settings-ink)" label="调用次数" />
+                <LegendDot color="var(--usage-input)" label="调用次数" />
               )}
             </div>
           )}
@@ -780,7 +730,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
             gap: period === '7d' ? 10 : 3,
             alignItems: 'end',
             paddingTop: 4,
-            borderBottom: '1px solid #F0F0F2',
+            borderBottom: '1px solid var(--settings-line)',
             paddingBottom: 6,
           }}
         >
@@ -824,30 +774,30 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                     overflow: 'hidden',
                     display: 'flex',
                     flexDirection: 'column',
-                    boxShadow: isSelected ? '0 0 0 2px var(--settings-ink)' : undefined,
+                    boxShadow: isSelected ? '0 0 0 2px var(--settings-focus)' : undefined,
                   }}
                 >
                   {metric === 'tokens' ? (
                     <>
-                      {d.unsplit > 0 && <span style={{flexGrow:d.unsplit, background:'#9683b6'}} />}
+                      {d.unsplit > 0 && <span style={{flexGrow: d.unsplit, background: 'var(--usage-unsplit)'}} />}
                       <span
                         style={{
                           flexGrow: d.cachedTokens,
-                          background: '#D4D4D8',
+                          background: 'var(--usage-cache)',
                           display: 'block',
                         }}
                       />
                       <span
                         style={{
                           flexGrow: d.outputTokens,
-                          background: '#71717A',
+                          background: 'var(--usage-output)',
                           display: 'block',
                         }}
                       />
                       <span
                         style={{
                           flexGrow: d.inputTokens,
-                          background: 'var(--settings-ink)',
+                          background: 'var(--usage-input)',
                           display: 'block',
                         }}
                       />
@@ -856,7 +806,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                     <span
                       style={{
                         flex: 1,
-                        background: 'var(--settings-ink)',
+                        background: 'var(--usage-input)',
                         display: 'block',
                       }}
                     />
@@ -873,7 +823,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
             justifyContent: 'space-between',
             marginTop: 6,
             fontSize: 11,
-            color: '#8E8E95',
+            color: 'var(--settings-muted)',
             fontVariantNumeric: 'tabular-nums',
           }}
         >
@@ -918,7 +868,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 key={m.id}
                 style={{
                   padding: '12px 15px',
-                  borderTop: idx > 0 ? '1px solid #F1F1F3' : undefined,
+                  borderTop: idx > 0 ? '1px solid var(--settings-line)' : undefined,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
@@ -980,7 +930,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                     >
                       {formatCompact(total)}
                     </div>
-                    <div style={{ fontSize: 11, color: '#8E8E95' }}>
+                    <div style={{ fontSize: 11, color: 'var(--settings-muted)' }}>
                       输入 {formatCompact(m.inputTokens)} · 缓存{' '}
                       {formatCompact(m.cachedTokens)}
                     </div>
@@ -999,7 +949,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                       width: `${share}%`,
                       height: '100%',
                       borderRadius: 999,
-                      background: 'var(--settings-ink)',
+                      background: 'var(--usage-input)',
                     }}
                   />
                 </div>
@@ -1040,7 +990,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                 key={a.id}
                 style={{
                   padding: '9px 15px',
-                  borderTop: idx > 0 ? '1px solid #F4F4F6' : undefined,
+                  borderTop: idx > 0 ? '1px solid var(--settings-line)' : undefined,
                   display: 'grid',
                   gridTemplateColumns: '116px 1fr 72px',
                   alignItems: 'center',
@@ -1072,7 +1022,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                       width: `${barPct}%`,
                       height: '100%',
                       borderRadius: 999,
-                      background: idx === 0 ? 'var(--settings-ink)' : '#71717A',
+                      background: idx === 0 ? 'var(--usage-input)' : 'var(--usage-cache)',
                     }}
                   />
                 </div>
@@ -1080,7 +1030,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
                   style={{
                     fontSize: 12,
                     fontWeight: 600,
-                    color: '#3F3F46',
+                    color: 'var(--settings-ink)',
                     textAlign: 'right',
                     fontVariantNumeric: 'tabular-nums',
                   }}

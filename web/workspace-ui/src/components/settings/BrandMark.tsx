@@ -100,6 +100,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
 
   const glyph = src ? (
     <img
+      className="settings-brand-image"
       src={src}
       alt=""
       aria-hidden="true"
@@ -112,11 +113,11 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
       }}
     />
   ) : key === 'ollama' ? (
-    <Terminal size={Math.max(13, size - 2)} color="#18181B" strokeWidth={2} />
+    <Terminal size={Math.max(13, size - 2)} color="var(--settings-ink)" strokeWidth={2} />
   ) : key === 'openrouter' ? (
-    <Sparkles size={Math.max(13, size - 2)} color="#18181B" strokeWidth={1.9} />
+    <Sparkles size={Math.max(13, size - 2)} color="var(--settings-ink)" strokeWidth={1.9} />
   ) : (
-    <Globe size={Math.max(13, size - 2)} color="#52525B" strokeWidth={1.9} />
+    <Globe size={Math.max(13, size - 2)} color="var(--settings-muted)" strokeWidth={1.9} />
   );
 
   if (!framed) return glyph;
@@ -128,8 +129,8 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
         width: boxSize,
         height: boxSize,
         borderRadius: 10,
-        background: '#FAFAFB',
-        border: '1px solid #ECECEE',
+        background: 'var(--settings-hover)',
+        border: '1px solid var(--settings-line)',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -145,9 +146,9 @@ export const ConnectionTypeBadge: React.FC<{
   kind: 'api' | 'cli' | 'subscription';
 }> = ({ kind }) => {
   const cfg = {
-    api: { label: 'API', bg: '#F3F3F5', color: '#3F3F46' },
-    cli: { label: 'CLI', bg: '#F0F0F3', color: '#18181B' },
-    subscription: { label: '订阅', bg: '#18181B', color: '#FFFFFF' },
+    api: { label: 'API', bg: 'var(--settings-track)', color: 'var(--settings-ink)' },
+    cli: { label: 'CLI', bg: 'var(--settings-track)', color: 'var(--settings-ink)' },
+    subscription: { label: '订阅', bg: 'var(--settings-on)', color: 'var(--settings-on-ink)' },
   }[kind];
 
   return (

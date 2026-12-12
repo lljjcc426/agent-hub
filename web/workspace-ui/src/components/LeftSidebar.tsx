@@ -5,7 +5,6 @@ import {
   CalendarClock,
   FolderOpen,
   GitFork,
-  LayoutGrid,
   Pencil,
   Plug,
   Search,
@@ -44,7 +43,6 @@ interface LeftSidebarProps {
   onRequestDeleteConversation: (target: ConversationModalTarget) => void;
   onOpenModal: (modal: SidebarModalKind) => void;
   onOpenSettings: () => void;
-  onOpenGallery: () => void;
   userName?: string;
 }
 
@@ -71,7 +69,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onRequestDeleteConversation,
   onOpenModal,
   onOpenSettings,
-  onOpenGallery,
   userName = '灿宇 周',
 }) => {
   const t = useUiText();
@@ -464,9 +461,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               ))}
               <button type="button" title={t('通用设置')} aria-label={t('通用设置')} aria-haspopup="dialog" onClick={onOpenSettings}>
                 <Settings size={15} aria-hidden="true" />
-              </button>
-              <button type="button" onClick={onOpenGallery} title="元素总览">
-                <LayoutGrid size={15} aria-hidden="true" />
               </button>
             </div>
 

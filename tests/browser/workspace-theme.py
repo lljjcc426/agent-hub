@@ -107,13 +107,75 @@ with sync_playwright() as playwright:
     avatar = panel.locator('.roppo-stage[role="button"]')
     avatar.click()
     expect(avatar).to_have_attribute('data-gesture', 'wave')
-    page.mouse.click(280, 230)
-    page.locator('button[title="元素总览"]').click()
-    gallery = page.locator('.roppo-gallery-controls')
-    actions = gallery.locator('.roppo-actions button')
-    expect(actions).to_have_count(8)
-    readable('.roppo-gallery-controls .roppo-actions button')
-    actions.last.click()
-    expect(gallery.locator('.roppo-stage[role="button"]')).to_have_attribute('data-gesture', 'dance')
+    page.keyboard.press('Escape')
+    expect(panel).to_have_count(0)
+    expect(page.locator('.conversation-sidebar__dock button[title="元素总览"]')).to_have_count(0)
+    page.locator('.conversation-sidebar__dock button[title="通用设置"]').click()
+    settings = page.locator('.settings-dialog')
+    settings.get_by_role('button', name='用量', exact=True).click()
+    expect(settings.locator('[data-usage-level]').first).to_be_visible()
+    for theme in ('dark', 'light', 'dark'):
+        page.emulate_media(color_scheme=theme)
+        expect(page.locator('html')).to_have_attribute('data-settings-theme', theme)
+        title = readable('.usage-context > div > div:first-child > span:nth-child(2)')
+        detail = readable('.usage-context > div > div:last-child')
+        readable('.usage-summary > div > div')
+        readable('.usage-months')
+        palette = settings.locator('.settings-usage').evaluate(r"""root => {
+          const bg = el => getComputedStyle(el).backgroundColor;
+          const rgb = color => color.match(/\d+/g).slice(0, 3).map(Number);
+          const legend = Array.from(root.querySelectorAll('[data-legend-level]'), bg);
+          const divider = getComputedStyle(root.querySelector('.usage-summary > div + div'));
+          return {
+            matches: Array.from(root.querySelectorAll('[data-usage-level]'))
+              .every(el => bg(el) === legend[el.dataset.usageLevel]),
+            scale: legend.map(color => rgb(color).reduce((a, b) => a + b)),
+            divider: rgb(divider.borderInlineStartColor)
+          };
+        }""")
+        scale = palette['scale']
+        assert palette['matches'] and len(scale) == len(set(scale)) == 5, palette
+        assert scale == sorted(scale, reverse=theme == 'light'), palette
+        if theme == 'dark':
+            assert scale[0] < 240 and max(palette['divider']) < 150, palette
+        print(theme, 'usage', dict(title=title, detail=detail))
+    settings.locator('.settings-detail').screenshot(path=out / 'usage-dark.png')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    assert settings.locator('.settings-usage').evaluate("""root => {
+      const rows = new Set(Array.from(root.querySelectorAll('.usage-summary > div'), el => el.offsetTop));
+      const months = root.querySelector('.usage-months');
+      return rows.size === 2 && months.scrollWidth <= months.clientWidth && root.scrollWidth <= root.clientWidth;
+    }""")
+    page.set_viewport_size({'width': 1560, 'height': 900})
+
+    # Exercise the unsaved draft only. Seek the transition to its midpoint so
+    # the test does not depend on the machine's frame rate or timer precision.
+    settings.get_by_role('button', name='设备连接', exact=True).click()
+    settings.get_by_role('button', name='添加设备', exact=True).click()
+    toggle = settings.get_by_role('switch', name='允许 AI 使用')
+    expect(toggle).not_to_be_checked()
+    move = """input => {
+      const track = input.nextElementSibling;
+      const x = () => new DOMMatrixReadOnly(getComputedStyle(track, '::before').transform).m41;
+      const start = x();
+      input.click();
+      const slide = track.getAnimations({subtree: true}).find(a => a.transitionProperty === 'transform');
+      if (!slide) return [start, x()];
+      slide.pause();
+      slide.currentTime = slide.effect.getComputedTiming().duration / 2;
+      const mid = x();
+      slide.finish();
+      return [start, mid, x()];
+    }"""
+    start, mid, end = toggle.evaluate(move)
+    assert start == 0 < mid < end, (start, mid, end)
+    expect(toggle).to_be_checked()
+    back, mid, off = toggle.evaluate(move)
+    assert end == back > mid > off == 0, (back, mid, off)
+    page.emulate_media(reduced_motion='reduce')
+    assert toggle.evaluate(move) == [0, end]
+    toggle.press('Space')
+    expect(toggle).not_to_be_checked()
+    settings.get_by_role('button', name='取消', exact=True).click()
     assert not errors, errors
     browser.close()

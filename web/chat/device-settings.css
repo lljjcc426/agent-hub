@@ -7,6 +7,7 @@
   --dev-action: var(--settings-on, var(--c-text));
   --dev-inverse: var(--settings-on-ink, var(--c-bg));
   --dev-bad: var(--settings-danger, light-dark(#a32f3c, #ff9aab));
+  --dev-direction: 1;
   container-type: inline-size;
   min-width: 0;
   color: var(--dev-text);
@@ -62,14 +63,20 @@
 }
 .device-fields input::placeholder, .device-search input::placeholder { color: var(--dev-muted); }
 .device-toggle { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; min-height: 28px; }
-.device-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.device-settings:dir(rtl) { --dev-direction: -1; }
+.device-toggle input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 .device-toggle span {
-  display: flex; flex: none; align-items: center; width: 34px; height: 20px; box-sizing: border-box;
-  background: color-mix(in srgb, var(--dev-muted) 38%, var(--dev-bg)); border-radius: 16px; padding: 3px;
+  display: flex; flex: none; align-items: center; width: 38px; height: 22px; box-sizing: border-box;
+  background: color-mix(in srgb, var(--dev-muted) 38%, var(--dev-bg)); border-radius: 16px; padding: 2px;
 }
-.device-toggle span::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; }
+.device-toggle span::before {
+  content: ''; width: 18px; height: 18px; border-radius: 50%; background: white;
+  box-shadow: 0 1px 3px #0002; transform: translateX(0);
+}
 .device-toggle input:checked + span { background: var(--dev-action); }
-.device-toggle input:checked + span::before { margin-inline-start: auto; background: var(--dev-inverse); }
+.device-toggle input:checked + span::before {
+  transform: translateX(calc(16px * var(--dev-direction))); background: var(--dev-inverse);
+}
 .device-toggle input:focus-visible + span { outline: 2px solid var(--settings-focus, var(--dev-text)); outline-offset: 2px; }
 .device-toggle input:disabled + span { opacity: .55; }
 .device-settings .device-result { display: flex; gap: 6px; align-items: center; margin-top: 12px; color: var(--dev-bad); }
@@ -147,7 +154,20 @@ label.device-field { cursor: text; }
   content: ''; width: 1px; height: 18px; background: var(--dev-line); position: absolute; inset-inline-start: 0;
 }
 .device-auth { padding-block: 6px; }
-.device-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; background: var(--settings-track, var(--dev-tint)); border-radius: 9px; padding: 3px; }
+.device-methods {
+  --method-gap: 2px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--method-gap);
+  background: var(--settings-track, var(--dev-tint)); border-radius: 9px; padding: 3px;
+}
+/* Share the first radio's grid cell so the sliding highlight tracks the label size. */
+.device-methods::before, .device-methods label:first-child { grid-area: 1 / 1; }
+.device-methods::before {
+  content: ''; pointer-events: none; border-radius: 7px;
+  background: var(--settings-control, var(--dev-bg)); box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+  transform: translateX(calc((100% + var(--method-gap)) * var(--method-index, 0) * var(--dev-direction)));
+}
+.device-methods:has(input[value="keychain"]:checked) { --method-index: 1; }
+.device-methods:has(input[value="onepassword"]:checked) { --method-index: 2; }
 .device-methods label { display: grid; position: relative; min-width: 0; cursor: pointer; }
 .device-methods input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 .device-methods span {
@@ -156,9 +176,15 @@ label.device-field { cursor: text; }
 }
 .device-methods span small { display: block; font-size: .88em; margin-top: 2px; }
 .device-methods label:hover input:enabled + span { color: var(--dev-text); }
-.device-methods input:checked + span {
-  color: var(--dev-text); background: var(--settings-control, var(--dev-bg)); font-weight: 600;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+.device-methods input:checked + span { color: var(--dev-text); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-settings-reduced-motion], [data-appearance-motion="on"]) .device-settings {
+    --dev-slide: 220ms cubic-bezier(.2, .8, .2, 1);
+    --dev-fade: 160ms ease;
+  }
+  .device-toggle span { transition: background-color var(--dev-fade, 0s); }
+  .device-toggle span::before { transition: transform var(--dev-slide, 0s), background-color var(--dev-fade, 0s); }
+  .device-methods::before { transition: transform var(--dev-slide, 0s); }
 }
 .device-methods input:disabled + span { cursor: not-allowed; }
 .device-methods input:focus-visible + span { outline: 2px solid var(--settings-focus, var(--dev-text)); }

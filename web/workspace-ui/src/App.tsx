@@ -3,7 +3,6 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { roppoVariantFor, type MascotVariant } from './components/BlobMascot';
 import { ChatStage } from './components/ChatStage';
 import { ComputerPreviewModal } from './components/ComputerPreviewModal';
-import { ElementGallery } from './components/ElementGallery';
 import { DEFAULT_SIDEBAR_WIDTH, LeftSidebar } from './components/LeftSidebar';
 import { RoomMembers } from './components/RoomMembers';
 import type { RoppoRoom } from './live/contracts';
@@ -96,7 +95,6 @@ export const App: React.FC = () => {
   const [composerListening, setComposerListening] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [newAssistantDraft, setNewAssistantDraft] = useState<{ project: DirectProject | null } | null>(null);
-  const [galleryOpen, setGalleryOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -337,7 +335,6 @@ export const App: React.FC = () => {
           onRequestDeleteConversation={setDeleteTarget}
           onOpenModal={(m) => setOpenModal(m)}
           onOpenSettings={() => setSettingsState('open')}
-          onOpenGallery={() => setGalleryOpen(true)}
         />
 
         {/* Center Chat Stage (Hidden when Right Panel is maximized to take over Chat!) */}
@@ -492,12 +489,6 @@ export const App: React.FC = () => {
               variant,
             })
           }
-        />
-
-        {/* Element gallery — every mascot + UI element on one screen */}
-        <ElementGallery
-          open={galleryOpen}
-          onClose={() => setGalleryOpen(false)}
         />
 
         {/* Bot Computer Preview Modal */}

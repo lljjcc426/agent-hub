@@ -297,7 +297,7 @@ export function McpSettings({addSearch}: {addSearch: boolean}) {
               <div
                 key={m.id}
                 style={{
-                  borderTop: idx > 0 ? '1px solid #F1F1F3' : undefined,
+                  borderTop: idx > 0 ? '1px solid var(--settings-line)' : undefined,
                 }}
               >
                 <div
@@ -375,7 +375,7 @@ export function McpSettings({addSearch}: {addSearch: boolean}) {
                       <div
                         style={{
                           fontSize: 11.4,
-                          color: '#8E8E95',
+                          color: 'var(--settings-muted)',
                           marginTop: 3,
                           fontFamily: 'SF Mono, ui-monospace, monospace',
                           overflow: 'hidden',
@@ -442,7 +442,7 @@ export function McpSettings({addSearch}: {addSearch: boolean}) {
                       exit={{ height: 0, opacity: 0 }}
                       style={{
                         overflow: 'hidden',
-                        borderTop: '1px solid #F0F0F2',
+                        borderTop: '1px solid var(--settings-line)',
                         background: 'var(--settings-alt)',
                       }}
                     >
@@ -499,10 +499,9 @@ export function McpSettings({addSearch}: {addSearch: boolean}) {
                                   ? '1px solid var(--settings-ink)'
                                   : '1px solid var(--settings-line)',
                                 background: tool.enabled ? 'var(--settings-paper)' : 'var(--settings-track)',
-                                color: tool.enabled ? 'var(--settings-ink)' : '#8E8E95',
+                                color: tool.enabled ? 'var(--settings-ink)' : 'var(--settings-muted)',
                                 fontSize: 11.6,
                                 fontFamily: 'SF Mono, ui-monospace, monospace',
-                                opacity: tool.enabled ? 1 : 0.7,
                               }}
                             >
                               <span
@@ -512,7 +511,7 @@ export function McpSettings({addSearch}: {addSearch: boolean}) {
                                   borderRadius: 999,
                                   background: tool.enabled
                                     ? 'var(--settings-ink)'
-                                    : '#C8C8D0',
+                                    : 'var(--settings-muted)',
                                 }}
                               />
                               <span>{tool.name}</span>

@@ -193,7 +193,7 @@ export function ModelConnectionCreator({config, applied, conflict, onCancel}: {
                       border: active
                         ? '1.5px solid var(--settings-ink)'
                         : '1px solid var(--settings-line)',
-                      background: active ? 'var(--settings-paper)' : '#F4F4F6',
+                      background: active ? 'var(--settings-selection)' : 'var(--settings-alt)',
                       color: active ? 'var(--settings-ink)' : 'var(--settings-muted)',
                       fontSize: 12,
                       fontWeight: active ? 600 : 500,

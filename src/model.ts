@@ -50,6 +50,7 @@ export interface ModelRequest {
   suppliedText?:true
   validateSuppliedRead?:()=>void
   onUsage?:(usage:import('./model-usage.ts').ModelUsage)=>void
+  onContextCompaction?:(state:import('./usage-contract.ts').ContextCompaction)=>void
   contextBudget?:import('./context-budget.ts').ContextBudget
   contextId?:string
   /** Host callback to rebuild this same task after an evidenced size rejection. */

@@ -339,7 +339,8 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     setModelCatalog(items => items.map(item => item.id !== backend ? item : {
       ...item,
       models: Array.from(new Set([model ?? item.defaultModel, ...data.models])).filter(Boolean).map(id => ({
-        id, contextWindow: selectedRow?.backend === backend && selectedRow.model === id ? usage?.capacity ?? 0 : 0,
+        id, contextWindow: (selectedRow?.backend === backend && selectedRow.model === id ? usage?.capacity : undefined)
+          ?? (info.selected?.model === id ? info.selected.contextWindow : undefined) ?? 0,
         efforts: id === model ? (data.reasoning?.efforts ?? []).filter(effort => allowed.has(effort)) : [],
       })),
     }));
@@ -384,21 +385,23 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     select(renamed.id);
     return renamed;
   }, [select, upsert, applyVariant]);
+  const moveDraftTeam = useCallback((id: string) => {
+    const template = restoreTeam('');
+    if (!template) return;
+    saveTeam(id, template);
+    saveTeam('', null);
+  }, [restoreTeam, saveTeam]);
   const ensureThread = useCallback(async () => {
     if (selection.current) return selection.current;
     const running = pendingCreation.current ??= create();
     try {
       const row = await running;
-      const template = restoreTeam('');
-      if (template) {
-        saveTeam(row.id, template);
-        saveTeam('', null);
-      }
+      moveDraftTeam(row.id);
       return row.id;
     } finally {
       if (pendingCreation.current === running) pendingCreation.current = undefined;
     }
-  }, [create, restoreTeam, saveTeam]);
+  }, [create, moveDraftTeam]);
   const rename = useCallback(async (id: string, heading: string) => {
     const row = await command<Conversation>(threadPath(id), { title: heading }, 'PATCH');
     upsert(row);
@@ -421,8 +424,11 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     upsert(row);
     if (selection.current !== id) return;
     if (row.id === id) await refresh(row.id);
-    else select(row.id);
-  }, [refresh, select, upsert]);
+    else {
+      if (!id) moveDraftTeam(row.id);
+      select(row.id);
+    }
+  }, [moveDraftTeam, refresh, select, upsert]);
   const changeApproval = useCallback(async (mode: ApprovalMode) => {
     const value = await command<{ approvalMode: ApprovalMode }>(chat + '/space', { approvalMode: mode }, 'PATCH');
     setApproval(value.approvalMode);
@@ -596,11 +602,12 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     connectors: (startup?.tools ?? []).map(item => ({ id: item.id, name: item.label, category: item.transport,
       connected: item.enabled, statusText: item.enabled ? '已启用' : '已停用', latencyMs: 0 })),
     title: title(selectedRow?.title), user: startup?.user?.displayName,
+    effort: (selected ? selectedRow?.effort : startup?.models[0]?.selected?.effort) ?? null,
     isRunning, requestingConversations, canLoadTeam, teamDraft, readingTeam, loadTeamFile,
     removeTeamDraft: () => saveTeam(selection.current, null),
     attachments, upload, removeAttachment, uploading: uploading > 0,
     create, ensureThread, rename, remove, chooseModel, changeApproval, send, discardRetry, stop, answerApproval, answerQuestion, answerChoice, confirmPlan, cancelPlan, refresh,
-    applyVariant, usage: contextUsage(usage, team, current), checkpoints: checkpoints(points, conversations), loadInspector, fork, loadOlder,
+    applyVariant, usage: contextUsage(usage, team, current, selected ? undefined : modelCatalog[0]?.models[0]?.contextWindow), checkpoints: checkpoints(points, conversations), loadInspector, fork, loadOlder,
     timeline, timelineRound, chooseTimeline,
     canLoadOlder: hasEarlier && (!!earlier.length || !!current?.hasMore), loadingEarlier,
     schedules: schedulesFor(current), changeSchedule, report,

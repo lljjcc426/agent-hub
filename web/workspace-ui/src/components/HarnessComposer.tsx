@@ -320,10 +320,15 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
 
   // Usage metrics for UsageRing & ContextOverview
   const knownFraction = usage.inputTokens != null && usage.capacity > 0 ? usage.inputTokens / usage.capacity : null;
-  const usageFraction = knownFraction ?? (usage.inputTokens != null ? 1 : null);
+  const compactionLabel = usage.compaction && ({
+    running: '正在压缩上下文…',
+    completed: '本轮已压缩上下文',
+    unchanged: '本轮没有可压缩的历史内容',
+    failed: '上下文压缩未完成',
+  } as const)[usage.compaction];
   const usagePercentLabel = knownFraction != null
     ? `已用 ${(knownFraction * 100).toFixed(1)}%`
-    : usage.inputTokens == null ? '暂无用量记录' : '';
+    : usage.inputTokens == null ? '暂无用量记录' : '窗口上限未知';
   const usageTokensLabel =
     usage.inputTokens != null
       ? [usage.inputTokens, ...(usage.capacity > 0 ? [usage.capacity] : [])].map(value => value.toLocaleString('zh-CN')).join(' / ') + ' tokens'
@@ -864,7 +869,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     padding: '6px 4px',
                   }}
                 >
-                  <UsageRing fraction={usageFraction} size={40} />
+                  <UsageRing fraction={knownFraction} size={40} />
                   <div>
                     <div
                       style={{
@@ -885,6 +890,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     >
                       {usageTokensLabel}
                     </div>
+                    {compactionLabel && <div className="context-state">{compactionLabel}</div>}
                     {cacheRate && (
                       <div
                         style={{
@@ -1286,6 +1292,9 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
           onKeyDown={handleKeyDown}
         />
 
+        {compactionLabel && usage.compaction !== 'unchanged' && (
+          <div className="context-state" role="status" aria-live="polite">{compactionLabel}</div>
+        )}
         <div className="chat-composer-toolbar">
           {/* Left Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -1429,9 +1438,10 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
               }}
               transition={ROPPO_SPRING_SNAPPY}
               onClick={() => openTrigger('context')}
-              title={['上下文用量', usagePercentLabel, usageTokensLabel].filter(Boolean).join(' · ')}
+              aria-label="上下文用量"
+              title={['上下文用量', usagePercentLabel, usageTokensLabel, compactionLabel].filter(Boolean).join(' · ')}
               style={{
-                width: 27,
+                minWidth: 27,
                 height: 27,
                 borderRadius: 999,
                 display: 'inline-flex',
@@ -1439,7 +1449,10 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                 justifyContent: 'center',
               }}
             >
-              <UsageRing fraction={usageFraction} size={19} />
+              {usage.capacity > 0 && <span className="context-meter-label">
+                {usage.inputTokens?.toLocaleString('zh-CN') ?? '—'} / {usage.capacity.toLocaleString('zh-CN')}
+              </span>}
+              <UsageRing fraction={knownFraction} size={19} />
             </motion.button>
 
             <ChatComposerSend disabled={!canSend} shortcut={sendShortcut} onSend={submitMessage}

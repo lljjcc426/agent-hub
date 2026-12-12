@@ -18,7 +18,7 @@ import {z} from 'zod'
 import {businessDecision,assertBusinessDecision,decisionActorMatches,hasOutstandingQuestion,isRuntimeRecoveryQuestion,runtimeRecoveryQuestions,type BusinessDecisionView} from './business-decisions.ts'
 import {permissionCard,type ApprovalMode,type PermissionActor,type PermissionAction} from './chat-permissions.ts'
 import {allowNewTaskInputs} from './task-context.ts'
-import {isApiBackend} from './backend-config.ts'
+import {configuredContextWindow,isApiBackend} from './backend-config.ts'
 import {preferredTeamEffort} from './model-capabilities.ts'
 import {createHash, randomUUID} from 'node:crypto'
 import type {SourceConfig} from './config.ts'
@@ -33,6 +33,7 @@ import {configuredWorkerBackends} from './worker-catalog.ts'
 import type {RouterContext} from './worker-manager.ts'
 import type {Run} from './store.ts'
 import type {ModelOutput,ModelRequest} from './model.ts'
+import type {ContextCompaction} from './usage-contract.ts'
 import {measureChatInput,type ChatInputSize} from './chat-input.ts'
 import {toolTrace} from './tool-trace.ts'
 import type {ExecutionCall,ExecutionContext} from './execution-activity.ts'
@@ -169,7 +170,7 @@ type ResolveChatSkill = (skillId:string,project:string|undefined)=>SelectedChatS
 interface ReactionChange {messageId:string;before:string[];after:string[]}
 interface PendingReactions {timeZone?:string;id:string;conversationId:string;changes:ReactionChange[];createdAt:number;dueAt:number}
 interface Delegation {ticketId:string; workerId:string; discussion:string; parentTrigger?:string}
-type ChatCall=ExecutionCall&{conversationId:string;runId:string;usageRevision?:number;checkpointAt?:number;timelineAt?:number;foregroundEndedAt?:number}
+type ChatCall=ExecutionCall&{conversationId:string;runId:string;compaction?:ContextCompaction;usageRevision?:number;checkpointAt?:number;timelineAt?:number;foregroundEndedAt?:number}
 type PublicChatCall=ChatCall&{shellCommand?:string;analysisImages?:NonNullable<ReturnType<ChatToolImages['describe']>>[]}
 export type ChatDetailMode='detailed'|'simple'
 export type ChatProgressMode='completion'|'autonomous'
@@ -323,7 +324,8 @@ export class ChatSessions {
     const previous=this.host.store.get<ChatCall>('chat-call',call.id)
     const checkpointAt=call.kind==='tool'&&call.endedAt ? previous?.checkpointAt??checkpointNow() : undefined
     const timelineAt=previous?.timelineAt??(previous||call.endedAt ? call.startedAt : checkpointNow())
-    const saved={...call,checkpointAt,timelineAt,usageRevision:previous?.usageRevision,conversationId:previous?.conversationId??run.conversationId,runId:previous?.runId??run.id}
+    const compaction=previous?.compaction==='running' && call.state!=='running' ? undefined : previous?.compaction
+    const saved={...call,checkpointAt,timelineAt,compaction,usageRevision:previous?.usageRevision,conversationId:previous?.conversationId??run.conversationId,runId:previous?.runId??run.id}
     this.host.store.put('chat-call',call.id,saved);this.changed(saved.conversationId)
   }
   preparationActivity(triggerId:string,name:'chat_skill_load'|'chat_team_template',source:{id:string;name:string},agentId?:string){
@@ -352,6 +354,12 @@ export class ChatSessions {
       action.actor.runId===call.runId&&action.actor.agentId===call.agentId&&!action.actor.ticketId&&
       (action.phase==='executing'||action.phase==='complete')&&typeof action.args.command==='string'&&
       !memory.cleanup.blocked('chat-permission',action.id,action))return action.args.command
+  }
+  contextCompaction(activity:string,state:ContextCompaction){
+    const call=this.host.store.get<ChatCall>('chat-call',activity)
+    if(!call||call.kind!=='direct'||call.state!=='running'||call.compaction===state)return
+    this.host.store.put('chat-call',activity,{...call,compaction:state})
+    this.changed(call.conversationId)
   }
   usageChanged(activity:string){
     const call=this.host.store.get<ChatCall>('chat-call',activity)
@@ -1004,7 +1012,8 @@ export class ChatSessions {
       const d=h.model instanceof BackendRegistry?h.model.definition(backend):h.config.backends[backend]
       if(d?.kind==='plugin'||!(c?this.acceptsProjectSource(c.sourceId,'direct',backend,c.actor):this.source(undefined,'direct',backend)))return []
       return [{backend,label:d?.label??(backend==='codex'?'Codex':backend),model:d?.model??(backend==='codex'?h.config.model:undefined),
-        ...(backend===active.backend?{selected:{model:active.model,effort:active.effort}}:{})}]
+        ...(backend===active.backend?{selected:{model:active.model,effort:active.effort,
+          contextWindow:configuredContextWindow({model:active.model},d)}}:{})}]
     })
   }
   chooseDirectModel(id:string|undefined,owner:string,choice:{backendId:string;model?:string;effort?:AgentOptions['effort']}){
@@ -1440,8 +1449,12 @@ export class ChatSessions {
           ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 1`).get(kind,id)
     const call=row?JSON.parse(String(row.body)) as ChatCall:undefined
     const cleanup=this.host.memory.cleanup
+    // A backend can serve models with different windows. Match the requested model when the
+    // provider reported an alias. A specific historical activity retains its own measurement.
+    const matchesDirectModel=(candidate:ChatCall)=>!model || !candidate.model || candidate.model===model ||
+      this.host.store.get<ChatRun>('chat-run',candidate.runId)?.router?.model===model
     const current=call?.conversationId===id && call.kind===kind &&
-      (!backend||call.backend===backend) && (direct||!model||call.model===model) &&
+      (!backend||call.backend===backend) && (direct ? selected||matchesDirectModel(call) : !model||call.model===model) &&
       !cleanup.blocked('chat-call',call.id,call) ? call : undefined
     if(selected&&!current)throw new ChatError('context_missing','Context record not found.',404)
     const hasMeasurement=(value:{inputTokens:number|null;capacity:number|null;composition:unknown;budget:unknown})=>
@@ -1459,7 +1472,10 @@ export class ChatSessions {
       const budgetAttempt=receipt?(receipt.attempt??0):undefined
       const latest=attempts.at(-1)??recorded?.attempt
       const sample=(attempt:number|undefined)=>{
-        const {inputTokens,cachedInputTokens,capacity}=contextReading(this.host.store,usage,source?.backend,attempt)
+        const {inputTokens,cachedInputTokens,capacity:reported}=contextReading(this.host.store,usage,source?.backend,attempt)
+        const pending=direct && !selected && !previous && (!source || (
+          source.state==='running' && (!source.model || source.model===model) && inputTokens===null))
+        const capacity=reported ?? (pending && backend ? configuredContextWindow({model},this.host.config.backends[backend]) : null)
         const budget=receipt&&(attempt===undefined||budgetAttempt===attempt)?{bytes:receipt.bytes,reservedBytes:receipt.reservedBytes,maxBytes:receipt.maxBytes}:null
         return {activity:activity??null,at:source?.startedAt??null,model:usage?.model??source?.model??model??null,
           composition:recorded?.attempt===attempt?recorded?.size??null:null,inputTokens,cachedInputTokens,capacity,budget,previous}
@@ -1486,7 +1502,8 @@ export class ChatSessions {
       ORDER BY json_extract(c.body,'$.startedAt') DESC,c.rowid DESC`).iterate(id,kind)
     for(const row of previous){
       const candidate=JSON.parse(String(row.body)) as ChatCall
-      if((direct&&backend&&candidate.backend!==backend)||cleanup.blocked('chat-call',candidate.id,candidate))continue
+      if((direct && ((backend && candidate.backend!==backend) || !matchesDirectModel(candidate))) ||
+        cleanup.blocked('chat-call',candidate.id,candidate))continue
       const measured=read(candidate,true)
       if(usable(measured))return measured
       if(!hasMeasurement(fallback)&&hasMeasurement(measured))fallback=measured
@@ -2415,11 +2432,14 @@ export class ChatSessions {
         const {backendId,model,preferredEffort}=template.root
         const current=this.readiness('direct',c.directModel)
         const backend=backendId ?? current.backend
-        const effort=template.root.effort ?? preferredTeamEffort(backend?this.host.config.backends[backend]:undefined,
-          model ?? (current.backend===backend ? current.model : undefined),preferredEffort)
+        const selectedModel=model ?? (backend===current.backend ? current.model : undefined)
+        // A soft preference only fills an unset selection. Null explicitly selects the model default.
+        const keepEffort=backend===current.backend && selectedModel===current.model && current.effort!==undefined
+        const effort=template.root.effort ?? (keepEffort?undefined:
+          preferredTeamEffort(backend?this.host.config.backends[backend]:undefined,selectedModel,preferredEffort))
         if(backendId||model||effort!==undefined){
           if(!backend)throw new ChatError('model_unavailable','No model is available for this team.')
-          this.chooseDirectModel(id,owner,{backendId:backend,model:model ?? (backend===c.directModel?.backendId ? c.directModel.model : undefined),effort})
+          this.chooseDirectModel(id,owner,{backendId:backend,model:selectedModel,effort})
           c.directModel=this.get(id,owner).directModel
         }
         c.team={id:template.id,name:template.name}
@@ -3029,7 +3049,8 @@ export class ChatSessions {
       WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.kind')='direct'
       ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 1`).get(id) : undefined
     const directContextCall=directContextRow ? JSON.parse(String(directContextRow.body)) as ChatCall : undefined
-    const contextActivity=directContextCall && {id:directContextCall.id,runId:directContextCall.runId,usageRevision:directContextCall.usageRevision}
+    const contextActivity=directContextCall && {id:directContextCall.id,runId:directContextCall.runId,
+      usageRevision:directContextCall.usageRevision,compaction:directContextCall.compaction}
     const participants=new Map<string,Speaker>()
     // History preserves speakers, but does not make deleted Agents current contacts.
     const router:Speaker=c.executionMode==='direct'?{id:'direct',label:'Roppo',kind:'router'}:this.router(last?.triggerId??'');participants.set(router.id,router)

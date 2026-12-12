@@ -142,6 +142,10 @@ export class CodexModel implements Model {
     let possibleNativeEffect=false
     const client = new AppServer(this.config.codex, [...this.extraArgs,...(request.managed?[...managedStartup,'-c','web_search='+JSON.stringify(search)]:[])], request.cwd,request.onHumanRequest,request.onProgress,guardedTool,this.environment,event=>{if(event.type!=='commit'||request.directTurn)request.onOutput?.(event)},(method,params)=>{
       if(params?.threadId===client.threadId&&params?.turnId===client.turnId){
+        if(params.item?.type==='contextCompaction'){
+          if(method==='item/started')request.onContextCompaction?.('running')
+          if(method==='item/completed')request.onContextCompaction?.('completed')
+        }
         if(method==='turn/diff/updated'&&request.onWorkerPatch&&typeof params.diff==='string')workerPatch=params.diff
         if(method==='item/started'&&!['userMessage','agentMessage','reasoning','plan'].includes(params.item?.type))possibleNativeEffect=true
         if(method==='error'&&typeof params.willRetry==='boolean'){
@@ -238,7 +242,12 @@ export class CodexModel implements Model {
         request.onCapabilities?.({mcpServers:active,disabledPlugins:Object.keys((isolated as any).plugins??{}),managed:true})
       }
       if (request.title) await client.call('thread/name/set', { threadId, name: request.title })
-      if(request.managed&&request.threadId&&request.compactBeforeTurn)await client.compact(request.signal)
+      if(request.managed&&request.threadId&&request.compactBeforeTurn){
+        request.onContextCompaction?.('running')
+        try{await client.compact(request.signal)}
+        catch(error){request.onContextCompaction?.('failed');throw error}
+        request.onContextCompaction?.('completed')
+      }
       request.signal?.throwIfAborted()
       if(request.managed&&request.directTurn&&request.threadId){
         const names=request.tools?.map(tool=>tool.name)??[]

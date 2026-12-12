@@ -1,9 +1,25 @@
 import { expect, it } from 'vitest'
-import { bot, timelineAssistants, transcript } from '../src/live/projection.ts'
+import { bot, contextUsage, timelineAssistants, transcript } from '../src/live/projection.ts'
 import { roppoAppearanceForId, roppoAppearances } from '../../../src/roppo-palette.ts'
 import { roppoSkinFor, roppoVariantFor } from '../src/data/mascot-variant.ts'
 import { groupProcessEntries } from '../src/components/preserved/process-groups.ts'
 import type { Call, Message, Snapshot } from '../src/live/contracts.ts'
+
+it('shows context capacity before sending and only displays live compaction for the active turn', () => {
+  expect(contextUsage(undefined, undefined, undefined, 1048576).capacity).toBe(1048576)
+  const snapshot = {
+    run: { id: 'now', state: 'running', createdAt: 1 },
+    contextActivity: { id: 'call', runId: 'before', compaction: 'running' },
+  } as Snapshot
+  const read = () => contextUsage(undefined, undefined, snapshot).compaction
+  expect(read()).toBeUndefined()
+  snapshot.contextActivity!.runId = 'now'
+  expect(read()).toBe('running')
+  snapshot.run!.state = 'completed'
+  expect(read()).toBeUndefined()
+  snapshot.contextActivity!.compaction = 'completed'
+  expect(read()).toBe('completed')
+})
 
 it('groups tool calls at the start of each streamed commentary using the recorded event order', () => {
   const runId = 'turn'

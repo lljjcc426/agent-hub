@@ -48,9 +48,11 @@ if(m.method==='turn/start'){send({method:'item/completed',params:{threadId:'old'
 });
 `,{mode:0o700})
  const model=new CodexModel({codex:binary,effort:'medium',turnTimeoutMs:10000})
- const promise=model.run({managed:true,threadId:'old',compactBeforeTurn:true,cwd:root,instructions:'keep mandate',input:'continue',schema:{},onContextReady:()=>ready++,onOutput:o=>outputs.push(o),onTool:async()=>{tools++;return {success:true,contentItems:[]}}})
+ const compaction:string[]=[]
+ const promise=model.run({managed:true,threadId:'old',compactBeforeTurn:true,onContextCompaction:state=>compaction.push(state),cwd:root,instructions:'keep mandate',input:'continue',schema:{},onContextReady:()=>ready++,onOutput:o=>outputs.push(o),onTool:async()=>{tools++;return {success:true,contentItems:[]}}})
  if(status==='completed')expect(await promise).toEqual({threadId:'old',turnId:'task',text:'done'})
  else await expect(promise).rejects.toThrow('compaction did not complete')
+ expect(compaction).toEqual(['running',status==='completed'?'completed':'failed'])
  const calls=readFileSync(log,'utf8').trim().split('\n').map(x=>JSON.parse(x))
  expect(calls.filter(c=>c.method==='thread/resume')).toHaveLength(1);expect(calls.some(c=>c.method==='thread/start')).toBe(false)
  expect(calls.some(c=>c.method==='turn/start')).toBe(status==='completed');expect(ready).toBe(status==='completed'?1:0);expect(tools).toBe(0)

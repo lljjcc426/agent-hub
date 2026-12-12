@@ -1623,6 +1623,24 @@ it('uses the Router configuration for an unreported window and prefers a reporte
   expect(h.chat.contextUsage(chat.id,'owner',reading.activity!)).toMatchObject({inputTokens:null,capacity:null})
 })
 
+it('fills formerly unknown Muse windows from the original connection and never from a later proxy change',()=>{
+  const {h}=fixture(),chat=h.chat.create('owner')
+  const model='muse-ember-1.1'
+  const meta={kind:'openai-responses',baseUrl:'https://api.meta.ai/v1',model}
+  const proxy={...meta,baseUrl:'https://proxy.test/v1'}
+  h.settings.save(0,{backends:{official:meta,proxy}})
+  for(const id of ['official','proxy']){
+    h.store.put('chat-call',id,{id,kind:'worker',conversationId:chat.id,backend:id,startedAt:1,state:'completed'})
+    h.usage.begin(id,'worker')
+    h.usage.update(id,{backend:id,model})
+    h.usage.record(id,0,{id:'step',inputTokens:123})
+    h.store.put('agent-configuration',id,{revision:1,sent:{model},contextWindows:{0:null}})
+  }
+  h.settings.save(1,{backends:{official:proxy,proxy:meta}})
+  const windows=Object.fromEntries(h.chat.teamContext(chat.id,'owner').map(row=>[row.activity,row.capacity]))
+  expect(windows).toEqual({official:1048576,proxy:null})
+})
+
 it('looks up historical windows by the sent model, bound connection and settings revision',()=>{
   const {h}=fixture(),chat=h.chat.create('owner')
   const connection=(context:number)=>({kind:'openai-responses',baseUrl:'https://fixture.test/v1',model:'default',

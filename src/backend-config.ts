@@ -103,6 +103,16 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
 export type PluginBackendDefinition=Extract<BackendDefinition,{kind:'plugin'}>
 export function isApiBackend(d:BackendDefinition):d is ApiDefinition{return d.kind!=='codex'&&d.kind!=='plugin'}
 
+// https://dev.meta.ai/docs/muse-ember — the official catalog currently returns only model IDs.
+export const hasPublishedWindow=(model:unknown)=>model==='muse-ember-1.1' || model==='muse-ember-1.0'
+
+/** Display metadata only. Never enable compaction, change a request limit, or infer a proxy's window. */
+export function publishedContextWindow(backend:BackendDefinition|undefined,model:unknown):number|null{
+ if(!hasPublishedWindow(model))return null
+ if(!backend || (backend.kind!=='openai-chat' && backend.kind!=='openai-responses') || backend.subscription)return null
+ return backend.baseUrl.replace(/\/+$/,'')==='https://api.meta.ai/v1'?1_048_576:null
+}
+
 /** Window for the model actually selected by the executor, including a resolved catalog limit. */
 export function configuredContextWindow(sent:Record<string,unknown>,backend?:BackendDefinition):number|null{
  let limit=sent.contextWindowTokens
@@ -112,5 +122,5 @@ export function configuredContextWindow(sent:Record<string,unknown>,backend?:Bac
  }else if(limit==null && backend && isApiBackend(backend) && backend.compaction && typeof sent.model==='string'){
   limit=backend.compaction.models?.[sent.model]?.context
  }
- return typeof limit==='number'&&Number.isSafeInteger(limit)&&limit>0?limit:null
+ return typeof limit==='number'&&Number.isSafeInteger(limit)&&limit>0?limit:publishedContextWindow(backend,sent.model)
 }

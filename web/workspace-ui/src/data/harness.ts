@@ -318,6 +318,7 @@ export interface ContextComposition {
 }
 
 export interface ContextUsageSnapshot {
+  compaction?: import('../../../../src/usage-contract').ContextCompaction;
   model: string;
   inputTokens: number | null;
   cachedInputTokens: number | null;

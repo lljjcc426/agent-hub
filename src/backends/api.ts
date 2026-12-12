@@ -154,10 +154,11 @@ export class ApiModel implements Model {
     boundResponsesTurn ? directResponsesHistoryBytes : Infinity)
   return {historyLimit,boundResponsesTurn}
  }
- private body(t:ApiThread,instructions:string,r:ModelRequest,historyBytes=Infinity){
+ private body(t:ApiThread,instructions:string,r:ModelRequest,historyBytes=Infinity,onArchive?:()=>void){
   const d=this.definition,configured=r.tools??[],tools=r.reportOnly ? [] : configured
   const {historyLimit,boundResponsesTurn}=this.historyWindow(r,historyBytes)
   const context=configured.some(t=>t.name===recallSpec.name)?contextProjection(t,historyLimit,r.input,r.directTurn ? r.directHistory ?? 'auto' : undefined,boundResponsesTurn):{messages:t.messages,notice:''}
+  if(context.notice)onArchive?.()
   t={...t,messages:context.messages}
   const freeText=(r.suppliedText||r.directTurn)&&r.schema.type!=='object'
   const format=freeText?{}:apiOutputFormat(d,r.schema)
@@ -192,6 +193,7 @@ export class ApiModel implements Model {
     instructions: string,
     body: ReturnType<ApiModel['body']>,
     signal: AbortSignal,
+    onThreshold: () => void,
   ): Promise<{body: ReturnType<ApiModel['body']>; requestInputTokens?: number}> {
     const d = this.definition
     if (d.kind !== 'openai-chat' || !r.directTurn || !d.compaction || !r.tools?.some(tool => tool.name === recallSpec.name))
@@ -209,6 +211,7 @@ export class ApiModel implements Model {
     }
     let tokens = await count(body)
     if (tokens < trigger) return {body, requestInputTokens: tokens}
+    onThreshold()
     let best = body
     let bytes = protocolBytes(t.messages)
     const seen = new Set([hash(JSON.stringify(body))])
@@ -698,7 +701,9 @@ export class ApiModel implements Model {
             const request = closing ? {...r, reportOnly:true as const} : withQuestionTool(r, offered)
             wireRequest = request
             const guidance = closing ? instructions + '\n' + reportInstruction : instructions
-            const body = this.body(t, guidance, request)
+            // Only the admitted inference counts. Budget previews and candidate projections are not requests.
+            let archived=false
+            const body = this.body(t, guidance, request, Infinity, ()=>{archived=true})
             // Native Gemini constructs its final wire envelope in the standalone provider.
             if (this.definition.kind !== 'gemini') {
               checkBudget(
@@ -709,16 +714,31 @@ export class ApiModel implements Model {
               )
               checkBudget(body, r.contextBudget, 'api-wire', 'request', r.onBudget)
             }
-            const {body: admitted, requestInputTokens} = await this.fitDirectContext(t, request, guidance, body, activeSignal)
-            if (admitted !== body) {
-              checkBudget(
-                admitted,
-                { maxBytes: this.definition.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
-                'api-wire',
-                'connection-input',
-              )
-              checkBudget(admitted, r.contextBudget, 'api-wire', 'request', r.onBudget)
+            let fitting=false
+            let admitted:typeof body, requestInputTokens:number|undefined
+            try {
+              const fit=await this.fitDirectContext(t, request, guidance, body, activeSignal, ()=>{
+                fitting=true
+                r.onContextCompaction?.('running')
+              })
+              admitted=fit.body
+              requestInputTokens=fit.requestInputTokens
+              if (admitted !== body) {
+                checkBudget(
+                  admitted,
+                  { maxBytes: this.definition.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
+                  'api-wire',
+                  'connection-input',
+                )
+                checkBudget(admitted, r.contextBudget, 'api-wire', 'request', r.onBudget)
+              }
+            } catch(error) {
+              if (fitting) r.onContextCompaction?.('failed')
+              throw error
             }
+            // Byte-based archiving is synchronous. Never invent a pending phase for it.
+            if (archived || admitted !== body) r.onContextCompaction?.('completed')
+            else if (fitting) r.onContextCompaction?.('unchanged')
             persist()
             for (const item of incoming) item.onRead?.()
             r.onConfiguration?.({

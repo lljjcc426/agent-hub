@@ -1,4 +1,4 @@
-import { configuredContextWindow } from './backend-config.ts'
+import { configuredContextWindow, hasPublishedWindow, publishedContextWindow } from './backend-config.ts'
 import type { SettingsVersion } from './settings.ts'
 import type { ChatInputSize } from './chat-input.ts'
 import type { Store } from './store.ts'
@@ -14,14 +14,18 @@ interface ConfigurationReceipt {
 
 function sessionCapacity(store: Store, usage: UsageRecord, attempt: number, backendId?: string) {
   const receipt = store.get<ConfigurationReceipt>('agent-configuration', usage.id)
-  if (receipt?.contextWindows) return receipt.contextWindows[attempt] ?? null
+  if (receipt?.contextWindows) {
+    const saved = receipt.contextWindows[attempt]
+    if (saved !== null || !hasPublishedWindow(receipt.sent?.model)) return saved ?? null
+  }
   if (!receipt?.sent || receipt.revision == null || !backendId) return null
   // Older calls stored the sent model and settings revision, before limits were saved per attempt.
   if (Object.keys(usage.attempts ?? {}).some(key => Number(key) > attempt)) return null
   const settings = store.get<SettingsVersion>('settings-history', String(receipt.revision)) ?? store.get<SettingsVersion>('settings','current')
   if (settings?.revision !== receipt.revision) return null
   const backend = settings.config.backends?.[backendId] ?? (backendId === 'codex' ? {kind:'codex' as const} : undefined)
-  return configuredContextWindow(receipt.sent, backend)
+  // A previously unknown reading can use a published window only for the exact historical endpoint.
+  return receipt.contextWindows ? publishedContextWindow(backend,receipt.sent.model) : configuredContextWindow(receipt.sent, backend)
 }
 
 export function contextReading(store: Store, usage: UsageRecord | undefined, callBackend?: string, attempt?: number) {

@@ -31,7 +31,7 @@ export interface ModelEntry {
   backend: string;
   label: string;
   model?: string;
-  selected?: { model?: string; effort?: ReasoningEffort | null };
+  selected?: { model?: string; effort?: ReasoningEffort | null; contextWindow?: number | null };
 }
 export type Effort = ModelConnection['models'][number]['efforts'][number];
 export interface ProjectEntry {
@@ -172,7 +172,7 @@ export interface Snapshot {
   messages: Message[];
   hasMore: boolean;
   run: Run | null;
-  contextActivity?: { id: string; runId: string; usageRevision?: number };
+  contextActivity?: { id: string; runId: string; usageRevision?: number; compaction?: ContextUsageSnapshot['compaction'] };
   reply?: { runId: string; state: string } | null;
   calls: Call[];
   processImages?: Array<Attachment & { runId: string }>;

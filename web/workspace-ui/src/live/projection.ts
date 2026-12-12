@@ -210,9 +210,12 @@ function scheduleTime(schedule: Schedule) {
   return timing.kind ?? '';
 }
 
-export function contextUsage(usage: Usage | undefined, team: TeamUsage[] | undefined, snapshot?: Snapshot): ContextUsageSnapshot {
+export function contextUsage(usage: Usage | undefined, team: TeamUsage[] | undefined, snapshot?: Snapshot, window?: number): ContextUsageSnapshot {
+  const activity = snapshot?.contextActivity;
+  const state = activity && activity.runId === snapshot?.run?.id ? activity.compaction : undefined;
   return {
-    ...(usage ?? emptyUsage), capacity: usage?.capacity ?? 0,
+    ...(usage ?? emptyUsage), capacity: usage?.capacity ?? window ?? 0,
+    compaction: state === 'running' && !working(snapshot?.run?.state) ? undefined : state,
     composition: usage?.composition ? { ...usage.composition, toolOutput: usage.composition.toolOutput ?? 0, reasoning: usage.composition.reasoning ?? 0 } : undefined,
     teamActors: team?.flatMap(row => {
       if (row.inputTokens === null) return [];
@@ -244,6 +247,6 @@ export function modelDefaults(entries: Bootstrap['models']): ModelConnection[] {
   return entries.map(entry => {
     const model = entry.selected?.model ?? entry.model ?? '';
     return { id: entry.backend, label: entry.label, defaultModel: model,
-      models: [{ id: model, contextWindow: 0, efforts: entry.selected?.effort ? [entry.selected.effort] : [] }] };
+      models: [{ id: model, contextWindow: entry.selected?.contextWindow ?? 0, efforts: entry.selected?.effort ? [entry.selected.effort] : [] }] };
   });
 }

@@ -477,6 +477,7 @@ it.each(kinds)('%s budgets full instructions, tools and provider parameters befo
  expect(f.requests).toHaveLength(0);expect(receipts.at(-1).bytes).toBeGreaterThan(8000)
 })
 it('projects ordinary chat at the measured 90% boundary and keeps the current tool receipt',async()=>{
+ const compaction:string[]=[]
  const previous='Previous context '.repeat(1000), current='Current question', evidence='Current result'
  const inputs:number[]=[]
  let calls=0
@@ -504,6 +505,7 @@ it('projects ordinary chat at the measured 90% boundary and keeps the current to
  const first=await model.run(request({directTurn:true,schema:{},input:previous}))
  const second=await model.run(request({
   directTurn:true,schema:{},threadId:first.threadId,input:current,
+  onContextCompaction:state=>compaction.push(state),
   onUsage:usage=>{if(usage.requestInputTokens!==undefined)inputs.push(usage.requestInputTokens)},
   onTool:async()=>{calls++;return {success:true,contentItems:[{type:'inputText',text:evidence}]}},
  }))
@@ -511,6 +513,7 @@ it('projects ordinary chat at the measured 90% boundary and keeps the current to
  expect(second.threadId).toBe(first.threadId)
  expect(calls).toBe(1)
  expect(inputs).toEqual([269999,500])
+ expect(compaction).toEqual(['running','completed'])
  const saved=store.get<any>('backend-thread',second.threadId)
  expect(saved.messages[0].content).toBe(previous)
  expect(saved.effects['current-result'].result.contentItems[0].text).toBe(evidence)
@@ -521,10 +524,23 @@ it.each([280000,299233])('handles %i irreducible input tokens within the configu
  const model=new ApiModel('test',definition('openai-chat',f.url,{
   maxOutputTokens:768,compaction:{models:{'fixture-model':{context:300000,output:768,triggerRatio:0.9}}},
  }),memory(),10000)
- const result=model.run(request({directTurn:true,schema:{}}))
+ const compaction:string[]=[]
+ const result=model.run(request({directTurn:true,schema:{},onContextCompaction:state=>compaction.push(state)}))
  if(tokens===280000)expect((await result).text).toBe('Received')
  else await expect(result).rejects.toThrow('room for 299232')
  expect(f.requests.filter(r=>!r.path.endsWith('/input_tokens'))).toHaveLength(tokens===280000?1:0)
+ expect(compaction).toEqual(['running',tokens===280000?'unchanged':'failed'])
+})
+it('reports synchronous Responses archiving only when the admitted request excludes older turns',async()=>{
+ const f=await server(()=>output('openai-responses','Ok'))
+ const model=new ApiModel('test',definition('openai-responses',f.url,{maxContextBytes:12000}),memory(),10000)
+ const states:string[]=[]
+ const base=request({directTurn:true,schema:{},onContextCompaction:state=>states.push(state)})
+ const first=await model.run({...base,input:'older '.repeat(1100)})
+ expect(states).toEqual([])
+ await model.run({...base,threadId:first.threadId,input:'next question'})
+ expect(f.requests.at(-1)?.body.instructions).toContain('Earlier conversation blocks are archived')
+ expect(states).toEqual(['completed'])
 })
 it.each(kinds)('%s retains a full oversized tool result and sends a complete receipt reference',async kind=>{
  let effects=0

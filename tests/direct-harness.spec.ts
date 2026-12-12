@@ -7001,6 +7001,63 @@ it('requires actual predecessor reads on opt-in stages and reopens downstream re
   expect(f.calls.some(r=>r.input.includes('Read the accepted input'))).toBe(true)
 })
 
+const museConnection={backends:{meta:{kind:'openai-responses',baseUrl:'https://api.meta.ai/v1',model:'muse-ember-1.1'}}}
+it.each(['low','high','max',null,undefined] as const)('preserves the selected effort %s on the first research turn and its follow-up',async effort=>{
+  const f=fixture(async r=>{
+    expect(f.h.chat.contextUsage(f.c.id,'owner').capacity).toBe(1048576)
+    r.onConfiguration?.({requested:{},sent:{model:'muse-ember-1.1'}})
+    r.onUsage?.({id:'step',inputTokens:123})
+    return 'ready'
+  },museConnection)
+  const chat=f.h.chat
+  chat.chooseDirectModel(f.c.id,'owner',{backendId:'meta',model:'muse-ember-1.1',effort})
+  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:null,capacity:1048576})
+  const expected=effort===undefined?'medium':effort
+  await f.settle(sendStaged(f,readFileSync('examples/teams/research-experiment.yaml','utf8')))
+  expect(chat.view(f.c.id,'owner').conversation.effort).toBe(expected)
+  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:123,capacity:1048576})
+  await f.settle(f.send('follow up'))
+  expect(f.calls.map(r=>r.options?.effort)).toEqual([expected,expected])
+})
+
+it('does not show an earlier model window after switching models on the same connection',async()=>{
+  const f=fixture(async r=>{
+    r.onUsage?.({id:'step',inputTokens:123,contextWindowTokens:4096})
+    return 'ready'
+  },museConnection)
+  const chat=f.h.chat
+  chat.chooseDirectModel(f.c.id,'owner',{backendId:'meta',model:'other'})
+  await f.settle(f.send('use the other model'))
+  const first=chat.contextUsage(f.c.id,'owner')
+  expect(first).toMatchObject({inputTokens:123,capacity:4096})
+  chat.chooseDirectModel(f.c.id,'owner',{backendId:'meta',model:'muse-ember-1.1'})
+  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:null,capacity:1048576})
+  expect(chat.contextUsage(f.c.id,'owner',first.activity!)).toMatchObject({inputTokens:123,capacity:4096})
+})
+
+it('keeps an explicit reasoning level on the three-role research team lead',()=>{
+  const f=fixture(async()=> 'ready',museConnection)
+  f.h.chat.chooseDirectModel(f.c.id,'owner',{backendId:'meta',effort:'max'})
+  const run=sendStaged(f,experimentTeam())
+  expect(f.h.store.get('chat-run',run)).toMatchObject({router:{options:{effort:'max'}}})
+  expect(f.h.chat.view(f.c.id,'owner').conversation.effort).toBe('max')
+})
+
+it('reports context compaction live on its root call and clears the indicator for the next call',async()=>{
+  const f=fixture(async r=>{
+    if(f.calls.length===1){
+      r.onContextCompaction?.('running')
+      expect(f.h.chat.view(f.c.id,'owner').contextActivity?.compaction).toBe('running')
+      r.onContextCompaction?.('completed')
+    }
+    return 'ready'
+  })
+  await f.settle(f.send('first'))
+  expect(f.h.chat.view(f.c.id,'owner').contextActivity?.compaction).toBe('completed')
+  await f.settle(f.send('next'))
+  expect(f.h.chat.view(f.c.id,'owner').contextActivity?.compaction).toBeUndefined()
+})
+
 it('wakes a logged experiment on completion without waiting in a model loop',async()=>{
   let calls=0
   const f=fixture(async r=>{

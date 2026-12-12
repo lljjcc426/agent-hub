@@ -2110,19 +2110,21 @@ export const RoppoContextUsageView: React.FC<{
   const usedFraction =
     displayUsed != null && displayCap > 0
       ? Math.min(1, displayUsed / displayCap)
-      : displayUsed != null && displayUsed > 0 ? 1 : 0;
+      : 0;
   const cacheRate =
     displayCached != null && displayUsed && displayUsed > 0
       ? ((displayCached / displayUsed) * 100).toFixed(1)
       : null;
 
   const usageParts = useMemo(() => {
-    const remaining = displayUsed != null ? Math.max(0, displayCap - displayUsed) : displayCap;
+    const free = displayUsed != null && displayCap > 0
+      ? [{ id: 'free', label: '剩余窗口', value: Math.max(0, displayCap - displayUsed), color: 'var(--workspace-border, #E6E6EB)' }]
+      : [];
     const comp = usage.composition;
     if (!comp || subActor) {
-      return [
-        { id: 'input', label: '模型上报输入', value: displayUsed ?? 0, color: 'var(--workspace-control-ink, #18181B)' },
-        ...(displayCap > 0 ? [{ id: 'free', label: '剩余窗口', value: remaining, color: 'var(--workspace-border, #E6E6EB)' }] : []),
+      return displayUsed == null ? [] : [
+        { id: 'input', label: '模型上报输入', value: displayUsed, color: 'var(--workspace-control-ink, #18181B)' },
+        ...free,
       ];
     }
     return [
@@ -2133,15 +2135,11 @@ export const RoppoContextUsageView: React.FC<{
       { id: 'attachments', label: '附件引用', value: comp.attachments, color: 'var(--workspace-subtle, #A1A1AA)' },
       { id: 'tool-output', label: '工具输出', value: comp.toolOutput, color: 'var(--workspace-subtle, #8E8E98)' },
       { id: 'reasoning', label: '推理', value: comp.reasoning, color: 'var(--workspace-subtle, #63636D)' },
-      { id: 'free', label: '剩余窗口', value: remaining, color: 'var(--workspace-border, #ECECF0)' },
-    ];
+      ...free,
+    ].filter(item => item.value > 0 || item.id === 'free');
   }, [usage.composition, subActor, displayUsed, displayCap]);
 
-  const budget = usage.budget ?? {
-    bytes: 48_620,
-    reservedBytes: 12_000,
-    maxBytes: 131_072,
-  };
+  const budget = usage.budget;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -2236,7 +2234,7 @@ export const RoppoContextUsageView: React.FC<{
           <strong style={{ fontSize: 14, color: 'var(--workspace-control-ink, #18181B)', fontVariantNumeric: 'tabular-nums' }}>
             {displayUsed != null ? displayUsed.toLocaleString('zh-CN') : '—'}{' '}
             <span style={{ fontWeight: 400, color: 'var(--workspace-subtle, #8E8E95)', fontSize: 12.2 }}>
-              {displayCap > 0 ? '/ ' + displayCap.toLocaleString('zh-CN') + ' tokens' : displayUsed != null ? 'tokens' : ''}
+              {displayCap > 0 ? '/ ' + displayCap.toLocaleString('zh-CN') + ' tokens' : displayUsed != null ? 'tokens · 窗口上限未知' : '窗口上限未知'}
             </span>
           </strong>
           {cacheRate && (
@@ -2246,7 +2244,7 @@ export const RoppoContextUsageView: React.FC<{
           )}
         </div>
 
-        <div>
+        {displayUsed != null && displayCap > 0 && <div>
           <div style={{ height: 9, borderRadius: 999, background: 'var(--workspace-control-hover, #EFEFF3)', overflow: 'hidden', display: 'flex' }}>
             <div style={{ width: `${usedFraction * 100}%`, height: '100%', display: 'flex', transition: 'width 400ms ease' }}>
               {usageParts
@@ -2265,13 +2263,13 @@ export const RoppoContextUsageView: React.FC<{
             </div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 10, color: 'var(--workspace-subtle, #A1A1AA)' }}>
-            {(!live || displayCap > 0 ? [0, 25, 50, 75, 100] : []).map((t) => (
+            {[0, 25, 50, 75, 100].map((t) => (
               <span key={t}>{t}%</span>
             ))}
           </div>
-        </div>
+        </div>}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 164px), 1fr))', gap: 6 }}>
           {usageParts.map((p) => (
             <button
               key={p.id}
@@ -2284,6 +2282,7 @@ export const RoppoContextUsageView: React.FC<{
                 border: hoveredPart === p.id ? '1px solid var(--workspace-border-strong, #C8C8D2)' : '1px solid var(--workspace-control-hover, #F1F1F5)',
                 background: hoveredPart === p.id ? 'var(--workspace-control, #F7F7F9)' : 'var(--workspace-control, #FFFFFF)',
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 4,
@@ -2294,14 +2293,14 @@ export const RoppoContextUsageView: React.FC<{
                 {p.label}
               </span>
               <span style={{ fontSize: 11.2, fontWeight: 600, color: 'var(--workspace-control-ink, #18181B)', fontVariantNumeric: 'tabular-nums' }}>
-                {p.value >= 1000 ? `${(p.value / 1000).toFixed(1)}K` : p.value}
+                {p.value.toLocaleString('zh-CN')} {p.id === 'free' || p.id === 'input' ? 'tokens' : 'B'}
               </span>
             </button>
           ))}
         </div>
 
         {/* Host context budget section from ContextUsageInspector.tsx */}
-        {!subActor && (
+        {!subActor && budget && (
           <div style={{ paddingTop: 10, borderTop: '1px solid var(--workspace-control-hover, #F2F2F5)', display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--workspace-subtle, #6E6E77)' }}>
               <span>宿主上下文预算</span>

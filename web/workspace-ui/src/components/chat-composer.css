@@ -47,6 +47,7 @@
 }
 
 .chat-composer-toolbar {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -55,6 +56,23 @@
 }
 
 .chat-composer-toolbar > :last-child { margin-inline-start: auto; }
+.context-meter-label { display: none; }
+@container (min-width: 540px) {
+  .context-meter-label {
+    display: inline;
+    padding: 0 5px 0 8px;
+    font-size: 11px;
+    color: var(--workspace-subtle, #52525B);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+.context-state {
+  padding: 4px 2px;
+  color: var(--workspace-subtle, #52525B);
+  font-size: 12px;
+  line-height: 1.5;
+}
 
 .chat-composer-send {
   display: inline-grid;

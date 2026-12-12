@@ -928,6 +928,10 @@ export class Runtime {
             if(receipt.phase==='before-native-request'&&receipt.status==='within_budget')nativeRequests++
             this.store.put('context-budget',activity,{activity,...context,scopeId,...receipt,attempt,at:Date.now()});originalBudget?.(receipt)
           },
+          onContextCompaction:state=>{
+            this.chat.contextCompaction(activity,state)
+            request.onContextCompaction?.(state)
+          },
           onUsage:value=>{if(this.usage.record(activity,attempt,value))this.chat.usageChanged(activity);const g=project();if(g?.project?.policy.budget)this.goals.holdBudget(g);request.onUsage?.(value)},
           onThread:id=>{threadId=id;this.usage.update(activity,{sessionKey:stableDigest([request.backendId,id])});this.store.put('model-session',id,{threadId:id,cwd:request.cwd,ephemeral:request.ephemeral??false,activity,...context,scopeId,contextId:manifest?.id,at:Date.now()});request.onThread?.(id)},
           onTurn:id=>{turnId=id;request.onTurn?.(id)},

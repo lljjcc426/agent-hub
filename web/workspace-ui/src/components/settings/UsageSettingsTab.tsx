@@ -582,7 +582,9 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
               fontVariantNumeric: 'tabular-nums',
             }}
           >
-            {liveCap ? '窗口占用 '+formatCompact(liveInput)+' / '+formatCompact(liveCap)+'（'+livePct+'%）' : '暂无上下文窗口数据'}
+            {liveCap ? (currentUsage.inputTokens == null ? '窗口上限 '+liveCap.toLocaleString('zh-CN')+' tokens'
+              : '窗口占用 '+liveInput.toLocaleString('zh-CN')+' / '+liveCap.toLocaleString('zh-CN')+'（'+livePct+'%）')
+              : currentUsage.inputTokens != null ? '已用 '+liveInput.toLocaleString('zh-CN')+' tokens · 窗口上限未知' : '暂无上下文窗口数据'}
             {currentUsage.cachedInputTokens
               ? ` · 缓存命中 ${formatCompact(currentUsage.cachedInputTokens)}`
               : ''}

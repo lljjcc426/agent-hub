@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {apiOptions, reasoningOverride} from '../src/agent-options.ts'
-import {apiBackendDefinition, type ApiDefinition} from '../src/backend-config.ts'
+import {apiBackendDefinition, configuredContextWindow, type ApiDefinition} from '../src/backend-config.ts'
 import {configSchema} from '../src/config.ts'
 import {catalogReasoning, ModelCapabilityCatalog, openAiReasoningSpec, preferredTeamEffort} from '../src/model-capabilities.ts'
 import type {Runtime} from '../src/runtime.ts'
@@ -13,6 +13,19 @@ function host(backends: Record<string, unknown>, native?: unknown) {
     model: {catalog: async () => native},
   } as Runtime
 }
+
+it('uses official context metadata only for known models on their published endpoint, after explicit limits',()=>{
+  const model='muse-ember-1.1'
+  const meta=apiBackendDefinition.parse({kind:'openai-responses',baseUrl:'https://api.meta.ai/v1/',model})
+  expect(configuredContextWindow({model},meta)).toBe(1048576)
+  expect(configuredContextWindow({model:'muse-ember-1.0'},meta)).toBe(1048576)
+  expect(configuredContextWindow({model:'muse-ember-next'},meta)).toBeNull()
+  expect(configuredContextWindow({model,contextWindowTokens:8192},meta)).toBe(8192)
+  const custom=apiBackendDefinition.parse({...meta,compaction:{models:{[model]:{context:65536,output:1024}}}})
+  expect(configuredContextWindow({model},custom)).toBe(65536)
+  expect(configuredContextWindow({model},{...meta,baseUrl:'https://proxy.test/v1'})).toBeNull()
+  expect(configuredContextWindow({model},{...meta,kind:'gemini'})).toBeNull()
+})
 
 it('applies role preferences only for explicitly supported reasoning levels and endpoints',()=>{
   const muse=apiBackendDefinition.parse({kind:'openai-responses',baseUrl:'https://api.meta.ai/v1',model:'muse-ember-1.1'})

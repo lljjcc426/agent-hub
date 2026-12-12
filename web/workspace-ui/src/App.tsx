@@ -147,7 +147,7 @@ export const App: React.FC = () => {
   const computerModalBot = bots.find(bot => bot.id === computerModalBotId) ?? null;
   const backendId = workspace.selectedRow?.backend ?? workspace.modelCatalog[0]?.id ?? '';
   const modelId = workspace.selectedRow?.model ?? workspace.modelCatalog[0]?.defaultModel ?? '';
-  const effort = workspace.selectedRow?.effort ?? null;
+  const effort = workspace.effort;
   const { approvalMode, attachments, checkpoints: currentCheckpoints, usage: currentUsage, schedules, connectors } = workspace;
   const isStreaming = workspace.isRunning;
   const requesting = workspace.requestingConversations.has(activeBot.id);

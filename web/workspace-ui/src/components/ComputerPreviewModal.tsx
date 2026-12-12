@@ -60,7 +60,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
             style={{
               width: '100%',
               maxWidth: 560,
-              background: '#FFFFFF',
+              background: 'var(--workspace-control, #FFFFFF)',
               borderRadius: 22,
               border: '1px solid rgba(0,0,0,0.08)',
               boxShadow: '0 24px 64px rgba(0,0,0,0.14)',
@@ -71,7 +71,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
             <div
               style={{
                 padding: '14px 18px',
-                borderBottom: '1px solid #EFEFF2',
+                borderBottom: '1px solid var(--workspace-border, #EFEFF2)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -88,7 +88,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                     style={{
                       fontSize: 13.5,
                       fontWeight: 600,
-                      color: '#161618',
+                      color: 'var(--workspace-control-ink, #161618)',
                     }}
                   >
                     {bot.name} 的云端电脑
@@ -98,8 +98,8 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                       fontSize: 11.5,
                       color:
                         bot.computerStatus === 'running'
-                          ? '#16A34A'
-                          : '#8E8E96',
+                          ? 'var(--workspace-success, #16A34A)'
+                          : 'var(--workspace-subtle, #8E8E96)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: 5,
@@ -123,10 +123,10 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                   style={{
                     padding: '5px 11px',
                     borderRadius: 999,
-                    background: '#F4F4F6',
+                    background: 'var(--workspace-control-hover, #F4F4F6)',
                     fontSize: 12,
                     fontWeight: 500,
-                    color: '#2C2C32',
+                    color: 'var(--workspace-control-ink, #2C2C32)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 5,
@@ -139,7 +139,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                 </motion.button>
 
                 <motion.button
-                  whileHover={{ scale: 1.08, backgroundColor: '#F3F3F5' }}
+                  whileHover={{ scale: 1.08, backgroundColor: 'var(--workspace-control-hover, #F3F3F5)' }}
                   whileTap={{ scale: 0.92 }}
                   onClick={onClose}
                   style={{
@@ -149,7 +149,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#5E5E66',
+                    color: 'var(--workspace-subtle, #5E5E66)',
                   }}
                 >
                   <X size={16} />
@@ -158,7 +158,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
             </div>
 
             {/* Simulated Crisp Sandbox Screen */}
-            <div style={{ padding: 16, background: '#F7F7F9' }}>
+            <div style={{ padding: 16, background: 'var(--workspace-control-hover, #F7F7F9)' }}>
               <div
                 style={{
                   borderRadius: 14,
@@ -233,7 +233,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#6E6E77',
+                      color: 'var(--workspace-subtle, #6E6E77)',
                     }}
                   >
                     沙盒电脑处于深度休眠状态，有新指令时将在 180ms 内恢复快照。

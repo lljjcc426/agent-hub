@@ -131,21 +131,21 @@ export const RoppoFileManagerView: React.FC<{
           >
             {isFolder ? (
               isCollapsed ? (
-                <ChevronRight size={12.5} color="#8E8E95" />
+                <ChevronRight size={12.5} color="var(--workspace-subtle, #8E8E95)" />
               ) : (
-                <ChevronDown size={12.5} color="#8E8E95" />
+                <ChevronDown size={12.5} color="var(--workspace-subtle, #8E8E95)" />
               )
             ) : (
               <span style={{ width: 12.5, flexShrink: 0 }} />
             )}
             {isFolder ? (
               isCollapsed ? (
-                <Folder size={13.5} color="#71717A" />
+                <Folder size={13.5} color="var(--workspace-subtle, #71717A)" />
               ) : (
-                <FolderOpen size={13.5} color="#52525B" />
+                <FolderOpen size={13.5} color="var(--workspace-subtle, #52525B)" />
               )
             ) : (
-              <FileCode2 size={13.5} color="#52525B" />
+              <FileCode2 size={13.5} color="var(--workspace-subtle, #52525B)" />
             )}
             <span
               style={{
@@ -192,13 +192,13 @@ export const RoppoFileManagerView: React.FC<{
           <div
             style={{
               padding: '8px 10px',
-              borderBottom: '1px solid #F2F2F5',
+              borderBottom: '1px solid var(--workspace-control-hover, #F2F2F5)',
               display: 'flex',
               alignItems: 'center',
               gap: 6,
             }}
           >
-            <Search size={13} color="#8E8E95" />
+            <Search size={13} color="var(--workspace-subtle, #8E8E95)" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -239,12 +239,12 @@ export const RoppoFileManagerView: React.FC<{
               <header
                 style={{
                   padding: '8px 11px',
-                  borderBottom: '1px solid #F2F2F5',
+                  borderBottom: '1px solid var(--workspace-control-hover, #F2F2F5)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 8,
-                  background: '#FAFAFB',
+                  background: 'var(--workspace-control-hover, #FAFAFB)',
                 }}
               >
                 <div
@@ -274,7 +274,7 @@ export const RoppoFileManagerView: React.FC<{
                       <ChevronLeft size={14} />
                     </button>
                   )}
-                  <FileText size={13.5} color="#71717A" />
+                  <FileText size={13.5} color="var(--workspace-subtle, #71717A)" />
                   <span
                     style={{
                       fontSize: 12,
@@ -303,7 +303,7 @@ export const RoppoFileManagerView: React.FC<{
                       height: 24,
                       padding: '0 8px',
                       borderRadius: 999,
-                      border: '1px solid #E4E4EA',
+                      border: '1px solid var(--workspace-border, #E4E4EA)',
                       background: 'var(--workspace-control, #FFFFFF)',
                       fontSize: 11,
                       color: 'var(--workspace-control-ink, #3F3F46)',
@@ -324,8 +324,8 @@ export const RoppoFileManagerView: React.FC<{
                       height: 24,
                       padding: '0 9px',
                       borderRadius: 999,
-                      background: '#18181B',
-                      color: '#FFFFFF',
+                      background: 'var(--roppo-active, #18181B)',
+                      color: 'var(--roppo-on-active, #FFFFFF)',
                       fontSize: 11,
                       fontWeight: 500,
                     }}
@@ -358,7 +358,7 @@ export const RoppoFileManagerView: React.FC<{
                       style={{
                         width: 28,
                         flexShrink: 0,
-                        color: '#A1A1AA',
+                        color: 'var(--workspace-subtle, #A1A1AA)',
                         userSelect: 'none',
                         textAlign: 'right',
                         paddingRight: 10,
@@ -380,7 +380,7 @@ export const RoppoFileManagerView: React.FC<{
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 8,
-                color: '#8E8E95',
+                color: 'var(--workspace-subtle, #8E8E95)',
                 fontSize: 12.5,
                 padding: 32,
               }}
@@ -597,7 +597,7 @@ export const RoppoTerminalView: React.FC<{
             alignItems: 'center',
             gap: 5,
             fontSize: 11.5,
-            color: '#6E6E77',
+            color: 'var(--workspace-subtle, #6E6E77)',
           }}
         >
           <Folder size={13.5} />
@@ -636,8 +636,8 @@ export const RoppoTerminalView: React.FC<{
               padding: '0 9px',
               borderRadius: 999,
               border: '1px solid var(--workspace-border, #E6E6EC)',
-              background: historyMode ? '#18181B' : 'var(--workspace-control, #FFFFFF)',
-              color: historyMode ? '#FFFFFF' : 'var(--workspace-subtle, #52525B)',
+              background: historyMode ? 'var(--roppo-active, #18181B)' : 'var(--workspace-control, #FFFFFF)',
+              color: historyMode ? 'var(--roppo-on-active, #FFFFFF)' : 'var(--workspace-subtle, #52525B)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
@@ -697,7 +697,7 @@ export const RoppoTerminalView: React.FC<{
               height: 30,
               padding: '0 10px',
               borderRadius: 10,
-              border: '1px solid #E4E4EA',
+              border: '1px solid var(--workspace-border, #E4E4EA)',
               fontSize: 12,
               fontFamily: 'SF Mono, ui-monospace, monospace',
               color: 'var(--workspace-control-ink, #18181B)',
@@ -763,8 +763,8 @@ export const RoppoTerminalView: React.FC<{
               style={{
                 padding: '3px 10px',
                 borderRadius: 999,
-                background: '#18181B',
-                color: '#FFFFFF',
+                background: 'var(--roppo-active, #18181B)',
+                color: 'var(--roppo-on-active, #FFFFFF)',
                 fontSize: 11,
               }}
             >
@@ -1030,10 +1030,10 @@ export const RoppoFileDiffView: React.FC<{
         }}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 550 }}>
-          <GitCompareArrows size={14} color="#18181B" />
+          <GitCompareArrows size={14} color="var(--workspace-control-ink, #18181B)" />
           改动了 {diffs.length} 个文件
         </span>
-        <span style={{ fontSize: 11.2, color: '#8E8E95' }}>
+        <span style={{ fontSize: 11.2, color: 'var(--workspace-subtle, #8E8E95)' }}>
           {diffs.length} 个版本
         </span>
       </div>
@@ -1082,7 +1082,7 @@ export const RoppoFileDiffView: React.FC<{
             <div
               style={{
                 padding: '8px 10px',
-                background: '#FAFAFB',
+                background: 'var(--workspace-control-hover, #FAFAFB)',
                 borderBottom: isCollapsed ? 'none' : '1px solid var(--workspace-border, #EFEFF2)',
                 display: 'flex',
                 alignItems: 'center',
@@ -1107,13 +1107,13 @@ export const RoppoFileDiffView: React.FC<{
               >
                 <ChevronDown
                   size={13}
-                  color="#71717A"
+                  color="var(--workspace-subtle, #71717A)"
                   style={{
                     transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
                     transition: 'transform 140ms ease',
                   }}
                 />
-                <FileCode2 size={13.5} color="#52525B" />
+                <FileCode2 size={13.5} color="var(--workspace-subtle, #52525B)" />
                 <span
                   style={{
                     fontSize: 12,
@@ -1127,8 +1127,8 @@ export const RoppoFileDiffView: React.FC<{
                 >
                   {d.file}
                 </span>
-                <span style={{ fontSize: 11, color: '#059669' }}>+{d.added}</span>
-                <span style={{ fontSize: 11, color: '#DC2626' }}>-{d.removed}</span>
+                <span style={{ fontSize: 11, color: 'var(--workspace-success, #059669)' }}>+{d.added}</span>
+                <span style={{ fontSize: 11, color: 'var(--workspace-danger, #DC2626)' }}>-{d.removed}</span>
               </button>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1143,8 +1143,8 @@ export const RoppoFileDiffView: React.FC<{
                     height: 25,
                     borderRadius: 8,
                     border: '1px solid var(--workspace-border, #E6E6EC)',
-                    background: isSplit ? '#18181B' : 'var(--workspace-control, #FFFFFF)',
-                    color: isSplit ? '#FFFFFF' : 'var(--workspace-subtle, #52525B)',
+                    background: isSplit ? 'var(--roppo-active, #18181B)' : 'var(--workspace-control, #FFFFFF)',
+                    color: isSplit ? 'var(--roppo-on-active, #FFFFFF)' : 'var(--workspace-subtle, #52525B)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1202,8 +1202,8 @@ export const RoppoFileDiffView: React.FC<{
                     height: 25,
                     padding: '0 9px',
                     borderRadius: 999,
-                    background: '#18181B',
-                    color: '#FFFFFF',
+                    background: 'var(--roppo-active, #18181B)',
+                    color: 'var(--roppo-on-active, #FFFFFF)',
                     fontSize: 11,
                     fontWeight: 500,
                   }}
@@ -1225,8 +1225,8 @@ export const RoppoFileDiffView: React.FC<{
                 <div
                   style={{
                     padding: '3px 10px',
-                    background: '#F5F5F7',
-                    color: '#8E8E95',
+                    background: 'var(--workspace-control-hover, #F5F5F7)',
+                    color: 'var(--workspace-subtle, #8E8E95)',
                     fontSize: 10.5,
                   }}
                 >
@@ -1242,7 +1242,7 @@ export const RoppoFileDiffView: React.FC<{
                         style={{
                           display: 'grid',
                           gridTemplateColumns: '1fr 1fr',
-                          borderBottom: '1px solid #F6F6F8',
+                          borderBottom: '1px solid var(--workspace-control-hover, #F6F6F8)',
                         }}
                       >
                         <div
@@ -1254,7 +1254,7 @@ export const RoppoFileDiffView: React.FC<{
                                 ? 'rgba(239,68,68,0.08)'
                                 : 'transparent',
                             color:
-                              pair.left?.kind === 'del' ? '#991B1B' : 'var(--workspace-control-ink, #3F3F46)',
+                              pair.left?.kind === 'del' ? 'var(--workspace-danger, #991B1B)' : 'var(--workspace-control-ink, #3F3F46)',
                             whiteSpace: 'pre-wrap',
                             wordBreak: 'break-word',
                           }}
@@ -1272,7 +1272,7 @@ export const RoppoFileDiffView: React.FC<{
                                 ? 'rgba(16,185,129,0.09)'
                                 : 'transparent',
                             color:
-                              pair.right?.kind === 'add' ? '#065F46' : 'var(--workspace-control-ink, #3F3F46)',
+                              pair.right?.kind === 'add' ? 'var(--workspace-success, #065F46)' : 'var(--workspace-control-ink, #3F3F46)',
                             whiteSpace: 'pre-wrap',
                             wordBreak: 'break-word',
                           }}
@@ -1301,9 +1301,9 @@ export const RoppoFileDiffView: React.FC<{
                                 : 'transparent',
                           color:
                             ln.kind === 'add'
-                              ? '#065F46'
+                              ? 'var(--workspace-success, #065F46)'
                               : ln.kind === 'del'
-                                ? '#991B1B'
+                                ? 'var(--workspace-danger, #991B1B)'
                                 : 'var(--workspace-control-ink, #3F3F46)',
                           whiteSpace: 'pre',
                         }}
@@ -1496,7 +1496,7 @@ export const RoppoBrowserView: React.FC<{
                 height: 25,
                 padding: '0 8px',
                 borderRadius: 999,
-                background: active ? 'var(--workspace-control-hover, #EFEFF2)' : '#F8F8FA',
+                background: active ? 'var(--workspace-control-hover, #EFEFF2)' : 'var(--workspace-control-hover, #F8F8FA)',
                 fontSize: 11.2,
                 fontWeight: active ? 600 : 450,
                 color: active ? 'var(--workspace-control-ink, #18181B)' : 'var(--workspace-subtle, #71717A)',
@@ -1524,7 +1524,7 @@ export const RoppoBrowserView: React.FC<{
                       setUrlDraft(rest[0].history[rest[0].idx]);
                     }
                   }}
-                  style={{ color: '#9A9AA3', display: 'inline-flex' }}
+                  style={{ color: 'var(--workspace-subtle, #9A9AA3)', display: 'inline-flex' }}
                 >
                   <X size={10.5} />
                 </button>
@@ -1578,7 +1578,7 @@ export const RoppoBrowserView: React.FC<{
             height: 26,
             borderRadius: 999,
             background: 'var(--workspace-control-hover, #F4F4F6)',
-            color: (live ? !browser.session : cur.idx === 0) ? '#C4C4CC' : 'var(--workspace-control-ink, #3F3F46)',
+            color: (live ? !browser.session : cur.idx === 0) ? 'var(--workspace-border-strong, #C4C4CC)' : 'var(--workspace-control-ink, #3F3F46)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1595,7 +1595,7 @@ export const RoppoBrowserView: React.FC<{
             height: 26,
             borderRadius: 999,
             background: 'var(--workspace-control-hover, #F4F4F6)',
-            color: (live ? !browser.session : cur.idx >= cur.history.length - 1) ? '#C4C4CC' : 'var(--workspace-control-ink, #3F3F46)',
+            color: (live ? !browser.session : cur.idx >= cur.history.length - 1) ? 'var(--workspace-border-strong, #C4C4CC)' : 'var(--workspace-control-ink, #3F3F46)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1640,8 +1640,8 @@ export const RoppoBrowserView: React.FC<{
             height: 28,
             padding: '0 10px',
             borderRadius: 999,
-            background: userControl ? '#18181B' : 'var(--workspace-control-hover, #F4F4F6)',
-            color: userControl ? '#FFFFFF' : 'var(--workspace-control-ink, #3F3F46)',
+            background: userControl ? 'var(--roppo-active, #18181B)' : 'var(--workspace-control-hover, #F4F4F6)',
+            color: userControl ? 'var(--roppo-on-active, #FFFFFF)' : 'var(--workspace-control-ink, #3F3F46)',
             fontSize: 11.2,
             fontWeight: 500,
             display: 'inline-flex',
@@ -1669,7 +1669,7 @@ export const RoppoBrowserView: React.FC<{
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 11, color: '#8E8E95' }}>
+          <span style={{ fontSize: 11, color: 'var(--workspace-subtle, #8E8E95)' }}>
             {live ? userControl ? '手动接管中' : browser.connected ? '沙箱浏览器已连接' : '尚未连接'
               : userControl ? '手动接管中 · 可直接点击页面链接' : '沙箱浏览器已连接'}
           </span>
@@ -1683,8 +1683,8 @@ export const RoppoBrowserView: React.FC<{
               height: 24,
               padding: '0 10px',
               borderRadius: 999,
-              background: '#18181B',
-              color: '#FFFFFF',
+              background: 'var(--roppo-active, #18181B)',
+              color: 'var(--roppo-on-active, #FFFFFF)',
               fontSize: 11,
             }}
           >
@@ -1762,8 +1762,8 @@ export const RoppoBrowserView: React.FC<{
               style={{
                 padding: '5px 11px',
                 borderRadius: 999,
-                border: '1px solid #E4E4EA',
-                background: '#FAFAFB',
+                border: '1px solid var(--workspace-border, #E4E4EA)',
+                background: 'var(--workspace-control-hover, #FAFAFB)',
                 fontSize: 11.6,
                 color: 'var(--workspace-control-ink, #18181B)',
                 display: 'inline-flex',
@@ -1804,7 +1804,7 @@ export const RoppoCheckpointsView: React.FC<{
           border: '1px solid var(--workspace-border, #EFEFF2)',
           textAlign: 'center',
           fontSize: 12.4,
-          color: '#8E8E95',
+          color: 'var(--workspace-subtle, #8E8E95)',
         }}
       >
         发送消息后即可查看检查点，并支持从任意节点分叉出新助理。
@@ -1877,7 +1877,7 @@ export const RoppoCheckpointsView: React.FC<{
                   <path
                     d={d}
                     fill="none"
-                    stroke={node.lane === 0 ? 'var(--workspace-control-ink, #18181B)' : '#A1A1AA'}
+                    stroke={node.lane === 0 ? 'var(--workspace-control-ink, #18181B)' : 'var(--workspace-subtle, #A1A1AA)'}
                     strokeWidth={node.lane === 0 ? 1.6 : 1.3}
                     strokeDasharray={node.lane > 0 ? '3 2' : undefined}
                   />
@@ -1893,7 +1893,7 @@ export const RoppoCheckpointsView: React.FC<{
                         : 'var(--workspace-subtle, #52525B)'
                       : 'var(--workspace-control, #FFFFFF)'
                   }
-                  stroke="#18181B"
+                  stroke="var(--workspace-control-ink, #18181B)"
                   strokeWidth={node.lane > 0 ? 1.5 : 0}
                 />
               </g>
@@ -1949,7 +1949,7 @@ export const RoppoCheckpointsView: React.FC<{
                   height: rowH,
                   padding: '0 9px',
                   borderRadius: 10,
-                  background: isSel ? '#F3F3F6' : 'transparent',
+                  background: isSel ? 'var(--workspace-control-hover, #F3F3F6)' : 'transparent',
                   display: 'flex',
                   alignItems: 'center',
                   gap: 8,
@@ -1979,7 +1979,7 @@ export const RoppoCheckpointsView: React.FC<{
                 >
                   {cp.label}
                 </span>
-                <span style={{ fontSize: 10.5, color: '#9A9AA3', flexShrink: 0 }}>
+                <span style={{ fontSize: 10.5, color: 'var(--workspace-subtle, #9A9AA3)', flexShrink: 0 }}>
                   {new Date(cp.at).toLocaleTimeString('zh-CN', {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -2012,7 +2012,7 @@ export const RoppoCheckpointsView: React.FC<{
                     ? '工具调用'
                     : '检查点详情')}
             </strong>
-            <span style={{ fontSize: 11, color: '#9A9AA3' }}>
+            <span style={{ fontSize: 11, color: 'var(--workspace-subtle, #9A9AA3)' }}>
               {new Date(activeCp.at).toLocaleTimeString('zh-CN', {
                 hour: '2-digit',
                 minute: '2-digit',
@@ -2034,8 +2034,8 @@ export const RoppoCheckpointsView: React.FC<{
             style={{
               height: 32,
               borderRadius: 999,
-              background: '#18181B',
-              color: '#FFFFFF',
+              background: 'var(--roppo-active, #18181B)',
+              color: 'var(--roppo-on-active, #FFFFFF)',
               fontSize: 12,
               fontWeight: 500,
               display: 'inline-flex',
@@ -2122,7 +2122,7 @@ export const RoppoContextUsageView: React.FC<{
     if (!comp || subActor) {
       return [
         { id: 'input', label: '模型上报输入', value: displayUsed ?? 0, color: 'var(--workspace-control-ink, #18181B)' },
-        ...(displayCap > 0 ? [{ id: 'free', label: '剩余窗口', value: remaining, color: '#E6E6EB' }] : []),
+        ...(displayCap > 0 ? [{ id: 'free', label: '剩余窗口', value: remaining, color: 'var(--workspace-border, #E6E6EB)' }] : []),
       ];
     }
     return [
@@ -2130,10 +2130,10 @@ export const RoppoContextUsageView: React.FC<{
       { id: 'tools', label: '工具与 MCP', value: comp.tools, color: 'var(--workspace-control-ink, #3F3F46)' },
       { id: 'memory', label: '记忆', value: comp.memory, color: 'var(--workspace-subtle, #71717A)' },
       { id: 'conversation', label: '对话历史', value: comp.conversation, color: 'var(--workspace-subtle, #52525B)' },
-      { id: 'attachments', label: '附件引用', value: comp.attachments, color: '#A1A1AA' },
-      { id: 'tool-output', label: '工具输出', value: comp.toolOutput, color: '#8E8E98' },
-      { id: 'reasoning', label: '推理', value: comp.reasoning, color: '#63636D' },
-      { id: 'free', label: '剩余窗口', value: remaining, color: '#ECECF0' },
+      { id: 'attachments', label: '附件引用', value: comp.attachments, color: 'var(--workspace-subtle, #A1A1AA)' },
+      { id: 'tool-output', label: '工具输出', value: comp.toolOutput, color: 'var(--workspace-subtle, #8E8E98)' },
+      { id: 'reasoning', label: '推理', value: comp.reasoning, color: 'var(--workspace-subtle, #63636D)' },
+      { id: 'free', label: '剩余窗口', value: remaining, color: 'var(--workspace-border, #ECECF0)' },
     ];
   }, [usage.composition, subActor, displayUsed, displayCap]);
 
@@ -2216,7 +2216,7 @@ export const RoppoContextUsageView: React.FC<{
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     fontSize: 11.8,
-                    background: a.id === activeActor.id ? '#F3F3F6' : 'transparent',
+                    background: a.id === activeActor.id ? 'var(--workspace-control-hover, #F3F3F6)' : 'transparent',
                     color: 'var(--workspace-control-ink, #18181B)',
                   }}
                 >
@@ -2224,7 +2224,7 @@ export const RoppoContextUsageView: React.FC<{
                   {a.id === activeActor.id ? (
                     <Check size={12} />
                   ) : (
-                    <span style={{ fontSize: 10.5, color: '#9A9AA3' }}>{a.role}</span>
+                    <span style={{ fontSize: 10.5, color: 'var(--workspace-subtle, #9A9AA3)' }}>{a.role}</span>
                   )}
                 </button>
               ))}
@@ -2235,19 +2235,19 @@ export const RoppoContextUsageView: React.FC<{
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
           <strong style={{ fontSize: 14, color: 'var(--workspace-control-ink, #18181B)', fontVariantNumeric: 'tabular-nums' }}>
             {displayUsed != null ? displayUsed.toLocaleString('zh-CN') : '—'}{' '}
-            <span style={{ fontWeight: 400, color: '#8E8E95', fontSize: 12.2 }}>
+            <span style={{ fontWeight: 400, color: 'var(--workspace-subtle, #8E8E95)', fontSize: 12.2 }}>
               {displayCap > 0 ? '/ ' + displayCap.toLocaleString('zh-CN') + ' tokens' : displayUsed != null ? 'tokens' : ''}
             </span>
           </strong>
           {cacheRate && (
-            <span style={{ fontSize: 10.8, padding: '2px 8px', borderRadius: 999, background: '#F3F4F6', color: 'var(--workspace-control-ink, #3F3F46)', fontWeight: 500 }}>
+            <span style={{ fontSize: 10.8, padding: '2px 8px', borderRadius: 999, background: 'var(--workspace-control-hover, #F3F4F6)', color: 'var(--workspace-control-ink, #3F3F46)', fontWeight: 500 }}>
               Cache 命中 {cacheRate}%
             </span>
           )}
         </div>
 
         <div>
-          <div style={{ height: 9, borderRadius: 999, background: '#EFEFF3', overflow: 'hidden', display: 'flex' }}>
+          <div style={{ height: 9, borderRadius: 999, background: 'var(--workspace-control-hover, #EFEFF3)', overflow: 'hidden', display: 'flex' }}>
             <div style={{ width: `${usedFraction * 100}%`, height: '100%', display: 'flex', transition: 'width 400ms ease' }}>
               {usageParts
                 .filter((p) => p.id !== 'free' && p.value > 0)
@@ -2264,7 +2264,7 @@ export const RoppoContextUsageView: React.FC<{
                 ))}
             </div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 10, color: '#A1A1AA' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 10, color: 'var(--workspace-subtle, #A1A1AA)' }}>
             {(!live || displayCap > 0 ? [0, 25, 50, 75, 100] : []).map((t) => (
               <span key={t}>{t}%</span>
             ))}
@@ -2281,7 +2281,7 @@ export const RoppoContextUsageView: React.FC<{
               style={{
                 padding: '7px 9px',
                 borderRadius: 11,
-                border: hoveredPart === p.id ? '1px solid #C8C8D2' : '1px solid #F1F1F5',
+                border: hoveredPart === p.id ? '1px solid var(--workspace-border-strong, #C8C8D2)' : '1px solid var(--workspace-control-hover, #F1F1F5)',
                 background: hoveredPart === p.id ? 'var(--workspace-control, #F7F7F9)' : 'var(--workspace-control, #FFFFFF)',
                 display: 'flex',
                 alignItems: 'center',
@@ -2302,17 +2302,17 @@ export const RoppoContextUsageView: React.FC<{
 
         {/* Host context budget section from ContextUsageInspector.tsx */}
         {!subActor && (
-          <div style={{ paddingTop: 10, borderTop: '1px solid #F2F2F5', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: '#6E6E77' }}>
+          <div style={{ paddingTop: 10, borderTop: '1px solid var(--workspace-control-hover, #F2F2F5)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--workspace-subtle, #6E6E77)' }}>
               <span>宿主上下文预算</span>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>
                 {(budget.bytes + budget.reservedBytes).toLocaleString('zh-CN')} /{' '}
                 {budget.maxBytes.toLocaleString('zh-CN')} 字节
               </span>
             </div>
-            <div style={{ height: 6, borderRadius: 999, background: '#EFEFF3', overflow: 'hidden', display: 'flex' }}>
+            <div style={{ height: 6, borderRadius: 999, background: 'var(--workspace-control-hover, #EFEFF3)', overflow: 'hidden', display: 'flex' }}>
               <span style={{ width: `${(budget.bytes / budget.maxBytes) * 100}%`, background: 'var(--workspace-control-ink, #27272A)' }} />
-              <span style={{ width: `${(budget.reservedBytes / budget.maxBytes) * 100}%`, background: '#9A9AA4' }} />
+              <span style={{ width: `${(budget.reservedBytes / budget.maxBytes) * 100}%`, background: 'var(--workspace-subtle, #9A9AA4)' }} />
             </div>
           </div>
         )}
@@ -2325,8 +2325,8 @@ export const RoppoContextUsageView: React.FC<{
           style={{
             height: 32,
             borderRadius: 999,
-            background: '#18181B',
-            color: '#FFFFFF',
+            background: 'var(--roppo-active, #18181B)',
+            color: 'var(--roppo-on-active, #FFFFFF)',
             fontSize: 12,
             fontWeight: 500,
             opacity: (live ? !live.selected : !displayUsed || displayUsed < 12000) ? 0.35 : 1,
@@ -2378,7 +2378,7 @@ export const RoppoCommitTrailView: React.FC = () => {
             height: 30,
             padding: '0 10px',
             borderRadius: 999,
-            border: '1px solid #EAEAEF',
+            border: '1px solid var(--workspace-border, #EAEAEF)',
             fontSize: 12,
             color: 'var(--workspace-control-ink, #18181B)',
             background: 'var(--workspace-control, #F7F7F9)',
@@ -2399,7 +2399,7 @@ export const RoppoCommitTrailView: React.FC = () => {
             height: 30,
             padding: '0 10px',
             borderRadius: 999,
-            border: '1px solid #EAEAEF',
+            border: '1px solid var(--workspace-border, #EAEAEF)',
             fontSize: 12,
             color: 'var(--workspace-control-ink, #18181B)',
             background: 'var(--workspace-control, #F7F7F9)',
@@ -2426,7 +2426,7 @@ export const RoppoCommitTrailView: React.FC = () => {
             width: 30,
             height: 30,
             borderRadius: 999,
-            border: '1px solid #EAEAEF',
+            border: '1px solid var(--workspace-border, #EAEAEF)',
             background: 'var(--workspace-control, #FFFFFF)',
             color: 'var(--workspace-subtle, #52525B)',
             display: 'inline-flex',
@@ -2461,7 +2461,7 @@ export const RoppoCommitTrailView: React.FC = () => {
                     width: idx === 0 ? 9 : 7,
                     height: idx === 0 ? 9 : 7,
                     borderRadius: 999,
-                    background: idx === 0 ? '#18181B' : '#A1A1AA',
+                    background: idx === 0 ? 'var(--workspace-control-ink, #18181B)' : 'var(--workspace-subtle, #A1A1AA)',
                     flexShrink: 0,
                   }}
                 />
@@ -2470,7 +2470,7 @@ export const RoppoCommitTrailView: React.FC = () => {
                     style={{
                       width: 1.5,
                       flex: 1,
-                      background: '#E5E5EB',
+                      background: 'var(--workspace-border, #E5E5EB)',
                       marginTop: 4,
                     }}
                   />
@@ -2520,7 +2520,7 @@ export const RoppoCommitTrailView: React.FC = () => {
                           setCopiedHash(c.hash);
                           window.setTimeout(() => setCopiedHash(null), 1300);
                         }}
-                        style={{ color: '#8E8E95', display: 'inline-flex' }}
+                        style={{ color: 'var(--workspace-subtle, #8E8E95)', display: 'inline-flex' }}
                       >
                         {copiedHash === c.hash ? (
                           <Check size={11} />
@@ -2529,7 +2529,7 @@ export const RoppoCommitTrailView: React.FC = () => {
                         )}
                       </button>
                     </div>
-                    <span style={{ fontSize: 11, color: '#8E8E95' }}>{c.author}</span>
+                    <span style={{ fontSize: 11, color: 'var(--workspace-subtle, #8E8E95)' }}>{c.author}</span>
                   </div>
                   <div
                     style={{
@@ -2547,9 +2547,9 @@ export const RoppoCommitTrailView: React.FC = () => {
                 {exp && (
                   <div
                     style={{
-                      borderTop: '1px solid #F2F2F5',
+                      borderTop: '1px solid var(--workspace-control-hover, #F2F2F5)',
                       padding: '8px 12px',
-                      background: '#FAFAFC',
+                      background: 'var(--workspace-control-hover, #FAFAFC)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 4,
@@ -2578,8 +2578,8 @@ export const RoppoCommitTrailView: React.FC = () => {
                           {f.path}
                         </span>
                         <span style={{ flexShrink: 0, marginLeft: 8 }}>
-                          <span style={{ color: '#059669' }}>+{f.added}</span>{' '}
-                          <span style={{ color: '#DC2626' }}>-{f.removed}</span>
+                          <span style={{ color: 'var(--workspace-success, #059669)' }}>+{f.added}</span>{' '}
+                          <span style={{ color: 'var(--workspace-danger, #DC2626)' }}>-{f.removed}</span>
                         </span>
                       </div>
                     ))}

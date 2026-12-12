@@ -5,8 +5,7 @@ import { Clock, FileText, X } from 'lucide-react';
 import { BotProfile } from '../data/bots';
 import { RoppoBotState } from '../engine/roppo-player.js';
 import { BlobMascot, type MascotVariant } from './BlobMascot';
-import { RoppoActions, RoppoPalette } from './RoppoPalette';
-import type { Gesture } from './roppo-gestures';
+import { RoppoPalette } from './RoppoPalette';
 import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
 
 interface CompanionPopoverProps {
@@ -33,7 +32,6 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
   const ui = useUiText();
   const [subTab, setSubTab] = useState<'activity' | 'knowledge'>('activity');
   const cardRef = useRef<HTMLDivElement>(null);
-  const play = useRef<(kind: Gesture) => void>(null);
 
   useEffect(() => {
     if (open) setSubTab('activity');
@@ -96,7 +94,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <motion.button
               type="button"
-              whileHover={{ backgroundColor: '#F3F3F5', color: '#18181B' }}
+              whileHover={{ backgroundColor: 'var(--workspace-control-hover, #F3F3F5)', color: 'var(--workspace-control-ink, #18181B)' }}
               whileTap={{ scale: 0.92 }}
               aria-label={ui('关闭')}
               onClick={onClose}
@@ -127,7 +125,6 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
               variant={bot.variant}
               size={74}
               state={botState}
-              playRef={play}
               enableClickPoke
             />
             <button
@@ -209,7 +206,6 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
           {subTab === 'activity' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <RoppoPalette variant={bot.variant} onChange={variant => onChangeVariant(bot.id, variant)} />
-              <RoppoActions onPlay={kind => play.current?.(kind)} />
 
               {/* 例行任务 */}
               {bot.routines.length > 0 && <section>
@@ -248,7 +244,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                       >
                         <Clock
                           size={14.5}
-                          color="#A0A0A8"
+                          color="var(--workspace-subtle, #A0A0A8)"
                           style={{ flexShrink: 0 }}
                         />
                         <div style={{ minWidth: 0 }}>
@@ -268,7 +264,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                             style={{
                               fontSize: 11.2,
                               marginTop: 2,
-                              color: routine.enabled ? '#16A34A' : 'var(--text-secondary)',
+                              color: routine.enabled ? 'var(--workspace-success, #16A34A)' : 'var(--text-secondary)',
                             }}
                           >
                             {routine.enabled
@@ -285,7 +281,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                           height: 20,
                           borderRadius: 999,
                           padding: 2,
-                          background: routine.enabled ? '#18181B' : '#E6E6EB',
+                          background: routine.enabled ? 'var(--bg-user-bubble)' : 'var(--workspace-border, #E6E6EB)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: routine.enabled
@@ -333,7 +329,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                     onClose();
                     onOpenComputer();
                   }}
-                  whileHover={{ y: -1, borderColor: '#DFDFE6' }}
+                  whileHover={{ y: -1, borderColor: 'var(--workspace-border-strong, #DFDFE6)' }}
                   whileTap={{ scale: 0.985 }}
                   style={{
                     width: '100%',
@@ -399,7 +395,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                 >
                   <FileText
                     size={14}
-                    color="#8E8E96"
+                    color="var(--workspace-subtle, #8E8E96)"
                     style={{ marginTop: 2, flexShrink: 0 }}
                   />
                   <div style={{ flex: 1 }}>

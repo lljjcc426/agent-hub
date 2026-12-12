@@ -70,33 +70,33 @@ export const RoppoButton: React.FC<RoppoButtonProps> = ({
     { bg: string; hoverBg: string; color: string; border: string }
   > = {
     primary: {
-      bg: '#18181B',
-      hoverBg: '#27272C',
-      color: '#FFFFFF',
+      bg: 'var(--roppo-active, #18181B)',
+      hoverBg: 'var(--workspace-control-ink, #27272C)',
+      color: 'var(--roppo-on-active, #FFFFFF)',
       border: '1px solid transparent',
     },
     secondary: {
-      bg: '#F3F3F5',
-      hoverBg: '#E9E9EE',
-      color: '#18181B',
+      bg: 'var(--workspace-control-hover, #F3F3F5)',
+      hoverBg: 'var(--workspace-control-selected, #E9E9EE)',
+      color: 'var(--workspace-control-ink, #18181B)',
       border: '1px solid transparent',
     },
     outline: {
-      bg: '#FFFFFF',
-      hoverBg: '#F7F7F9',
-      color: '#18181B',
-      border: '1px solid #E5E5EA',
+      bg: 'var(--workspace-control, #FFFFFF)',
+      hoverBg: 'var(--workspace-control-hover, #F7F7F9)',
+      color: 'var(--workspace-control-ink, #18181B)',
+      border: '1px solid var(--workspace-border, #E5E5EA)',
     },
     ghost: {
       bg: 'rgba(243, 243, 245, 0)',
-      hoverBg: 'rgba(243, 243, 245, 1)',
-      color: '#3A3A40',
+      hoverBg: 'var(--workspace-control-hover, rgba(243, 243, 245, 1))',
+      color: 'var(--workspace-control-ink, #3A3A40)',
       border: '1px solid transparent',
     },
     danger: {
-      bg: '#FFF1F2',
-      hoverBg: '#FFE2E5',
-      color: '#E11D48',
+      bg: 'var(--workspace-danger-bg, #FFF1F2)',
+      hoverBg: 'var(--workspace-danger-bg, #FFE2E5)',
+      color: 'var(--workspace-danger, #E11D48)',
       border: '1px solid rgba(250, 51, 72, 0.14)',
     },
   };
@@ -254,7 +254,7 @@ export const MorphActionButton: React.FC<{
                     width: 4.5,
                     height: 4.5,
                     borderRadius: 99,
-                    background: '#FFFFFF',
+                    background: 'var(--workspace-control, #FFFFFF)',
                     display: 'block',
                   }}
                 />
@@ -301,17 +301,17 @@ export const CopyPillButton: React.FC<{ textToCopy?: string; label?: string }> =
     <motion.button
       layout
       onClick={handleCopy}
-      whileHover={{ backgroundColor: '#E9E9EE' }}
+      whileHover={{ backgroundColor: 'var(--workspace-border, #E9E9EE)' }}
       whileTap={{ scale: 0.94 }}
       transition={ROPPO_SPRING_SNAPPY}
       style={{
         height: 34,
         padding: '0 14px',
         borderRadius: 999,
-        background: '#F3F3F5',
+        background: 'var(--workspace-control-hover, #F3F3F5)',
         fontSize: 12.8,
         fontWeight: 500,
-        color: copied ? '#16A34A' : '#1E1E22',
+        color: copied ? 'var(--workspace-success, #16A34A)' : 'var(--workspace-control-ink, #1E1E22)',
         display: 'inline-flex',
         alignItems: 'center',
         gap: 6,
@@ -407,11 +407,11 @@ export const HoldConfirmButton: React.FC<{
         height: 34,
         padding: '0 16px',
         borderRadius: 999,
-        background: confirmed ? '#18181B' : '#FFF1F2',
+        background: confirmed ? 'var(--roppo-active, #18181B)' : 'var(--workspace-danger-bg, #FFF1F2)',
         border: confirmed
-          ? '1px solid #18181B'
+          ? '1px solid var(--roppo-active, #18181B)'
           : '1px solid rgba(250, 51, 72, 0.18)',
-        color: confirmed ? '#FFFFFF' : '#E11D48',
+        color: confirmed ? 'var(--roppo-on-active, #FFFFFF)' : 'var(--workspace-danger, #E11D48)',
         fontSize: 12.8,
         fontWeight: 500,
         overflow: 'hidden',
@@ -508,7 +508,7 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
       {prefixIcon && (
         <span
           style={{
-            color: focused ? '#18181B' : '#8E8E96',
+            color: focused ? 'var(--workspace-control-ink, #18181B)' : 'var(--workspace-subtle, #8E8E96)',
             display: 'flex',
             alignItems: 'center',
             transition: 'color 0.15s',
@@ -542,7 +542,7 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
           whileTap={{ scale: 0.88 }}
           onClick={() => setRevealed((r) => !r)}
           style={{
-            color: '#8E8E96',
+            color: 'var(--workspace-subtle, #8E8E96)',
             display: 'flex',
             alignItems: 'center',
             padding: 3,
@@ -559,7 +559,7 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
             initial={{ opacity: 0, scale: 0.6 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.6 }}
-            whileHover={{ backgroundColor: '#E5E5EA' }}
+            whileHover={{ backgroundColor: 'var(--workspace-border, #E5E5EA)' }}
             whileTap={{ scale: 0.86 }}
             transition={ROPPO_SPRING_SNAPPY}
             aria-label="清空输入"
@@ -568,8 +568,8 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
               width: 18,
               height: 18,
               borderRadius: 999,
-              background: '#EFEFF2',
-              color: '#6E6E77',
+              background: 'var(--workspace-border, #EFEFF2)',
+              color: 'var(--workspace-subtle, #6E6E77)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -586,8 +586,8 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
           style={{
             padding: '2px 6px',
             borderRadius: 6,
-            background: '#F3F3F5',
-            color: '#787880',
+            background: 'var(--workspace-control-hover, #F3F3F5)',
+            color: 'var(--workspace-subtle, #787880)',
             fontSize: 11,
             fontFamily: 'SF Mono, ui-monospace, monospace',
             fontWeight: 500,
@@ -636,7 +636,7 @@ export const TagTokenInput: React.FC<{
         minHeight: 40,
         borderRadius: 14,
         background: 'var(--roppo-surface, #FFFFFF)',
-        border: '1px solid #E5E5EA',
+        border: '1px solid var(--workspace-border, #E5E5EA)',
         padding: '5px 9px',
         display: 'flex',
         flexWrap: 'wrap',
@@ -673,7 +673,7 @@ export const TagTokenInput: React.FC<{
               onClick={() => onChange(tags.filter((t) => t !== tag))}
               style={{
                 display: 'inline-flex',
-                color: '#8E8E96',
+                color: 'var(--workspace-subtle, #8E8E96)',
                 padding: 1,
               }}
             >
@@ -769,7 +769,7 @@ export const RollingStepper: React.FC<{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: value <= min ? '#C0C0C8' : 'var(--roppo-ink, #18181B)',
+          color: value <= min ? 'var(--workspace-border-strong, #C0C0C8)' : 'var(--roppo-ink, #18181B)',
         }}
       >
         <Minus size={13.5} strokeWidth={2.2} />
@@ -818,7 +818,7 @@ export const RollingStepper: React.FC<{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: value >= max ? '#C0C0C8' : 'var(--roppo-ink, #18181B)',
+          color: value >= max ? 'var(--workspace-border-strong, #C0C0C8)' : 'var(--roppo-ink, #18181B)',
         }}
       >
         <Plus size={13.5} strokeWidth={2.2} />
@@ -899,11 +899,11 @@ export const RoppoSwitch: React.FC<{
       }}
     >
       <div>
-        <div style={{ fontSize: 13, fontWeight: 500, color: '#18181B' }}>
+        <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--workspace-control-ink, #18181B)' }}>
           {label}
         </div>
         {description && (
-          <div style={{ fontSize: 11.8, color: '#8E8E96', marginTop: 2 }}>
+          <div style={{ fontSize: 11.8, color: 'var(--workspace-subtle, #8E8E96)', marginTop: 2 }}>
             {description}
           </div>
         )}
@@ -945,15 +945,15 @@ export const RoppoCheckbox: React.FC<{
         whileHover={{ scale: 1.06 }}
         whileTap={{ scale: 0.88 }}
         animate={{
-          backgroundColor: active ? '#18181B' : '#FFFFFF',
-          borderColor: active ? '#18181B' : '#D6D6DE',
+          backgroundColor: active ? 'var(--roppo-active, #18181B)' : 'var(--workspace-control, #FFFFFF)',
+          borderColor: active ? 'var(--roppo-active, #18181B)' : 'var(--workspace-border-strong, #D6D6DE)',
         }}
         transition={ROPPO_SPRING_SNAPPY}
         style={{
           width: 19,
           height: 19,
           borderRadius: 6.5,
-          border: '1.5px solid #D6D6DE',
+          border: '1.5px solid var(--workspace-border-strong, #D6D6DE)',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -966,7 +966,7 @@ export const RoppoCheckbox: React.FC<{
               d="M3 7H11"
               pathLength={1}
               strokeDasharray="1"
-              stroke="#FFFFFF"
+              stroke="var(--roppo-on-active, #FFFFFF)"
               strokeWidth="2.2"
               strokeLinecap="round"
               initial={{ strokeDashoffset: 1 }}
@@ -978,7 +978,7 @@ export const RoppoCheckbox: React.FC<{
               d="M2.8 7.3L5.7 10.2L11.3 4.2"
               pathLength={1}
               strokeDasharray="1"
-              stroke="#FFFFFF"
+              stroke="var(--roppo-on-active, #FFFFFF)"
               strokeWidth="2.1"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1034,15 +1034,15 @@ export const RoppoRadioCards: React.FC<{
             whileHover={{ y: -0.5 }}
             whileTap={{ scale: 0.985 }}
             animate={{
-              borderColor: selected ? '#18181B' : '#EAEAEF',
-              backgroundColor: selected ? '#FAFAFC' : '#FFFFFF',
+              borderColor: selected ? 'var(--workspace-control-ink, #18181B)' : 'var(--workspace-border, #EAEAEF)',
+              backgroundColor: selected ? 'var(--workspace-control-hover, #FAFAFC)' : 'var(--workspace-control, #FFFFFF)',
             }}
             transition={ROPPO_SPRING_SNAPPY}
             style={{
               width: '100%',
               padding: '10px 12px',
               borderRadius: 14,
-              border: '1px solid #EAEAEF',
+              border: '1px solid var(--workspace-border, #EAEAEF)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -1053,8 +1053,8 @@ export const RoppoRadioCards: React.FC<{
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <motion.span
                 animate={{
-                  backgroundColor: selected ? '#248BF5' : '#EFEFF2',
-                  color: selected ? '#FFFFFF' : '#55555D',
+                  backgroundColor: selected ? '#248BF5' : 'var(--workspace-border, #EFEFF2)',
+                  color: selected ? '#FFFFFF' : 'var(--workspace-subtle, #55555D)',
                   scale: selected ? 1.04 : 1,
                 }}
                 transition={{ duration: 0.16 }}
@@ -1077,13 +1077,13 @@ export const RoppoRadioCards: React.FC<{
                   style={{
                     fontSize: 13,
                     fontWeight: selected ? 600 : 500,
-                    color: '#18181B',
+                    color: 'var(--workspace-control-ink, #18181B)',
                   }}
                 >
                   {opt.title}
                 </div>
                 {opt.desc && (
-                  <div style={{ fontSize: 11.5, color: '#8E8E96', marginTop: 1.5 }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--workspace-subtle, #8E8E96)', marginTop: 1.5 }}>
                     {opt.desc}
                   </div>
                 )}
@@ -1095,7 +1095,7 @@ export const RoppoRadioCards: React.FC<{
                 width: 16,
                 height: 16,
                 borderRadius: 999,
-                border: selected ? '5px solid #18181B' : '1.5px solid #D4D4DC',
+                border: selected ? '5px solid var(--workspace-control-ink, #18181B)' : '1.5px solid var(--workspace-border-strong, #D4D4DC)',
                 transition: 'all 0.16s ease',
                 flexShrink: 0,
               }}
@@ -1142,14 +1142,14 @@ export const RoppoSlider: React.FC<{
             fontSize: 12.5,
           }}
         >
-          <span style={{ color: '#48484F', fontWeight: 500 }}>{label}</span>
+          <span style={{ color: 'var(--workspace-control-ink, #48484F)', fontWeight: 500 }}>{label}</span>
           <span
             style={{
               fontFamily: 'SF Mono, ui-monospace, monospace',
               fontSize: 12,
               fontWeight: 600,
-              color: '#18181B',
-              background: '#F3F3F5',
+              color: 'var(--workspace-control-ink, #18181B)',
+              background: 'var(--workspace-control-hover, #F3F3F5)',
               padding: '1.5px 7px',
               borderRadius: 999,
             }}
@@ -1174,7 +1174,7 @@ export const RoppoSlider: React.FC<{
             width: '100%',
             height: dragging ? 7 : 5,
             borderRadius: 999,
-            background: '#EAEAEF',
+            background: 'var(--workspace-border, #EAEAEF)',
             overflow: 'hidden',
             transition: 'height 0.16s ease',
           }}
@@ -1183,7 +1183,7 @@ export const RoppoSlider: React.FC<{
             style={{
               width: `${pct}%`,
               height: '100%',
-              background: '#18181B',
+              background: 'var(--roppo-active, #18181B)',
               borderRadius: 999,
             }}
           />
@@ -1204,8 +1204,8 @@ export const RoppoSlider: React.FC<{
             width: 18,
             height: 18,
             borderRadius: 999,
-            background: '#FFFFFF',
-            border: '2px solid #18181B',
+            background: 'var(--workspace-control, #FFFFFF)',
+            border: '2px solid var(--workspace-control-ink, #18181B)',
             pointerEvents: 'none',
           }}
         />
@@ -1265,7 +1265,7 @@ export const RoppoSegmented: React.FC<{
         borderRadius: variant === 'track' ? 999 : 0,
         background: variant === 'track' ? 'var(--roppo-track, #F2F2F5)' : 'transparent',
         borderBottom:
-          variant === 'underline' ? '1px solid #ECECEF' : undefined,
+          variant === 'underline' ? '1px solid var(--workspace-border, #ECECEF)' : undefined,
       }}
     >
       {items.map((item) => {
@@ -1321,7 +1321,7 @@ export const RoppoSegmented: React.FC<{
                   bottom: -1,
                   height: 2,
                   borderRadius: 999,
-                  background: '#18181B',
+                  background: 'var(--roppo-active, #18181B)',
                 }}
               />
             )}
@@ -1337,8 +1337,8 @@ export const RoppoSegmented: React.FC<{
                   fontSize: 10.5,
                   padding: '0.5px 5.5px',
                   borderRadius: 999,
-                  background: active ? '#18181B' : '#E5E5EA',
-                  color: active ? '#FFFFFF' : '#5E5E66',
+                  background: active ? 'var(--roppo-active, #18181B)' : 'var(--workspace-border, #E5E5EA)',
+                  color: active ? 'var(--roppo-on-active, #FFFFFF)' : 'var(--workspace-subtle, #5E5E66)',
                 }}
               >
                 {item.badge}
@@ -1600,7 +1600,7 @@ export const RoppoSelect: React.FC<{
         <motion.span
           animate={{ rotate: open ? 180 : 0 }}
           transition={ROPPO_SPRING_SNAPPY}
-          style={{ display: 'inline-flex', color: '#787880' }}
+          style={{ display: 'inline-flex', color: 'var(--workspace-subtle, #787880)' }}
         >
           <ChevronDown size={14} />
         </motion.span>
@@ -1656,7 +1656,7 @@ export const RoppoAccordion: React.FC<{ items: AccordionEntry[]; initialOpen?: b
                 aria-expanded={isOpen}
                 aria-controls={id + item.id}
                 onClick={() => setOpenId(isOpen ? null : item.id)}
-                whileTap={{ backgroundColor: '#F7F7FA' }}
+                whileTap={{ backgroundColor: 'var(--workspace-control-hover, #F7F7FA)' }}
                 style={{
                   width: '100%',
                   minWidth: 0,
@@ -1700,7 +1700,7 @@ export const RoppoAccordion: React.FC<{ items: AccordionEntry[]; initialOpen?: b
                 <motion.span
                   animate={{ rotate: isOpen ? 180 : 0 }}
                   transition={ROPPO_SPRING_SNAPPY}
-                  style={{ color: '#8E8E96', display: 'inline-flex' }}
+                  style={{ color: 'var(--workspace-subtle, #8E8E96)', display: 'inline-flex' }}
                 >
                   <ChevronDown size={15} />
                 </motion.span>
@@ -1750,11 +1750,11 @@ export const RoppoBadge: React.FC<{
   children: React.ReactNode;
 }> = ({ tone = 'neutral', dot = false, children }) => {
   const styles = {
-    neutral: { bg: '#F3F3F5', color: '#52525B', dotColor: '#8E8E96' },
-    running: { bg: '#ECFDF3', color: '#15803D', dotColor: '#22C55E' },
-    blue: { bg: '#EFF6FF', color: '#1D6FE2', dotColor: '#248BF5' },
-    amber: { bg: '#FFFBEB', color: '#B45309', dotColor: '#F59E0B' },
-    danger: { bg: '#FFF1F2', color: '#BE123C', dotColor: '#FA3348' },
+    neutral: { bg: 'var(--workspace-control-hover, #F3F3F5)', color: 'var(--workspace-subtle, #52525B)', dotColor: 'var(--workspace-subtle, #8E8E96)' },
+    running: { bg: 'var(--workspace-success-bg, #ECFDF3)', color: 'var(--workspace-success, #15803D)', dotColor: '#22C55E' },
+    blue: { bg: 'var(--workspace-info-bg, #EFF6FF)', color: 'var(--workspace-info, #1D6FE2)', dotColor: '#248BF5' },
+    amber: { bg: 'var(--workspace-warning-bg, #FFFBEB)', color: 'var(--workspace-warning, #B45309)', dotColor: '#F59E0B' },
+    danger: { bg: 'var(--workspace-danger-bg, #FFF1F2)', color: 'var(--workspace-danger, #BE123C)', dotColor: '#FA3348' },
     ink: { bg: '#18181B', color: '#FFFFFF', dotColor: '#4ADE80' },
   }[tone];
 

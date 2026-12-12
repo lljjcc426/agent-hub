@@ -90,12 +90,12 @@ export const UsageRing: React.FC<UsageRingProps> = ({ fraction, size = 18 }) => 
   const clamped = fraction === null ? null : Math.min(1, Math.max(0, fraction));
   const strokeColor =
     clamped === null
-      ? '#A1A1AA'
+      ? 'var(--workspace-subtle, #A1A1AA)'
       : clamped >= 0.88
-        ? '#DC2626'
+        ? 'var(--workspace-danger, #DC2626)'
         : clamped >= 0.72
-          ? '#D97706'
-          : '#18181B';
+          ? 'var(--workspace-warning, #D97706)'
+          : 'var(--workspace-control-ink, #18181B)';
   return (
     <svg
       width={size}
@@ -109,7 +109,7 @@ export const UsageRing: React.FC<UsageRingProps> = ({ fraction, size = 18 }) => 
         cy="12"
         r="8.5"
         fill="none"
-        stroke={clamped === null ? '#B4B4BC' : '#E4E4EA'}
+        stroke={clamped === null ? 'var(--workspace-subtle, #B4B4BC)' : 'var(--workspace-border-strong, #E4E4EA)'}
         strokeWidth="2.1"
         strokeDasharray={clamped === null ? '2.2 3' : undefined}
       />
@@ -519,10 +519,10 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
               transformOrigin: page === 'context' ? 'bottom right' : 'bottom left',
               width: modelPage ? 306 : page === 'ref' ? 380 : page === 'context' ? 300 : 316,
               maxWidth: '100%',
-              background: modelPage ? '#FFFFFF' : 'rgba(255, 255, 255, 0.97)',
+              background: modelPage ? 'var(--workspace-control, #FFFFFF)' : 'var(--workspace-control, rgba(255, 255, 255, 0.97))',
               backdropFilter: modelPage ? undefined : 'blur(20px)',
               WebkitBackdropFilter: modelPage ? undefined : 'blur(20px)',
-              border: '1px solid #E4E4EA',
+              border: '1px solid var(--workspace-border, #E4E4EA)',
               borderRadius: modelPage ? 15 : 18,
               boxShadow: modelPage ? 'var(--shadow-popover)'
                 : '0 18px 46px rgba(0, 0, 0, 0.11), 0 2px 6px rgba(0, 0, 0, 0.04)',
@@ -558,7 +558,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         width: '100%',
                         padding: '8px 10px',
                         borderRadius: 11,
-                        background: active ? '#F2F3F6' : 'transparent',
+                        background: active ? 'var(--workspace-control-hover, #F2F3F6)' : 'transparent',
                         display: 'flex',
                         alignItems: 'center',
                         gap: 9,
@@ -567,7 +567,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         fontSize: 13,
                       }}
                     >
-                      <Icon size={15} color="#52525B" />
+                      <Icon size={15} color="var(--workspace-subtle, #52525B)" />
                       <span style={{ flex: 1, fontWeight: 500 }}>
                         {cmd.title}
                       </span>
@@ -575,7 +575,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         <span
                           style={{
                             fontSize: 11.5,
-                            color: '#8E8E95',
+                            color: 'var(--workspace-subtle, #8E8E95)',
                             fontFamily:
                               'ui-monospace, SFMono-Regular, Menlo, monospace',
                           }}
@@ -587,30 +587,30 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           style={{
                             fontSize: 11.5,
                             color:
-                              approvalMode === 'full' ? '#C93B3B' : 'var(--workspace-subtle, #6E6E77)',
+                              approvalMode === 'full' ? 'var(--workspace-danger, #C93B3B)' : 'var(--workspace-subtle, #6E6E77)',
                             fontWeight: 500,
                           }}
                         >
                           {approvalMode === 'full' ? '无需审批' : '请求批准'}
                         </span>
                       ) : cmd.id === 'plan' && planMode ? (
-                        <Check size={14} color="#18181B" />
+                        <Check size={14} color="var(--workspace-control-ink, #18181B)" />
                       ) : null}
                       {cmd.hasChevron && (
-                        <ChevronRight size={13} color="#A1A1AA" />
+                        <ChevronRight size={13} color="var(--workspace-subtle, #A1A1AA)" />
                       )}
                     </button>
                   );
                 })}
 
                 {filteredSkills.length > 0 && (
-                  <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid #F0F0F4' }}>
+                  <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid var(--workspace-control-hover, #F0F0F4)' }}>
                     <div
                       style={{
                         padding: '2px 10px 4px',
                         fontSize: 11,
                         fontWeight: 600,
-                        color: '#9A9AA3',
+                        color: 'var(--workspace-subtle, #9A9AA3)',
                       }}
                     >
                       技能
@@ -629,14 +629,14 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                             width: '100%',
                             padding: '7px 10px',
                             borderRadius: 11,
-                            background: active ? '#F2F3F6' : 'transparent',
+                            background: active ? 'var(--workspace-control-hover, #F2F3F6)' : 'transparent',
                             display: 'flex',
                             alignItems: 'center',
                             gap: 9,
                             textAlign: 'left',
                           }}
                         >
-                          <Box size={15} color="#52525B" style={{ flexShrink: 0 }} />
+                          <Box size={15} color="var(--workspace-subtle, #52525B)" style={{ flexShrink: 0 }} />
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div
                               style={{
@@ -652,7 +652,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                             <div
                               style={{
                                 fontSize: 11,
-                                color: '#7A7A84',
+                                color: 'var(--workspace-subtle, #7A7A84)',
                                 whiteSpace: 'nowrap',
                                 overflow: 'hidden',
                                 textOverflow: 'ellipsis',
@@ -664,7 +664,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           <span
                             style={{
                               fontSize: 10.5,
-                              color: '#9A9AA3',
+                              color: 'var(--workspace-subtle, #9A9AA3)',
                               flexShrink: 0,
                             }}
                           >
@@ -682,7 +682,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                       padding: '16px 12px',
                       textAlign: 'center',
                       fontSize: 12.5,
-                      color: '#8E8E95',
+                      color: 'var(--workspace-subtle, #8E8E95)',
                     }}
                   >
                     没有匹配的命令或技能
@@ -729,8 +729,8 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: '#52525B',
-                        background: '#F4F4F6',
+                        color: 'var(--workspace-subtle, #52525B)',
+                        background: 'var(--workspace-control-hover, #F4F4F6)',
                       }}
                     >
                       <ArrowLeft size={14} />
@@ -748,14 +748,14 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                       label: '请求批准',
                       desc: '敏感操作（写文件、执行命令）前先弹出审批卡片询问你。',
                       Icon: Hand,
-                      accent: '#18181B',
+                      accent: 'var(--workspace-control-ink, #18181B)',
                     },
                     {
                       id: 'full',
                       label: '无需审批',
                       desc: '新任务可自主连续执行敏感操作，适合可信本地工作区。',
                       Icon: ShieldOff,
-                      accent: '#C93B3B',
+                      accent: 'var(--workspace-danger, #C93B3B)',
                     },
                   ] as const
                 ).map(({ id, label, desc, Icon, accent }) => {
@@ -773,11 +773,11 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         padding: '10px 11px',
                         borderRadius: 12,
                         border: checked
-                          ? `1px solid ${id === 'full' ? '#F3C5C5' : '#D4D4DD'}`
+                          ? `1px solid ${id === 'full' ? 'var(--workspace-danger-border, #F3C5C5)' : 'var(--workspace-border-strong, #D4D4DD)'}`
                           : '1px solid transparent',
                         background: checked
                           ? id === 'full'
-                            ? '#FEF2F2'
+                            ? 'var(--workspace-danger-bg, #FEF2F2)'
                             : 'var(--workspace-control-hover, #F4F4F7)'
                           : 'transparent',
                         display: 'flex',
@@ -840,8 +840,8 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: '#52525B',
-                        background: '#F4F4F6',
+                        color: 'var(--workspace-subtle, #52525B)',
+                        background: 'var(--workspace-control-hover, #F4F4F6)',
                       }}
                     >
                       <ArrowLeft size={14} />
@@ -874,7 +874,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     <div
                       style={{
                         fontSize: 11.5,
-                        color: '#7A7A84',
+                        color: 'var(--workspace-subtle, #7A7A84)',
                         marginTop: 2,
                         fontVariantNumeric: 'tabular-nums',
                       }}
@@ -885,7 +885,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                       <div
                         style={{
                           fontSize: 11,
-                          color: '#047857',
+                          color: 'var(--workspace-success, #047857)',
                           marginTop: 2,
                         }}
                       >
@@ -905,8 +905,8 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     width: '100%',
                     padding: '8px 11px',
                     borderRadius: 11,
-                    background: '#F7F7F9',
-                    border: '1px solid #ECECF0',
+                    background: 'var(--workspace-control-hover, #F7F7F9)',
+                    border: '1px solid var(--workspace-border, #ECECF0)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -916,7 +916,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                   }}
                 >
                   <span>查看用量明细</span>
-                  <ArrowUpRight size={14} color="#52525B" />
+                  <ArrowUpRight size={14} color="var(--workspace-subtle, #52525B)" />
                 </button>
               </div>
             )}
@@ -935,8 +935,8 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#52525B',
-                      background: '#F4F4F6',
+                      color: 'var(--workspace-subtle, #52525B)',
+                      background: 'var(--workspace-control-hover, #F4F4F6)',
                     }}
                   >
                     <ArrowLeft size={14} />
@@ -953,11 +953,11 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     gap: 6,
                     padding: '6px 10px',
                     borderRadius: 10,
-                    border: '1px solid #E4E4E9',
+                    border: '1px solid var(--workspace-border, #E4E4E9)',
                     background: 'var(--workspace-control, #FFFFFF)',
                   }}
                 >
-                  <Search size={13} color="#9A9AA3" />
+                  <Search size={13} color="var(--workspace-subtle, #9A9AA3)" />
                   <input
                     autoFocus
                     value={refQuery}
@@ -995,7 +995,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           background: 'transparent',
                         }}
                         onMouseEnter={(e) => {
-                          e.currentTarget.style.background = '#F3F4F6';
+                          e.currentTarget.style.background = 'var(--workspace-control-hover, #F3F4F6)';
                         }}
                         onMouseLeave={(e) => {
                           e.currentTarget.style.background = 'transparent';
@@ -1030,7 +1030,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         padding: '16px 8px',
                         textAlign: 'center',
                         fontSize: 12,
-                        color: '#8E8E95',
+                        color: 'var(--workspace-subtle, #8E8E95)',
                       }}
                     >
                       当前对话没有可引用的消息
@@ -1094,8 +1094,8 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     style={{
                       padding: '6px 10px',
                       borderRadius: 11,
-                      background: '#F6F6F8',
-                      borderLeft: '2.5px solid #18181B',
+                      background: 'var(--workspace-control-hover, #F6F6F8)',
+                      borderLeft: '2.5px solid var(--workspace-control-ink, #18181B)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -1107,7 +1107,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         style={{
                           fontSize: 11,
                           fontWeight: 600,
-                          color: '#52525B',
+                          color: 'var(--workspace-subtle, #52525B)',
                         }}
                       >
                         引用 · {quotedMessage.speaker}
@@ -1127,7 +1127,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     <button
                       type="button"
                       onClick={() => onChangeQuotedMessage(null)}
-                      style={{ color: '#8E8E95', flexShrink: 0 }}
+                      style={{ color: 'var(--workspace-subtle, #8E8E95)', flexShrink: 0 }}
                     >
                       <X size={13} />
                     </button>
@@ -1152,8 +1152,8 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           gap: 5,
                           padding: '3px 9px',
                           borderRadius: 999,
-                          background: '#18181B',
-                          color: '#FFFFFF',
+                          background: 'var(--workspace-control-hover, #18181B)',
+                          color: 'var(--workspace-control-ink, #FFFFFF)',
                           fontSize: 11.5,
                           fontWeight: 500,
                         }}
@@ -1165,7 +1165,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           onClick={() => onChangePlanMode(false)}
                           style={{
                             display: 'inline-flex',
-                            color: 'rgba(255,255,255,0.75)',
+                            color: 'var(--workspace-subtle, rgba(255,255,255,0.75))',
                           }}
                         >
                           <X size={12} />
@@ -1188,7 +1188,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           padding: '3px 9px',
                           borderRadius: 999,
                           background: 'var(--workspace-control-hover, #F4F4F7)',
-                          border: '1px solid #E2E2E8',
+                          border: '1px solid var(--workspace-border, #E2E2E8)',
                           color: 'var(--workspace-control-ink, #18181B)',
                           fontSize: 11.5,
                           fontWeight: 600,
@@ -1196,7 +1196,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                             'ui-monospace, SFMono-Regular, Menlo, monospace',
                         }}
                       >
-                        <Box size={12} color="#52525B" />/{activeSkill.name}
+                        <Box size={12} color="var(--workspace-subtle, #52525B)" />/{activeSkill.name}
                         <button
                           type="button"
                           onClick={() => onChangeSkill(null)}
@@ -1222,13 +1222,13 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           padding: '3px 9px',
                           borderRadius: 999,
                           background: 'var(--workspace-control-hover, #F7F7F5)',
-                          border: '1px solid #E5E5EB',
+                          border: '1px solid var(--workspace-border, #E5E5EB)',
                           color: 'var(--workspace-control-ink, #27272A)',
                           fontSize: 11.5,
                           maxWidth: '100%',
                         }}
                       >
-                        <FileText size={12} color="#6E6E77" />
+                        <FileText size={12} color="var(--workspace-subtle, #6E6E77)" />
                         <span
                           style={{
                             overflow: 'hidden',
@@ -1238,13 +1238,13 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         >
                           {file.name}
                         </span>
-                        <span style={{ fontSize: 10.5, color: '#9A9AA3' }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--workspace-subtle, #9A9AA3)' }}>
                           {formatBytes(file.sizeBytes)}
                         </span>
                         <button
                           type="button"
                           onClick={() => onRemoveAttachment(file.id)}
-                          style={{ display: 'inline-flex', color: '#8E8E95' }}
+                          style={{ display: 'inline-flex', color: 'var(--workspace-subtle, #8E8E95)' }}
                         >
                           <X size={12} />
                         </button>
@@ -1292,12 +1292,12 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
               animate={{
                 backgroundColor:
                   paletteOpen && paletteSource === 'plus'
-                    ? '#EFEFF3'
+                    ? 'var(--workspace-control-hover, #EFEFF3)'
                     : 'rgba(242, 242, 245, 0)',
                 color:
                   paletteOpen && paletteSource === 'plus'
-                    ? '#18181B'
-                    : '#52525B',
+                    ? 'var(--workspace-control-ink, #18181B)'
+                    : 'var(--workspace-subtle, #52525B)',
               }}
               transition={ROPPO_SPRING_SNAPPY}
               onClick={() => openTrigger('plus')}
@@ -1330,7 +1330,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
               animate={{
                 backgroundColor:
                   paletteOpen && paletteSource === 'model'
-                    ? '#EFEFF3'
+                    ? 'var(--workspace-control-hover, #EFEFF3)'
                     : 'rgba(242, 242, 245, 0)',
               }}
               transition={ROPPO_SPRING_SNAPPY}
@@ -1349,7 +1349,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                 whiteSpace: 'nowrap',
               }}
             >
-              <SlidersHorizontal size={13.5} color="#71717A" />
+              <SlidersHorizontal size={13.5} color="var(--workspace-subtle, #71717A)" />
               <span>{modelId}</span>
               {effort !== null && (
                 <span
@@ -1371,7 +1371,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
               type="button"
               whileHover={{
                 backgroundColor:
-                  approvalMode === 'full' ? '#FEE2E2' : 'var(--workspace-control-hover, #F2F2F5)',
+                  approvalMode === 'full' ? 'var(--workspace-danger-bg, #FEE2E2)' : 'var(--workspace-control-hover, #F2F2F5)',
               }}
               whileTap={{ scale: 0.97 }}
               onClick={() => openTrigger('permissions')}
@@ -1389,23 +1389,23 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                 gap: 5,
                 fontSize: 12.5,
                 fontWeight: 500,
-                color: approvalMode === 'full' ? '#C93B3B' : 'var(--workspace-control-ink, #3F3F46)',
+                color: approvalMode === 'full' ? 'var(--workspace-danger, #C93B3B)' : 'var(--workspace-control-ink, #3F3F46)',
                 whiteSpace: 'nowrap',
               }}
               animate={{
                 backgroundColor:
                   paletteOpen && paletteSource === 'permissions'
                     ? approvalMode === 'full'
-                      ? '#FEE2E2'
-                      : '#EFEFF3'
+                      ? 'var(--workspace-danger-bg, #FEE2E2)'
+                      : 'var(--workspace-control-hover, #EFEFF3)'
                     : 'rgba(242, 242, 245, 0)',
               }}
               transition={ROPPO_SPRING_SNAPPY}
             >
               {approvalMode === 'full' ? (
-                <ShieldOff size={13.5} color="#C93B3B" />
+                <ShieldOff size={13.5} color="var(--workspace-danger, #C93B3B)" />
               ) : (
-                <Hand size={13.5} color="#52525B" />
+                <Hand size={13.5} color="var(--workspace-subtle, #52525B)" />
               )}
               <span>{approvalMode === 'full' ? '无需审批' : '请求批准'}</span>
             </motion.button>
@@ -1420,7 +1420,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
               animate={{
                 backgroundColor:
                   paletteOpen && paletteSource === 'context'
-                    ? '#EFEFF3'
+                    ? 'var(--workspace-control-hover, #EFEFF3)'
                     : 'rgba(242, 242, 245, 0)',
               }}
               transition={ROPPO_SPRING_SNAPPY}

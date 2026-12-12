@@ -100,7 +100,7 @@ export const NewAssistantModal: React.FC<NewAssistantModalProps> = ({
               </div>
               <motion.button
                 type="button"
-                whileHover={{ backgroundColor: '#F3F3F5', color: '#18181B' }}
+                whileHover={{ backgroundColor: 'var(--workspace-control-hover, #F3F3F5)', color: 'var(--workspace-control-ink, #18181B)' }}
                 whileTap={{ scale: 0.92 }}
                 aria-label={ui('关闭')}
                 onClick={onClose}

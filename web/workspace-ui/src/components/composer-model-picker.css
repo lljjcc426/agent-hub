@@ -1,6 +1,6 @@
 .roppo-model-picker {
   position: relative;
-  color: #18181b;
+  color: var(--workspace-control-ink, #18181b);
   font-size: 12px;
 }
 
@@ -31,13 +31,13 @@
 .roppo-model-picker__option > svg {
   flex: none;
   margin-inline-start: auto;
-  color: #6e6e77;
+  color: var(--workspace-subtle, #6e6e77);
 }
 
 .roppo-model-picker__current:hover:enabled,
 .roppo-model-picker__option:hover,
 .roppo-model-picker__back:hover {
-  background: #f5f5f7;
+  background: var(--workspace-control-hover, #f5f5f7);
 }
 
 .roppo-model-picker__model-icon,
@@ -46,13 +46,13 @@
   place-items: center;
   flex: none;
   border-radius: 7px;
-  color: #52525b;
+  color: var(--workspace-subtle, #52525b);
 }
 
 .roppo-model-picker__model-icon {
   width: 28px;
   height: 28px;
-  background: #f2f2f4;
+  background: var(--workspace-control-hover, #f2f2f4);
 }
 
 .roppo-model-picker__back {
@@ -80,7 +80,7 @@
 
 .roppo-model-picker__identity > span,
 .roppo-model-picker__default {
-  color: #64646d;
+  color: var(--workspace-subtle, #64646d);
   font-size: 11px;
 }
 
@@ -91,8 +91,8 @@
   gap: 5px 12px;
   margin: 3px 2px 0;
   padding: 7px 5px 2px;
-  border-block-start: 1px solid #ededf0;
-  color: #45454d;
+  border-block-start: 1px solid var(--workspace-border, #ededf0);
+  color: var(--workspace-control-ink, #45454d);
 }
 
 .roppo-model-picker__default {
@@ -106,7 +106,7 @@
   align-items: center;
   padding: 2px;
   border-radius: 8px;
-  background: #f4f4f6;
+  background: var(--workspace-control-hover, #f4f4f6);
 }
 
 .roppo-model-picker__efforts > button {
@@ -115,14 +115,14 @@
   min-width: 0;
   padding: 4px 2px;
   border-radius: 6px;
-  color: #666672;
+  color: var(--workspace-subtle, #666672);
   font-size: 11px;
   line-height: 17px;
   white-space: nowrap;
 }
 
 .roppo-model-picker__efforts > button[aria-pressed='true'] {
-  color: #18181b;
+  color: var(--workspace-control-ink, #18181b);
   font-weight: 600;
 }
 
@@ -131,9 +131,9 @@
   inset-block: 2px;
   inset-inline-start: 2px;
   inline-size: calc((100% - 4px) / var(--effort-stops));
-  border: 1px solid #e9e9ee;
+  border: 1px solid var(--workspace-border, #e9e9ee);
   border-radius: 6px;
-  background: #fff;
+  background: var(--workspace-control-selected, #fff);
   pointer-events: none;
   transform: translateX(calc(100% * var(--effort-index)));
   transition: transform 160ms cubic-bezier(.22,.75,.25,1);
@@ -168,7 +168,7 @@
 }
 
 .roppo-model-picker__custom {
-  color: #64646d;
+  color: var(--workspace-subtle, #64646d);
 }
 
 .roppo-model-picker__custom summary {
@@ -186,7 +186,7 @@
 
 .roppo-model-picker__custom input,
 .roppo-model-picker__custom form button {
-  border: 1px solid #e9e9ee;
+  border: 1px solid var(--workspace-border, #e9e9ee);
   border-radius: 7px;
   padding: 5px 7px;
 }
@@ -197,12 +197,12 @@
 }
 
 .roppo-model-picker__custom form button {
-  background: #f4f4f6;
-  color: #18181b;
+  background: var(--workspace-control-hover, #f4f4f6);
+  color: var(--workspace-control-ink, #18181b);
 }
 
 .roppo-model-picker button:focus-visible {
-  outline: 2px solid var(--accent-blue);
+  outline: 2px solid var(--workspace-focus, var(--accent-blue));
   outline-offset: -1px;
 }
 
@@ -213,12 +213,12 @@
   margin: 4px 2px 0;
   padding: 6px 5px;
   border-radius: 7px;
-  color: #52525b;
+  color: var(--workspace-subtle, #52525b);
   text-decoration: none;
 }
 
 .roppo-model-picker__configure:hover {
-  background: #f5f5f7;
+  background: var(--workspace-control-hover, #f5f5f7);
 }
 
 @media (prefers-reduced-motion: reduce) {

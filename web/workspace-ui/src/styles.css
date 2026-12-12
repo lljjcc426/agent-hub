@@ -62,7 +62,7 @@ button {
 }
 
 .clean-scroll:hover {
-  scrollbar-color: rgba(0, 0, 0, 0.14) transparent;
+  scrollbar-color: var(--workspace-scrollbar, rgba(0, 0, 0, 0.14)) transparent;
 }
 
 .clean-scroll::-webkit-scrollbar {
@@ -80,7 +80,7 @@ button {
 }
 
 .clean-scroll:hover::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.14);
+  background: var(--workspace-scrollbar, rgba(0, 0, 0, 0.14));
 }
 
 /* Subtle shimmer for running virtual desktop screen */
@@ -124,6 +124,21 @@ button {
   --text-primary: #f4f4f5;
   --text-secondary: #ababaf;
   --text-tertiary: #99999e;
+  --shadow-popover: 0 14px 40px rgb(0 0 0 / 34%), 0 2px 8px rgb(0 0 0 / 22%);
+  --shadow-composer: 0 6px 24px rgb(0 0 0 / 18%);
+  --workspace-scrollbar: rgb(255 255 255 / 23%);
+  --workspace-border-strong: #56565c;
+  --workspace-control-selected: #424249;
+  --workspace-info: #92c5ff;
+  --workspace-success: #73d8ab;
+  --workspace-warning: #f5bf76;
+  --workspace-danger: #ff928e;
+  --workspace-info-bg: #233751;
+  --workspace-success-bg: #18372c;
+  --workspace-warning-bg: #40311f;
+  --workspace-danger-bg: #402528;
+  --workspace-danger-border: #81494c;
+  --workspace-focus: #87bdff;
   --lum-surface: var(--bg-canvas);
   --lum-surface-elevated: var(--bg-bot-bubble);
   --lum-surface-inset: var(--bg-sidebar-hover);
@@ -133,7 +148,12 @@ button {
   --lum-ink: var(--text-primary);
   --lum-ink-secondary: var(--text-secondary);
   --lum-ink-tertiary: var(--text-tertiary);
+  --lum-blue: var(--workspace-info);
+  --lum-emerald: var(--workspace-success);
+  --lum-amber: var(--workspace-warning);
+  --lum-rose: var(--workspace-danger);
   --c-text: var(--text-primary);
+  --c-success: var(--workspace-success);
   --c-side: var(--bg-sidebar);
   --c-muted: var(--text-secondary);
   --c-hover: var(--bg-sidebar-hover);
@@ -151,6 +171,10 @@ button {
   --workspace-control-hover: #323235;
   --workspace-control-ink: var(--text-primary);
   --workspace-subtle: var(--text-secondary);
+}
+:root[data-settings-theme='dark'] :is(input, textarea)::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
 }
 [data-settings-density='compact'] { --workspace-font-delta: -1px; }
 [data-settings-density='comfortable'] { --workspace-font-delta: 1px; }

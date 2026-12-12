@@ -120,11 +120,11 @@ const Section: React.FC<{ title: string; hint?: string; children: React.ReactNod
 }) => (
   <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
     <div>
-      <div style={{ fontSize: 13.5, fontWeight: 600, color: '#161618' }}>
+      <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--workspace-control-ink, #161618)' }}>
         {title}
       </div>
       {hint && (
-        <div style={{ fontSize: 11.6, color: '#8E8E96', marginTop: 2 }}>
+        <div style={{ fontSize: 11.6, color: 'var(--workspace-subtle, #8E8E96)', marginTop: 2 }}>
           {hint}
         </div>
       )}
@@ -145,13 +145,13 @@ const Cell: React.FC<{ label?: string; children: React.ReactNode }> = ({
       gap: 7,
       padding: '12px 14px',
       borderRadius: 14,
-      border: '1px solid #EFEFF2',
-      background: '#FFFFFF',
+      border: '1px solid var(--workspace-border, #EFEFF2)',
+      background: 'var(--workspace-control, #FFFFFF)',
     }}
   >
     {children}
     {label && (
-      <span style={{ fontSize: 11.2, color: '#8E8E96' }}>{label}</span>
+      <span style={{ fontSize: 11.2, color: 'var(--workspace-subtle, #8E8E96)' }}>{label}</span>
     )}
   </div>
 );
@@ -188,7 +188,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
             position: 'fixed',
             inset: 0,
             zIndex: 140,
-            background: '#F7F7F9',
+            background: 'var(--workspace-control-hover, #F7F7F9)',
             display: 'flex',
             flexDirection: 'column',
           }}
@@ -199,22 +199,22 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '14px 20px',
-              borderBottom: '1px solid #E8E8EC',
-              background: '#FFFFFF',
+              borderBottom: '1px solid var(--workspace-border, #E8E8EC)',
+              background: 'var(--workspace-control, #FFFFFF)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <LayoutGrid size={15} color="#52525B" />
-              <span style={{ fontSize: 14, fontWeight: 600, color: '#161618' }}>
+              <LayoutGrid size={15} color="var(--workspace-subtle, #52525B)" />
+              <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--workspace-control-ink, #161618)' }}>
                 元素总览
               </span>
-              <span style={{ fontSize: 11.6, color: '#8E8E96' }}>
+              <span style={{ fontSize: 11.6, color: 'var(--workspace-subtle, #8E8E96)' }}>
                 所有小 Roppo 与界面元素同屏对比
               </span>
             </div>
             <motion.button
               type="button"
-              whileHover={{ backgroundColor: '#F3F3F5', color: '#18181B' }}
+              whileHover={{ backgroundColor: 'var(--workspace-control-hover, #F3F3F5)', color: 'var(--workspace-control-ink, #18181B)' }}
               whileTap={{ scale: 0.92 }}
               onClick={onClose}
               title="关闭"
@@ -225,7 +225,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#5E5E66',
+                color: 'var(--workspace-subtle, #5E5E66)',
               }}
             >
               <X size={16} />
@@ -315,7 +315,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       width: 64,
                       height: 64,
                       borderRadius: 999,
-                      background: pillOpen ? '#ECECEE' : '#F5F5F7',
+                      background: pillOpen ? 'var(--workspace-border, #ECECEE)' : 'var(--workspace-control-hover, #F5F5F7)',
                       border: '1px solid rgba(0,0,0,0.05)',
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -332,12 +332,12 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       zIndex: 1,
                       padding: '5px 15px',
                       borderRadius: 12,
-                      background: pillOpen ? '#ECECEE' : '#F5F5F7',
+                      background: pillOpen ? 'var(--workspace-border, #ECECEE)' : 'var(--workspace-control-hover, #F5F5F7)',
                       border: '1px solid rgba(0,0,0,0.05)',
                       boxShadow: '0 4px 14px rgba(0,0,0,0.06)',
                       fontSize: 15,
                       fontWeight: 600,
-                      color: '#161618',
+                      color: 'var(--workspace-control-ink, #161618)',
                     }}
                   >
                     Slack 经理
@@ -348,11 +348,11 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                     style={{
                       padding: '6px 16px',
                       borderRadius: 12,
-                      background: '#F5F5F7',
+                      background: 'var(--workspace-control-hover, #F5F5F7)',
                       border: '1px solid rgba(0,0,0,0.05)',
                       fontSize: 15,
                       fontWeight: 600,
-                      color: '#161618',
+                      color: 'var(--workspace-control-ink, #161618)',
                     }}
                   >
                     草台班子
@@ -364,7 +364,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       width: 86,
                       padding: '10px 8px 8px',
                       borderRadius: 18,
-                      background: '#E9E9EB',
+                      background: 'var(--workspace-border, #E9E9EB)',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
@@ -376,7 +376,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       style={{
                         fontSize: 12.5,
                         fontWeight: 600,
-                        color: '#1C1C1E',
+                        color: 'var(--workspace-control-ink, #1C1C1E)',
                         lineHeight: 1.2,
                       }}
                     >
@@ -390,7 +390,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       width: 150,
                       height: 34,
                       borderRadius: 999,
-                      background: '#FFFFFF',
+                      background: 'var(--workspace-control, #FFFFFF)',
                       border: '1px solid rgba(0,0,0,0.065)',
                       boxShadow: '0 1px 3px rgba(0,0,0,0.025)',
                       display: 'flex',
@@ -399,7 +399,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       gap: 6,
                       fontSize: 12.6,
                       fontWeight: 550,
-                      color: '#18181B',
+                      color: 'var(--workspace-control-ink, #18181B)',
                     }}
                   >
                     <SquarePen size={13.5} strokeWidth={1.9} />
@@ -407,7 +407,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                   </div>
                 </Cell>
                 <Cell label="工具坞">
-                  <div style={{ display: 'flex', gap: 4, color: '#6E6E76' }}>
+                  <div style={{ display: 'flex', gap: 4, color: 'var(--workspace-subtle, #6E6E76)' }}>
                     {[FolderOpen, CalendarClock, Sparkles, Plug, Settings].map(
                       (Icon, i) => (
                         <span
@@ -434,9 +434,9 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
               <div
                 style={{
                   maxWidth: 648,
-                  border: '1px solid #E6E6EC',
+                  border: '1px solid var(--workspace-border, #E6E6EC)',
                   borderRadius: 18,
-                  background: '#FFFFFF',
+                  background: 'var(--workspace-control, #FFFFFF)',
                   padding: '10px 12px',
                   display: 'flex',
                   alignItems: 'center',
@@ -453,7 +453,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#52525B',
+                      color: 'var(--workspace-subtle, #52525B)',
                     }}
                   >
                     <Plus size={17} />
@@ -463,10 +463,10 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       height: 28,
                       padding: '0 11px',
                       borderRadius: 999,
-                      background: '#F4F4F6',
+                      background: 'var(--workspace-control-hover, #F4F4F6)',
                       fontSize: 12.4,
                       fontWeight: 500,
-                      color: '#2C2C32',
+                      color: 'var(--workspace-control-ink, #2C2C32)',
                       display: 'inline-flex',
                       alignItems: 'center',
                     }}
@@ -478,10 +478,10 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       height: 28,
                       padding: '0 11px',
                       borderRadius: 999,
-                      background: '#F4F4F6',
+                      background: 'var(--workspace-control-hover, #F4F4F6)',
                       fontSize: 12.4,
                       fontWeight: 500,
-                      color: '#2C2C32',
+                      color: 'var(--workspace-control-ink, #2C2C32)',
                       display: 'inline-flex',
                       alignItems: 'center',
                     }}
@@ -506,7 +506,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                         cy="12"
                         r="9"
                         fill="none"
-                        stroke="#E6E6EB"
+                        stroke="var(--workspace-border, #E6E6EB)"
                         strokeWidth="2.6"
                       />
                       <circle
@@ -514,7 +514,7 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                         cy="12"
                         r="9"
                         fill="none"
-                        stroke="#18181B"
+                        stroke="var(--workspace-control-ink, #18181B)"
                         strokeWidth="2.6"
                         strokeLinecap="round"
                         strokeDasharray="35 57"
@@ -527,8 +527,8 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                       width: 30,
                       height: 30,
                       borderRadius: 999,
-                      background: '#18181B',
-                      color: '#FFFFFF',
+                      background: 'var(--roppo-active, #18181B)',
+                      color: 'var(--roppo-on-active, #FFFFFF)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',

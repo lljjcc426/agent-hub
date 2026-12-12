@@ -40,18 +40,18 @@
   color: var(--rpb-ink);
 }
 
-[data-theme='dark'] .rp-branch {
-  --rpb-surface: #151823;
-  --rpb-stage: #10121b;
+:is([data-settings-theme='dark'], [data-theme='dark']) .rp-branch {
+  --rpb-surface: var(--workspace-control, #151823);
+  --rpb-stage: var(--bg-canvas, #10121b);
   --rpb-inset: rgba(255, 255, 255, 0.042);
   --rpb-line: rgba(255, 255, 255, 0.1);
   --rpb-line-strong: rgba(255, 255, 255, 0.18);
   --rpb-ink: #f3f4f6;
   --rpb-text: #b4b9c6;
-  --rpb-muted: #82889a;
-  --rpb-faint: #5f6578;
-  --rpb-blue: #6a9ce6;
-  --rpb-danger: #e27878;
+  --rpb-muted: var(--workspace-subtle, #82889a);
+  --rpb-faint: var(--text-tertiary, #5f6578);
+  --rpb-blue: var(--workspace-info, #6a9ce6);
+  --rpb-danger: var(--workspace-danger, #e27878);
 }
 
 /* Roppo's balanced mid-saturation telemetry tones */
@@ -461,7 +461,7 @@
   border: 1px solid color-mix(in srgb, #3ea87b 36%, transparent);
 }
 
-[data-theme='dark'] .rp-branch__return-dot {
+:is([data-settings-theme='dark'], [data-theme='dark']) .rp-branch__return-dot {
   color: #77d1a8;
 }
 
@@ -503,7 +503,7 @@
   z-index: 2;
 }
 
-[data-theme='dark'] .rp-branch__block {
+:is([data-settings-theme='dark'], [data-theme='dark']) .rp-branch__block {
   background: color-mix(in srgb, var(--tone) 18%, var(--rpb-surface));
   color: color-mix(in srgb, var(--tone) 68%, #ffffff);
 }
@@ -656,7 +656,7 @@
   font-weight: 580;
 }
 
-[data-theme='dark'] .rp-branch__cache-pill {
+:is([data-settings-theme='dark'], [data-theme='dark']) .rp-branch__cache-pill {
   background: rgba(62, 168, 123, 0.16);
   color: #77d1a8;
 }

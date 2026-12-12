@@ -53,8 +53,8 @@ export const InlineChoiceCard: React.FC<InlineChoiceCardProps> = ({
       style={{
         width: '100%',
         maxWidth: 504,
-        background: '#FFFFFF',
-        border: '1px solid #EAEAEF',
+        background: 'var(--workspace-control, #FFFFFF)',
+        border: '1px solid var(--workspace-border, #EAEAEF)',
         borderRadius: 18,
         padding: '11px 15px',
         boxShadow: 'var(--shadow-card)',
@@ -76,7 +76,7 @@ export const InlineChoiceCard: React.FC<InlineChoiceCardProps> = ({
         <span
           style={{
             fontSize: 13,
-            color: '#8E8E93',
+            color: 'var(--workspace-subtle, #8E8E93)',
             fontWeight: 400,
             lineHeight: 1.4,
           }}
@@ -96,10 +96,10 @@ export const InlineChoiceCard: React.FC<InlineChoiceCardProps> = ({
               alignItems: 'center',
               gap: 4,
               fontSize: 11.5,
-              color: '#8E8E93',
+              color: 'var(--workspace-subtle, #8E8E93)',
               padding: '2px 7px',
               borderRadius: 999,
-              background: '#F4F4F6',
+              background: 'var(--workspace-control-hover, #F4F4F6)',
               flexShrink: 0,
             }}
           >
@@ -146,7 +146,7 @@ export const InlineChoiceCard: React.FC<InlineChoiceCardProps> = ({
                   padding: isSelected ? '2px 0' : '7px 9px',
                   margin: isSelected ? '0' : '0 -9px',
                   borderRadius: 11,
-                  background: isHovered ? '#F5F7FA' : 'transparent',
+                  background: isHovered ? 'var(--workspace-control-hover, #F5F7FA)' : 'transparent',
                   cursor: isSelected ? 'default' : 'pointer',
                   transition: 'background-color 0.14s ease',
                 }}
@@ -156,8 +156,8 @@ export const InlineChoiceCard: React.FC<InlineChoiceCardProps> = ({
                   layout
                   animate={{
                     backgroundColor:
-                      isSelected || isHovered ? '#248BF5' : '#EFEFF2',
-                    color: isSelected || isHovered ? '#FFFFFF' : '#55555C',
+                      isSelected || isHovered ? '#248BF5' : 'var(--workspace-border, #EFEFF2)',
+                    color: isSelected || isHovered ? '#FFFFFF' : 'var(--workspace-subtle, #55555C)',
                     scale: isHovered ? 1.05 : 1,
                   }}
                   transition={{ duration: 0.15 }}
@@ -180,7 +180,7 @@ export const InlineChoiceCard: React.FC<InlineChoiceCardProps> = ({
                   style={{
                     fontSize: 13,
                     fontWeight: isSelected ? 500 : 450,
-                    color: '#18181B',
+                    color: 'var(--workspace-control-ink, #18181B)',
                     lineHeight: 1.45,
                   }}
                 >

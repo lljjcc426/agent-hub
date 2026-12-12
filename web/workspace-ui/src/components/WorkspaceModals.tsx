@@ -148,7 +148,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                   <motion.button
                     key={project.id}
                     type="button"
-                    whileHover={{ y: -1, backgroundColor: '#F7F7F5' }}
+                    whileHover={{ y: -1, backgroundColor: 'var(--workspace-control-hover, #F7F7F5)' }}
                     whileTap={{ scale: 0.99 }}
                     onClick={() => {
                       onSelectProject(project);
@@ -159,8 +159,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                       textAlign: 'left',
                       padding: '11px 13px',
                       borderRadius: 14,
-                      border: '1px solid #EAEAEF',
-                      background: '#FFFFFF',
+                      border: '1px solid var(--workspace-border, #EAEAEF)',
+                      background: 'var(--workspace-control, #FFFFFF)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 4,
@@ -180,7 +180,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                         <strong
                           style={{
                             fontSize: 13.5,
-                            color: '#18181B',
+                            color: 'var(--workspace-control-ink, #18181B)',
                             fontWeight: 600,
                           }}
                         >
@@ -192,8 +192,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                             alignItems: 'center',
                             gap: 3,
                             fontSize: 11,
-                            color: '#6E6E77',
-                            background: '#F2F2F5',
+                            color: 'var(--workspace-subtle, #6E6E77)',
+                            background: 'var(--workspace-control-hover, #F2F2F5)',
                             padding: '1px 7px',
                             borderRadius: 999,
                           }}
@@ -210,12 +210,12 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                           borderRadius: 999,
                           background:
                             project.sandbox === 'workspace-write'
-                              ? '#ECFDF5'
-                              : '#F4F4F6',
+                              ? 'var(--workspace-success-bg, #ECFDF5)'
+                              : 'var(--workspace-control-hover, #F4F4F6)',
                           color:
                             project.sandbox === 'workspace-write'
-                              ? '#047857'
-                              : '#6E6E77',
+                              ? 'var(--workspace-success, #047857)'
+                              : 'var(--workspace-subtle, #6E6E77)',
                         }}
                       >
                         {project.sandbox === 'workspace-write' ? '可写' : '只读'}
@@ -224,7 +224,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     <span
                       style={{
                         fontSize: 11.5,
-                        color: '#8E8E95',
+                        color: 'var(--workspace-subtle, #8E8E95)',
                         fontFamily:
                           'ui-monospace, SFMono-Regular, Menlo, monospace',
                       }}
@@ -253,8 +253,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     style={{
                       padding: '11px 13px',
                       borderRadius: 14,
-                      border: '1px solid #EAEAEF',
-                      background: item.enabled ? '#FFFFFF' : '#FAFAFB',
+                      border: '1px solid var(--workspace-border, #EAEAEF)',
+                      background: item.enabled ? 'var(--workspace-control, #FFFFFF)' : 'var(--workspace-control-hover, #FAFAFB)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -266,7 +266,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                         style={{
                           fontSize: 13.5,
                           fontWeight: 600,
-                          color: '#18181B',
+                          color: 'var(--workspace-control-ink, #18181B)',
                         }}
                       >
                         {item.title}
@@ -274,7 +274,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                       <div
                         style={{
                           fontSize: 11.5,
-                          color: '#7A7A84',
+                          color: 'var(--workspace-subtle, #7A7A84)',
                           marginTop: 2,
                         }}
                       >
@@ -291,7 +291,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     >
                       <motion.button
                         type="button"
-                        whileHover={{ backgroundColor: '#EFEFF2' }}
+                        whileHover={{ backgroundColor: 'var(--workspace-control-hover, #EFEFF2)' }}
                         whileTap={{ scale: 0.94 }}
                         onClick={() => onRunScheduleNow(item.id)}
                         title="立即试跑一次"
@@ -299,13 +299,13 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                           height: 27,
                           padding: '0 9px',
                           borderRadius: 999,
-                          border: '1px solid #E5E5EA',
+                          border: '1px solid var(--workspace-border, #E5E5EA)',
                           fontSize: 11.5,
-                          color: '#3F3F46',
+                          color: 'var(--workspace-control-ink, #3F3F46)',
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: 4,
-                          background: '#FFFFFF',
+                          background: 'var(--workspace-control, #FFFFFF)',
                         }}
                       >
                         <Play size={11} />
@@ -320,7 +320,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                           width: 36,
                           height: 20,
                           borderRadius: 999,
-                          background: item.enabled ? '#18181B' : '#E2E2E7',
+                          background: item.enabled ? 'var(--bg-user-bubble)' : 'var(--workspace-border, #E2E2E7)',
                           padding: 2,
                           display: 'flex',
                           alignItems: 'center',
@@ -362,8 +362,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     marginTop: 6,
                     padding: 10,
                     borderRadius: 14,
-                    background: '#F7F7F5',
-                    border: '1px solid #EAEAEF',
+                    background: 'var(--workspace-control-hover, #F7F7F5)',
+                    border: '1px solid var(--workspace-border, #EAEAEF)',
                     display: 'flex',
                     gap: 8,
                     alignItems: 'center',
@@ -378,9 +378,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                       fontSize: 12.5,
                       padding: '6px 10px',
                       borderRadius: 9,
-                      background: '#FFFFFF',
-                      border: '1px solid #E5E5EA',
-                      color: '#18181B',
+                      background: 'var(--workspace-control, #FFFFFF)',
+                      border: '1px solid var(--workspace-border, #E5E5EA)',
+                      color: 'var(--workspace-control-ink, #18181B)',
                     }}
                   />
                   <input
@@ -391,9 +391,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                       fontSize: 12,
                       padding: '6px 8px',
                       borderRadius: 9,
-                      background: '#FFFFFF',
-                      border: '1px solid #E5E5EA',
-                      color: '#52525B',
+                      background: 'var(--workspace-control, #FFFFFF)',
+                      border: '1px solid var(--workspace-border, #E5E5EA)',
+                      color: 'var(--workspace-subtle, #52525B)',
                     }}
                   />
                   <motion.button
@@ -403,8 +403,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                       height: 30,
                       padding: '0 12px',
                       borderRadius: 999,
-                      background: '#18181B',
-                      color: '#FFFFFF',
+                      background: 'var(--roppo-active, #18181B)',
+                      color: 'var(--roppo-on-active, #FFFFFF)',
                       fontSize: 12,
                       fontWeight: 500,
                       display: 'inline-flex',
@@ -435,12 +435,12 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                   onClick={onChooseTeamTemplate}
                   disabled={live?.readingTeam}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
-                    padding: '11px 13px', background: '#F7F7F9', borderRadius: 14,
-                    border: '1px solid #EAEAEF', fontSize: 13, color: '#18181B' }}
+                    padding: '11px 13px', background: 'var(--workspace-control-hover, #F7F7F9)', borderRadius: 14,
+                    border: '1px solid var(--workspace-border, #EAEAEF)', fontSize: 13, color: 'var(--workspace-control-ink, #18181B)' }}
                 >
                   <UsersRound size={15} />
                   <span>{live?.teamDraft ? '更换团队模板' : '加载团队模板'}</span>
-                  <span style={{ marginLeft: 'auto', color: '#71717A', fontSize: 11.5 }}>
+                  <span style={{ marginLeft: 'auto', color: 'var(--workspace-subtle, #71717A)', fontSize: 11.5 }}>
                     {live?.teamDraft?.name ?? 'YAML / JSON'}
                   </span>
                 </button>
@@ -453,9 +453,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                         padding: '11px 13px',
                         borderRadius: 14,
                         border: isActive
-                          ? '1px solid #18181B'
-                          : '1px solid #EAEAEF',
-                        background: isActive ? '#F5F5F7' : '#FFFFFF',
+                          ? '1px solid var(--workspace-control-ink, #18181B)'
+                          : '1px solid var(--workspace-border, #EAEAEF)',
+                        background: isActive ? 'var(--workspace-control-hover, #F5F5F7)' : 'var(--workspace-control, #FFFFFF)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -473,7 +473,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                           <strong
                             style={{
                               fontSize: 13.5,
-                              color: '#18181B',
+                              color: 'var(--workspace-control-ink, #18181B)',
                               fontFamily:
                                 'ui-monospace, SFMono-Regular, Menlo, monospace',
                             }}
@@ -485,8 +485,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                               fontSize: 10.5,
                               padding: '1px 7px',
                               borderRadius: 999,
-                              background: '#F2F2F5',
-                              color: '#6E6E77',
+                              background: 'var(--workspace-control-hover, #F2F2F5)',
+                              color: 'var(--workspace-subtle, #6E6E77)',
                             }}
                           >
                             {skill.source}
@@ -495,7 +495,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                         <div
                           style={{
                             fontSize: 12,
-                            color: '#6E6E77',
+                            color: 'var(--workspace-subtle, #6E6E77)',
                             marginTop: 3,
                           }}
                         >
@@ -513,8 +513,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                           height: 29,
                           padding: '0 12px',
                           borderRadius: 999,
-                          background: isActive ? '#2563EB' : '#18181B',
-                          color: '#FFFFFF',
+                          background: isActive ? '#2563EB' : 'var(--roppo-active, #18181B)',
+                          color: isActive ? '#FFFFFF' : 'var(--roppo-on-active, #FFFFFF)',
                           fontSize: 12,
                           fontWeight: 500,
                           flexShrink: 0,
@@ -557,8 +557,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                       style={{
                         padding: '12px 13px',
                         borderRadius: 14,
-                        border: '1px solid #EAEAEF',
-                        background: c.connected ? '#FFFFFF' : '#FAFAFB',
+                        border: '1px solid var(--workspace-border, #EAEAEF)',
+                        background: c.connected ? 'var(--workspace-control, #FFFFFF)' : 'var(--workspace-control-hover, #FAFAFB)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 8,
@@ -576,12 +576,12 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                             style={{
                               fontSize: 13.5,
                               fontWeight: 600,
-                              color: '#18181B',
+                              color: 'var(--workspace-control-ink, #18181B)',
                             }}
                           >
                             {c.name}
                           </div>
-                          <div style={{ fontSize: 11, color: '#8E8E95' }}>
+                          <div style={{ fontSize: 11, color: 'var(--workspace-subtle, #8E8E95)' }}>
                             {c.category}
                           </div>
                         </div>
@@ -590,14 +590,14 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                             width: 8,
                             height: 8,
                             borderRadius: 999,
-                            background: c.connected ? '#10B981' : '#D4D4D8',
+                            background: c.connected ? '#10B981' : 'var(--workspace-border-strong, #D4D4D8)',
                           }}
                         />
                       </div>
                       <div
                         style={{
                           fontSize: 11.5,
-                          color: '#6E6E77',
+                          color: 'var(--workspace-subtle, #6E6E77)',
                           minHeight: 16,
                         }}
                       >
@@ -616,9 +616,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                             flex: 1,
                             height: 27,
                             borderRadius: 999,
-                            border: '1px solid #E5E5EA',
-                            background: c.connected ? '#F4F4F6' : '#18181B',
-                            color: c.connected ? '#3F3F46' : '#FFFFFF',
+                            border: '1px solid var(--workspace-border, #E5E5EA)',
+                            background: c.connected ? 'var(--workspace-control-hover, #F4F4F6)' : 'var(--roppo-active, #18181B)',
+                            color: c.connected ? 'var(--workspace-control-ink, #3F3F46)' : 'var(--roppo-on-active, #FFFFFF)',
                             fontSize: 11.5,
                             fontWeight: 500,
                           }}
@@ -648,9 +648,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                               width: 27,
                               height: 27,
                               borderRadius: 999,
-                              border: '1px solid #E5E5EA',
-                              background: '#FFFFFF',
-                              color: '#52525B',
+                              border: '1px solid var(--workspace-border, #E5E5EA)',
+                              background: 'var(--workspace-control, #FFFFFF)',
+                              color: 'var(--workspace-subtle, #52525B)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -681,7 +681,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
 
           {deleteTarget && (
             <ModalShell
-              icon={<Trash2 size={15} color="#DC2626" />}
+              icon={<Trash2 size={15} color="var(--workspace-danger, #DC2626)" />}
               title={deleteTarget.kind === 'group' ? '删除群聊？' : '删除助理？'}
               onClose={onCloseDelete}
               width={400}
@@ -689,7 +689,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
               <p
                 style={{
                   fontSize: 13,
-                  color: '#52525B',
+                  color: 'var(--workspace-subtle, #52525B)',
                   lineHeight: 1.6,
                   marginBottom: 14,
                 }}
@@ -708,9 +708,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     height: 32,
                     padding: '0 14px',
                     borderRadius: 999,
-                    border: '1px solid #E5E5EA',
+                    border: '1px solid var(--workspace-border, #E5E5EA)',
                     fontSize: 12.5,
-                    color: '#52525B',
+                    color: 'var(--workspace-subtle, #52525B)',
                   }}
                 >
                   取消
@@ -788,20 +788,20 @@ function RenameConversationDialog({ target, onClose, onSave }: {
             width: '100%',
             padding: '9px 12px',
             borderRadius: 12,
-            border: '1px solid #DCDCE2',
+            border: '1px solid var(--workspace-border-strong, #DCDCE2)',
             fontSize: 13.5,
-            color: '#18181B',
+            color: 'var(--workspace-control-ink, #18181B)',
           }}
         />
-        {error && <p role="alert" style={{ fontSize: 12.5, color: '#B91C1C' }}>{error}</p>}
+        {error && <p role="alert" style={{ fontSize: 12.5, color: 'var(--workspace-danger, #B91C1C)' }}>{error}</p>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" onClick={onClose} style={{
             height: 32,
             padding: '0 14px',
             borderRadius: 999,
-            border: '1px solid #E5E5EA',
+            border: '1px solid var(--workspace-border, #E5E5EA)',
             fontSize: 12.5,
-            color: '#52525B',
+            color: 'var(--workspace-subtle, #52525B)',
           }}>
             取消
           </button>
@@ -809,8 +809,8 @@ function RenameConversationDialog({ target, onClose, onSave }: {
             height: 32,
             padding: '0 16px',
             borderRadius: 999,
-            background: '#18181B',
-            color: '#FFFFFF',
+            background: 'var(--roppo-active, #18181B)',
+            color: 'var(--roppo-on-active, #FFFFFF)',
             fontSize: 12.5,
             fontWeight: 500,
             opacity: !name || saving ? 0.4 : 1,
@@ -840,9 +840,9 @@ const ModalShell: React.FC<{
     style={{
       width: '100%',
       maxWidth: width,
-      background: '#FFFFFF',
+      background: 'var(--workspace-control, #FFFFFF)',
       borderRadius: 20,
-      border: '1px solid #E6E6EB',
+      border: '1px solid var(--workspace-border, #E6E6EB)',
       boxShadow: '0 24px 60px rgba(0,0,0,0.14)',
       overflow: 'hidden',
     }}
@@ -854,7 +854,7 @@ const ModalShell: React.FC<{
         justifyContent: 'space-between',
         gap: 12,
         padding: '16px 18px 12px',
-        borderBottom: '1px solid #F1F1F4',
+        borderBottom: '1px solid var(--workspace-control-hover, #F1F1F4)',
       }}
     >
       <div>
@@ -865,21 +865,21 @@ const ModalShell: React.FC<{
             gap: 8,
             fontSize: 15,
             fontWeight: 600,
-            color: '#18181B',
+            color: 'var(--workspace-control-ink, #18181B)',
           }}
         >
           {icon}
           <span>{title}</span>
         </div>
         {subtitle && (
-          <p style={{ fontSize: 12, color: '#7A7A84', marginTop: 3 }}>
+          <p style={{ fontSize: 12, color: 'var(--workspace-subtle, #7A7A84)', marginTop: 3 }}>
             {subtitle}
           </p>
         )}
       </div>
       <motion.button
         type="button"
-        whileHover={{ backgroundColor: '#F3F3F5' }}
+        whileHover={{ backgroundColor: 'var(--workspace-control-hover, #F3F3F5)' }}
         whileTap={{ scale: 0.92 }}
         onClick={onClose}
         style={{
@@ -889,7 +889,7 @@ const ModalShell: React.FC<{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: '#71717A',
+          color: 'var(--workspace-subtle, #71717A)',
         }}
       >
         <X size={15} />

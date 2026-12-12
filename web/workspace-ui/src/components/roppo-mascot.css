@@ -12,16 +12,16 @@
   justify-content: space-evenly;
   gap: 18px 28px;
   padding: 14px 22px;
-  border: 1px solid #efeff2;
+  border: 1px solid var(--workspace-border, #efeff2);
   border-radius: 14px;
-  background: #fff;
+  background: var(--workspace-control, #fff);
 }
 .roppo-gallery-colors { display: grid; gap: 8px; grid-template-columns: repeat(12, 1fr); }
 @media (max-width: 1320px) { .roppo-gallery-colors { grid-template-columns: repeat(6, 1fr); } }
 @media (max-width: 690px) { .roppo-gallery-colors { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 478px) { .roppo-gallery-colors { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 365px) { .roppo-gallery-colors { grid-template-columns: repeat(2, 1fr); } }
-[data-settings-theme='dark'] .roppo-appearance-panel {
+[data-settings-theme='dark'] :is(.roppo-appearance-panel, .roppo-gallery-controls) {
   --settings-ink: var(--text-primary);
   --settings-muted: var(--text-secondary);
   --settings-line: var(--border-card);
@@ -81,12 +81,12 @@
   line-height: 1.5;
   cursor: pointer;
 }
-.roppo-actions button:hover { background: #e9e9ed; color: #141416; }
-.roppo-actions button:active { background: #d9d9df; }
+.roppo-actions button:hover { background: var(--workspace-control-selected, #e9e9ed); color: var(--workspace-control-ink, #141416); }
+.roppo-actions button:active { background: var(--workspace-border-strong, #d9d9df); }
 .roppo-actions button:focus-visible,
 .roppo-stage[role='button']:focus-visible,
 .roppo-swatches button:focus-visible {
-  outline: 2px solid #3974cf;
+  outline: 2px solid var(--workspace-focus, #3974cf);
   outline-offset: 2px;
 }
 .roppo-stage {

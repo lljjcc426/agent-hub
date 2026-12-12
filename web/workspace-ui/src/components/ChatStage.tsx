@@ -364,7 +364,7 @@ export const ChatStage: React.FC<ChatStageProps> = ({
                 color: 'var(--workspace-control-ink, #27272A)',
               }}
             >
-              <Icon size={13.5} color="#71717A" />
+              <Icon size={13.5} color="var(--workspace-subtle, #71717A)" />
               <span>{t(label)}</span>
             </motion.button>
           ))}

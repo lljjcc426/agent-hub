@@ -67,8 +67,8 @@ export const RoppoApprovalCard: React.FC<{
       style={{
         width: '100%',
         maxWidth: 516,
-        background: '#FFFFFF',
-        border: '1px solid #EAEAEF',
+        background: 'var(--workspace-control, #FFFFFF)',
+        border: '1px solid var(--workspace-border, #EAEAEF)',
         borderRadius: 18,
         padding: decision === 'pending' ? '14px 16px' : '10px 14px',
         boxShadow: 'var(--shadow-card)',
@@ -99,8 +99,8 @@ export const RoppoApprovalCard: React.FC<{
                     width: 24,
                     height: 24,
                     borderRadius: 8,
-                    background: '#FFFBEB',
-                    color: '#D97706',
+                    background: 'var(--workspace-warning-bg, #FFFBEB)',
+                    color: 'var(--workspace-warning, #D97706)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -109,7 +109,7 @@ export const RoppoApprovalCard: React.FC<{
                   <ShieldAlert size={13.5} />
                 </span>
                 <span
-                  style={{ fontSize: 13.2, fontWeight: 600, color: '#161618' }}
+                  style={{ fontSize: 13.2, fontWeight: 600, color: 'var(--workspace-control-ink, #161618)' }}
                 >
                   {title}
                 </span>
@@ -121,10 +121,10 @@ export const RoppoApprovalCard: React.FC<{
               style={{
                 padding: '8px 10px',
                 borderRadius: 11,
-                background: '#F7F7F9',
+                background: 'var(--workspace-control-hover, #F7F7F9)',
                 fontFamily: 'SF Mono, ui-monospace, monospace',
                 fontSize: 11.5,
-                color: '#27272C',
+                color: 'var(--workspace-control-ink, #27272C)',
                 lineHeight: 1.5,
                 overflowWrap: 'anywhere',
                 whiteSpace: 'pre-wrap',
@@ -144,7 +144,7 @@ export const RoppoApprovalCard: React.FC<{
                 alignItems: 'center',
                 gap: 4,
                 fontSize: 11.8,
-                color: '#787880',
+                color: 'var(--workspace-subtle, #787880)',
                 alignSelf: 'flex-start',
               }}
             >
@@ -165,7 +165,7 @@ export const RoppoApprovalCard: React.FC<{
                   exit={{ height: 0, opacity: 0 }}
                   style={{
                     fontSize: 12,
-                    color: '#63636B',
+                    color: 'var(--workspace-subtle, #63636B)',
                     lineHeight: 1.5,
                     overflow: 'hidden',
                   }}
@@ -222,8 +222,8 @@ export const RoppoApprovalCard: React.FC<{
                   width: 20,
                   height: 20,
                   borderRadius: 999,
-                  background: decision === 'deny' ? '#FFF1F2' : '#ECFDF3',
-                  color: decision === 'deny' ? '#E11D48' : '#16A34A',
+                  background: decision === 'deny' ? 'var(--workspace-danger-bg, #FFF1F2)' : 'var(--workspace-success-bg, #ECFDF3)',
+                  color: decision === 'deny' ? 'var(--workspace-danger, #E11D48)' : 'var(--workspace-success, #16A34A)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -235,7 +235,7 @@ export const RoppoApprovalCard: React.FC<{
                   <Check size={12} strokeWidth={2.5} />
                 )}
               </span>
-              <span style={{ fontSize: 12.6, fontWeight: 500, color: '#18181B' }}>
+              <span style={{ fontSize: 12.6, fontWeight: 500, color: 'var(--workspace-control-ink, #18181B)' }}>
                 {decision === 'allow' && '已授权执行一次'}
                 {decision === 'always' && '已授权（本会话免确认）'}
                 {decision === 'deny' && '已拒绝该指令执行'}
@@ -243,7 +243,7 @@ export const RoppoApprovalCard: React.FC<{
               <span
                 style={{
                   fontSize: 11.5,
-                  color: '#8E8E96',
+                  color: 'var(--workspace-subtle, #8E8E96)',
                 }}
               >
                 · {title}
@@ -256,8 +256,8 @@ export const RoppoApprovalCard: React.FC<{
               onClick={() => setDecision('pending')}
               style={{
                 fontSize: 11.3,
-                color: '#8E8E96',
-                background: '#F4F4F6',
+                color: 'var(--workspace-subtle, #8E8E96)',
+                background: 'var(--workspace-control-hover, #F4F4F6)',
                 padding: '2.5px 8px',
                 borderRadius: 999,
                 display: 'inline-flex',
@@ -313,9 +313,9 @@ export const RoppoWorkInboxCard: React.FC = () => {
     <div
       style={{
         width: '100%',
-        border: '1px solid #ECECEF',
+        border: '1px solid var(--workspace-border, #ECECEF)',
         borderRadius: 18,
-        background: '#FFFFFF',
+        background: 'var(--workspace-control, #FFFFFF)',
         padding: '13px 15px',
         display: 'flex',
         flexDirection: 'column',
@@ -329,7 +329,7 @@ export const RoppoWorkInboxCard: React.FC = () => {
           justifyContent: 'space-between',
         }}
       >
-        <span style={{ fontSize: 12.8, fontWeight: 600, color: '#161618' }}>
+        <span style={{ fontSize: 12.8, fontWeight: 600, color: 'var(--workspace-control-ink, #161618)' }}>
           分身待拍板收件箱
         </span>
         <RoppoBadge tone={items.length > 0 ? 'blue' : 'running'}>
@@ -347,7 +347,7 @@ export const RoppoWorkInboxCard: React.FC = () => {
             style={{
               padding: '18px 12px',
               borderRadius: 14,
-              background: '#FAFAFC',
+              background: 'var(--workspace-control-hover, #FAFAFC)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -360,7 +360,7 @@ export const RoppoWorkInboxCard: React.FC = () => {
                 state="celebrate"
                 interactive={false}
               />
-              <span style={{ fontSize: 12.5, color: '#52525B' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--workspace-subtle, #52525B)' }}>
                 所有分身都在顺畅推进，没有阻塞项。
               </span>
             </div>
@@ -384,7 +384,7 @@ export const RoppoWorkInboxCard: React.FC = () => {
               style={{
                 padding: '10px 12px',
                 borderRadius: 14,
-                background: '#F8F8FA',
+                background: 'var(--workspace-control-hover, #F8F8FA)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
@@ -397,10 +397,10 @@ export const RoppoWorkInboxCard: React.FC = () => {
                   state="curious"
                   interactive={false}
                 />
-                <span style={{ fontSize: 12.3, fontWeight: 600, color: '#18181B' }}>
+                <span style={{ fontSize: 12.3, fontWeight: 600, color: 'var(--workspace-control-ink, #18181B)' }}>
                   {item.botName}
                 </span>
-                <span style={{ fontSize: 12.3, color: '#52525B' }}>
+                <span style={{ fontSize: 12.3, color: 'var(--workspace-subtle, #52525B)' }}>
                   {item.question}
                 </span>
               </div>
@@ -413,7 +413,7 @@ export const RoppoWorkInboxCard: React.FC = () => {
                   <motion.button
                     key={opt.k}
                     type="button"
-                    whileHover={{ backgroundColor: '#EAEAEF' }}
+                    whileHover={{ backgroundColor: 'var(--workspace-border, #EAEAEF)' }}
                     whileTap={{ scale: 0.94 }}
                     onClick={() =>
                       setItems((prev) => prev.filter((x) => x.id !== item.id))
@@ -421,13 +421,13 @@ export const RoppoWorkInboxCard: React.FC = () => {
                     style={{
                       padding: '4.5px 10px 4.5px 6px',
                       borderRadius: 999,
-                      background: '#FFFFFF',
-                      border: '1px solid #E5E5EA',
+                      background: 'var(--workspace-control, #FFFFFF)',
+                      border: '1px solid var(--workspace-border, #E5E5EA)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 6,
                       fontSize: 11.8,
-                      color: '#18181B',
+                      color: 'var(--workspace-control-ink, #18181B)',
                       fontWeight: 500,
                     }}
                   >
@@ -472,9 +472,9 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
   return (
     <div
       style={{
-        border: '1px solid #ECECEF',
+        border: '1px solid var(--workspace-border, #ECECEF)',
         borderRadius: 18,
-        background: '#FFFFFF',
+        background: 'var(--workspace-control, #FFFFFF)',
         padding: '15px 16px',
         display: 'flex',
         flexDirection: 'column',
@@ -496,7 +496,7 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
           style={{
             padding: '8px 12px',
             borderRadius: 14,
-            background: '#F7F7F9',
+            background: 'var(--workspace-control-hover, #F7F7F9)',
             display: 'inline-flex',
             alignItems: 'center',
             gap: 9,
@@ -506,12 +506,12 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
             variant="alex"
             size={30}
             showStarBadge
-            starBgColor="#F7F7F9"
+            starBgColor="var(--workspace-control-hover, #F7F7F9)"
             slowMotion={slowMotion}
           />
           <div>
             <div style={{ fontSize: 12.5, fontWeight: 600 }}>Alex · 路由拆解</div>
-            <div style={{ fontSize: 11, color: '#8E8E96' }}>并行派发 2 名分身</div>
+            <div style={{ fontSize: 11, color: 'var(--workspace-subtle, #8E8E96)' }}>并行派发 2 名分身</div>
           </div>
         </div>
 
@@ -530,7 +530,7 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
             style={{
               width: '100%',
               height: 1.5,
-              background: '#E5E5EA',
+              background: 'var(--workspace-border, #E5E5EA)',
               position: 'relative',
               overflow: 'hidden',
             }}
@@ -544,11 +544,11 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
                 left: 0,
                 width: '40%',
                 height: '100%',
-                background: '#18181B',
+                background: 'var(--roppo-active, #18181B)',
               }}
             />
           </div>
-          <ArrowRight size={13} color="#8E8E96" style={{ flexShrink: 0, marginLeft: -3 }} />
+          <ArrowRight size={13} color="var(--workspace-subtle, #8E8E96)" style={{ flexShrink: 0, marginLeft: -3 }} />
         </div>
 
         {/* Worker Target Pills */}
@@ -581,10 +581,10 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
                 style={{
                   padding: '8px 12px',
                   borderRadius: 14,
-                  background: active ? '#FFFFFF' : '#F7F7F9',
-                  border: active ? '1.5px solid #18181B' : '1.5px solid transparent',
+                  background: active ? 'var(--workspace-control, #FFFFFF)' : 'var(--workspace-control-hover, #F7F7F9)',
+                  border: active ? '1.5px solid var(--workspace-control-ink, #18181B)' : '1.5px solid transparent',
                   boxShadow: active ? '0 3px 12px rgba(0,0,0,0.06)' : 'none',
-                  color: '#18181B',
+                  color: 'var(--workspace-control-ink, #18181B)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 9,
@@ -603,7 +603,7 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
                   <div
                     style={{
                       fontSize: 10.8,
-                      color: '#16A34A',
+                      color: 'var(--workspace-success, #16A34A)',
                       fontWeight: 500,
                     }}
                   >
@@ -627,10 +627,10 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
           style={{
             padding: '10px 12px',
             borderRadius: 13,
-            background: '#FAFAFC',
-            border: '1px solid #F0F0F4',
+            background: 'var(--workspace-control-hover, #FAFAFC)',
+            border: '1px solid var(--workspace-control-hover, #F0F0F4)',
             fontSize: 12.2,
-            color: '#484852',
+            color: 'var(--workspace-control-ink, #484852)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -653,7 +653,7 @@ export const RoppoHandoffSequence: React.FC<{ slowMotion?: boolean }> = ({
             style={{
               fontFamily: 'SF Mono, ui-monospace, monospace',
               fontSize: 11,
-              color: '#8E8E96',
+              color: 'var(--workspace-subtle, #8E8E96)',
               flexShrink: 0,
             }}
           >
@@ -681,9 +681,9 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
   return (
     <div
       style={{
-        border: '1px solid #ECECEF',
+        border: '1px solid var(--workspace-border, #ECECEF)',
         borderRadius: 18,
-        background: '#FFFFFF',
+        background: 'var(--workspace-control, #FFFFFF)',
         padding: '14px 16px',
         display: 'flex',
         flexDirection: 'column',
@@ -699,7 +699,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
             justifyContent: 'space-between',
             marginBottom: 8,
             fontSize: 11.8,
-            color: '#787880',
+            color: 'var(--workspace-subtle, #787880)',
           }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -718,7 +718,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
             gap: 6,
             padding: 4,
             borderRadius: 13,
-            background: '#F4F4F6',
+            background: 'var(--workspace-control-hover, #F4F4F6)',
           }}
         >
           {checkpoints.map((cp) => {
@@ -736,7 +736,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
                   borderRadius: 10,
                   fontSize: 12,
                   fontWeight: active ? 600 : 450,
-                  color: active ? '#161618' : '#6E6E77',
+                  color: active ? 'var(--workspace-control-ink, #161618)' : 'var(--workspace-subtle, #6E6E77)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -750,7 +750,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
                       position: 'absolute',
                       inset: 0,
                       borderRadius: 10,
-                      background: '#FFFFFF',
+                      background: 'var(--workspace-control, #FFFFFF)',
                       boxShadow: '0 1px 4px rgba(0,0,0,0.07)',
                       zIndex: 0,
                     }}
@@ -773,7 +773,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
                     position: 'relative',
                     zIndex: 1,
                     fontSize: 10.5,
-                    color: '#9A9AA2',
+                    color: 'var(--workspace-subtle, #9A9AA2)',
                   }}
                 >
                   {cp.time}
@@ -788,7 +788,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
       <div
         style={{
           paddingTop: 10,
-          borderTop: '1px solid #F2F2F5',
+          borderTop: '1px solid var(--workspace-control-hover, #F2F2F5)',
         }}
       >
         <button
@@ -800,13 +800,13 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
             gap: 6,
             fontSize: 12.6,
             fontWeight: 600,
-            color: '#161618',
+            color: 'var(--workspace-control-ink, #161618)',
             width: '100%',
           }}
         >
           <motion.span
             animate={{ rotate: treeExpanded ? 90 : 0 }}
-            style={{ display: 'inline-flex', color: '#8E8E96' }}
+            style={{ display: 'inline-flex', color: 'var(--workspace-subtle, #8E8E96)' }}
           >
             <ChevronRight size={14} />
           </motion.span>
@@ -816,7 +816,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
             style={{
               marginLeft: 'auto',
               fontSize: 11,
-              color: '#16A34A',
+              color: 'var(--workspace-success, #16A34A)',
               fontWeight: 500,
             }}
           >
@@ -838,7 +838,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
                   marginTop: 8,
                   marginLeft: 15,
                   paddingLeft: 14,
-                  borderLeft: '1.5px solid #E6E6EC',
+                  borderLeft: '1.5px solid var(--workspace-border, #E6E6EC)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
@@ -869,7 +869,7 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
                       justifyContent: 'space-between',
                       padding: '7px 10px',
                       borderRadius: 11,
-                      background: '#F8F8FA',
+                      background: 'var(--workspace-control-hover, #F8F8FA)',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -880,10 +880,10 @@ export const RoppoTaskTreeAndBranches: React.FC = () => {
                         interactive={false}
                       />
                       <div>
-                        <div style={{ fontSize: 12.2, fontWeight: 500, color: '#18181B' }}>
+                        <div style={{ fontSize: 12.2, fontWeight: 500, color: 'var(--workspace-control-ink, #18181B)' }}>
                           {node.title}
                         </div>
-                        <div style={{ fontSize: 11, color: '#8E8E96' }}>
+                        <div style={{ fontSize: 11, color: 'var(--workspace-subtle, #8E8E96)' }}>
                           {node.meta}
                         </div>
                       </div>
@@ -928,9 +928,9 @@ export const RoppoFileDiffCard: React.FC = () => {
   return (
     <div
       style={{
-        border: '1px solid #ECECEF',
+        border: '1px solid var(--workspace-border, #ECECEF)',
         borderRadius: 18,
-        background: '#FFFFFF',
+        background: 'var(--workspace-control, #FFFFFF)',
         overflow: 'hidden',
       }}
     >
@@ -938,7 +938,7 @@ export const RoppoFileDiffCard: React.FC = () => {
       <div
         style={{
           padding: '10px 14px',
-          borderBottom: '1px solid #F1F1F4',
+          borderBottom: '1px solid var(--workspace-control-hover, #F1F1F4)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -947,13 +947,13 @@ export const RoppoFileDiffCard: React.FC = () => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <FileDiff size={14.5} color="#52525B" />
+          <FileDiff size={14.5} color="var(--workspace-subtle, #52525B)" />
           <span
             style={{
               fontFamily: 'SF Mono, ui-monospace, monospace',
               fontSize: 12.2,
               fontWeight: 600,
-              color: '#18181B',
+              color: 'var(--workspace-control-ink, #18181B)',
             }}
           >
             src/listeners/slackSocket.ts
@@ -962,7 +962,7 @@ export const RoppoFileDiffCard: React.FC = () => {
             style={{
               fontFamily: 'SF Mono, ui-monospace, monospace',
               fontSize: 11.2,
-              color: '#16A34A',
+              color: 'var(--workspace-success, #16A34A)',
               fontWeight: 600,
             }}
           >
@@ -972,7 +972,7 @@ export const RoppoFileDiffCard: React.FC = () => {
             style={{
               fontFamily: 'SF Mono, ui-monospace, monospace',
               fontSize: 11.2,
-              color: '#E11D48',
+              color: 'var(--workspace-danger, #E11D48)',
               fontWeight: 600,
             }}
           >
@@ -1005,16 +1005,16 @@ export const RoppoFileDiffCard: React.FC = () => {
         {lines.map((line) => {
           const bg =
             line.kind === 'add'
-              ? '#F0FDF4'
+              ? 'var(--workspace-success-bg, #F0FDF4)'
               : line.kind === 'del'
-                ? '#FFF1F2'
+                ? 'var(--workspace-danger-bg, #FFF1F2)'
                 : 'transparent';
           const color =
             line.kind === 'add'
-              ? '#14532D'
+              ? 'var(--workspace-success, #14532D)'
               : line.kind === 'del'
-                ? '#9F1239'
-                : '#52525B';
+                ? 'var(--workspace-danger, #9F1239)'
+                : 'var(--workspace-subtle, #52525B)';
           return (
             <div
               key={line.num}
@@ -1029,7 +1029,7 @@ export const RoppoFileDiffCard: React.FC = () => {
               <span
                 style={{
                   width: 28,
-                  color: '#A1A1AA',
+                  color: 'var(--workspace-subtle, #A1A1AA)',
                   userSelect: 'none',
                   flexShrink: 0,
                 }}
@@ -1046,14 +1046,14 @@ export const RoppoFileDiffCard: React.FC = () => {
       <div
         style={{
           padding: '9px 14px',
-          borderTop: '1px solid #F1F1F4',
-          background: '#FAFAFC',
+          borderTop: '1px solid var(--workspace-control-hover, #F1F1F4)',
+          background: 'var(--workspace-control-hover, #FAFAFC)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
         }}
       >
-        <span style={{ fontSize: 11.8, color: '#787880' }}>
+        <span style={{ fontSize: 11.8, color: 'var(--workspace-subtle, #787880)' }}>
           {status === 'review' && '由 Slack 经理 生成 · 通过类型检查'}
           {status === 'accepted' && '✓ 已合入工作区'}
           {status === 'reverted' && '已回退变更，等待重新生成'}
@@ -1103,9 +1103,9 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
   return (
     <div
       style={{
-        border: '1px solid #ECECEF',
+        border: '1px solid var(--workspace-border, #ECECEF)',
         borderRadius: 18,
-        background: '#FFFFFF',
+        background: 'var(--workspace-control, #FFFFFF)',
         overflow: 'hidden',
       }}
     >
@@ -1113,7 +1113,7 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
       <div
         style={{
           padding: '9px 14px',
-          borderBottom: '1px solid #F1F1F4',
+          borderBottom: '1px solid var(--workspace-control-hover, #F1F1F4)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -1140,8 +1140,8 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
               height: 28,
               padding: '0 11px',
               borderRadius: 999,
-              background: userControl ? '#18181B' : '#F3F3F5',
-              color: userControl ? '#FFFFFF' : '#27272C',
+              background: userControl ? 'var(--roppo-active, #18181B)' : 'var(--workspace-control-hover, #F3F3F5)',
+              color: userControl ? 'var(--roppo-on-active, #FFFFFF)' : 'var(--workspace-control-ink, #27272C)',
               fontSize: 11.8,
               fontWeight: 500,
               display: 'inline-flex',
@@ -1164,9 +1164,9 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
               height: 28,
               padding: '0 10px',
               borderRadius: 999,
-              background: '#F3F3F5',
+              background: 'var(--workspace-control-hover, #F3F3F5)',
               fontSize: 11.5,
-              color: copiedTerm ? '#16A34A' : '#52525B',
+              color: copiedTerm ? 'var(--workspace-success, #16A34A)' : 'var(--workspace-subtle, #52525B)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
@@ -1187,21 +1187,21 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16 }}
-            style={{ padding: 14, background: '#F8F8FA' }}
+            style={{ padding: 14, background: 'var(--workspace-control-hover, #F8F8FA)' }}
           >
             {/* URL Capsule */}
             <div
               style={{
                 height: 30,
                 borderRadius: 999,
-                background: '#FFFFFF',
-                border: '1px solid #EAEAEF',
+                background: 'var(--workspace-control, #FFFFFF)',
+                border: '1px solid var(--workspace-border, #EAEAEF)',
                 padding: '0 12px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 fontSize: 11.5,
-                color: '#6E6E77',
+                color: 'var(--workspace-subtle, #6E6E77)',
                 marginBottom: 10,
               }}
             >
@@ -1218,8 +1218,8 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
                 position: 'relative',
                 height: 148,
                 borderRadius: 13,
-                background: '#FFFFFF',
-                border: '1px solid #ECECEF',
+                background: 'var(--workspace-control, #FFFFFF)',
+                border: '1px solid var(--workspace-border, #ECECEF)',
                 padding: 14,
                 overflow: 'hidden',
                 display: 'flex',
@@ -1228,7 +1228,7 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
               }}
             >
               <div>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: '#18181B' }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--workspace-control-ink, #18181B)' }}>
                   Subscribe to bot events
                 </div>
                 <div
@@ -1255,7 +1255,7 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   fontSize: 11.3,
-                  color: '#8E8E96',
+                  color: 'var(--workspace-subtle, #8E8E96)',
                 }}
               >
                 <span>Request URL Verified · 0 background polling</span>
@@ -1287,8 +1287,8 @@ export const RoppoBrowserAndTerminalCard: React.FC = () => {
                     gap: 5,
                     padding: '3.5px 9px 3.5px 6px',
                     borderRadius: 999,
-                    background: '#18181B',
-                    color: '#FFFFFF',
+                    background: 'var(--roppo-active, #18181B)',
+                    color: 'var(--roppo-on-active, #FFFFFF)',
                     fontSize: 10.8,
                     fontWeight: 500,
                     boxShadow: '0 6px 16px rgba(0,0,0,0.16)',

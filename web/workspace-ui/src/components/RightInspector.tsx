@@ -357,7 +357,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       )}
                       <Icon
                         size={12.5}
-                        color={active ? 'var(--workspace-control-ink, #18181B)' : '#8E8E95'}
+                        color={active ? 'var(--workspace-control-ink, #18181B)' : 'var(--workspace-subtle, #8E8E95)'}
                         style={{ position: 'relative', zIndex: 1 }}
                       />
                       <span style={{ position: 'relative', zIndex: 1 }}>
@@ -379,7 +379,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: '#9A9AA3',
+                            color: 'var(--workspace-subtle, #9A9AA3)',
                           }}
                         >
                           <X size={11} />
@@ -413,7 +413,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                 <motion.button
                   type="button"
-                  whileHover={{ backgroundColor: '#F3F3F5', color: 'var(--workspace-control-ink, #18181B)' }}
+                  whileHover={{ backgroundColor: 'var(--workspace-control-hover, #F3F3F5)', color: 'var(--workspace-control-ink, #18181B)' }}
                   whileTap={{ scale: 0.92 }}
                   onClick={onToggleMaximize}
                   title={maximized ? '退出全屏并恢复对话' : '放大占据整个 Chat 页'}
@@ -425,7 +425,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: maximized ? 'var(--workspace-control-ink, #18181B)' : '#6E6E76',
+                    color: maximized ? 'var(--workspace-control-ink, #18181B)' : 'var(--workspace-subtle, #6E6E76)',
                   }}
                 >
                   {maximized ? (
@@ -468,7 +468,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       border: '1px solid var(--workspace-border, #ECECF0)',
                     }}
                   >
-                    <Search size={14} color="#8E8E95" />
+                    <Search size={14} color="var(--workspace-subtle, #8E8E95)" />
                     <input
                       value={launcherQuery}
                       onChange={(e) => setLauncherQuery(e.target.value)}
@@ -479,7 +479,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       <button
                         type="button"
                         onClick={() => setLauncherQuery('')}
-                        style={{ color: '#8E8E95', display: 'inline-flex' }}
+                        style={{ color: 'var(--workspace-subtle, #8E8E95)', display: 'inline-flex' }}
                       >
                         <X size={13} />
                       </button>
@@ -507,14 +507,14 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             }}
                           >
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                              <FileCode2 size={14} color="#52525B" />
+                              <FileCode2 size={14} color="var(--workspace-subtle, #52525B)" />
                               {f.path}
                             </span>
-                            <ChevronRight size={13} color="#A1A1AA" />
+                            <ChevronRight size={13} color="var(--workspace-subtle, #A1A1AA)" />
                           </button>
                         ))
                       ) : (
-                        <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: '#8E8E95' }}>
+                        <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--workspace-subtle, #8E8E95)' }}>
                           {index.problem || '未找到匹配文件'}
                         </div>
                       )}
@@ -538,7 +538,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               type="button"
                               whileHover={{
                                 y: -1.5,
-                                borderColor: '#DCDCE4',
+                                borderColor: 'var(--workspace-border-strong, #DCDCE4)',
                                 boxShadow: '0 6px 18px rgba(0, 0, 0, 0.045)',
                               }}
                               whileTap={{ scale: 0.965 }}
@@ -579,7 +579,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       </div>
 
                       <div>
-                        <div style={{ fontSize: 11.4, color: '#8E8E95', marginBottom: 8, paddingLeft: 2 }}>
+                        <div style={{ fontSize: 11.4, color: 'var(--workspace-subtle, #8E8E95)', marginBottom: 8, paddingLeft: 2 }}>
                           {t('最近改动')}
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -587,7 +587,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                             <motion.button
                               key={d.file}
                               type="button"
-                              whileHover={{ y: -0.5, borderColor: '#E0E0E8' }}
+                              whileHover={{ y: -0.5, borderColor: 'var(--workspace-border, #E0E0E8)' }}
                               whileTap={{ scale: 0.99 }}
                               onClick={() => onOpenTab('diff')}
                               style={{
@@ -602,13 +602,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                 color: 'var(--workspace-control-ink, #27272A)',
                               }}
                             >
-                              <FileCode2 size={14} color="#71717A" />
+                              <FileCode2 size={14} color="var(--workspace-subtle, #71717A)" />
                               <span style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {d.file}
                               </span>
-                              <span style={{ fontSize: 11, color: '#059669' }}>+{d.added}</span>
-                              <span style={{ fontSize: 11, color: '#DC2626' }}>-{d.removed}</span>
-                              <ChevronRight size={13} color="#A1A1AA" />
+                              <span style={{ fontSize: 11, color: 'var(--workspace-success, #059669)' }}>+{d.added}</span>
+                              <span style={{ fontSize: 11, color: 'var(--workspace-danger, #DC2626)' }}>-{d.removed}</span>
+                              <ChevronRight size={13} color="var(--workspace-subtle, #A1A1AA)" />
                             </motion.button>
                           ))}
                         </div>

@@ -229,7 +229,7 @@ export function ConversationStage({
                           style={{
                             fontSize: 11.5,
                             fontWeight: 600,
-                            color: '#6E6E77',
+                            color: 'var(--workspace-subtle, #6E6E77)',
                           }}
                         >
                           {msg.senderName}
@@ -327,7 +327,7 @@ export function ConversationStage({
                           marginBottom: 12,
                           padding: '9px 15px',
                           borderRadius: '19px 19px 6px 19px',
-                          background: '#18181B',
+                          background: 'var(--bg-user-bubble)',
                           color: '#FFFFFF',
                           fontSize: 13.6,
                           lineHeight: 1.62,
@@ -377,8 +377,8 @@ export function ConversationStage({
                                 position: 'absolute',
                                 top: -12,
                                 left: 8,
-                                background: '#FFFFFF',
-                                border: '1px solid #E5E5EB',
+                                background: 'var(--workspace-control, #FFFFFF)',
+                                border: '1px solid var(--workspace-border, #E5E5EB)',
                                 borderRadius: 999,
                                 boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
                                 padding: '2px 4px',
@@ -401,7 +401,7 @@ export function ConversationStage({
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
-                                  color: '#52525B',
+                                  color: 'var(--workspace-subtle, #52525B)',
                                 }}
                               >
                                 <Quote size={12} />
@@ -464,8 +464,8 @@ export function ConversationStage({
                           marginBottom: 12,
                           padding: '13px 15px',
                           borderRadius: 16,
-                          background: '#FFFFFF',
-                          border: '1px solid #EAEAEF',
+                          background: 'var(--workspace-control, #FFFFFF)',
+                          border: '1px solid var(--workspace-border, #EAEAEF)',
                           boxShadow: '0 4px 16px rgba(0,0,0,0.04)',
                           display: 'flex',
                           flexDirection: 'column',
@@ -486,18 +486,18 @@ export function ConversationStage({
                               gap: 6,
                               fontSize: 13,
                               fontWeight: 600,
-                              color: '#18181B',
+                              color: 'var(--workspace-control-ink, #18181B)',
                             }}
                           >
-                            <ClipboardList size={14} color="#52525B" />
+                            <ClipboardList size={14} color="var(--workspace-subtle, #52525B)" />
                             {msg.planCard.title}
                           </span>
                           {msg.planCard.confirmed && (
                             <span
                               style={{
                                 fontSize: 11,
-                                color: '#3F3F46',
-                                background: '#F3F3F6',
+                                color: 'var(--workspace-control-ink, #3F3F46)',
+                                background: 'var(--workspace-control-hover, #F3F3F6)',
                                 padding: '2px 8px',
                                 borderRadius: 999,
                                 fontWeight: 500,
@@ -515,7 +515,7 @@ export function ConversationStage({
                             flexDirection: 'column',
                             gap: 4,
                             fontSize: 12.75,
-                            color: '#3F3F46',
+                            color: 'var(--workspace-control-ink, #3F3F46)',
                             lineHeight: 1.55,
                           }}
                         >
@@ -544,8 +544,8 @@ export function ConversationStage({
                                 height: 30,
                                 padding: '0 14px',
                                 borderRadius: 999,
-                                background: '#18181B',
-                                color: '#FFFFFF',
+                                background: 'var(--roppo-active, #18181B)',
+                                color: 'var(--roppo-on-active, #FFFFFF)',
                                 fontSize: 12,
                                 fontWeight: 500,
                               }}
@@ -565,16 +565,16 @@ export function ConversationStage({
                           maxWidth: 620,
                           marginBottom: 12,
                           borderRadius: 14,
-                          border: '1px solid #EAEAEF',
-                          background: '#FFFFFF',
+                          border: '1px solid var(--workspace-border, #EAEAEF)',
+                          background: 'var(--workspace-control, #FFFFFF)',
                           overflow: 'hidden',
                         }}
                       >
                         <div
                           style={{
                             padding: '8px 12px',
-                            background: '#F7F7F9',
-                            borderBottom: '1px solid #ECECF1',
+                            background: 'var(--workspace-control-hover, #F7F7F9)',
+                            borderBottom: '1px solid var(--workspace-border, #ECECF1)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
@@ -587,19 +587,19 @@ export function ConversationStage({
                               gap: 6,
                               fontSize: 12,
                               fontWeight: 600,
-                              color: '#18181B',
+                              color: 'var(--workspace-control-ink, #18181B)',
                               fontFamily:
                                 'ui-monospace, SFMono-Regular, Menlo, monospace',
                             }}
                           >
-                            <FileDiff size={13.5} color="#52525B" />
+                            <FileDiff size={13.5} color="var(--workspace-subtle, #52525B)" />
                             {msg.diffCard.file}
                           </span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontSize: 11.5, color: '#059669' }}>
+                            <span style={{ fontSize: 11.5, color: 'var(--workspace-success, #059669)' }}>
                               +{msg.diffCard.added}
                             </span>
-                            <span style={{ fontSize: 11.5, color: '#DC2626' }}>
+                            <span style={{ fontSize: 11.5, color: 'var(--workspace-danger, #DC2626)' }}>
                               -{msg.diffCard.removed}
                             </span>
                             <button
@@ -607,9 +607,9 @@ export function ConversationStage({
                               onClick={() => actions.onOpenInspectorTab('diff')}
                               style={{
                                 fontSize: 11,
-                                color: '#18181B',
-                                background: '#FFFFFF',
-                                border: '1px solid #E4E4EA',
+                                color: 'var(--workspace-control-ink, #18181B)',
+                                background: 'var(--workspace-control, #FFFFFF)',
+                                border: '1px solid var(--workspace-border, #E4E4EA)',
                                 padding: '1.5px 8px',
                                 borderRadius: 999,
                                 fontWeight: 500,
@@ -644,10 +644,10 @@ export function ConversationStage({
                                         : 'transparent',
                                   color:
                                     ln.kind === 'add'
-                                      ? '#065F46'
+                                      ? 'var(--workspace-success, #065F46)'
                                       : ln.kind === 'del'
-                                        ? '#991B1B'
-                                        : '#3F3F46',
+                                        ? 'var(--workspace-danger, #991B1B)'
+                                        : 'var(--workspace-control-ink, #3F3F46)',
                                   whiteSpace: 'pre',
                                 }}
                               >
@@ -655,7 +655,7 @@ export function ConversationStage({
                                   style={{
                                     display: 'inline-block',
                                     width: 24,
-                                    color: '#A1A1AA',
+                                    color: 'var(--workspace-subtle, #A1A1AA)',
                                     userSelect: 'none',
                                   }}
                                 >
@@ -720,9 +720,9 @@ export function ConversationStage({
               style={{
                 width: '100%',
                 maxWidth: 580,
-                background: '#FFFFFF',
+                background: 'var(--workspace-control, #FFFFFF)',
                 borderRadius: 18,
-                border: '1px solid #E4E4EA',
+                border: '1px solid var(--workspace-border, #E4E4EA)',
                 boxShadow: '0 22px 52px rgba(0,0,0,0.14)',
                 overflow: 'hidden',
               }}
@@ -730,7 +730,7 @@ export function ConversationStage({
               <div
                 style={{
                   padding: '12px 16px',
-                  borderBottom: '1px solid #F0F0F4',
+                  borderBottom: '1px solid var(--workspace-control-hover, #F0F0F4)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -741,7 +741,7 @@ export function ConversationStage({
                   <strong
                     style={{
                       fontSize: 13,
-                      color: '#18181B',
+                      color: 'var(--workspace-control-ink, #18181B)',
                       fontFamily:
                         'ui-monospace, SFMono-Regular, Menlo, monospace',
                     }}
@@ -749,7 +749,7 @@ export function ConversationStage({
                     {previewRef.path}
                   </strong>
                   {previewRef.line && (
-                    <span style={{ fontSize: 11.5, color: '#71717A' }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--workspace-subtle, #71717A)' }}>
                       第 {previewRef.line}
                       {previewRef.endLine ? `–${previewRef.endLine}` : ''} 行
                     </span>
@@ -758,7 +758,7 @@ export function ConversationStage({
                 <button
                   type="button"
                   onClick={() => setPreviewRef(null)}
-                  style={{ color: '#71717A' }}
+                  style={{ color: 'var(--workspace-subtle, #71717A)' }}
                 >
                   <X size={15} />
                 </button>
@@ -769,8 +769,8 @@ export function ConversationStage({
                   padding: '14px 16px',
                   fontSize: 12,
                   lineHeight: 1.65,
-                  color: '#27272A',
-                  background: '#FAFAFC',
+                  color: 'var(--workspace-control-ink, #27272A)',
+                  background: 'var(--workspace-control-hover, #FAFAFC)',
                   overflowX: 'auto',
                   fontFamily:
                     'ui-monospace, SFMono-Regular, Menlo, monospace',

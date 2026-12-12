@@ -50,9 +50,9 @@
   align-items: center;
   gap: 5px;
   padding: 0 28px 0 8px;
-  border: 1px solid #e3e3e6;
+  border: 1px solid var(--workspace-border, #e3e3e6);
   background: var(--workspace-control, #fff);
-  color: #71717a;
+  color: var(--workspace-subtle, #71717a);
   opacity: 0;
   pointer-events: none;
   visibility: hidden;

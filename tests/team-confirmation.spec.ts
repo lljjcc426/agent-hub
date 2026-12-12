@@ -3,10 +3,18 @@ import { readFileSync } from 'node:fs'
 import { it, expect } from 'vitest'
 import { reviewInput, StageLedger } from '../src/direct-team-stages.ts'
 import { parseTeamTemplate } from '../src/direct-team-template.ts'
-import { executionRestriction, experimentMachines, stagePrompt, StageQuestion } from '../src/team-confirmation.ts'
+import { executionRestriction, experimentMachines, experimentTimeMs, stagePrompt, StageQuestion } from '../src/team-confirmation.ts'
 import { taskBinding } from '../src/team-checks.ts'
 import type { WorkItem } from '../src/work.ts'
 import { harnessQuestion, questionCommand } from '../web/workspace-ui/src/live/request-cards.ts'
+
+it('converts explicit duration units without treating money, work or GPU time as elapsed time',()=>{
+  expect(experimentTimeMs(0.12,'秒')).toBe(120)
+  expect(experimentTimeMs(3,'minutes')).toBe(180_000)
+  expect(experimentTimeMs(1.5,'小时')).toBe(5_400_000)
+  expect(experimentTimeMs(0,'ms')).toBe(0)
+  for (const unit of ['元','次','卡时','GPU-hours','CPU 秒','人小时','M']) expect(experimentTimeMs(1,unit)).toBeUndefined()
+})
 
 const id=randomUUID()
 const input={id,decision:'accept' as const,summary:'Plan checked'}

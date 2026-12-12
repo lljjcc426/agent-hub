@@ -34,6 +34,14 @@ if(spec.latex)Object.assign(env,{ROPPO_LATEX_INPUT:spec.latex.entry,ROPPO_LATEX_
  ROPPO_LATEX_OFFLINE:spec.network?'0':'1'})
 const captures=(spec.patchRoots??[]).map(({root,index}:{root:string;index:number})=>({index,capture:beginWorkPatch({...spec,cwd:root})}))
 const run=terminalCommand(launch.command,launch.args,spec.inputMode)
+// A reviewed command's own budget survives a foreground/background transition.
+const expired='Command time limit reached'
+if(spec.commandDeadline!==undefined && Date.now()>=spec.commandDeadline){
+ closeSync(output);rmSync(scratch,{recursive:true,force:true})
+ for(const {capture} of captures)capture?.discard()
+ publishResult(124,null,expired)
+ process.exit(1)
+}
 const child=spawn(run.command,run.args,{cwd:spec.cwd,env,stdio:[spec.inputMode?'pipe':'ignore','pipe','pipe'],shell:false})
 child.stdin?.on('error',()=>{})
 if(spec.inputMode){
@@ -64,12 +72,21 @@ const stop=()=>{
 process.on('SIGTERM',stop);process.on('SIGINT',stop)
 const monitor=setInterval(()=>{try{process.kill(spec.hostPid,0);if(readFileSync(spec.hostLock,'utf8').trim()!==String(spec.hostPid))stop()}catch{stop()}},300)
 let failure:string|undefined
+let commandTimer:ReturnType<typeof setTimeout>|undefined
+function armDeadline() {
+ if(spec.commandDeadline===undefined || stopping)return
+ const remaining=spec.commandDeadline-Date.now()
+ if(remaining<=0){failure=expired;stop();return}
+ commandTimer=setTimeout(armDeadline,Math.min(remaining,2_147_483_647)).unref()
+}
+armDeadline()
 child.once('error',error=>{failure=String(error)})
 child.once('close',(exitCode,signal)=>{
+ if(commandTimer)clearTimeout(commandTimer)
  if(process.connected)process.disconnect?.();clearInterval(monitor);if(killTimer)clearTimeout(killTimer);closeSync(output);rmSync(scratch,{recursive:true,force:true})
  for(const {index,capture} of captures){
   if(stopping){capture?.discard();continue}
   capture?.finish(join(spec.directory,spec.id+'.'+index+'.patch'))
  }
- publishResult(exitCode,signal,failure)
+ publishResult(failure===expired?124:exitCode,signal,failure)
 })

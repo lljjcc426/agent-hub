@@ -7,7 +7,7 @@ import { spec } from './direct-assistant-tools.ts'
 
 const program = z.array(z.string().max(24000).refine(arg=>!arg.includes('\0'))).min(1).max(512)
   .describe('One program and literal arguments, e.g. ["python3","study/run.py"]. No shell command strings, pipes or redirections.')
-const single = shellInput.pick({yieldMs:true,outputMode:true}).extend({
+const single = shellInput.pick({yieldMs:true,outputMode:true,background:true}).extend({
   argv:program,
   logPath:commandLogPath.optional().describe('New relative .log file for merged stdout and stderr. Omit for setup and packaging.'),
 })
@@ -17,7 +17,7 @@ const planned = single.omit({logPath:true}).extend({
 export function loggedShellTool(mode:'explicit'|'task-plan') {
   return spec('workspace_shell',
     'Execute one local program with literal argv and preserve its exit code. A log is created exclusively, before execution. ' +
-    'Print results to stdout/stderr, never open the same log in your program. Use job_control for unfinished jobs. ' +
+    'Print results to stdout/stderr, never open the same log in your program. Use background:true for long jobs to wake on completion, or job_control for unfinished jobs. ' +
     (mode==='explicit'?'Pass logPath for runs.':'Supply taskId for every invocation. Do not pass logPath.'),
     mode==='explicit'?single:planned)
 }
@@ -65,5 +65,5 @@ export function loggedCommand(cwd:string,args:unknown,mode:'explicit'|'task-plan
   const words=logPath?[process.execPath,'-e',record,'--',realpathSync(cwd),logPath,...argv]:argv
   const command='exec '+words.map(quote).join(' ')
   const info={...('taskId' in input && {taskId:input.taskId}),...(logPath && {logPath})}
-  return {input:{command,yieldMs,outputMode},info,display:argv.map(quote).join(' ')}
+  return {input:{command,yieldMs,outputMode,...(input.background && {background:true,wakeOnCompletion:true})},info,display:argv.map(quote).join(' ')}
 }

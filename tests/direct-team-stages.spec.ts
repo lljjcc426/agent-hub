@@ -40,6 +40,7 @@ it('keeps the same portable execution instructions for a single experimenter and
   expect(solo.children).toHaveLength(0)
   expect(solo.stages).toBeUndefined()
   expect(team.id).toBe(solo.id)
+  expect([solo,team,...team.children].map(node=>node.preferredEffort)).toEqual(['medium','medium','high','high'])
   expect(team.children.map(child=>child.id)).toEqual(['research-ideation','research-planning'])
   expect(team.children.flatMap(child=>child.children)).toHaveLength(0)
   expect(team.children[1]!.validator).toBe('task-plan')

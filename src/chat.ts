@@ -19,6 +19,7 @@ import {businessDecision,assertBusinessDecision,decisionActorMatches,hasOutstand
 import {permissionCard,type ApprovalMode,type PermissionActor,type PermissionAction} from './chat-permissions.ts'
 import {allowNewTaskInputs} from './task-context.ts'
 import {isApiBackend} from './backend-config.ts'
+import {preferredTeamEffort} from './model-capabilities.ts'
 import {createHash, randomUUID} from 'node:crypto'
 import type {SourceConfig} from './config.ts'
 import type {Runtime} from './runtime.ts'
@@ -2406,9 +2407,12 @@ export class ChatSessions {
         let template: TeamTemplate
         try { template=parseTeamTemplate(input.teamTemplate) }
         catch(error) { throw new ChatError('team_template_invalid',error instanceof Error ? error.message : 'Invalid team template.',400) }
-        const {backendId,model,effort}=template.root
+        const {backendId,model,preferredEffort}=template.root
+        const current=this.readiness('direct',c.directModel)
+        const backend=backendId ?? current.backend
+        const effort=template.root.effort ?? preferredTeamEffort(backend?this.host.config.backends[backend]:undefined,
+          model ?? (current.backend===backend ? current.model : undefined),preferredEffort)
         if(backendId||model||effort!==undefined){
-          const backend=backendId ?? this.readiness('direct',c.directModel).backend
           if(!backend)throw new ChatError('model_unavailable','No model is available for this team.')
           this.chooseDirectModel(id,owner,{backendId:backend,model:model ?? (backend===c.directModel?.backendId ? c.directModel.model : undefined),effort})
           c.directModel=this.get(id,owner).directModel

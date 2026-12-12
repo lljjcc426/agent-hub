@@ -2,7 +2,7 @@ import {afterEach, expect, it, vi} from 'vitest'
 import {apiOptions, reasoningOverride} from '../src/agent-options.ts'
 import {apiBackendDefinition, type ApiDefinition} from '../src/backend-config.ts'
 import {configSchema} from '../src/config.ts'
-import {catalogReasoning, ModelCapabilityCatalog, openAiReasoningSpec} from '../src/model-capabilities.ts'
+import {catalogReasoning, ModelCapabilityCatalog, openAiReasoningSpec, preferredTeamEffort} from '../src/model-capabilities.ts'
 import type {Runtime} from '../src/runtime.ts'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -13,6 +13,17 @@ function host(backends: Record<string, unknown>, native?: unknown) {
     model: {catalog: async () => native},
   } as Runtime
 }
+
+it('applies role preferences only for explicitly supported reasoning levels and endpoints',()=>{
+  const muse=apiBackendDefinition.parse({kind:'openai-responses',baseUrl:'https://api.meta.ai/v1',model:'muse-ember-1.1'})
+  expect(preferredTeamEffort(muse,undefined,'medium')).toBe('medium')
+  expect(preferredTeamEffort(muse,muse.model,'high')).toBe('high')
+  expect(preferredTeamEffort(muse,muse.model,'ultra')).toBeUndefined()
+  expect(preferredTeamEffort(muse,'other','high')).toBeUndefined()
+  expect(preferredTeamEffort({...muse,baseUrl:'https://example.org/v1'},muse.model,'high')).toBeUndefined()
+  expect(preferredTeamEffort({...muse,parameters:{reasoning:{effort:'low'}}},undefined,'high')).toBeUndefined()
+  expect(preferredTeamEffort({...muse,kind:'gemini'},undefined,'high')).toBeUndefined()
+})
 
 it('reads native, DeepSeek and Claude levels and distinguishes missing metadata from explicit lack of support', () => {
   expect(catalogReasoning({supportedReasoningEfforts: [

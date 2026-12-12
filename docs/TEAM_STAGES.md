@@ -51,6 +51,8 @@ root:
 
 ## 可选的用户确认
 
+每个团队角色可选填 `preferredEffort`。宿主能从内置规格确认连接和模型支持该档位时才会应用。显式指定的 `effort` 优先。未设置偏好时不改变原有模型选择与继承逻辑。
+
 `requireApproval` 检查评审成员的报告首行。`userReview` 会让根角色的 `team_review` 暂停，等会话所有者确认当前报告。两个字段可以同时使用。没有设置 `userReview` 的团队使用原来的验收方式。
 
 [科研三人组](../examples/teams/research-experiment-team.yaml) 在根角色声明了两个确认点。每种确认在一份模板中最多出现一次。

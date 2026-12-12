@@ -2,7 +2,7 @@ import {apiHeaders} from './backends/api-request.ts'
 import {apiModelCatalog,catalogIds as ids,catalogJson,catalogRecord as record,catalogRows,selectableModelIds} from './backends/model-catalog.ts'
 import {isApiBackend,type ApiDefinition,type BackendDefinition} from './backend-config.ts'
 import {connectionFingerprint} from './connection-library.ts'
-import {isReasoningEffort,reasoningEfforts,type ModelCapabilities,type ReasoningCapability} from './reasoning-effort.ts'
+import {isReasoningEffort,reasoningEfforts,type ReasoningEffort,type ModelCapabilities,type ReasoningCapability} from './reasoning-effort.ts'
 import type {Runtime} from './runtime.ts'
 
 const unknown:ReasoningCapability={efforts:[],source:'unknown'}
@@ -104,6 +104,23 @@ export function openAiReasoningSpec(markdown:string,model:string,chat=false):Rea
 type Cached<T>={expires:number;result:Promise<T>}
 type ConnectionCatalog=Cached<unknown[]|undefined>&{fingerprint:string;pending:boolean}
 
+function knownSpec(provider:string,definition:ApiDefinition,model:string) {
+  if(provider==='openai'&&definition.kind==='openai-chat'&&!knownOpenAiChatModels.has(model))return
+  const specs=officialSpecs[provider]!
+  return Object.hasOwn(specs,model)?specs[model]:undefined
+}
+
+// Team preferences must work offline and must not assume a proxy implements an upstream model's options.
+export function preferredTeamEffort(definition:BackendDefinition|undefined,model:string|undefined,preference:ReasoningEffort|undefined) {
+  if(!preference||!definition||!isApiBackend(definition)||definition.subscription)return
+  const provider=officialProvider(definition)
+  if(!provider)return
+  for(const parameters of [definition.parameters,definition.defaults?.parameters]){
+    if(parameters&&['reasoning','reasoning_effort','output_config','thinking'].some(key=>key in parameters))return
+  }
+  if(knownSpec(provider,definition,model??definition.model)?.efforts.includes(preference))return preference
+}
+
 export class ModelCapabilityCatalog {
   private connections=new WeakMap<Runtime,Map<string,ConnectionCatalog>>()
   private specs=new Map<string,Cached<ReasoningCapability|undefined>>()
@@ -131,10 +148,8 @@ export class ModelCapabilityCatalog {
   private official(definition:ApiDefinition,model:string,preview:boolean){
     const provider=officialProvider(definition)
     if(!provider)return Promise.resolve(undefined)
-    const specs=officialSpecs[provider]!
     const chat=definition.kind==='openai-chat'
-    const allowed=provider!=='openai'||!chat||knownOpenAiChatModels.has(model)
-    const initial=allowed&&Object.hasOwn(specs,model)?specs[model]:undefined
+    const initial=knownSpec(provider,definition,model)
     if(initial||provider!=='openai'||preview||!/^[a-z0-9][a-z0-9._-]{0,120}$/i.test(model))return Promise.resolve(initial)
     const key=definition.kind+':'+model,saved=this.specs.get(key)
     if(saved&&saved.expires>Date.now())return saved.result

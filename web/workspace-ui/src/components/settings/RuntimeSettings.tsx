@@ -70,7 +70,12 @@ export function SafetySettings() {
             <TimeLimit value={current.config.directTurnTimeoutMs ?? current.config.turnTimeoutMs} label="单次对话超时" disabled={action.busy}
               save={directTurnTimeoutMs => saveWork({}, {directTurnTimeoutMs})} />
           </SettingsRow>
-          <SettingsRow title="后台任务时限" description="独立后台作业的最长运行时间">
+          <SettingsRow title="子助手无进展超时" description="只读子助手持续没有进展时停止等待。有新进展会重新计时。">
+            <TimeLimit value={current.config.execution.direct?.assistantIdleTimeoutMs ?? 600000} label="子助手无进展超时" idle disabled={action.busy}
+              save={assistantIdleTimeoutMs => saveWork({}, { execution: { ...current.config.execution,
+                direct: { ...current.config.execution.direct, assistantIdleTimeoutMs } } })} />
+          </SettingsRow>
+          <SettingsRow title="后台任务时限" description="独立后台作业的最长运行时间。实验另有时间预算时，先达到的限制生效。">
             <TimeLimit value={work.backgroundTimeoutMs} label="后台任务时限" background disabled={action.busy}
               save={backgroundTimeoutMs => saveWork({backgroundTimeoutMs})} />
           </SettingsRow>
@@ -85,10 +90,11 @@ export function SafetySettings() {
   );
 }
 
-function TimeLimit({ value, label, save, disabled, background }: {
-  value: number; label: string; save: (ms: number) => void; disabled: boolean; background?: boolean;
+function TimeLimit({ value, label, save, disabled, background, idle }: {
+  value: number; label: string; save: (ms: number) => void; disabled: boolean; background?: boolean; idle?: boolean;
 }) {
-  const choices = [...new Set([value, ...background ? [] : [0], 300000, 600000, 1800000, 3600000, 7200000, 14400000])];
+  const choices = [...new Set([value, ...(background || idle ? [] : [0]), 300000, 600000, 1200000, 1800000, 3600000, 7200000,
+    ...(idle ? [] : [14400000]), ...(background ? [28800000, 43200000, 86400000] : [])])].sort((a,b) => a-b);
   return <SettingsSelect ariaLabel={label} value={String(value)} disabled={disabled}
     options={choices.map(ms => ({value: String(ms), label: ms === 0 ? '不限时'
       : ms % 3600000 === 0 ? ms / 3600000 + ' 小时' : ms % 60000 === 0 ? ms / 60000 + ' 分钟' : ms / 1000 + ' 秒'}))}

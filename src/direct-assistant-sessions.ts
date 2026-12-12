@@ -7,6 +7,7 @@ import type { SelectedChatSkill } from './chat-skills.ts'
 
 export type AssistantProfile = Pick<WorkerTemplate,'backendId'|'model'|'effort'|'tools'|'skills'>
 export interface AssistantRole extends AssistantProfile {
+  preferredEffort?: TeamNode['preferredEffort']
   id: string
   digest: string
   instructions: string

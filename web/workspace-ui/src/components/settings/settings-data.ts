@@ -60,7 +60,7 @@ export interface LiveConfiguration {
   prompts: { shared: string };
   backends: Record<string, BackendSettings>;
   models: {subagent?:string};
-  execution: { roles: {subagent?:string}; direct?: { assistantMaxDepth?: number; browser?: { enabled?: boolean }; toolConnections?: string[] } };
+  execution: { roles: {subagent?:string}; direct?: { assistantMaxDepth?: number; assistantIdleTimeoutMs?: number; browser?: { enabled?: boolean }; toolConnections?: string[] } };
   browser: { enabled: boolean };
   toolConnections: Record<string, ConnectionSettings>;
   sources: Array<{id: string; label?: string; allowedActors: string[]; listenScopes?: string[]; resourceAccess?: {history?: boolean; files?: boolean}}>;

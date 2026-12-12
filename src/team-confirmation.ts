@@ -4,6 +4,18 @@ import type { reviewInput } from './direct-team-stages.ts'
 import type { ReportBinding } from './team-checks.ts'
 import type { Budget, BudgetLimit, Machine, StagePrompt, StageSelection } from './team-confirmation-types.ts'
 
+// Only unambiguous wall-clock units can be enforced by the local runner.
+export function experimentTimeMs(amount:number,unit:string) {
+  const normalized=unit.trim().toLowerCase()
+  let factor:number
+  if(['毫秒','ms','millisecond','milliseconds'].includes(normalized))factor=1
+  else if(['秒','s','sec','secs','second','seconds'].includes(normalized))factor=1000
+  else if(['分钟','min','mins','minute','minutes'].includes(normalized))factor=60_000
+  else if(['小时','h','hr','hrs','hour','hours'].includes(normalized))factor=3_600_000
+  else return
+  return Math.floor(amount*factor)
+}
+
 export function experimentMachines(local:boolean,remote:readonly {
   access:string; connection:string; name:string; purpose?:string; workspace?:string
 }[]):Machine[] {

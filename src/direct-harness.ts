@@ -1,4 +1,4 @@
-import { executionRestriction, experimentMachines, StageQuestion, stagePrompt } from './team-confirmation.ts'
+import { executionRestriction, experimentMachines, experimentTimeMs, StageQuestion, stagePrompt } from './team-confirmation.ts'
 import { StageLedger, reviewInput, reviewTool, userReviewTool } from './direct-team-stages.ts'
 import { teamValidator } from './team-validators.ts'
 import { loggedCommand, loggedShellTool } from './direct-logged-command.ts'
@@ -37,6 +37,7 @@ import { DirectObjectives, savedWorkReport, runNativeObjective } from './direct-
 import { reportCheckpointInput, reportCheckpointTool } from './direct-assistant-tools.ts'
 import { ObjectiveBudgetExhausted, checkpointReport } from '#roppo-harness'
 import { isApiBackend } from './backend-config.ts'
+import { preferredTeamEffort } from './model-capabilities.ts'
 import { CapabilityLibrary } from './capability-library.ts'
 import type { TemplateEntry } from './worker-templates.ts'
 import type { ToolResult } from './chat-permissions.ts'
@@ -302,7 +303,7 @@ type Active = {
   reportBindings: Map<string, ReportBinding>
   commandLogs?: Map<string, {taskId?:string;logPath?:string}>
   stageQuestion?: StageQuestion
-  smokeJobs?: Map<string,string>
+  localExperiment?: {smokeJobs:Map<string,string>; jobs:Set<string>; budgetMs?:number; launching:boolean}
   todoHeads?: Map<string,string>
   searches: InFlight<ToolResult>
   connectors?: DirectConnectors
@@ -944,6 +945,24 @@ export class DirectHarness {
     if (approved.kind==='experiment') return executionRestriction(approved,name,input)
   }
 
+  private remainingExperimentTime(experiment:NonNullable<Active['localExperiment']>) {
+    if (experiment.launching) throw new ToolNotExecutedError('Wait for the previous experiment command to start.')
+    let remaining=experiment.budgetMs
+    for (const id of experiment.jobs) {
+      const job=this.host.store.get<WorkItem>('work',id)
+      if (!job) throw new ToolNotExecutedError('Missing experiment job. Stop and check its receipt.')
+      if (job.state==='running' || job.state==='starting') {
+        if (remaining!==undefined) throw new ToolNotExecutedError('Wait for the running experiment command before spending the remaining time.')
+        continue
+      }
+      if (job.state!=='completed' || job.exitCode!==0 || !job.endedAt)
+        throw new ToolNotExecutedError('Experiment failed or stopped. Preserve the log and request a revised plan and confirmation.')
+      if (remaining!==undefined) remaining-=Math.max(0,job.endedAt-job.createdAt)
+    }
+    if (remaining!==undefined && remaining<=0) throw new ToolNotExecutedError('Experiment time budget exhausted. Stop and request confirmation.')
+    return remaining
+  }
+
   private checkSmoke(jobs:Map<string,string>,binding:ReportBinding,taskId:string) {
     const phase=binding.plan.tasks.find(t=>t.id===taskId)?.phase
     for (const task of binding.plan.tasks) {
@@ -996,7 +1015,9 @@ export class DirectHarness {
           if (!this.experimentMachines(owner).some(d=>d.id===selected)) throw new ToolNotExecutedError('Selected device no longer available. Review again.')
         }
         const review=ledger.review(input,binding,selection)
-        if (selection.kind==='experiment') active.smokeJobs=selection.device.id==='local'?new Map():undefined
+        if (selection.kind==='experiment') active.localExperiment=selection.device.id==='local'
+          ? {smokeJobs:new Map(),jobs:new Set(),launching:false,budgetMs:experimentTimeMs(selection.budget.amount,selection.unit)}
+          : undefined
         return response(review)
       } finally {
         active.stageQuestion=undefined
@@ -1648,7 +1669,8 @@ export class DirectHarness {
     const digest='manifest' in entry ? entry.manifest.digest : stableDigest(entry)
     const tools='manifest' in entry ? entry.manifest.tools : undefined
     const loadedSkills=await this.roleSkills(conversation,skills)
-    return {id,digest,instructions,backendId,model,effort,tools,skills,loadedSkills}
+    const preferredEffort='manifest' in entry ? undefined : entry.preferredEffort
+    return {id,digest,instructions,backendId,model,effort,preferredEffort,tools,skills,loadedSkills}
   }
   private async delegate(owner: WorkOwner, args: unknown, signal: AbortSignal, callId:string, standbyId?:string) {
     const { run,conversation } = this.context(owner.assignmentId)
@@ -1782,7 +1804,8 @@ export class DirectHarness {
       const parentModel=actor?.input.model ?? conversation.directSession?.model ?? run.router?.model
       const model=template?.model ?? (useDefault ? this.host.config.models.subagent : undefined) ?? (backendId && backendId!==parentBackend
         ? this.host.config.backends[backendId]?.model ?? this.host.config.model : parentModel)
-      const effort = template?.effort ?? (!useDefault || (backendId === parentBackend && model === parentModel) ? actor?.input.effort ?? run.router?.options?.effort : undefined)
+      const effort = template?.effort ?? preferredTeamEffort(backendId?this.host.config.backends[backendId]:undefined,model,template?.preferredEffort)
+        ?? (!useDefault || (backendId === parentBackend && model === parentModel) ? actor?.input.effort ?? run.router?.options?.effort : undefined)
       const forkThread = task.fork ? actor?.threadId ?? (!actor ? conversation.directSession?.threadId : undefined) : undefined
       if (task.fork && !forkThread) throw Error('No active parent conversation to fork')
       const allowedReads = task.connectorReads.filter(read=>allowedConnectorRead(toolLimit,read))
@@ -3001,7 +3024,8 @@ export class DirectHarness {
           const plan=mode==='task-plan'?currentPlan():undefined
           const logged=mode?loggedCommand(owner.cwd,args,mode,plan):undefined
           const taskId=logged?.info.taskId
-          const smoke=active.smokeJobs
+          const experiment=!owner.agentId?active.localExperiment:undefined
+          const smoke=experiment?.smokeJobs
           if (smoke && plan && taskId) this.checkSmoke(smoke,plan,taskId)
           const {wakeOnCompletion,...input} = directShellInput.parse(logged?.input ?? args)
           this.admitBackgroundWake(owner,input.background??false,wakeOnCompletion)
@@ -3023,12 +3047,20 @@ export class DirectHarness {
                 // Approval can outlive the plan a reviewer saw. Never start against a replaced plan.
                 if (plan && currentPlan()!==plan) throw new ToolNotExecutedError('The approved task-plan changed before execution.')
                 if (smoke && plan && taskId) this.checkSmoke(smoke,plan,taskId)
-                const job=await this.host.work.shell({...owner,network:true},action.command,id,
-                  action.background ? 0 : action.yieldMs, undefined, name, action.inputMode, backgroundSession,
-                  !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess)
-                if (smoke && taskId && plan?.plan.tasks.some(t=>t.id===taskId && t.phase==='smoke'))
-                  smoke.set(taskId,job.id)
-                return present(job)
+                const remaining=experiment && this.remainingExperimentTime(experiment)
+                const timeout=logged && action.background ? Math.min(remaining??Infinity,this.host.config.work.backgroundTimeoutMs) : remaining
+                if (experiment) experiment.launching=true
+                try {
+                  const job=await this.host.work.shell({...owner,network:true},action.command,id,
+                    action.background ? 0 : action.yieldMs, undefined, name, action.inputMode, backgroundSession,
+                    !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess, undefined, timeout)
+                  experiment?.jobs.add(job.id)
+                  if (smoke && taskId && plan?.plan.tasks.some(t=>t.id===taskId && t.phase==='smoke'))
+                    smoke.set(taskId,job.id)
+                  return present(job)
+                } finally {
+                  if (experiment) experiment.launching=false
+                }
               },callId, id => present(this.host.work.read(owner,id)))
           })
         }

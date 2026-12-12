@@ -6954,6 +6954,31 @@ it('requires actual predecessor reads on opt-in stages and reopens downstream re
   expect(f.calls.some(r=>r.input.includes('Read the accepted input'))).toBe(true)
 })
 
+it('wakes a logged experiment on completion without waiting in a model loop',async()=>{
+  let calls=0
+  const f=fixture(async r=>{
+    calls++
+    const {commands}=JSON.parse(r.input)
+    if(commands){
+      expect(commands).toMatchObject([{state:'completed',exitCode:0,logPath:'long.log'}])
+      return 'Recorded result'
+    }
+    const job=await use(r,'workspace_shell',{background:true,logPath:'long.log',argv:[process.execPath,'-e',
+      'const ready=setInterval(()=>{if(require("node:fs").existsSync("release")){clearInterval(ready);console.log("measured")}},25)']})
+    expect(job.state).toBe('running')
+    return 'Waiting on the experiment'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const run=sendStaged(f,readFileSync('examples/teams/research-experiment.yaml','utf8'))
+  try {
+    await f.wait(()=>f.state(run)?.state==='background')
+    expect(calls).toBe(1)
+  } finally { writeFileSync(join(f.cwd,'release'),'go') }
+  await f.settle(run)
+  expect(calls).toBe(2)
+  expect(readFileSync(join(f.cwd,'long.log'),'utf8').trim()).toBe('measured')
+})
+
 it('returns the logged program failure directly and through job_control without hiding stderr',async()=>{
   const f=fixture(async r=>{
     const argv=[process.execPath,'-e','console.log("start");console.error("bad");process.exitCode=23']
@@ -7038,7 +7063,7 @@ async function nextStage(f:ReturnType<typeof fixture>,previous?:string) {
   return current()!
 }
 
-it.each(['smoke','stop','remote','failed','full'])('waits for the human to pick a question and a machine before execution (%s)',async decision=>{
+it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the human to pick a question and a machine before execution (%s)',async decision=>{
   const f=fixture(async r=>{
     const {requiredReads,priorReports}=JSON.parse(r.input)
     const role=r.instructions.match(/Your role: ([a-z-]+)/)?.[1]
@@ -7049,9 +7074,14 @@ it.each(['smoke','stop','remote','failed','full'])('waits for the human to pick 
       const question=await use(r,'resource_read',{resource:requiredReads[0].resource})
       expect(question.text).toContain('same reference')
       const base={name:'Measure',claims:['C'],inputs:[],after:[],output:'record',accept:'Both readings present'}
-      const plan={plan_id:'Meters',version:'v1',claims:['C'],unit:'minutes',budget:20,reserve:2,
+      const plan={plan_id:'Meters',version:'v1',claims:['C'],unit:decision==='timeout'?'秒':'minutes',budget:20,reserve:2,
         tasks:[{...base,id:'T1',phase:'smoke',logPath:'test.log',cost:2},
           {...base,id:'T2',phase:'run',logPath:'run.log',after:['T1'],cost:16}]}
+      if(decision==='timeout'){
+        plan.budget=3
+        plan.reserve=0
+        plan.tasks[1]!.cost=1
+      }
       return 'Use paired readings.\n```json\n'+JSON.stringify(plan)+'\n```'
     }
     expect(role).toBe('research-experiment')
@@ -7082,6 +7112,14 @@ it.each(['smoke','stop','remote','failed','full'])('waits for the human to pick 
       await expect(remote('T2')).rejects.toThrow(/outside/)
       await expect(remote('T1')).rejects.toThrow()
       return 'Remote permission denied.'
+    }
+    if(decision==='timeout'){
+      const workload=(taskId:string)=>use(r,'workspace_shell',{taskId,argv:[process.execPath,'-e',
+        'console.log("started");setTimeout(()=>console.log("finished"),1600)']})
+      expect(await workload('T1')).toMatchObject({state:'completed',exitCode:0})
+      await expect(workload('T2')).rejects.toThrow(/"exitCode":\s*124/)
+      await expect(command('T2')).rejects.toThrow(/failed or stopped/)
+      return 'Stopped on the shared time limit.'
     }
     if(decision==='failed' || decision==='full'){
       await expect(command('T2')).rejects.toThrow(/successful smoke/)
@@ -7118,13 +7156,13 @@ it.each(['smoke','stop','remote','failed','full'])('waits for the human to pick 
   expect(()=>answerStage(f,topic,pick)).toThrow()
   const plan=await nextStage(f,topic.id)
   expect(plan).toMatchObject({request:{stageReview:{kind:'experiment',devices:decision==='remote'?[{id:'local'},{id:'app:ssh:devbox'}]:[{id:'local'}],
-    budgets:[{id:'smoke',amount:2},{id:'full',amount:20}]}}})
+    budgets:[{id:'smoke',amount:2},{id:'full',amount:decision==='timeout'?3:20}]}}})
   expect(jobs().map(j=>j.stageReview)).toEqual(['accept','awaiting-user'])
   expect(()=>answerStage(f,topic,pick)).toThrow()
   expect(()=>answerStage(f,plan,{action:'experiment',budget:'full',device:'fake'})).toThrow()
   expect(existsSync(join(f.cwd,'test.log'))).toBe(false)
   answerStage(f,plan,decision==='stop'?{action:'stop'}:{action:'experiment',device:decision==='remote'?'app:ssh:devbox':'local',
-    budget:['failed','full'].includes(decision)?'full':'smoke'})
+    budget:['failed','full','timeout'].includes(decision)?'full':'smoke'})
   if(decision==='remote'){
     const pending=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
     await f.wait(()=>!!pending())
@@ -7136,8 +7174,12 @@ it.each(['smoke','stop','remote','failed','full'])('waits for the human to pick 
   const output=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
   expect(output).not.toContain('```json')
   expect(output).toContain('paired readings')
-  expect(existsSync(join(f.cwd,'run.log'))).toBe(decision==='full')
-  expect(existsSync(join(f.cwd,'test.log'))).toBe(['smoke','failed','full'].includes(decision))
+  expect(existsSync(join(f.cwd,'run.log'))).toBe(['full','timeout'].includes(decision))
+  expect(existsSync(join(f.cwd,'test.log'))).toBe(['smoke','failed','full','timeout'].includes(decision))
+  if(decision==='timeout'){
+    expect(readFileSync(join(f.cwd,'run.log'),'utf8').trim()).toBe('started')
+    expect(output).toContain('Stopped on the shared time limit.')
+  }
   if(decision==='stop'){
     expect(jobs().map(j=>j.stageReview)).toEqual(['accept','stopped'])
     expect(output).toContain('未授权运行')

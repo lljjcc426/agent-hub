@@ -20,6 +20,11 @@ const execute=(cwd:string,argv:string[],logPath?:string)=>{
   return spawnSync('/bin/sh',['-c',input.command],{cwd,encoding:'utf8'})
 }
 
+it('keeps a long logged command attached to its turn for a completion notification',()=>{
+  const {input}=loggedCommand(temp(),{argv:['echo','done'],background:true},'explicit')
+  expect(input).toMatchObject({background:true,wakeOnCompletion:true})
+})
+
 it('preserves literal arguments, stdout, stderr and failure even with a long log and no final newline',()=>{
   const cwd=temp(), log="研究er's result.log", literal="a'b; touch extra | $(touch extra)"
   const result=execute(cwd,[process.execPath,'-e',

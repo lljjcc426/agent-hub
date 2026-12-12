@@ -273,7 +273,7 @@ export class WorkManager {
    this.put(item);this.store.put('work-request',key,item.id);return {item,fresh:true}
   })
  }
- async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='workspace_shell',inputMode?:InputMode,backgroundSession?:string,localFileAccess=false,latex?:LatexJob){
+ async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='workspace_shell',inputMode?:InputMode,backgroundSession?:string,localFileAccess=false,latex?:LatexJob,commandTimeoutMs?:number){
   const hostExecution=isDirectWork(owner.ticketId)
   const scopedChild=!!owner.agentId && hostExecution
   const commandSandbox=hostExecution && shellTool==='workspace_shell' && (scopedChild || this.hooks.directApprovalMode?.(owner)!=='full')
@@ -318,7 +318,8 @@ export class WorkManager {
    const {commitName,commitEmail}=this.config.delivery
    const gitProfile=hostExecution && shellTool==='workspace_shell' && !latex
     ? {...this.hooks.directGitSource?.(owner),commitName,commitEmail} : undefined
-   writeFileSync(spec,JSON.stringify({id:item.id,latex,inputMode,gitProfile,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,hostExecution,commandSandbox,localFileAccess:hostExecution && (!scopedChild || localFileAccess),sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
+   const commandDeadline=commandTimeoutMs===undefined?undefined:item.createdAt+commandTimeoutMs
+   writeFileSync(spec,JSON.stringify({id:item.id,commandDeadline,latex,inputMode,gitProfile,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,hostExecution,commandSandbox,localFileAccess:hostExecution && (!scopedChild || localFileAccess),sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{
     const child=startSandboxRunner(spec,!!inputMode)
     this.runners.set(item.id,child)

@@ -12,6 +12,7 @@ const role = workerTemplateSchema.pick({
   id: true, description: true, instructions: true,
   backendId: true, model: true, effort: true, tools: true, skills: true,
 }).extend({
+  preferredEffort: workerTemplateSchema.shape.effort,
   stages: z.array(teamStage).min(1).max(32).optional(),
   validator: validatorName.optional(),
   requireCapacity: z.boolean().optional(),

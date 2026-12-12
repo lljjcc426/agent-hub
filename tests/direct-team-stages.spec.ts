@@ -34,6 +34,28 @@ it('supports other disciplines and leaves unconfigured teams flexible',()=>{
   expect(planner).toContain('never request deletion')
   expect(teamPrompt(parse(stages).root,undefined)).not.toContain('validator')
 })
+it('keeps the same portable execution instructions for a single experimenter and a team of three',()=>{
+  const read=(file:string)=>parseTeamTemplate(readFileSync('examples/teams/'+file+'.yaml','utf8')).root
+  const solo=read('research-experiment'), team=read('research-experiment-team')
+  expect(solo.children).toHaveLength(0)
+  expect(solo.stages).toBeUndefined()
+  expect(team.id).toBe(solo.id)
+  expect(team.children.map(child=>child.id)).toEqual(['research-ideation','research-planning'])
+  expect(team.children.flatMap(child=>child.children)).toHaveLength(0)
+  expect(team.children[1]!.validator).toBe('task-plan')
+  expect(team.stages?.[1]).toMatchObject({after:['research-ideation'],readInputs:true})
+  expect(team.todo.find(item=>item.id==='protocol')?.after).toEqual(['plan'])
+  // The first paragraph only describes whether delegation is allowed.
+  const shared=solo.instructions.split('\n\n').slice(1).join('\n\n')
+  expect(shared.length).toBeGreaterThan(0)
+  expect(team.instructions.endsWith(shared)).toBe(true)
+  for(const node of [solo,team,...team.children]){
+    expect(node.backendId).toBeUndefined()
+    expect(node.model).toBeUndefined()
+    expect(node.instructions).not.toMatch(/muse-ember|REG-01|localhost:4393|app:ssh:/)
+  }
+})
+
 it('rejects unknown, duplicated, forward, circular and ambiguous stage declarations',()=>{
   for(const items of [
     [{role:'ghost',todo:'write'}],[{role:'draft',todo:'other'}],

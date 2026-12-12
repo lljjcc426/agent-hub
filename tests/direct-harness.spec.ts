@@ -6665,6 +6665,41 @@ it('requires actual predecessor reads on opt-in stages and reopens downstream re
   expect(f.calls.some(r=>r.input.includes('Read the accepted input'))).toBe(true)
 })
 
+it('hands an accepted question to a planner and keeps execution with the experiment lead',async()=>{
+  const teamTemplate=readFileSync('examples/teams/research-experiment-team.yaml','utf8')
+  const f=fixture(async r=>{
+    const {requiredReads}=JSON.parse(r.input)
+    const role=r.instructions.match(/Your role: ([a-z-]+)/)?.[1]
+    if(role==='research-ideation')return 'Compare two meters against the same reference.'
+    if(role==='research-planning'){
+      expect(requiredReads).toHaveLength(1)
+      const question=await use(r,'resource_read',{resource:requiredReads[0].resource})
+      expect(question.text).toContain('same reference')
+      const plan={plan_id:'Meters',version:'v1',claims:['C'],unit:'minutes',budget:20,reserve:2,
+        tasks:[{id:'T1',name:'Measure',claims:['C'],inputs:[],after:[],output:'record',accept:'Both readings present',cost:18}]}
+      return 'Use paired readings.\n```json\n'+JSON.stringify(plan)+'\n```'
+    }
+    expect(role).toBe('research-experiment')
+    const assign=(template:string,parentTodoId:string)=>use(r,'direct_delegate',{tasks:[{template,parentTodoId,task:template,files:[]}]})
+    const [idea]=await assign('research-ideation','question')
+    await expect(assign('research-planning','plan')).rejects.toThrow(/team_review/)
+    await stageRead(r,idea.id)
+    await reviewStage(r,idea.id)
+    const [plan]=await assign('research-planning','plan')
+    expect(plan.state,plan.error).toBe('completed')
+    expect((await stageRead(r,plan.id)).text).toContain('Meters / v1')
+    await reviewStage(r,plan.id)
+    return 'Plan only. No measurements taken.'
+  })
+  const run=f.h.chat.send(f.c.id,'owner',{text:'Plan a meter comparison only.',teamTemplate,allowSubagents:true,clientMessageId:randomUUID()}).runId
+  await f.settle(run)
+  const jobs=f.h.direct.assistantsByRun(new Set([run])).get(run)!
+  expect(jobs.map(j=>j.stageReview)).toEqual(['accept','accept'])
+  const output=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(output).toMatch(/Plan only[\s\S]*same reference[\s\S]*paired readings[\s\S]*Meters \/ v1/)
+  expect(output).not.toContain('```json')
+})
+
 it('runs the research example through its actual stages, verified tables, matching web grants and independent decision',async()=>{
   const source=readFileSync('examples/teams/research-ideation-planning-team.yaml','utf8')
   const page={url:'https://papers.example/1',title:'Consider the baseline',paragraphs:[{p:1,text:'First Author'}]}

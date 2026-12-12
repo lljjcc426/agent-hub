@@ -37,6 +37,8 @@ import { parseArgs } from '../src/terminal/main.ts'
 import { AssistantPatches } from '../src/direct-proposals.ts'
 import { assistantReport, needsParent } from '../src/direct-coordination.ts'
 import { changeChatPersonalization } from '../src/chat-personalization.ts'
+import { roppoAppearances, roppoAppearanceForId } from '../src/roppo-palette.ts'
+import { roppoReadOnly, roppoTurnTool } from '../src/chat-roppos.ts'
 
 const cleanup: (() => void | Promise<void>)[] = []
 afterEach(async () => {
@@ -2792,6 +2794,151 @@ it('switches connections across four wire protocols without transferring native 
   expect(JSON.stringify(calls.gemini!.at(-1))).toContain('wire-secret-gemini')
 })
 
+it('gives every Roppo owner-scoped group management without nonmember history, messages or private rooms',async()=>{
+  let group='',otherGroup='',a='',b='',outsider='',dm=''
+  const f=fixture(async req=>{
+    const {message,roppoDelivery:d}=JSON.parse(req.input)
+    const call=(input:unknown)=>use(req,'roppo_manage',input)
+    const denied=async(input:unknown)=>expect((await req.onTool!('roppo_manage',input,randomUUID())).success).toBe(false)
+    if(d){
+      if(message==='peer request'){
+        expect(JSON.stringify(req.tools)).not.toContain('delete_group')
+        await denied({action:'delete_group',roomId:group})
+        await denied({action:'invite',roomId:group,members:[d.recipientId]})
+      }
+      return 'ok'
+    }
+    if(message==='prepare'){
+      const result=await call({action:'create_group',name:'Review',members:[a,b],includeSelf:false})
+      group=result.id
+      expect(result.members.map((m:any)=>m.id)).toEqual([a,b])
+      return 'ok'
+    }
+    if(message==='private'){
+      dm=(await call({action:'send_private',recipientId:b,text:'peer request'})).roomId
+      return 'ok'
+    }
+    const directory=await call({action:'list'})
+    expect(directory.rooms.map((r:any)=>r.id)).toEqual([group])
+    expect(JSON.stringify(directory.rooms)).not.toContain('members only')
+    const roomId=group
+    expect((await call({action:'group_info',roomId})).title).toBe('Review')
+    await denied({action:'history',roomId})
+    await denied({action:'send_group',roomId,text:'not a member'})
+    for(const id of [otherGroup,dm]){
+      await denied({action:'group_info',roomId:id})
+      await denied({action:'rename_group',roomId:id,name:'Wrong'})
+      await denied({action:'invite',roomId:id,members:[directory.self]})
+      await denied({action:'delete_group',roomId:id})
+    }
+    await denied({action:'invite',roomId,members:[outsider]})
+    await denied({action:'remove_members',roomId,members:[a,b]})
+    await denied({action:'leave_group',roomId})
+    const roster=async(input:object)=>(await call({...input,roomId})).members.map((m:any)=>m.id)
+    expect(await roster({action:'invite',members:[directory.self,directory.self]})).toEqual([a,b,directory.self])
+    await denied({action:'set_members',roomId,previous:[a,b],members:[directory.self]})
+    expect(await roster({action:'set_members',previous:[a,b,directory.self],members:[b,directory.self,a]})).toEqual([b,directory.self,a])
+    expect(await roster({action:'remove_members',members:[b]})).toEqual([directory.self,a])
+    expect(await roster({action:'leave_group'})).toEqual([a])
+    expect((await call({action:'rename_group',roomId,name:'Finished'})).title).toBe('Finished')
+    await denied({action:'delete_group',roomId,name:'Review'})
+    const key=randomUUID(),remove={action:'delete_group',roomId,name:'Finished'}
+    for(let i=0;i<2;i++){
+      const result=await req.onTool!('roppo_manage',remove,key)
+      expect(result.success).toBe(true)
+      expect(JSON.parse(result.contentItems[0]!.text!)).toEqual({deleted:true})
+    }
+    await denied({action:'group_info',roomId})
+    return 'ok'
+  })
+  const {chat,store}=f.h,rooms=chat.roppos
+  a=chat.create('owner',undefined,'direct').id
+  b=chat.create('owner',undefined,'direct').id
+  outsider=chat.create('elsewhere',undefined,'direct').id
+  otherGroup=rooms.create('elsewhere',{clientMessageId:randomUUID(),name:'External',members:[outsider]}).id
+  await f.settle(f.send('prepare'))
+  await f.settle(chat.send(a,'owner',{text:'private',clientMessageId:randomUUID()}).runId)
+  await f.wait(()=>!!dm&&rooms.view('owner',dm).messages.length===2)
+  const post=rooms.post('owner',group,{text:'members only',mentions:[a],clientMessageId:randomUUID()})
+  await f.settle(store.get<any>('chat-roppo-message',post.messageId).runs[0].runId)
+  expect(roppoReadOnly({action:'group_info',roomId:group})).toBe(true)
+  expect(roppoReadOnly({action:'delete_group',roomId:group})).toBe(false)
+  const manager=chat.createNamedRoppo('owner',{name:'Manager',systemPrompt:'Manage groups'})
+  await f.settle(chat.send(manager.id,'owner',{text:'manage',clientMessageId:randomUUID()}).runId)
+  expect(rooms.directory('owner').rooms.map(row=>row.id)).toEqual([dm])
+  expect(rooms.view('elsewhere',otherGroup).room.title).toBe('External')
+  expect(store.get('chat-roppo-room-deleted',group)).toMatchObject({title:'Finished'})
+  expect(chat.roppo('owner',a).archived).toBe(false)
+})
+
+it('lets the addressed Roppo leave or delete its current group without revoking its own turn or racing other work',async()=>{
+  const f=fixture(async req=>{
+    const {message,roppoDelivery:d}=JSON.parse(req.input)
+    const roomId=d.roomId
+    if(message==='busy'){
+      expect((await req.onTool!('roppo_manage',{action:'delete_group',roomId},randomUUID())).success).toBe(false)
+    }else if(message==='leave'){
+      const result=await use(req,'roppo_manage',{action:'leave_group',roomId})
+      expect(result.members).toHaveLength(1)
+    }else if(message==='delete'){
+      expect(await use(req,'roppo_manage',{action:'delete_group',roomId,name:'Demo'})).toEqual({deleted:true})
+    }
+    return 'finished'
+  })
+  const {chat,store}=f.h,rooms=chat.roppos
+  const peer=chat.create('owner',undefined,'direct').id
+  const room=rooms.create('owner',{clientMessageId:randomUUID(),name:'Demo',members:[f.c.id,peer]})
+  const ask=(text:string,member:string)=>{
+    const post=rooms.post('owner',room.id,{clientMessageId:randomUUID(),text,mentions:[member]})
+    return store.get<any>('chat-roppo-message',post.messageId).runs[0].runId
+  }
+  const one=ask('busy',f.c.id),two=ask('queued',f.c.id)
+  await f.settle(one)
+  await f.settle(two)
+  await f.settle(ask('leave',f.c.id))
+  expect(rooms.view('owner',room.id).room.members.map(m=>m.id)).toEqual([peer])
+  expect(rooms.view('owner',room.id).messages.at(-1)?.text).toBe('leave')
+  await f.settle(ask('delete',peer))
+  expect(rooms.directory('owner').rooms).toHaveLength(0)
+  const threads=store.list<any>('chat-conversation').filter(c=>c.roppoDelivery?.roomId===room.id)
+  expect(threads.map(c=>c.archived)).toEqual([true,true])
+})
+
+it('keeps all 12 Roppo colors on the wire, in stored profiles, rooms and the workspace directory',async()=>{
+  const f=fixture(async req=>{
+    const tool=req.tools!.find(t=>t.name==='roppo_manage')!
+    expect(JSON.stringify(tool.inputSchema)).toContain('delete_group')
+    for(const appearance of roppoAppearances){
+      const profile={action:'create',name:appearance,appearance,systemPrompt:'ROLE_PRIVATE'}
+      const created=await use(req,'roppo_manage',profile)
+      expect(created.appearance).toBe(appearance)
+    }
+    expect((await req.onTool!('roppo_manage',{action:'create',name:'Bad',systemPrompt:'role',appearance:'invalid'},randomUUID())).success).toBe(false)
+    return 'ok'
+  })
+  for(const t of [roppoTurnTool(),roppoTurnTool({kind:'group',roomId:'a',recipientId:'b',origin:'c',messageId:'d'})]){
+    expect(Buffer.byteLength(JSON.stringify(t))).toBeLessThanOrEqual(4096)
+    expect((t.inputSchema as any).properties.appearance.enum).toEqual(roppoAppearances)
+  }
+  await f.settle(f.send('create assistants'))
+  const {chat,store}=f.h
+  const agents=chat.workspaceConversations('owner').filter(c=>c.agentName)
+  expect(agents).toHaveLength(12)
+  const room=chat.roppos.create('owner',{clientMessageId:randomUUID(),name:'Palette',members:agents.map(a=>a.id)})
+  for(const agent of agents){
+    expect(agent.agentAppearance).toBe(agent.agentName)
+    expect(room.members.find(m=>m.id===agent.id)?.appearance).toBe(agent.agentName)
+    expect(chat.roppo('owner',agent.id).roppoProfile?.appearance).toBe(agent.agentName)
+  }
+  const colors=roppoAppearances.map(name=>chat.createNamedRoppo('owner',{name,systemPrompt:'auto'}).agentAppearance)
+  expect(new Set(colors)).toEqual(new Set(roppoAppearances))
+  const legacy=chat.roppo('owner',agents[0]!.id)
+  store.put('chat-conversation',legacy.id,{...legacy,roppoProfile:{name:'legacy',systemPrompt:'ROLE_PRIVATE'}})
+  const directory=chat.roppos.directory('owner')
+  expect(directory.assistants.find(c=>c.id===legacy.id)?.agentAppearance).toBe(roppoAppearanceForId(legacy.id))
+  expect(JSON.stringify(directory)).not.toContain('ROLE_PRIVATE')
+})
+
 it('delivers main Roppo group broadcasts, explicit mentions and private messages in isolated durable queues',async()=>{
   let ada='', lin='', outsider='', group='', dm=''
   const received:Array<{recipientId:string;roomId:string;message:string}>=[]
@@ -2823,7 +2970,7 @@ it('delivers main Roppo group broadcasts, explicit mentions and private messages
       const create={action:'create',name:'Ada',systemPrompt:'ROLE_ADA_FIXTURE'}
       const id=randomUUID()
       ada=(await call(create,id)).data().id
-      expect((await call(create,id)).data()).toEqual({id:ada,name:'Ada'})
+      expect((await call(create,id)).data()).toEqual({id:ada,name:'Ada',appearance:'berry'})
       expect((await call({...create,name:'Duplicate'},id)).ok).toBe(false)
       lin=(await call({action:'create',name:'Lin',systemPrompt:'ROLE_LIN_FIXTURE'})).data().id
       expect((await call({action:'create_group',name:'Cross owner',members:[outsider]})).ok).toBe(false)

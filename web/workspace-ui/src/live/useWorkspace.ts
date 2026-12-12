@@ -560,8 +560,8 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   }, [current?.schedules, refresh]);
   const bots = useMemo(() => {
     const view = current && earlier.length ? { ...current, messages: [...earlier.filter(item => !current.messages.some(last => last.id === item.id)), ...current.messages] } : current;
-    return conversations.map((value, index) => bot(value, view, variants[value.id], index, primary));
-  }, [conversations, current, earlier, variants, primary]);
+    return conversations.map(value => bot(value, view, variants[value.id], primary, startup?.personalization?.preferences?.appearance));
+  }, [conversations, current, earlier, variants, primary, startup?.personalization?.preferences?.appearance]);
 
   return {
     roppoRoomsEnabled: startup?.roppoRooms === true, upsert,

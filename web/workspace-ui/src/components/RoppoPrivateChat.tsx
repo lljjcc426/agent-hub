@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-
 import { ArrowLeftRight } from 'lucide-react';
 import type { BotProfile, ChatMessageItem } from '../data/bots';
 import type { RoppoRoom } from '../live/contracts';
-import { BlobMascot, type MascotVariant } from './BlobMascot';
+import { BlobMascot, roppoVariantFor, type MascotVariant } from './BlobMascot';
 import './roppo-private-chat.css';
 
 const dayAndTime = new Intl.DateTimeFormat('zh-CN', {
@@ -43,7 +43,7 @@ export function PrivateChatTitle({ room, conversationId, bots }: { room?: RoppoR
   const participant = (member: NonNullable<typeof current>) => {
     const bot = bots.find(item => item.id === member.id);
     return <span className="roppo-private-person">
-      <BlobMascot variant={bot?.variant ?? 'alex'} size={24} state="idle" animated={false} interactive={false} />
+      <BlobMascot variant={bot?.variant ?? roppoVariantFor(member.appearance ?? 'classic')} size={24} state="idle" animated={false} interactive={false} />
       <span>{bot?.displayTitle || member.title || member.name}</span>
     </span>;
   };

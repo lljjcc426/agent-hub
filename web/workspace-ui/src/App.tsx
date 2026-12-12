@@ -4,8 +4,6 @@ import { roppoVariantFor, type MascotVariant } from './components/BlobMascot';
 import { ChatStage } from './components/ChatStage';
 import { ComputerPreviewModal } from './components/ComputerPreviewModal';
 import { DEFAULT_SIDEBAR_WIDTH, LeftSidebar } from './components/LeftSidebar';
-import { RoomMembers } from './components/RoomMembers';
-import type { RoppoRoom } from './live/contracts';
 import { RoppoRoomStage } from './components/RoppoRoomStage';
 import { RoppoPrivateChatPane } from './components/RoppoPrivateChat';
 import { NewAssistantModal } from './components/NewAssistantModal';
@@ -127,19 +125,6 @@ export const App: React.FC = () => {
   };
   const bots = workspace.bots.length ? workspace.bots : [draftBot];
   const activeBot = bots.find(bot => bot.id === workspace.selected) ?? bots[0];
-  const [groupEditor, setGroupEditor] = useState<'new' | RoppoRoom>();
-  useEffect(() => {
-    if (!workspace.roppoRoomsEnabled) return;
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'n'
-        && !document.querySelector('dialog[open], [role="dialog"]')) {
-        event.preventDefault();
-        setGroupEditor('new');
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [workspace.roppoRoomsEnabled]);
   const activeRoom = rooms.rooms.find(room => room.id === rooms.roomId) ?? rooms.current?.room;
   const privateRoom = activeRoom?.kind === 'private' ? activeRoom : undefined;
   const separateRoom = !!rooms.roomId && !privateRoom;
@@ -198,7 +183,6 @@ export const App: React.FC = () => {
     view={rooms.current} bots={bots} error={rooms.error} loadingEarlier={rooms.loadingEarlier}
     privateChat={privateRoom && { conversationId: activeBot.id, onClose: closePrivateChat }}
     sendShortcut={sendShortcut} onEarlier={rooms.loadEarlier} onSend={rooms.send}
-    onMembers={() => activeRoom && setGroupEditor(activeRoom)}
     onRename={name => rooms.rename(rooms.roomId, name)} onError={report} />;
 
   const openInspectorTab = useCallback((tab: InspectorTabId) => {
@@ -329,7 +313,6 @@ export const App: React.FC = () => {
           botStates={botStates}
           requestingConversations={workspace.requestingConversations}
           onSelectBot={selectBot}
-          onNewGroup={workspace.roppoRoomsEnabled ? () => setGroupEditor('new') : undefined}
           onNewAssistant={() => setNewAssistantDraft({ project: null })}
           onRequestRenameConversation={setRenameTarget}
           onRequestDeleteConversation={setDeleteTarget}
@@ -471,10 +454,6 @@ export const App: React.FC = () => {
           onCloseDelete={() => setDeleteTarget(null)}
           onConfirmDelete={({ id, kind }) => void (kind === 'group' ? rooms.remove(id) : workspace.remove(id)).catch(report)}
         />
-
-        {groupEditor && <RoomMembers room={groupEditor === 'new' ? undefined : groupEditor}
-          onClose={() => setGroupEditor(undefined)}
-          onSaved={id => { setGroupEditor(undefined); selectRoom(id); }} />}
 
         {/* New Assistant — name + skin */}
         <NewAssistantModal

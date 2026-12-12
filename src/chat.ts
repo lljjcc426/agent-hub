@@ -73,7 +73,8 @@ export type {WorkerFilePatch} from './worker-patch.ts'
 import {commitRepository,localCommitHistory,type ChatCommitHistory} from './chat-commit-trail.ts'
 import type {ChatSkillRef,SelectedChatSkill} from './chat-skills.ts'
 import {chatPersonalization} from './chat-personalization.ts'
-import {ChatRoppos,roppoName,type RoppoChannel,type RoppoDelivery,type RoppoProfile} from './chat-roppos.ts'
+import {ChatRoppos,roppoName,roppoAppearance,type RoppoChannel,type RoppoDelivery,type RoppoProfile} from './chat-roppos.ts'
+import {nextRoppoAppearance} from './roppo-palette.ts'
 import {choosePickup,existingFileRequest} from './chat-file-pickup.ts'
 import {ChatRetainedArtifacts,chatArtifactFind,deliverChatArtifactInput} from './chat-retained-artifacts.ts'
 import type {ToolResult} from './chat-permissions.ts'
@@ -689,7 +690,7 @@ export class ChatSessions {
     const kind=binding?.backendId ? this.host.config.backends[binding.backendId]?.kind : undefined
     return {...options,...reasoningOverride(kind??'codex',options.parameters,effort)}
   }
-  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.team && {team:c.team}),...(c.roppoProfile && {agentName:c.roppoProfile.name}),...(c.titleEdited&&{titleEdited:true as const}),...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directPrepared?{workspace:c.directPrepared.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
+  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.team && {team:c.team}),...(c.roppoProfile && {agentName:c.roppoProfile.name,agentAppearance:roppoAppearance(c)}),...(c.titleEdited&&{titleEdited:true as const}),...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directPrepared?{workspace:c.directPrepared.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
   private routerBinding(ready=this.readiness()):ChatRouterBinding{
     const router=this.host.config.execution.router??{}
     const definition=this.host.model instanceof BackendRegistry?this.host.model.definition(ready.backend!):undefined
@@ -743,7 +744,7 @@ export class ChatSessions {
       AND json_extract(body,'$.roppoDelivery') IS NULL AND json_extract(body,'$.archived')=0
       AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT ? OFFSET ?`).all(owner,limit,offset)
     return rows.map(row=>JSON.parse(String(row.body)) as Conversation).filter(c=>!this.host.memory.cleanup.blocked('chat-conversation',c.id,c))
-      .map(c=>({id:c.id,name:roppoName(c)}))
+      .map(c=>({id:c.id,name:roppoName(c),...(c.roppoProfile&&{appearance:roppoAppearance(c)})}))
   }
   namedRoppos(owner:string){
     return this.listedConversations(owner).filter(c=>c.roppoProfile).map(c=>this.publicConversation(c))
@@ -898,7 +899,10 @@ export class ChatSessions {
     if(binding&&this.readiness('direct',binding).ready&&this.source(sourceId,'direct',binding.backendId))return binding
   }
   createNamedRoppo(owner:string,profile:RoppoProfile){
-    return this.createConversation(randomUUID(),owner,undefined,'direct',this.newAssistantModel(owner),undefined,{roppoProfile:profile})
+    const appearance=profile.appearance??nextRoppoAppearance(
+      this.listedConversations(owner).filter(c=>c.roppoProfile).map(roppoAppearance))
+    return this.createConversation(randomUUID(),owner,undefined,'direct',this.newAssistantModel(owner),undefined,
+      {roppoProfile:{...profile,appearance}})
   }
   deliverRoppoNote(bot:Conversation,id:string,text:string){
     this.message(bot,{id,runId:id,role:'assistant',speaker:{id:'direct',label:roppoName(bot),kind:'router'},text,status:'complete'})

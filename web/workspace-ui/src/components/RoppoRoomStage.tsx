@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import type { SendShortcut } from '../../../chat/send-shortcut';
 import type { BotProfile, ChatMessageItem } from '../data/bots';
 import type { RoomPost, RoppoRoom, RoppoRoomView } from '../live/contracts';
-import { Reply, UsersRound } from 'lucide-react';
+import { roppoVariantFor } from '../data/mascot-variant';
+import { Reply } from 'lucide-react';
+import './roppo-groups.css';
 import { RoomComposer, type RoomQuote } from './RoomComposer';
 import { RoomQuestion } from './RoomQuestion';
 import { ConversationStage } from './ConversationStage';
@@ -18,7 +20,6 @@ interface Props {
   privateChat?: { conversationId: string; onClose: () => void };
   sendShortcut: SendShortcut;
   onEarlier: () => Promise<void>;
-  onMembers: () => void;
   onSend: (input: RoomPost) => Promise<void>;
   onRename: (name: string) => Promise<void>;
   onError: (error: unknown) => void;
@@ -27,7 +28,7 @@ interface Props {
 const activeDeliveries = new Set(['pending', 'running', 'background']);
 
 export function RoppoRoomStage({
-  summary, view, bots, error, loadingEarlier, sendShortcut, privateChat, onEarlier, onMembers, onSend, onRename, onError,
+  summary, view, bots, error, loadingEarlier, sendShortcut, privateChat, onEarlier, onSend, onRename, onError,
 }: Props) {
   const room = view?.room ?? summary;
   const title = room?.title ?? 'Roppo 会话';
@@ -38,6 +39,9 @@ export function RoppoRoomStage({
   const messages = useMemo<ChatMessageItem[]>(() => {
     if (!view) return [];
     const variants = new Map(bots.map(bot => [bot.id, bot.variant]));
+    for (const member of view.room.members) {
+      if (member.appearance && !variants.has(member.id)) variants.set(member.id, roppoVariantFor(member.appearance));
+    }
     const names = new Map(view.room.members.map(member => [member.id, member.name]));
     return view.messages.map(message => {
       const pending = message.deliveries.filter(delivery => activeDeliveries.has(delivery.state)).length;
@@ -67,12 +71,7 @@ export function RoppoRoomStage({
       title={title}
       compactHeader
       header={privateChat ? <PrivateChatTitle room={room} conversationId={privateChat.conversationId} bots={bots} />
-        : <div className="room-heading">
-          <RoppoRoomTitle title={title} onRename={isGroup ? onRename : undefined} />
-          {isGroup && <button type="button" onClick={onMembers} aria-label="管理群成员" title="管理群成员">
-            <UsersRound size={15} />{room.members.length}
-          </button>}
-        </div>}
+        : <RoppoRoomTitle title={title} onRename={isGroup ? onRename : undefined} />}
       afterMessage={isGroup ? id => {
         const message = byId.get(id);
         if (message?.privateReply && !message.sender) return <div className="room-answered">助理将在各自的私聊中回复</div>;

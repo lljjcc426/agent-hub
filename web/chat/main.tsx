@@ -805,7 +805,7 @@ function App() {
     return () => window.removeEventListener("storage", storage);
   }, []);
   return (
-    <RoppoAppearanceContext value={personalization?.preferences?.appearance??'classic'}>
+    <RoppoAppearanceContext value={threads.find(thread=>thread.id===id)?.agentAppearance??personalization?.preferences?.appearance??'classic'}>
       <div
         id="announcer"
         className="sr-only"

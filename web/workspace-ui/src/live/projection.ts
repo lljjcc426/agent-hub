@@ -1,6 +1,7 @@
 import { approvalMessage, harnessQuestion, planningCard } from './request-cards';
 import { agentDisplayName, type BotProfile, type ChatMessageAttachment, type ChatMessageItem } from '../data/bots';
-import type { MascotVariant } from '../components/BlobMascot';
+import { roppoVariantFor, type MascotVariant } from '../data/mascot-variant';
+import { roppoAppearanceForId, type RoppoSkin } from '../../../../src/roppo-palette.ts';
 import type { LeadCall, TimelineAssistant } from '../components/preserved/timeline-types';
 import type { PreservedProcessEntry } from '../components/preserved/ThinkingActivityCard';
 import type { CheckpointRecord, ContextUsageSnapshot, ModelConnection, ScheduledTaskItem } from '../data/harness';
@@ -12,7 +13,6 @@ export const emptyUsage: ContextUsageSnapshot = { model: '', inputTokens: null, 
 export const working = (state?: string) => state === 'running' || state === 'queued' || state === 'cancel_requested';
 export const title = (value?: string) => value?.trim() || '新助理';
 export const sizeLabel = (n: number) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
-const variants: MascotVariant[] = ['slack-manager', 'harness-audit', 'x-intel', 'x-ops'];
 
 function assistantName(assistant?: Assistant) {
   return assistant?.name?.trim() || assistant?.title?.trim() || assistant?.template?.trim() || undefined;
@@ -24,9 +24,9 @@ export function timelineAssistants(items: readonly Assistant[], team?: readonly 
   for (const row of team ?? []) {
     if (row.agentId && row.role === 'subagent' && row.inputTokens !== null && !readings.has(row.agentId)) readings.set(row.agentId, row);
   }
-  return items.map((item, index) => {
+  return items.map(item => {
     const reading = readings.get(item.id);
-    return { ...item, name: assistantName(item), variant: variants[index % variants.length],
+    return { ...item, name: assistantName(item), variant: roppoVariantFor(roppoAppearanceForId(item.id)),
       ...(reading && { inputTokens: reading.inputTokens ?? undefined, cachedInputTokens: reading.cachedInputTokens ?? undefined,
         capacity: reading.capacity ?? undefined }) };
   });
@@ -174,14 +174,15 @@ export function transcript(snapshot: Snapshot) {
   return result;
 }
 
-export function bot(row: Conversation, snapshot: Snapshot | undefined, variant: MascotVariant | undefined, index: number, primary?: string): BotProfile {
+export function bot(row: Conversation, snapshot: Snapshot | undefined, variant: MascotVariant | undefined, primary?: string, defaultAppearance: RoppoSkin = 'classic'): BotProfile {
   const view = snapshot?.conversation.id === row.id ? snapshot : undefined;
   const messages = view ? transcript(view) : [];
   const running = working(view?.run?.state);
   return {
     id: row.id, name: row.agentName ?? agentDisplayName, conversationTitle: row.title,
     displayTitle: (row.titleEdited ? row.title : row.agentName) || row.title || agentDisplayName,
-    variant: variant ?? (row.id === primary ? 'alex' : variants[index % variants.length]),
+    variant: variant ?? roppoVariantFor(row.agentAppearance ??
+      (row.id === primary && !row.agentName ? defaultAppearance : roppoAppearanceForId(row.id))),
     isCoordinator: row.id === primary, preview: view?.conversation.preview ?? row.preview ?? '',
     updatedAt: row.updatedAt, forkedFrom: row.forkedFrom,
     statusPopoverText: running ? '正在处理当前请求' : '暂无运行中的请求',

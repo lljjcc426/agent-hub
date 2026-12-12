@@ -2,9 +2,9 @@ import { useReducedMotionConfig } from 'framer-motion';
 import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import roppoBodyUrl from '../assets/roppo/roppo-body.webp';
 import { RoppoBotState } from '../engine/roppo-player.js';
-import type { MascotVariant } from '../data/mascot-variant';
+import { roppoSkinFor, roppoVariantFor, type MascotVariant } from '../data/mascot-variant';
 import { useUiText } from '../live/interfaceText';
-import { roppoColors, type RoppoSkin } from '../../../../src/roppo-palette.ts';
+import { roppoAppearances, roppoColors, type RoppoSkin } from '../../../../src/roppo-palette.ts';
 import { gestureDuration, gesturePose, gestures, type Gesture } from './roppo-gestures';
 import './roppo-mascot.css';
 
@@ -14,37 +14,29 @@ export type BotActivityState = RoppoBotState;
 
 export type { RoppoSkin };
 
-const VARIANT_SKIN_MAP: Record<
+const VARIANT_ANIMATION: Record<
   Exclude<MascotVariant, 'grassroots-team'>,
-  { skin: RoppoSkin; defaultState: RoppoBotState; seed: number }
+  { defaultState: RoppoBotState; seed: number }
 > = {
-  alex: { skin: 'classic', defaultState: 'idle', seed: 11 },
-  'slack-manager': { skin: 'sage', defaultState: 'working', seed: 29 },
-  'x-intel': { skin: 'blue', defaultState: 'searching', seed: 47 },
-  'harness-audit': { skin: 'clay', defaultState: 'coding', seed: 71 },
-  'x-ops': { skin: 'stone', defaultState: 'sleeping', seed: 97 },
-  berry: { skin: 'berry', defaultState: 'idle', seed: 103 },
-  citrus: { skin: 'citrus', defaultState: 'idle', seed: 113 },
-  honey: { skin: 'honey', defaultState: 'idle', seed: 127 },
-  lagoon: { skin: 'lagoon', defaultState: 'idle', seed: 139 },
-  cobalt: { skin: 'cobalt', defaultState: 'idle', seed: 151 },
-  iris: { skin: 'iris', defaultState: 'idle', seed: 163 },
-  blush: { skin: 'blush', defaultState: 'idle', seed: 179 },
+  alex: { defaultState: 'idle', seed: 11 },
+  'slack-manager': { defaultState: 'working', seed: 29 },
+  'x-intel': { defaultState: 'searching', seed: 47 },
+  'harness-audit': { defaultState: 'coding', seed: 71 },
+  'x-ops': { defaultState: 'sleeping', seed: 97 },
+  berry: { defaultState: 'idle', seed: 103 },
+  citrus: { defaultState: 'idle', seed: 113 },
+  honey: { defaultState: 'idle', seed: 127 },
+  lagoon: { defaultState: 'idle', seed: 139 },
+  cobalt: { defaultState: 'idle', seed: 151 },
+  iris: { defaultState: 'idle', seed: 163 },
+  blush: { defaultState: 'idle', seed: 179 },
 };
 
-export function roppoSkinFor(variant: MascotVariant): RoppoSkin {
-  return variant === 'grassroots-team' ? 'classic' : VARIANT_SKIN_MAP[variant]?.skin ?? 'classic';
-}
-
-const variants = Object.keys(VARIANT_SKIN_MAP) as Array<keyof typeof VARIANT_SKIN_MAP>;
-export const MASCOT_SKIN_OPTIONS = variants.map(variant => {
-  const [english, label] = roppoColors[roppoSkinFor(variant)];
-  return { variant, label, english };
+export { roppoSkinFor, roppoVariantFor };
+export const MASCOT_SKIN_OPTIONS = roppoAppearances.map(skin => {
+  const [english, label] = roppoColors[skin];
+  return { variant: roppoVariantFor(skin), label, english };
 });
-
-export function roppoVariantFor(skin: RoppoSkin): MascotVariant {
-  return MASCOT_SKIN_OPTIONS.find(option => roppoSkinFor(option.variant) === skin)?.variant ?? 'alex';
-}
 
 // Precomputed Archimedean spiral for dizzy / failed eyes
 const SPIRAL_PATH = Array.from({ length: 65 }, (_, i) => {
@@ -225,7 +217,7 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
 
   const triggerPokeRef = useRef<((kind?: Gesture) => void) | null>(null);
   useImperativeHandle(playRef, () => kind => triggerPokeRef.current?.(kind), []);
-  const spec = VARIANT_SKIN_MAP[variant] ?? VARIANT_SKIN_MAP.alex;
+  const spec = VARIANT_ANIMATION[variant] ?? VARIANT_ANIMATION.alex;
   const resolvedState: RoppoBotState =
     (isSpeaking ? 'thinking' : state) ?? spec.defaultState;
 
@@ -610,7 +602,7 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
     <div
       ref={stageRef}
       className={`roppo-stage ${className}`}
-      data-skin={spec.skin}
+      data-skin={roppoSkinFor(variant)}
       data-state={resolvedState}
       data-prop={activeProp}
       data-eye-mode={baseEyeMode}

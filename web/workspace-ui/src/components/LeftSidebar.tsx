@@ -11,13 +11,12 @@ import {
   Settings,
   Sparkles,
   SquarePen,
-  UsersRound,
   Trash2,
   X,
 } from 'lucide-react';
 import type { BotProfile } from '../data/bots';
 import { RoppoBotState } from '../engine/roppo-player.js';
-import { BlobMascot, RoppoAvatarGroup } from './BlobMascot';
+import { BlobMascot, RoppoAvatarGroup, roppoVariantFor } from './BlobMascot';
 import { RoppoRequestAvatar } from './RoppoRequestAvatar';
 import { SidebarToggle } from './SidebarToggle';
 import type { ConversationModalTarget, SidebarModalKind } from './WorkspaceModals';
@@ -38,7 +37,6 @@ interface LeftSidebarProps {
   requestingConversations: ReadonlySet<string>;
   onSelectBot: (id: string) => void;
   onNewAssistant: () => void;
-  onNewGroup?: () => void;
   onRequestRenameConversation: (target: ConversationModalTarget) => void;
   onRequestDeleteConversation: (target: ConversationModalTarget) => void;
   onOpenModal: (modal: SidebarModalKind) => void;
@@ -64,7 +62,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   requestingConversations,
   onSelectBot,
   onNewAssistant,
-  onNewGroup,
   onRequestRenameConversation,
   onRequestDeleteConversation,
   onOpenModal,
@@ -257,8 +254,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   whileTap={{ scale: 0.96 }}
                   transition={{ duration: 0.16 }}
                   style={{
-                    width: 86,
-                    padding: '10px 8px 8px',
+                    width: 98,
+                    padding: '5px 8px 6px',
                     borderRadius: 18,
                     display: 'flex',
                     flexDirection: 'column',
@@ -268,7 +265,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 >
                   <RoppoRequestAvatar
                     variant={coordinator.variant}
-                    size={48}
+                    size={64}
                     state={alexHovered ? 'curious' : botStates[coordinator.id]}
                     requesting={requestingConversations.has(coordinator.id)}
                   />
@@ -360,7 +357,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 </AnimatePresence>
               </div>
 
-              <div className="room-new-actions">
               <motion.button
                 type="button"
                 whileHover={{
@@ -371,6 +367,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 onClick={onNewAssistant}
                 style={{
                   width: '100%',
+                  cursor: 'pointer',
                   height: 34,
                   borderRadius: 999,
                   background: 'var(--workspace-control, #FFFFFF)',
@@ -388,10 +385,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 <SquarePen size={13.5} strokeWidth={1.9} />
                 <span>{t('新建助理')}</span>
               </motion.button>
-              {onNewGroup && <button type="button" onClick={onNewGroup} title="新建群聊 · Ctrl / ⌘ Shift N">
-                <UsersRound size={14} /><span>新建群聊</span>
-              </button>}
-              </div>
             </div>
 
             <nav className="conversation-list clean-scroll" aria-label="会话">
@@ -417,7 +410,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           <RoppoRequestAvatar variant={bot.variant} size={42} state={botStates[bot.id]}
                             requesting={requestingConversations.has(bot.id)} />
                         ) : (
-                          <RoppoAvatarGroup size={40} members={room?.members.map(member => botsById.get(member.id)?.variant ?? 'alex')} />
+                          <RoppoAvatarGroup size={40} members={room?.members.map(member =>
+                            botsById.get(member.id)?.variant ?? roppoVariantFor(member.appearance ?? 'classic'))} />
                         )}
                       </span>
                       <span className="conversation-row__copy">

@@ -1,50 +1,26 @@
-.room-new-actions, .room-heading, .room-heading button, .room-new-actions > button,
-.room-search, .room-roster label, .room-members :is(header, footer), .room-question footer,
-.room-reply, .room-icon, .room-chips, .room-chips button, .room-picker button {
+.room-question footer, .room-reply, .room-icon, .room-chips, .room-chips button, .room-picker button {
   display: flex;
   align-items: center;
   gap: 7px;
 }
-.room-new-actions { width: 100%; gap: 5px; }
-.room-new-actions > button {
-  flex: 1 1 0; min-width: 0; height: 34px; justify-content: center; white-space: nowrap;
-  border: 1px solid var(--border-hairline); border-radius: 999px; background: var(--workspace-control, white);
-  font-size: 12.5px; font-weight: 550; color: var(--workspace-control-ink, #18181b); box-shadow: 0 1px 3px #00000006;
-}
-.room-heading { min-width: 0; max-width: 100%; pointer-events: auto; }
-.room-heading button:last-child, .room-reply, .room-icon {
+.room-reply, .room-icon {
   color: var(--workspace-subtle, #696972); font-size: 12px; padding: 5px 8px; border-radius: 9px; white-space: nowrap;
 }
-.room-heading > button:last-child { background: var(--workspace-control-hover, #f6f6f7); }
-.room-heading > button, .room-reply, .room-icon, .room-new-actions > button { cursor: pointer; }
-.room-heading > button:hover, .room-reply:hover, .room-icon:hover, .room-new-actions > button:hover,
-.room-picker button:hover, .room-roster label:hover { background: var(--workspace-control-hover, #f1f1f3); color: var(--roppo-active, #18181b); }
-.room-members {
-  margin: auto; width: min(430px, calc(100vw - 32px)); max-height: 88vh; padding: 22px; border: 0;
-  background: var(--workspace-control, #fff); color: var(--roppo-active, #18181b); border-radius: 22px; box-shadow: 0 20px 68px #10101e29; font-size: 14px;
+.room-reply, .room-composer button, .room-question button { cursor: pointer; }
+.room-reply:hover, .room-icon:hover, .room-picker button:hover {
+  background: var(--workspace-control-hover, #f1f1f3); color: var(--roppo-active, #18181b);
 }
-.room-members::backdrop { background: #15152047; backdrop-filter: blur(3px); }
-.room-members form { display: grid; gap: 14px; }
-.room-members header { font-size: 16px; }
-.room-members header button, .room-roster label > svg { margin-left: auto; }
-.room-members button, .room-composer button, .room-question button { cursor: pointer; }
-.room-members button:disabled, .room-composer button:disabled, .room-question button:disabled { opacity: .5; cursor: default; }
-.room-members form > input, .room-search, .room-question input {
+.room-composer button:disabled, .room-question button:disabled { opacity: .5; cursor: default; }
+.room-question input {
   background: var(--workspace-control-hover, #f6f6f7); padding: 10px 12px; border-radius: 10px; width: 100%; min-width: 0;
 }
-.room-search input { flex: 1; min-width: 0; }
-.room-roster { max-height: min(34vh, 350px); overflow: auto; }
-.room-roster label { padding: 9px; border-radius: 11px; cursor: pointer; gap: 12px; }
-.room-roster label[data-checked=true] { background: var(--workspace-control-hover, #f4f6fb); }
-.room-roster label input { appearance: auto; accent-color: var(--workspace-control-ink, #27272a); width: 15px; height: 15px; }
-.room-roster label span { display: grid; gap: 3px; min-width: 0; flex: 1; }
-.room-roster b, .room-roster small, .room-chips span, .room-picker span {
+.room-chips span, .room-picker span {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500;
 }
-.room-members footer, .room-question footer, .room-picker button { justify-content: space-between; }
-.room-members footer, .room-roster small, .room-members p, .room-composer small, .room-answered,
-.room-question small, .room-picker p { font-size: 12px; color: var(--workspace-subtle, #71717a); line-height: 1.5; }
-.room-members [role=alert] { color: var(--workspace-danger, #b42318); }
+.room-question footer, .room-picker button { justify-content: space-between; }
+.room-composer small, .room-answered, .room-question small, .room-picker p {
+  font-size: 12px; color: var(--workspace-subtle, #71717a); line-height: 1.5;
+}
 .room-submit { padding: 8px 15px; background: var(--roppo-active, #18181b); color: var(--roppo-on-active, white); border-radius: 999px; white-space: nowrap; font-size: 13px; }
 .room-reply { margin: 2px 0 5px -5px; }
 .room-question {

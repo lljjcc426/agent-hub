@@ -23,6 +23,7 @@ with sync_playwright() as p:
  assert all('Router' not in text and '→' not in text for text in page.locator('.assistant-identity').all_inner_texts())
  page.wait_for_function("Array.from(document.querySelectorAll('.agent-portrait')).every(img => img.complete && img.naturalWidth > 0)")
  worker_portrait=page.locator('.assistant-identity .agent-portrait[data-agent-id="developer"]').get_attribute('src')
+ worker_filter=page.locator('.assistant-identity .agent-portrait[data-agent-id="developer"]').evaluate('(img)=>getComputedStyle(img).filter')
  assert worker_portrait and worker_portrait.endswith('.webp')
  passed('group chat shows the real Router delegation, Worker reply and Router final response with speaker identities')
  page.screenshot(path=str(root/'group-light.png'),full_page=True)
@@ -61,7 +62,7 @@ with sync_playwright() as p:
  passed('display switching, selecting a Worker, navigation and reload preserve the same chat and Router draft')
  page.goto(f['url']+'/configure#appearance');page.locator('label:has(input[value="dark"])').click();chat();picker.click();page.get_by_role('button',name='开发 Worker',exact=True).click();expect(page.locator('.message')).to_have_count(2);page.screenshot(path=str(root/'worker-dark.png'),full_page=True)
  assert page.locator('.assistant-identity .agent-portrait[data-kind="router"]').first.evaluate('(img)=>getComputedStyle(img).filter')=='invert(1)'
- assert page.locator('.members .agent-portrait[data-agent-id="developer"]').evaluate('(img)=>getComputedStyle(img).filter')=='none'
+ assert page.locator('.members .agent-portrait[data-agent-id="developer"]').evaluate('(img)=>getComputedStyle(img).filter')==worker_filter
  page.set_viewport_size({'width':390,'height':844});picker.click();member=page.get_by_role('button',name='复核 Worker',exact=True);expect(member).to_be_visible();member.click();expect(page.get_by_role('heading',name='暂无协作消息',exact=True)).to_be_visible();expect(page.get_by_role('textbox',name='请与 Roppo 对话',exact=True)).to_be_disabled()
  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  page.screenshot(path=str(root/'worker-mobile.png'),full_page=True);passed('dark mode and 390px navigation/read-only empty state have no horizontal overflow')

@@ -15,6 +15,7 @@
   line-height: 20px;
 }
 
+button.roppo-room-title { cursor: pointer; }
 button.roppo-room-title:hover { background: var(--bg-sidebar-hover); }
 
 .roppo-room-title__text,

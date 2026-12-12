@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import { bot, timelineAssistants, transcript } from '../src/live/projection.ts'
+import { roppoAppearanceForId, roppoAppearances } from '../../../src/roppo-palette.ts'
+import { roppoSkinFor, roppoVariantFor } from '../src/data/mascot-variant.ts'
 import { groupProcessEntries } from '../src/components/preserved/process-groups.ts'
 import type { Call, Message, Snapshot } from '../src/live/contracts.ts'
 
@@ -44,8 +46,20 @@ it('supplies a presentation avatar for assistant records returned by Harness', (
       createdAt: 110, startedAt: 130 },
   ]
   const [first, second] = timelineAssistants(records)
-  expect(first).toMatchObject({ ...records[0], variant: 'slack-manager', name: 'Reviewer' })
-  expect(second).toMatchObject({ ...records[1], variant: 'harness-audit', name: 'Evidence check' })
+  expect(first).toMatchObject({ ...records[0], variant: roppoVariantFor(roppoAppearanceForId('child-1')), name: 'Reviewer' })
+  expect(second).toMatchObject({ ...records[1], variant: roppoVariantFor(roppoAppearanceForId('child-2')), name: 'Evidence check' })
+  expect(timelineAssistants(records.slice().reverse())).toEqual([second, first])
+})
+
+it('uses all saved appearances, preserves manual choices and keeps legacy assistants stable', () => {
+  const row = {id:'named', agentName:'Nova', title:'', executionMode:'direct' as const, sequence:0, createdAt:1, updatedAt:1}
+  for (const agentAppearance of roppoAppearances) {
+    const profile = {...row, agentAppearance}
+    expect(roppoSkinFor(bot(profile, undefined, undefined, row.id).variant)).toBe(agentAppearance)
+    expect(bot(profile, undefined, 'blush').variant).toBe('blush')
+  }
+  expect(bot(row, undefined, undefined).variant).toBe(bot(row, undefined, undefined, row.id).variant)
+  expect(bot({...row, agentName:undefined}, undefined, undefined, row.id, 'iris').variant).toBe('iris')
 })
 
 it('shows the agent name separately from a checkpoint conversation title', () => {
@@ -54,7 +68,7 @@ it('shows the agent name separately from a checkpoint conversation title', () =>
     sequence: 0, createdAt: 1, updatedAt: 1, preview: 'The last checkpoint reply',
     forkedFrom: { conversation: 'parent', point: 'checkpoint' },
   }
-  expect(bot(row, undefined, undefined, 0)).toMatchObject({
+  expect(bot(row, undefined, undefined)).toMatchObject({
     name: 'roppo', conversationTitle: row.title, displayTitle: row.title, preview: row.preview, forkedFrom: row.forkedFrom,
   })
 })
@@ -64,7 +78,7 @@ it('uses the named agent as the default label and displays an explicitly edited 
     id: 'named', title: '请更新进度 · Slack 经理', agentName: 'Slack 经理',
     executionMode: 'direct' as const, sequence: 2, createdAt: 1, updatedAt: 2,
   }
-  expect(bot(row, undefined, undefined, 0)).toMatchObject({ name: 'Slack 经理', displayTitle: 'Slack 经理' })
-  expect(bot({ ...row, title: '发布协作', titleEdited: true }, undefined, undefined, 0))
+  expect(bot(row, undefined, undefined)).toMatchObject({ name: 'Slack 经理', displayTitle: 'Slack 经理' })
+  expect(bot({ ...row, title: '发布协作', titleEdited: true }, undefined, undefined))
     .toMatchObject({ name: 'Slack 经理', displayTitle: '发布协作' })
 })

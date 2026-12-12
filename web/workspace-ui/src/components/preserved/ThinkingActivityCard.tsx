@@ -22,10 +22,7 @@ import slack from '../../assets/brands/slack.png';
 import feishu from '../../assets/brands/feishu.ico';
 import linear from '../../assets/brands/linear.svg';
 import notion from '../../assets/brands/notion.ico';
-import sagePortrait from '../../assets/roppo/worker-sage.webp';
-import bluePortrait from '../../assets/roppo/worker-blue.webp';
-import clayPortrait from '../../assets/roppo/worker-clay.webp';
-import stonePortrait from '../../assets/roppo/worker-stone.webp';
+import { AgentAvatar } from '../../../../chat/agent-avatar';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { MessageAttachments } from './MessageAttachments';
@@ -112,8 +109,6 @@ function SiteMarks({ sites }: { sites: string[] }) {
   );
 }
 
-const workerPortraits = [sagePortrait, bluePortrait, clayPortrait, stonePortrait];
-
 function AgentCreation({
   agents,
 }: {
@@ -123,15 +118,8 @@ function AgentCreation({
   return (
     <div className="process-line process-created">
       <span className="process-marks" aria-hidden="true">
-        {agents.map((agent, idx) => (
-          <img
-            key={agent.id}
-            src={workerPortraits[(agent.skinIndex ?? idx) % workerPortraits.length]}
-            alt=""
-            width={21}
-            height={21}
-            style={{ objectFit: 'contain' }}
-          />
+        {agents.map(agent => (
+          <AgentAvatar key={agent.id} id={agent.id} kind="worker" variant={agent.skinIndex} size={21} />
         ))}
       </span>
       <span className="process-names" title={names.join('、')}>
@@ -339,7 +327,12 @@ const actionTitles: Record<string, Record<string, string>> = {
   router_memory: { query: '检索记忆', inspect: '读取记忆', propose: '提出记忆条目' },
   router_skill: { list: '查找技能', read: '读取技能' },
   job_control: { report: '读取助手报告', integrate: '合并助手工作', workspace: '查看助手工作区', stop: '停止任务' },
-  roppo_manage: { create: '新建助理', create_group: '创建群聊', invite: '邀请成员', send_group: '发送群消息', send_private: '发送私信', history: '读取群聊历史', list: '查看助理' },
+  roppo_manage: {
+    create: '新建助理', create_group: '创建群聊', group_info: '查看群成员', invite: '邀请成员',
+    remove_members: '移除成员', set_members: '更新群成员', leave_group: '退出群聊',
+    rename_group: '修改群名', delete_group: '删除群聊', send_group: '发送群消息',
+    send_private: '发送私信', history: '读取聊天历史', list: '查看助理与群聊',
+  },
 };
 
 function toolActionTitle(call: PreservedToolCall) {

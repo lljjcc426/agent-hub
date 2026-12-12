@@ -18,6 +18,7 @@ import {
 import { Brand, Button, Dialog, IconButton, TextField } from '../ui';
 
 export type WorkspaceThreadItem = {
+  agentAppearance?: import('../../src/roppo-palette.ts').RoppoSkin;
   id: string;
   title: string;
   updatedAt: number;

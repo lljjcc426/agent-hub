@@ -122,11 +122,15 @@ export function useRoppoRooms(enabled: boolean, upsert: (row: Conversation) => v
       setError('');
     }).catch(error => {
       if (controller.signal.aborted || version !== mutationVersion.current) return;
-      if (error instanceof WorkspaceRequestError && error.code === 'roppo_room_missing') setView(undefined);
+      // A background tab may have missed the deletion event while the stream was closed.
+      if (error instanceof WorkspaceRequestError && error.code === 'roppo_room_missing') {
+        forgetRoom(roomId);
+        return;
+      }
       setError(error instanceof Error ? error.message : '无法读取会话。');
     });
     return () => controller.abort();
-  }, [enabled, revision, roomId]);
+  }, [enabled, revision, roomId, forgetRoom]);
 
   const before = view?.before;
   const loadEarlier = async () => {

@@ -8,6 +8,7 @@ import type { TodoPlan } from '../../../chat/todo-model';
 export interface Conversation {
   id: string;
   agentName?: string;
+  agentAppearance?: ChatPreferences['appearance'];
   title: string;
   titleEdited?: true;
   preview?: string;
@@ -65,7 +66,7 @@ export interface RoppoRoom {
   id: string;
   kind: 'group' | 'private';
   title: string;
-  members: Array<{ id: string; name: string; title?: string; unavailable: boolean }>;
+  members: Array<{ id: string; name: string; title?: string; appearance?: ChatPreferences['appearance']; unavailable: boolean }>;
   updatedAt: number;
   preview?: string;
   privateNotice?: { senderId: string; createdAt: number };

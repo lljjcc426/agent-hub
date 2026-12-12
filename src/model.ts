@@ -42,6 +42,7 @@ export interface ModelRequest {
   onHarnessCardsChanged?:()=>void
   onHarnessActivation?:(activation:import('./backends/harness-turn-store.ts').HarnessActivation)=>void
   directCodeMode?:boolean
+  onReportPage?:(id:string,offset:number,size:number)=>void
   readDirectPage?:(args:unknown)=>Promise<{success:boolean;contentItems:ToolContent[]}>
   /** Refresh older native threads when their active direct instructions have changed. */
   refreshDirectInstructions?:boolean

@@ -39,6 +39,7 @@ export function toolLabel(c: Pick<ExecutionCall, 'trace' | 'action' | 'name'>, L
     direct_edit: ['Edit file', '编辑文件'],
     direct_propose: ['Propose an edit', '提出修改建议'],
     team_status: ['Check team progress', '查看团队进度'],
+    team_review: ['Review stage report', '验收阶段报告'],
     assistant_message: ['Message assistant', '联系智能体'],
     direct_delegate: ['Call temporary assistants', '调用临时助手'],
     direct_deliver: ['Deliver file', '交付文件'],

@@ -47,8 +47,10 @@
 - 每层都可指定 `backendId`、`model`、`effort`、`skills`。模板的 `tools` 只提示可选工具。宿主的实际授权、文件范围、审批以及资源预算继续生效。只加载可信来源的模板，角色指令和模型选择会影响请求的处理方式。
 - 主 Agent 只看到自己的初始清单和直属成员简介。待命角色收到任务后才会启动，初始化时由 Agent 自己用 `todo_write` 建立或调整清单。临时助手也会收到建单指引。续接已建清单时只提示进度，清空过的清单不会重新填入初始步骤。
 - `assistant_message({id:"researcher",message:"核查来源",parentTodoId:"sources"})` 首次唤醒该父实例下的固定调研员，之后按角色名继续找同一个实例。用返回的实例 ID 可以指定具体助手。已有同级消息通道仍用 `scope:"peer"`。
-- `direct_delegate({tasks:[{template:"researcher",task:"核查另一组来源",files:[],parentTodoId:"sources"}]})` 可以另建实例。省略 `template` 可临时委派。清单关联是可选的，委派也兼容原有 `todoId`。未建清单、步骤受阻或关联找不到均不阻止交接。父层自行核查和更新状态。
+- `direct_delegate({tasks:[{template:"researcher",task:"核查另一组来源",files:[],parentTodoId:"sources"}]})` 可以另建实例。默认情况下，省略 `template` 可临时委派。清单关联是可选的，委派也兼容原有 `todoId`。未建清单、步骤受阻或关联找不到均不阻止交接。父层自行核查和更新状态。
 - 会话和稳定实例共同标识一份清单。每次激活在本轮留存快照，历史消息保留当时进度。主聊天只展示主清单，协作时间线里的成员详情展示对应的局部清单。有关联的步骤可点击查看下级。
+
+需要将阶段交接与验收作为交付条件时，在相应的父角色下声明 `stages`。参见[阶段验收与报告交接](TEAM_STAGES.md)和[研究构思与计划团队](../examples/teams/research-ideation-planning-team.yaml)。未启用的团队沿用原有调度方式。
 
 ## 在终端使用
 

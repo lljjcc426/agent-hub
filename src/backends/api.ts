@@ -21,7 +21,7 @@ import {readResponsesStream,readChatStream,readAnthropicStream,finishResponsesCo
 import {contextProjection,inlineToolBytes,recall,recallSpec} from './context.ts'
 import {directResponsesHistoryBytes} from './responses-window.ts'
 import {providerUsage} from '../model-usage.ts'
-import {ApiOutputLimitError,apiResponseError} from './api-errors.ts'
+import {ApiOutputLimitError,ApiResponseError,apiResponseError,retryableInferenceStatus} from './api-errors.ts'
 import {isParallelRead} from '../tool-dispatch.ts'
 export {readResponsesStream} from './stream.ts'
 
@@ -257,13 +257,21 @@ export class ApiModel implements Model {
       try {
         return await this.http(path, signal, body, onOutput && publish, recordUsage)
       } catch (error) {
-        if (!(error instanceof ApiNetworkFailure)) throw error
+        // A rejected request following a tool receipt can be resent byte-for-byte.
+        // Never re-enter the tool loop or restart the whole turn on exhaustion.
+        const http = error instanceof ApiResponseError && hasToolReceipts && retryableInferenceStatus(error.status)
+        if (!(error instanceof ApiNetworkFailure) && !http) throw error
         if (error.retryScope === 'inference') throw error
         signal.throwIfAborted()
-        const backoff = delays[attempt]
-        if (reported || backoff === undefined) throw new ApiNetworkFailure(error.code, 'inference')
-        const delayMs = backoff + Math.floor(Math.random() * backoff / 4)
-        this.store.audit?.({ type:'model.retry', scope:'inference', threadId, stepId, attempt:attempt+1, delayMs, error:error.code })
+        const backoff = (http ? inferenceRetryDelaysMs : delays)[attempt]
+        const retryAfter = http ? error.retryAfterMs ?? 0 : 0
+        if (reported || backoff === undefined || retryAfter > 10_000) {
+          if (error instanceof ApiNetworkFailure) throw new ApiNetworkFailure(error.code, 'inference')
+          throw new ApiResponseError(error.status,error.code,error.parameter,error.retryAfterMs,'inference')
+        }
+        const delayMs = Math.max(retryAfter,backoff + Math.floor(Math.random() * backoff / 4))
+        this.store.audit?.({ type:'model.retry', scope:'inference', threadId, stepId, attempt:attempt+1, delayMs,
+          error:http ? 'HTTP '+error.status : error.code })
         await delay(delayMs, undefined, { signal }).catch(reason => {
           signal.throwIfAborted()
           throw reason

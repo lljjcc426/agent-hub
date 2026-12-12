@@ -6427,3 +6427,496 @@ it('Roppo background learning requires explicit consent and exact source, skips 
   expect(calls).toBe(2)
   expect(memory.context(bot,true)).toEqual([])
 })
+
+const stagedTeam = JSON.stringify({
+  id:'publishing',name:'Publication',
+  root:{
+    id:'editor',description:'Manage publication',instructions:'Review the work.',
+    todo:[{id:'write',title:'Write'},{id:'approve',title:'Review',after:['write']}],
+    stages:[{role:'writer',todo:'write',append:true},{role:'reviewer',todo:'approve',after:['writer'],requireApproval:true}],
+    children:['writer','reviewer'].map(id=>({id,description:id,instructions:'Work',todo:[{id:'work',title:'Review'}]})),
+  },
+})
+function sendStaged(f:ReturnType<typeof fixture>,teamTemplate=stagedTeam) {
+  return f.h.chat.send(f.c.id,'owner',{text:'Prepare the article.',teamTemplate,allowSubagents:true,clientMessageId:randomUUID()}).runId
+}
+const reviewStage=(r:ModelRequest,id:string)=>use(r,'team_review',{id,decision:'accept',summary:'Verified key results and constraints.'})
+const stageRead=(r:ModelRequest,id:string,offset=0)=>use(r,'resource_read',{resource:'job/'+id+'/report',offset})
+
+it('enforces review before a phase change, scopes full reports to the successor and keeps the two budgets separate',async()=>{
+  const body='📕'.repeat(2030)+' end'
+  let original='',successor=''
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(input.task==='draft')return body
+    if(input.task==='inspect'){
+      const {reports}=await use(r,'resource_read',{resource:'work/reports'})
+      expect(reports).toMatchObject([{resource:'job/'+original+'/report',summary:'Verified key results and constraints.'}])
+      expect(input.priorReports).toEqual(reports)
+      const first=await stageRead(r,original)
+      expect(first.text+(await stageRead(r,original,first.nextOffset)).text).toBe(body)
+      return 'APPROVE'
+    }
+    const inspect=()=>use(r,'direct_delegate',{tasks:[{template:'reviewer',task:'inspect',files:[]}]})
+    expect(r.tools?.map(t=>t.name)).toContain('team_review')
+    const [draft]=await use(r,'direct_delegate',{tasks:[{task:'draft',files:[],parentTodoId:'write'}]})
+    original=draft.id
+    await expect(inspect()).rejects.toThrow(/team_review/)
+    const first=await stageRead(r,original)
+    await expect(reviewStage(r,original)).rejects.toThrow(/offset/)
+    await stageRead(r,original,first.nextOffset)
+    await reviewStage(r,original)
+    const [review]=await inspect()
+    expect(review.state,review.error).toBe('completed')
+    successor=review.id
+    await stageRead(r,review.id)
+    await reviewStage(r,review.id)
+    expect((await use(r,'team_status',{})).stages.map((s:any)=>s.state)).toEqual(['accept','accept'])
+    return 'Released'
+  })
+  const run=sendStaged(f)
+  await f.settle(run)
+  const jobs=f.h.direct.assistantsByRun(new Set([run])).get(run)!
+  expect(jobs.map(j=>j.template)).toEqual(['writer','reviewer'])
+  expect(f.h.store.get<any>('work',original).objectiveId).not.toBe(f.h.store.get<any>('work',successor).objectiveId)
+  expect(f.h.chat.view(f.c.id,'owner').messages.map(m=>m.text)).toContain('Released\n\n---\n\n'+body)
+})
+
+it('withholds a premature streamed and background answer and bounds finalization retries',async()=>{
+  let calls=0
+  const f=fixture(async r=>{
+    if(r.role==='subagent')return 'unreviewed report'
+    if(!calls++)await use(r,'direct_delegate',{tasks:[{template:'writer',task:'draft',files:[]}],background:true})
+    r.onOutput?.({type:'commit',phase:'answer',id:randomUUID(),text:'premature release'})
+    return 'draft final'
+  })
+  const run=sendStaged(f)
+  await f.settle(run)
+  const messages=f.h.chat.view(f.c.id,'owner').messages.map(m=>m.text).join('\n')
+  expect(messages).not.toMatch(/premature release|draft final|unreviewed report/)
+  expect(messages).toContain('writer, reviewer')
+  expect(calls).toBeLessThanOrEqual(4)
+})
+
+it('keeps a failed validation local to the same assistant and publishes only its corrected deliverable',async()=>{
+  const t=JSON.parse(stagedTeam)
+  t.root.stages.pop()
+  t.root.children[0].validator='permutation-examples'
+  let corrections=0
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      if(!corrections++)return 'malformed plan'
+      expect(JSON.parse(r.input).issue).toMatch(/fenced/)
+      return 'corrected\n```json\n[]\n```'
+    }
+    const [draft]=await use(r,'direct_delegate',{tasks:[{task:'draft',files:[],template:'writer'}]})
+    expect(draft.state,draft.error).toBe('completed')
+    await stageRead(r,draft.id)
+    await reviewStage(r,draft.id)
+    return 'ok'
+  })
+  await f.settle(sendStaged(f,JSON.stringify(t)))
+  expect(corrections).toBe(2)
+  const text=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(text).toContain('corrected')
+  expect(text).not.toMatch(/malformed|```/)
+})
+
+it('keeps downstream file grants narrow even for explicitly accepted stage reports',async()=>{
+  const f=projectFixture(async r=>{
+    if (r.role==='subagent') {
+      if(JSON.parse(r.input).task==='draft')return 'From a scoped file'
+      throw Error('The narrower job should never start a model call')
+    }
+    if (JSON.parse(r.input).message!=='Prepare the article.') return 'No handoff'
+    const [writer]=await use(r,'direct_delegate',{tasks:[{template:'writer',task:'draft',files:['notes.txt']}]})
+    expect(writer.state,writer.error).toBe('completed')
+    await stageRead(r,writer.id)
+    await reviewStage(r,writer.id)
+    const [reviewer]=await use(r,'direct_delegate',{tasks:[{template:'reviewer',task:'inspect',files:[]}]})
+    expect(reviewer.state).toBe('failed')
+    expect(reviewer.error).toMatch(/required stage report is unavailable/)
+    return 'No handoff'
+  })
+  writeFileSync(join(f.source,'notes.txt'),'source material')
+  await f.settle(sendStaged(f))
+  expect(f.calls.filter(r=>r.role==='subagent')).toHaveLength(1)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text).toMatch(/reviewer/)
+})
+
+it('lists all missing handoffs and the validation problem together without unrelated stages',async()=>{
+  const t=JSON.parse(stagedTeam)
+  for(const id of ['aside','proof']){
+    t.root.children.push({...t.root.children[0],id})
+    t.root.todo.push({id,title:id})
+    t.root.stages.unshift({role:id,todo:id})
+  }
+  Object.assign(t.root.stages.at(-1),{readInputs:true,after:['writer','proof']})
+  t.root.children[1].validator='permutation-examples'
+  const required:string[]=[]
+  let retries=0
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      if(input.issue){
+        retries++
+        expect(input.issue).toMatch(/permutation-examples/)
+        for(const id of required){
+          expect(input.issue).toContain('job/'+id+'/report from offset 0')
+          await stageRead(r,id)
+        }
+        return 'APPROVE\n\nNo permutation needed.\n```json\n[]\n```'
+      }
+      if(input.task!=='reviewer')return input.task+' report'
+      const resources=required.map(id=>'job/'+id+'/report')
+      expect(input.requiredReads).toEqual(resources.map(resource=>({resource,offset:0})))
+      expect(input.priorReports.map((s:{resource:string})=>s.resource).sort()).toEqual(resources.sort())
+      return 'APPROVE'
+    }
+    for(const template of ['aside','writer','proof','reviewer']){
+      const [job]=await use(r,'direct_delegate',{tasks:[{template,task:template,files:[]}]})
+      expect(job.state,job.error).toBe('completed')
+      if(template==='writer'||template==='proof')required.push(job.id)
+      await stageRead(r,job.id)
+      await reviewStage(r,job.id)
+    }
+    return 'Ready'
+  })
+  await f.settle(sendStaged(f,JSON.stringify(t)))
+  expect(retries).toBe(1)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text).toContain('Ready')
+})
+
+it('requires actual predecessor reads on opt-in stages and reopens downstream review for a new revision',async()=>{
+  const template=JSON.parse(stagedTeam)
+  template.root.stages[1].readInputs=true
+  let missed=0
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      if(input.task==='initial')return 'Revision one'
+      if(input.followup==='correct')return 'Revision two'
+      if(input.task==='inspect') {
+        if(!missed++)return 'APPROVE'
+        await use(r,'resource_read',{resource:input.priorReports[0].resource})
+        return 'APPROVE'
+      }
+      expect(input.issue).toMatch(/Read the accepted input/)
+      await use(r,'resource_read',{resource:input.issue.match(/job\/[^ ]+\/report/)[0]})
+      return 'APPROVE'
+    }
+    const assign=async(template:string,task:string)=>(await use(r,'direct_delegate',{tasks:[{template,task,files:[]}]}))[0]
+    const accept=async(job:{id:string;state:string;error?:string})=>{
+      expect(job.state,job.error).toBe('completed')
+      await stageRead(r,job.id)
+      await reviewStage(r,job.id)
+    }
+    const writer=await assign('writer','initial')
+    await accept(writer)
+    const firstReview=await assign('reviewer','inspect')
+    await accept(firstReview)
+    const [newJob]=await use(r,'assistant_message',{id:writer.id,message:'correct'})
+    await accept(newJob)
+    await expect(reviewStage(r,firstReview.id)).rejects.toThrow(/latest/)
+    await accept(await assign('reviewer','inspect'))
+    return 'Published'
+  })
+  const run=sendStaged(f,JSON.stringify(template))
+  await f.settle(run)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text).toBe('Published\n\n---\n\nRevision two')
+  const jobs=f.h.direct.assistantsByRun(new Set([run])).get(run)!
+  expect(jobs.map(j=>j.stageReview)).toEqual(['superseded','superseded','accept','accept'])
+  expect(f.calls.some(r=>r.input.includes('Read the accepted input'))).toBe(true)
+})
+
+it('runs the research example through its actual stages, verified tables, matching web grants and independent decision',async()=>{
+  const source=readFileSync('examples/teams/research-ideation-planning-team.yaml','utf8')
+  const page={url:'https://papers.example/1',title:'Consider the baseline',paragraphs:[{p:1,text:'First Author'}]}
+  const json=(data:unknown)=>'\n```json\n'+JSON.stringify(data)+'\n```'
+  const f=fixture(async r=>{
+    const role=r.instructions.match(/Your role: ([a-z-]+)/)?.[1]
+    const input=JSON.parse(r.input)
+    expect(input.issue).toBeUndefined()
+    const body:string[]=[]
+    for (const ref of input.priorReports??[]) {
+      const result=await use(r,'resource_read',{resource:ref.resource})
+      body.push(result.text)
+    }
+    const assign=async (...roles:string[])=>{
+      const jobs=await use(r,'direct_delegate',{tasks:roles.map(template=>({template,task:template,requires:['web_read'],files:[]}))})
+      for (const job of jobs) {
+        expect(job.state,job.error).toBe('completed')
+        await stageRead(r,job.id)
+        await reviewStage(r,job.id)
+      }
+    }
+    switch(role) {
+      case 'research-coordinator':
+        await assign('research-ideation')
+        await assign('research-planning')
+        await assign('final-review')
+        return 'Decision'
+      case 'research-ideation':
+        await assign('systematic-mapping','evidence-review')
+        await assign('citation-tracing','paper-reading')
+        return 'Question package'
+      case 'paper-reading':
+        await use(r,'web_read',{text:JSON.stringify({pages:[page]})})
+        return 'Citations'+json([{url:page.url,title:page.title,author:'First Author',locator:'p.1',finding:'scope'}])
+      case 'research-planning':
+        expect(body.join()).toContain('First Author')
+        await assign('protocol-design','criteria-budget')
+        await assign('task-breakdown')
+        return 'Plan P / v1'+json({plan_id:'P',version:'v1',claims:['C'],unit:'hours',budget:10,total:10,capacity:[{task:'A',amount:9,perItem:3}]})
+      case 'criteria-budget':
+        return 'Criteria'+json({predicates:['complete','correct'],rules:[
+          {when:'0*',result:'unknown'},{when:'11',result:'yes'},{when:'10',result:'no'},
+        ]})
+      case 'protocol-design':return 'Protocol'+json([])
+      case 'task-breakdown':
+        expect(body.join()).toContain('Criteria')
+        expect(body.join()).toContain('Protocol')
+        return 'Tasks'+json({plan_id:'P',version:'v1',unit:'hours',claims:['C'],budget:10,reserve:1,
+          tasks:[{id:'A',name:'Replicate',inputs:[],after:[],output:'raw',claims:['C'],cost:9,accept:'all trials logged'}]})
+      case 'final-review':
+        expect(body).toHaveLength(2)
+        expect(body.join()).toContain('Question package')
+        expect(body.join()).toContain('Replicate')
+        return 'APPROVE\nEvidence and budget verified'
+      default:return 'Evidence for '+role
+    }
+  },cwd=>({
+    execution:{direct:{toolConnections:['web-search']},workers:[]},
+    toolConnections:{'web-search':{
+      transport:{kind:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs',import.meta.url)),join(cwd,'web-calls'),'web-activity']},
+      allowedTools:['web_search','web_read'],readOnlyTools:['web_search','web_read'],assistantReadTools:['web_read'],timeoutMs:5000,
+    }},
+  }))
+  const run=sendStaged(f,source)
+  await f.settle(run,20000)
+  const jobs=f.h.direct.assistantsByRun(new Set([run])).get(run)!
+  expect(jobs).toHaveLength(10)
+  expect(jobs.every(j=>j.template && j.state==='completed' && j.stageReview==='accept')).toBe(true)
+  const out=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(out).toMatch(/Decision[\s\S]*Question package[\s\S]*First Author[\s\S]*Plan P[\s\S]*Protocol[\s\S]*Criteria[\s\S]*Tasks[\s\S]*Replicate/)
+  expect(out).not.toMatch(/APPROVE|```json/)
+  expect(out).toContain('| A | 9 | 3 | 3 |')
+},25000)
+
+it.each([false,true])('lets a resumed stage lead review its own attachments (replace=%s)',async replace=>{
+  const template=JSON.parse(stagedTeam)
+  template.root.stages.pop()
+  const lead=template.root.children[0]
+  lead.stages=[{role:'source',todo:'work',append:true}]
+  lead.children=[{id:'source',description:'Source',instructions:'Check',todo:[{id:'find',title:'Find'}]}]
+  let child='',checks=0
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent') {
+      if (input.task==='lookup') {
+        checks++
+        return 'Primary quotation'
+      }
+      if(input.task==='draft') {
+        const [source]=await use(r,'direct_delegate',{tasks:[{template:'source',task:'lookup',files:[]}]})
+        child=source.id
+        await stageRead(r,child)
+        await reviewStage(r,child)
+        return 'First draft'
+      }
+      if (input.followup==='Replace the quotation') {
+        checks++
+        return 'Updated quotation'
+      }
+      expect(input.followup).toBe('Recheck quotation')
+      expect(input.retainedAttachments).toEqual([child])
+      await expect(reviewStage(r,child)).rejects.toThrow(/offset 0/)
+      expect((await stageRead(r,child)).text).toBe('Primary quotation')
+      if (replace) {
+        const [revision]=await use(r,'assistant_message',{id:child,message:'Replace the quotation'})
+        expect(revision.state,revision.error).toBe('completed')
+        await expect(reviewStage(r,child)).rejects.toThrow()
+        child=revision.id
+        expect((await stageRead(r,child)).text).toBe('Updated quotation')
+      }
+      await reviewStage(r,child)
+      return 'Corrected draft'
+    }
+    const [draft]=await use(r,'direct_delegate',{tasks:[{template:'writer',task:'draft',files:[]}]})
+    expect(draft.state,draft.error).toBe('completed')
+    await stageRead(r,draft.id)
+    await use(r,'team_review',{id:draft.id,decision:'revise',summary:'Check the quotation again.'})
+    const [revised]=await use(r,'assistant_message',{id:draft.id,message:'Recheck quotation'})
+    expect(revised.state,revised.error).toBe('completed')
+    await stageRead(r,revised.id)
+    await reviewStage(r,revised.id)
+    return 'Published'
+  })
+  await f.settle(sendStaged(f,JSON.stringify(template)))
+  const expected=replace ? 'Updated quotation' : 'Primary quotation'
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text).toBe('Published\n\n---\n\nCorrected draft\n\n---\n\n'+expected)
+  expect(checks).toBe(replace?2:1)
+})
+
+it('reuses original headers on same-turn correction without sharing them with a different reader',async()=>{
+  const template=JSON.parse(stagedTeam)
+  template.root.stages.pop()
+  for (const role of template.root.children) role.validator='source-table'
+  const page={url:'https://papers.example/1',title:'Article',paragraphs:[{p:1,text:'First Author'}]}
+  const report=(finding:string)=>'Evidence\n```json\n'+JSON.stringify([
+    {url:page.url,title:page.title,author:'First Author',locator:'p.1',finding},
+  ])+'\n```'
+  let reads=0
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      if(input.task==='initial'){
+        reads++
+        await use(r,'web_read',{text:JSON.stringify({pages:[page]})})
+        return report('Draft fact')
+      }
+      return report(input.followup==='rewrite'?'Verified fact':'Unobserved fact')
+    }
+    const assign=async(template:string,task:string)=>(await use(r,'direct_delegate',{
+      tasks:[{template,task,files:[],requires:['web_read']}],
+    }))[0]
+    const draft=await assign('writer','initial')
+    expect(draft.state,draft.error).toBe('completed')
+    await stageRead(r,draft.id)
+    await use(r,'team_review',{id:draft.id,decision:'revise',summary:'Verify the fact again.'})
+    const [revised]=await use(r,'assistant_message',{id:draft.id,message:'rewrite'})
+    expect(revised.state,revised.error).toBe('completed')
+    await stageRead(r,revised.id)
+    await reviewStage(r,revised.id)
+    const other=await assign('reviewer','new reader')
+    expect(other.state).toBe('failed')
+    expect(other.error).toContain('Verify title against web_read')
+    return 'Checked'
+  },cwd=>({
+    execution:{direct:{toolConnections:['web-search']},workers:[]},
+    toolConnections:{'web-search':{
+      transport:{kind:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs',import.meta.url)),join(cwd,'web-calls'),'web-activity']},
+      allowedTools:['web_search','web_read'],readOnlyTools:['web_search','web_read'],assistantReadTools:['web_read'],timeoutMs:5000,
+    }},
+  }))
+  await f.settle(sendStaged(f,JSON.stringify(template)))
+  const output=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(output).toContain('Verified fact')
+  expect(output).not.toMatch(/Draft fact|Unobserved fact/)
+  expect(reads).toBe(1)
+})
+
+it('rebuilds revisions from the latest writer job while comparing against the last accepted table',async()=>{
+  const template=JSON.parse(stagedTeam)
+  template.root.stages.pop()
+  template.root.children[0].validator='task-plan'
+  const json=(data:unknown)=>'\n```json\n'+JSON.stringify(data)+'\n```'
+  const row=(id:string,inputs:string[])=>({id,name:id,claims:['edition'],after:inputs,inputs,output:'proof-{version}/'+id,accept:'checked',cost:1})
+  const schedule={plan_id:'issue',version:'v1',claims:['edition'],unit:'hours',budget:3,reserve:1,tasks:[row('A',[]),row('B',['A'])]}
+  let original='',rejected='',stale=0
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      if(input.task==='draft')return json(schedule)
+      if(input.followup==='edit'){
+        expect(input.revisionBase).toMatchObject({base:original,version:'v1',tasks:['A','B']})
+        return json({base:original,version:'v2',updates:[{id:'B',inputs:[],after:[]}]})
+      }
+      if(!input.issue){
+        expect(input.revisionBase).toMatchObject({base:rejected,version:'v2'})
+        return json({base:original,version:'v3',updates:[]})
+      }
+      expect(input.issue).toMatch(/Stale or unavailable/)
+      stale++
+      return json({base:rejected,version:'v3',updates:[{id:'B',inputs:['A'],after:['A'],accept:'signed'}]})
+    }
+    const [draft]=await use(r,'direct_delegate',{tasks:[{template:'writer',task:'draft',files:[]}]})
+    original=draft.id
+    await stageRead(r,original)
+    await reviewStage(r,original)
+    const [bad]=await use(r,'assistant_message',{id:original,message:'edit'})
+    expect(bad.state,bad.error).toBe('completed')
+    rejected=bad.id
+    await stageRead(r,rejected)
+    await expect(reviewStage(r,rejected)).rejects.toThrow(/B inputs A.*B after A/)
+    await use(r,'team_review',{id:rejected,decision:'revise',summary:'Restore dependency A.'})
+    const [fixed]=await use(r,'assistant_message',{id:original,message:'restore'})
+    expect(fixed.state,fixed.error).toBe('completed')
+    await stageRead(r,fixed.id)
+    await reviewStage(r,fixed.id)
+    return 'Approved'
+  })
+  await f.settle(sendStaged(f,JSON.stringify(template)))
+  const result=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(stale).toBe(1)
+  expect(result).toContain('proof-v3/A')
+  expect(result).toContain('A | A | proof-v3/B | signed')
+  expect(result).not.toMatch(/v1|v2|\{version\}/)
+})
+
+it('returns a version conflict to the lead and replaces the stale approved list before attachment',async()=>{
+  const template=JSON.parse(stagedTeam)
+  template.root.stages.pop()
+  const lead=template.root.children[0]
+  lead.validator='plan-summary'
+  lead.stages=[{role:'scheduler',todo:'work',append:true}]
+  lead.children=[{id:'scheduler',description:'Build schedule',instructions:'Schedule',validator:'task-plan',todo:[{id:'one',title:'Schedule'}]}]
+  const json=(data:unknown)=>'\n```json\n'+JSON.stringify(data)+'\n```'
+  const header={plan_id:'Magazine',version:'v2',claims:['Publish'],unit:'hours',budget:8}
+  const tasks=[{id:'Copy',name:'Copy edit',claims:header.claims,after:[],inputs:[],output:'proof',accept:'reviewed',cost:7}]
+  let previous='',fixes=0
+  const f=fixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      if(input.task==='schedule'||input.followup==='update schedule')
+        return json({...header,version:input.followup?'v2':'v1',reserve:1,tasks})
+      if(input.issue) {
+        expect(input.issue).toMatch(/Conflict.*version/)
+        fixes++
+        const [current]=await use(r,'assistant_message',{id:previous,message:'update schedule'})
+        expect(current.state,current.error).toBe('completed')
+        await stageRead(r,current.id)
+        await reviewStage(r,current.id)
+      } else {
+        const [child]=await use(r,'direct_delegate',{tasks:[{template:'scheduler',task:'schedule',files:[]}]})
+        expect(child.state,child.error).toBe('completed')
+        previous=child.id
+        await stageRead(r,child.id)
+        await reviewStage(r,child.id)
+      }
+      return 'Editorial plan'+json({...header,total:8})
+    }
+    const [draft]=await use(r,'direct_delegate',{tasks:[{template:'writer',task:'draft',files:[]}]})
+    expect(draft.state,draft.error).toBe('completed')
+    await stageRead(r,draft.id)
+    await reviewStage(r,draft.id)
+    return 'Ready'
+  })
+  await f.settle(sendStaged(f,JSON.stringify(template)))
+  const result=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(fixes).toBe(1)
+  expect(result).toContain('Magazine / v2')
+  expect(result).not.toContain('v1')
+  expect(f.h.store.get<any>('work',previous).stageReview).toBe('superseded')
+})
+
+it.each(['timeout','network'])('does not publish unapproved reports on staged %s failures',async failure=>{
+  const f=fixture(async r=>{
+    if(r.role==='subagent')return 'Private draft still awaiting a full review'
+    const [job]=await use(r,'direct_delegate',{tasks:[{template:'writer',task:'draft',files:[]}]})
+    await stageRead(r,job.id)
+    await reviewStage(r,job.id)
+    if(failure==='network')throw new ApiNetworkFailure('connection_timeout')
+    if(!r.signal!.aborted)await new Promise<void>(resolve=>r.signal!.addEventListener('abort',()=>resolve(),{once:true}))
+    throw Error('Outcome unknown for write operation example, inspect before retrying')
+  },{directTurnTimeoutMs:1500})
+  const run=f.h.chat.send(f.c.id,'owner',{text:'Prepare the article.',locale:'zh-CN',teamTemplate:stagedTeam,allowSubagents:true,clientMessageId:randomUUID()}).runId
+  await f.wait(()=>f.state(run)?.state==='failed')
+  const answer=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(answer).toContain('已验收 writer。待处理 reviewer')
+  expect(answer).not.toContain('Private draft')
+  if(failure==='timeout') {
+    expect(answer).toContain('已超时')
+    expect(answer).toContain('inspect before retrying')
+  }
+})

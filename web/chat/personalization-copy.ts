@@ -1,3 +1,4 @@
+import {roppoAppearances,roppoColors,type RoppoSkin} from '../../src/roppo-palette.ts'
 import type {ChatPreferences} from '../../src/chat-personalization.ts'
 import type {Localize} from './composer-commands.tsx'
 
@@ -10,7 +11,7 @@ export function chatPersonalizationCopy(L:Localize) {
       coding: {label:L('Coding','编程'),starter:L('Get to know a project','读懂一个项目'),prompt:L('Help me figure out where to start reading this project.','帮我看看这个项目该从哪里读起。'),point:L('Start with the README and the main entry point.','先从 README 和程序入口读起。'),detail:L('Trace one typical request end to end, then find the test that covers it.','跟一遍典型请求的完整链路，再找到覆盖它的测试。')},
       planning: {label:L('Planning','日常规划'),starter:L('Plan my week','安排这周的事'),prompt:L('Help me make a plan for this week.','帮我把这周的事排成一个计划。'),point:L('Place the fixed deadlines first and leave a buffer around them.','先排好有截止时间的事，前后各留一点余量。'),detail:L('Group similar tasks and put the most important one in your first free slot.','把相似的事项放在一起，把最重要的一件放进第一个空档。')},
     },
-    looks: {classic:L('Original','原色'),sage:L('Sage','松绿'),blue:L('Mist blue','雾蓝'),clay:L('Clay','陶土棕'),stone:L('Stone','岩灰')},
+    looks: Object.fromEntries(roppoAppearances.map(look=>[look, L(...roppoColors[look])])) as Record<RoppoSkin,string>,
     styles: {warm:L('Friendly','自然亲切'),direct:L('Concise','简明直接'),detailed:L('Step by step','分步讲清')},
   }
 }

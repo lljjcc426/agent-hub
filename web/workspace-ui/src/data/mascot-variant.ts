@@ -4,4 +4,5 @@ export type MascotVariant =
   | 'x-intel'
   | 'x-ops'
   | 'harness-audit'
+  | import('../../../../src/roppo-palette.ts').AddedSkin
   | 'grassroots-team';

@@ -1,0 +1,16 @@
+/* One tint for the clay body, the request ring, and both sizes of the classic avatar.
+   Separate eye and hand layers preserve expression and lighting across colors. */
+[data-skin="berry"] { --roppo-tint: brightness(1.95) sepia(1) hue-rotate(296deg) saturate(4.35); --roppo-paint: #c84462; }
+[data-skin="citrus"] { --roppo-tint: brightness(2.71) sepia(1) hue-rotate(344deg) saturate(3.9); --roppo-paint: #dc722c; }
+[data-skin="honey"] { --roppo-tint: brightness(3.57) sepia(1) hue-rotate(8deg) saturate(3.5); --roppo-paint: #dca724; }
+[data-skin="lagoon"] { --roppo-tint: brightness(2.36) sepia(1) hue-rotate(128deg) saturate(4.1); --roppo-paint: #0b918c; }
+[data-skin="cobalt"] { --roppo-tint: brightness(2.01) sepia(1) hue-rotate(184deg) saturate(4.65); --roppo-paint: #3d66cd; }
+[data-skin="iris"] { --roppo-tint: brightness(2.28) sepia(1) hue-rotate(222deg) saturate(3.25); --roppo-paint: #8761c7; }
+[data-skin="blush"] { --roppo-tint: brightness(3.41) sepia(1) hue-rotate(290deg) saturate(1.5); --roppo-paint: #e58dab; }
+:is(.roppo-stage, .roppo-morph, .agent-portrait, .roppo-character):is([data-skin="berry"], [data-skin="citrus"], [data-skin="honey"], [data-skin="lagoon"], [data-skin="cobalt"], [data-skin="iris"], [data-skin="blush"]) {
+  --skin-filter: grayscale(1) var(--roppo-tint) contrast(.9);
+  --skin-arm: color-mix(in srgb, var(--roppo-paint), black 10%);
+  --roppo-filter: var(--skin-filter) drop-shadow(0 1px 1.5px rgb(0 0 0 / 10%));
+  --roppo-arm-bg: radial-gradient(ellipse at 35% 22%, color-mix(in srgb, var(--roppo-paint), white 20%), var(--skin-arm) 76%);
+  --roppo-orbit-ink: var(--roppo-paint);
+}

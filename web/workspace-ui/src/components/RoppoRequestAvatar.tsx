@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { animate, useReducedMotion } from 'framer-motion';
+import { animate, useReducedMotionConfig } from 'framer-motion';
 import roppoBodyUrl from '../assets/roppo/roppo-body.webp';
 import { BlobMascot, roppoSkinFor, type BotActivityState, type MascotVariant } from './BlobMascot';
 import { requestMinimumSpinMs, requestMorphMs, requestSpinMs } from '../data/roppo-request';
@@ -28,7 +28,7 @@ function RequestRing({ size, variant, native, requesting, onRest, onSpin }: {
   const textureId = id + '-texture';
   const bevelId = id + '-bevel';
   const mask = 'url(#' + maskId + ')';
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotionConfig();
   const current = useRef(roppoRestPose);
   const outline = useRef<SVGPathElement>(null);
   const cutouts = useRef<SVGPathElement>(null);

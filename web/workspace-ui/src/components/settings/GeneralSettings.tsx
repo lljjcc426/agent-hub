@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { useAppearance } from '../../../../chat/appearance-store';
 import { changeReminder, useInterfacePreferences, setInterfacePreferences } from '../../live/interfacePreferences';
 import { modifierEnterLabel, sendModifier, type SendShortcut } from '../../../../chat/send-shortcut';
 import type { ChatPreferences } from '../../live/contracts';
 import { command } from '../../live/api';
 import { useWorkspaceData } from '../../live/WorkspaceData';
-import { BlobMascot, MASCOT_SKIN_OPTIONS, roppoSkinFor } from '../BlobMascot';
+import { RoppoPalette } from '../RoppoPalette';
+import { roppoVariantFor, roppoSkinFor } from '../BlobMascot';
 import { CopyPillButton, HoldConfirmButton } from '../ui/RoppoPrimitives';
 import { SettingsButton, SettingsDisclosure, SettingsField, SettingsInput, SettingsNotice, SettingsRow, SettingsSection, SettingsSegments, SettingsSwitch } from './SettingsControls';
 import { type AccountStatus, type ChatSpaceSettings, savePersonalization, useSettingsAction, useSettingsResource } from './settings-data';
@@ -44,17 +44,8 @@ export function GeneralSettings({ sendShortcut, onChangeSendShortcut, autoExpand
           <NameField key={preferences.name} title="你的称呼" description="Roppo 在对话与进度汇报中如何称呼你" maxLength={40} allowEmpty
             initial={preferences.name} waiting={personalAction.busy} save={name => save({ name })} />
           <SettingsRow title="默认形象" description="新建助理时默认使用的小 Roppo 外观">
-            <div className="settings-skins" role="group" aria-label="默认形象">
-              {MASCOT_SKIN_OPTIONS.map(({ variant, label }) => {
-                const appearance = roppoSkinFor(variant);
-                return <motion.button type="button" key={variant} aria-label={label} title={label}
-                  whileHover={{ scale: 1.07 }} whileTap={{ scale: 0.94 }}
-                  aria-pressed={preferences.appearance === appearance} disabled={personalAction.busy}
-                  onClick={() => save({ appearance })}>
-                  <BlobMascot variant={variant} size={26} state="idle" interactive={false} />
-                </motion.button>;
-              })}
-            </div>
+            <RoppoPalette compact variant={roppoVariantFor(preferences.appearance)} disabled={personalAction.busy}
+              onChange={variant => save({ appearance: roppoSkinFor(variant) })} />
           </SettingsRow>
           <SettingsRow title="回复风格" description="控制日常回答的详略程度">
             <SettingsSegments label="回复风格" value={preferences.style}

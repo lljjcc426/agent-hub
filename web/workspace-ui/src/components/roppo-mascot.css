@@ -1,9 +1,94 @@
+@import '../../../ui/roppo-palette.css';
 /* ============================================================================
  * LIVING ROPPO MASCOT ENGINE STYLES
  * Combines authentic Roppo 3D clay "R" skins & props (laptop, review doc + magnifier,
  * thought signal dots, happy/spiral eyes, waving hand) with 120Hz spring 3D gaze.
  * ========================================================================== */
 
+.roppo-gallery-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 18px 28px;
+  padding: 14px 22px;
+  border: 1px solid #efeff2;
+  border-radius: 14px;
+  background: #fff;
+}
+.roppo-gallery-colors { display: grid; gap: 8px; grid-template-columns: repeat(12, 1fr); }
+@media (max-width: 1320px) { .roppo-gallery-colors { grid-template-columns: repeat(6, 1fr); } }
+@media (max-width: 690px) { .roppo-gallery-colors { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 478px) { .roppo-gallery-colors { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 365px) { .roppo-gallery-colors { grid-template-columns: repeat(2, 1fr); } }
+[data-settings-theme='dark'] .roppo-appearance-panel {
+  --settings-ink: var(--text-primary);
+  --settings-muted: var(--text-secondary);
+  --settings-line: var(--border-card);
+  --settings-control: #38383b;
+  --settings-hover: #323235;
+}
+.roppo-palette {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+}
+.roppo-palette[data-compact] { width: 246px; max-width: 100%; }
+.roppo-palette-heading {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 2px 8px;
+  font-size: 12px;
+  color: var(--settings-muted, #71717a);
+}
+.roppo-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+@container (width < 224px) {
+  .roppo-swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.roppo-swatches button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  aspect-ratio: 1;
+  width: 100%;
+  border: 1px solid var(--settings-line, #ececef);
+  border-radius: 28%;
+  background: var(--settings-control, #fafafa);
+  color: var(--settings-ink, #222226);
+  cursor: pointer;
+}
+.roppo-swatches button:hover { background: var(--settings-hover, #f0f0f3); }
+.roppo-swatches button[aria-pressed='true'] {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.roppo-actions [role='group'] {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.roppo-actions button {
+  padding: 6px 1px;
+  border-radius: 8px;
+  background: var(--settings-hover, #f5f5f7);
+  color: var(--settings-ink, #39393e);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.roppo-actions button:hover { background: #e9e9ed; color: #141416; }
+.roppo-actions button:active { background: #d9d9df; }
+.roppo-actions button:focus-visible,
+.roppo-stage[role='button']:focus-visible,
+.roppo-swatches button:focus-visible {
+  outline: 2px solid #3974cf;
+  outline-offset: 2px;
+}
 .roppo-stage {
   position: relative;
   display: inline-flex;
@@ -43,6 +128,13 @@
   --roppo-filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.12));
   --roppo-arm-bg: radial-gradient(ellipse at 35% 22%, #525357, #27282b 76%);
   --roppo-orbit-ink: #18181b;
+}
+
+/* A rim of light keeps the charcoal silhouette visible on dark surfaces. */
+[data-settings-theme='dark'] :is(.roppo-stage, .roppo-morph)[data-skin='classic'] {
+  --roppo-filter: brightness(1.48) contrast(.88) drop-shadow(0 0 1px rgb(255 255 255 / 55%));
+  --roppo-arm-bg: radial-gradient(ellipse at 35% 22%, #78797f, #44454b 76%);
+  --roppo-orbit-ink: #c5c5ca;
 }
 
 :is(.roppo-stage, .roppo-morph)[data-skin='sage'] {
@@ -175,10 +267,13 @@
   width: 47%;
   height: auto;
   stroke-width: 2.2;
+}
+
+.roppo-stage[data-eye-mode='spiral'] .roppo-eyes-spiral-layer svg {
   animation: roppo-spin-360 2.2s linear infinite;
 }
 
-.roppo-eyes-spiral-layer svg:nth-child(2) {
+.roppo-stage[data-eye-mode='spiral'] .roppo-eyes-spiral-layer svg:nth-child(2) {
   animation-direction: reverse;
 }
 
@@ -221,6 +316,36 @@
   pointer-events: none;
   transition: opacity 150ms ease;
 }
+
+.roppo-stage[data-gesture='wave'] .roppo-wave-hand { opacity: 1; }
+.roppo-stage[data-gesture] .roppo-limb { transition: none; }
+.roppo-stage[data-gesture] .roppo-actor > [class^='roppo-prop-'] { opacity: 0; }
+.roppo-accent {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  transform: scale(0);
+  stroke: white;
+  stroke-width: 1.25;
+  overflow: visible;
+}
+.roppo-stage[data-gesture='heart'] .roppo-accent {
+  display: block;
+  width: 24%;
+  left: 41%;
+  top: 45%;
+  fill: #fa466b;
+}
+.roppo-stage[data-gesture='wink'] .roppo-accent {
+  display: block;
+  width: 22%;
+  left: 73%;
+  top: 20%;
+  fill: #ffb31a;
+}
+.roppo-stage[data-gesture='heart'] .roppo-spark,
+.roppo-stage[data-gesture='wink'] .roppo-heart { display: none; }
 
 /* Prop 1: Mini Silver Skewed Laptop (working / coding / writing) */
 .roppo-prop-laptop {
@@ -335,6 +460,9 @@
   top: 26%;
   background: rgba(255, 255, 255, 0.58);
   box-shadow: inset 0 0 3px #ffffff;
+}
+.roppo-stage[data-state='reading'] .roppo-magnifier { display: none; }
+.roppo-stage[data-prop='review'] .roppo-magnifier {
   animation: roppo-magnifier-scan 2.3s ease-in-out infinite;
 }
 
@@ -374,14 +502,16 @@
   aspect-ratio: 1;
   border-radius: 999px;
   background: var(--roppo-orbit-ink, #48484f);
+}
+.roppo-stage[data-prop='signal'] .roppo-prop-signal i {
   animation: roppo-signal-bounce 1.35s ease-in-out infinite;
 }
 
-.roppo-prop-signal i:nth-child(2) {
+.roppo-stage[data-prop='signal'] .roppo-prop-signal i:nth-child(2) {
   animation-delay: 0.15s;
 }
 
-.roppo-prop-signal i:nth-child(3) {
+.roppo-stage[data-prop='signal'] .roppo-prop-signal i:nth-child(3) {
   animation-delay: 0.3s;
 }
 
@@ -407,6 +537,8 @@
 .roppo-orbit-spinner {
   width: 100%;
   height: 100%;
+}
+.roppo-stage[data-prop='orbit'] .roppo-orbit-spinner {
   animation: roppo-spin-360 3.2s linear infinite;
 }
 

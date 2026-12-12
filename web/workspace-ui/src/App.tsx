@@ -17,6 +17,7 @@ import type { AttachedFileItem, ChatSkillItem, CheckpointRecord, DirectProject, 
 import { clearChatDrafts, read, workerDiffStorageKey, write } from '../../chat/chat-preference-storage';
 import { parseSendShortcut, sendModifier, sendShortcutStorageKey, type SendShortcut } from '../../chat/send-shortcut';
 import type { RoppoBotState } from './engine/roppo-player.js';
+import { useMascotState } from './live/mascot-state';
 import { preferences } from './live/api';
 import { useAppearance } from '../../chat/appearance-store';
 import { useWorkspaceReminders } from './live/interfacePreferences';
@@ -160,7 +161,8 @@ export const App: React.FC = () => {
   const effort = workspace.selectedRow?.effort ?? null;
   const { approvalMode, attachments, checkpoints: currentCheckpoints, usage: currentUsage, schedules, connectors } = workspace;
   const isStreaming = workspace.isRunning;
-  const currentMascotState: RoppoBotState = isStreaming ? 'thinking' : composerListening ? 'listening' : 'idle';
+  const requesting = workspace.requestingConversations.has(activeBot.id);
+  const currentMascotState = useMascotState(chatReady ? workspace.current : undefined, isStreaming, composerListening, requesting);
   const botStates = useMemo(() => Object.fromEntries(bots.map(bot => [bot.id,
     bot.id === activeBot.id ? currentMascotState : bot.computerStatus === 'running' ? 'working' : 'idle',
   ])) as Record<string, RoppoBotState>, [bots, activeBot.id, currentMascotState]);
@@ -350,7 +352,7 @@ export const App: React.FC = () => {
             botState={currentMascotState}
             messages={chatMessages}
             isTyping={isStreaming}
-            requesting={workspace.requestingConversations.has(activeBot.id)}
+            requesting={requesting}
             onStopStreaming={() => void workspace.stop().catch(report)}
             onOpenInspectorTab={openInspectorTab}
             companionOpen={companionOpen}

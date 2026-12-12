@@ -50,6 +50,11 @@ const english: Record<string, string> = {
   自动记录偏好与经验:'Automatic learning', '全局行为规则（System Instructions）':'System instructions', 保存规则:'Save instructions',
   新增记忆:'Add memory', '导出 Markdown':'Export Markdown', 保存:'Save', 取消:'Cancel', 测试:'Test', 编辑:'Edit',
   添加连接:'Add connection', 配置:'Configure', 收起:'Collapse', 配置服务:'Configure', 请求批准:'Ask for approval', 无需审批:'No approval',
+  动态:'Activity', 资料库:'Library', 例行任务:'Routines', 运行中:'Running', 已暂停:'Paused', 休眠中:'Asleep', 电脑:'Computer',
+  重命名会话:'Rename conversation', 会话名称:'Conversation name', 创建:'Create', 关闭:'Close',
+  '点一下小 Roppo，换个动作':'Click Roppo for another move',
+  '小 Roppo · 互动预览':'Roppo · Preview', '小 Roppo · 颜色':'Roppo · Colors',
+  '在这里试试颜色和动作，不会更改助理设置':'Try colors and moves without changing your assistant.',
 };
 const original = (label: string) => label;
 const translate = (label: string) => Object.hasOwn(english, label) ? english[label] : label;

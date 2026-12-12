@@ -1,13 +1,12 @@
+import { useUiText } from '../live/interfaceText';
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Clock, FileText, X } from 'lucide-react';
 import { BotProfile } from '../data/bots';
 import { RoppoBotState } from '../engine/roppo-player.js';
-import {
-  BlobMascot,
-  MASCOT_SKIN_OPTIONS,
-  MascotVariant,
-} from './BlobMascot';
+import { BlobMascot, type MascotVariant } from './BlobMascot';
+import { RoppoActions, RoppoPalette } from './RoppoPalette';
+import type { Gesture } from './roppo-gestures';
 import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
 
 interface CompanionPopoverProps {
@@ -31,8 +30,10 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
   onRequestRenameConversation,
   onOpenComputer,
 }) => {
+  const ui = useUiText();
   const [subTab, setSubTab] = useState<'activity' | 'knowledge'>('activity');
   const cardRef = useRef<HTMLDivElement>(null);
+  const play = useRef<(kind: Gesture) => void>(null);
 
   useEffect(() => {
     if (open) setSubTab('activity');
@@ -74,21 +75,22 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
           style={{
             position: 'absolute',
             top: 116,
-            left: 'calc(50% - 154px)',
+            left: 'max(8px, calc(50% - 154px))',
             width: 308,
-            maxHeight: 'calc(100vh - 96px)',
+            maxWidth: 'calc(100% - 16px)',
+            maxHeight: 'calc(100dvh - 128px)',
             overflowY: 'auto',
-            background: 'rgba(255, 255, 255, 0.97)',
+            background: 'var(--workspace-control, rgba(255, 255, 255, 0.97))',
             backdropFilter: 'blur(22px)',
             WebkitBackdropFilter: 'blur(22px)',
-            border: '1px solid #E6E6EC',
+            border: '1px solid var(--border-card)',
             borderRadius: 22,
             boxShadow:
               '0 22px 54px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.04)',
             padding: '12px 16px 18px',
             zIndex: 75,
           }}
-          className="clean-scroll"
+          className="clean-scroll roppo-appearance-panel"
         >
           {/* Close button */}
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -96,6 +98,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
               type="button"
               whileHover={{ backgroundColor: '#F3F3F5', color: '#18181B' }}
               whileTap={{ scale: 0.92 }}
+              aria-label={ui('关闭')}
               onClick={onClose}
               style={{
                 width: 26,
@@ -104,7 +107,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#71717A',
+                color: 'var(--text-secondary)',
               }}
             >
               <X size={15} />
@@ -124,12 +127,13 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
               variant={bot.variant}
               size={74}
               state={botState}
+              playRef={play}
               enableClickPoke
             />
             <button
               type="button"
-              title={bot.conversationTitle || '重命名会话'}
-              aria-label="重命名会话"
+              title={bot.conversationTitle || ui('重命名会话')}
+              aria-label={ui('重命名会话')}
               disabled={bot.id === 'new'}
               onClick={onRequestRenameConversation}
               style={{
@@ -139,7 +143,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                 textAlign: 'center',
                 fontSize: 16,
                 fontWeight: 600,
-                color: '#141416',
+                color: 'var(--text-primary)',
                 padding: '4px 10px',
                 borderRadius: 10,
               }}
@@ -173,7 +177,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                       borderRadius: 999,
                       fontSize: 12.2,
                       fontWeight: active ? 600 : 500,
-                      color: active ? '#161618' : '#85858D',
+                      color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
                     }}
                   >
                     {active && (
@@ -188,13 +192,13 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                           position: 'absolute',
                           inset: 0,
                           borderRadius: 999,
-                          background: '#EFEFF1',
+                          background: 'var(--workspace-control-hover, #EFEFF1)',
                           zIndex: 0,
                         }}
                       />
                     )}
                     <span style={{ position: 'relative', zIndex: 1 }}>
-                      {t.label}
+                      {ui(t.label)}
                     </span>
                   </button>
                 );
@@ -204,31 +208,34 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
 
           {subTab === 'activity' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <RoppoPalette variant={bot.variant} onChange={variant => onChangeVariant(bot.id, variant)} />
+              <RoppoActions onPlay={kind => play.current?.(kind)} />
+
               {/* 例行任务 */}
-              <section>
+              {bot.routines.length > 0 && <section>
                 <div
                   style={{
                     fontSize: 11.4,
-                    color: '#8E8E93',
+                    color: 'var(--text-secondary)',
                     marginBottom: 7,
                     paddingLeft: 2,
                   }}
                 >
-                  例行任务
+                  {ui('例行任务')}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                   {bot.routines.map((routine) => (
                     <div
                       key={routine.id}
                       style={{
-                        border: '1px solid #EFEFF2',
+                        border: '1px solid var(--border-card)',
                         borderRadius: 14,
                         padding: '10px 12px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 10,
-                        background: '#FFFFFF',
+                        background: 'var(--workspace-control, #FFFFFF)',
                       }}
                     >
                       <div
@@ -249,7 +256,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                             style={{
                               fontSize: 12.4,
                               fontWeight: 500,
-                              color: '#1C1C20',
+                              color: 'var(--text-primary)',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
@@ -261,12 +268,12 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                             style={{
                               fontSize: 11.2,
                               marginTop: 2,
-                              color: routine.enabled ? '#16A34A' : '#9A9AA2',
+                              color: routine.enabled ? '#16A34A' : 'var(--text-secondary)',
                             }}
                           >
                             {routine.enabled
-                              ? routine.scheduleHint || '运行中'
-                              : '已暂停'}
+                              ? routine.scheduleHint || ui('运行中')
+                              : ui('已暂停')}
                           </div>
                         </div>
                       </div>
@@ -306,19 +313,19 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                     </div>
                   ))}
                 </div>
-              </section>
+              </section>}
 
               {/* 电脑 */}
               <section>
                 <div
                   style={{
                     fontSize: 11.4,
-                    color: '#8E8E93',
+                    color: 'var(--text-secondary)',
                     marginBottom: 7,
                     paddingLeft: 2,
                   }}
                 >
-                  电脑
+                  {ui('电脑')}
                 </div>
                 <motion.button
                   type="button"
@@ -330,13 +337,13 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                   whileTap={{ scale: 0.985 }}
                   style={{
                     width: '100%',
-                    border: '1px solid #EFEFF2',
+                    border: '1px solid var(--border-card)',
                     borderRadius: 14,
                     padding: '10px 12px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    background: '#FFFFFF',
+                    background: 'var(--workspace-control, #FFFFFF)',
                     textAlign: 'left',
                   }}
                 >
@@ -345,10 +352,10 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                       style={{
                         fontSize: 12.5,
                         fontWeight: 500,
-                        color: '#1C1C20',
+                        color: 'var(--text-primary)',
                       }}
                     >
-                      {bot.name} 的电脑
+                      {bot.name} · {ui('电脑')}
                     </div>
                     <div
                       style={{
@@ -357,10 +364,10 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                         color:
                           bot.computerStatus === 'running'
                             ? '#22C55E'
-                            : '#9A9AA2',
+                            : 'var(--text-secondary)',
                       }}
                     >
-                      {bot.computerStatus === 'running' ? '运行中' : '休眠中'}
+                      {ui(bot.computerStatus === 'running' ? '运行中' : '休眠中')}
                     </div>
                   </div>
                   <div
@@ -375,67 +382,6 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                   />
                 </motion.button>
               </section>
-
-              {/* 外观 · 皮肤 */}
-              <section>
-                <div
-                  style={{
-                    fontSize: 11.4,
-                    color: '#8E8E93',
-                    marginBottom: 7,
-                    paddingLeft: 2,
-                  }}
-                >
-                  皮肤
-                </div>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    border: '1px solid #EFEFF2',
-                    borderRadius: 14,
-                    padding: '9px 10px',
-                    background: '#FFFFFF',
-                  }}
-                >
-                  {MASCOT_SKIN_OPTIONS.map((skin) => {
-                    const selected = bot.variant === skin.variant;
-                    return (
-                      <motion.button
-                        key={skin.variant}
-                        type="button"
-                        title={skin.label}
-                        whileHover={{ scale: 1.06 }}
-                        whileTap={{ scale: 0.94 }}
-                        onClick={() => onChangeVariant(bot.id, skin.variant)}
-                        style={{
-                          width: 40,
-                          height: 40,
-                          borderRadius: 999,
-                          background: '#F4F4F6',
-                          border: selected
-                            ? '2px solid #18181B'
-                            : '2px solid transparent',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <BlobMascot
-                          variant={skin.variant}
-                          size={26}
-                          state="idle"
-                          interactive={false}
-                          animated={false}
-                        />
-                      </motion.button>
-                    );
-                  })}
-                </div>
-              </section>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -443,7 +389,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                 <div
                   key={item.id}
                   style={{
-                    border: '1px solid #EFEFF2',
+                    border: '1px solid var(--border-card)',
                     borderRadius: 14,
                     padding: '10px 12px',
                     display: 'flex',
@@ -461,7 +407,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                       style={{
                         fontSize: 12.4,
                         fontWeight: 500,
-                        color: '#1C1C20',
+                        color: 'var(--text-primary)',
                       }}
                     >
                       {item.title}
@@ -472,7 +418,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                         display: 'flex',
                         justifyContent: 'space-between',
                         fontSize: 11.2,
-                        color: '#8E8E96',
+                        color: 'var(--text-secondary)',
                       }}
                     >
                       <span>{item.meta}</span>
@@ -480,8 +426,8 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                         style={{
                           padding: '1px 6px',
                           borderRadius: 6,
-                          background: '#F4F4F6',
-                          color: '#55555D',
+                          background: 'var(--workspace-control-hover, #F4F4F6)',
+                          color: 'var(--text-primary)',
                         }}
                       >
                         {item.tag}

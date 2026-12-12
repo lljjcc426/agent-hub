@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import { useInterfacePreferences } from '../live/interfacePreferences';
+import { useUiText } from '../live/interfaceText';
+import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUp,
@@ -25,7 +27,8 @@ import {
   PreservedProcessEntry,
   ThinkingActivityCard,
 } from './preserved/ThinkingActivityCard';
-import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
+import { RoppoActions, RoppoPalette } from './RoppoPalette';
+import type { Gesture } from './roppo-gestures';
 
 interface ElementGalleryProps {
   open: boolean;
@@ -34,6 +37,8 @@ interface ElementGalleryProps {
 
 const STATES: Array<{ state: RoppoBotState; label: string }> = [
   { state: 'idle', label: '待机' },
+  { state: 'listening', label: '倾听 · 点头' },
+  { state: 'reading', label: '阅读 · 扫读' },
   { state: 'working', label: '工作 · 笔记本' },
   { state: 'searching', label: '检索 · 文档放大镜' },
   { state: 'thinking', label: '思考 · 信号点' },
@@ -164,6 +169,10 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
   open,
   onClose,
 }) => {
+  const ui = useUiText();
+  const english = useInterfacePreferences().language === 'en';
+  const play = useRef<(kind: Gesture) => void>(null);
+  const [preview, setPreview] = useState<MascotVariant>('iris');
   const [pillOpen, setPillOpen] = useState(false);
   const [choice, setChoice] = useState(SAMPLE_CHOICE);
 
@@ -234,14 +243,26 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
               gap: 30,
             }}
           >
-            <Section title="小 Roppo · 皮肤" hint="5 套皮肤，动态（120Hz 物理 + 鼠标跟随）">
-              <Row gap={12}>
+            <Section title={ui('小 Roppo · 互动预览')} hint={ui('在这里试试颜色和动作，不会更改助理设置')}>
+              <div className="roppo-gallery-controls">
+                <BlobMascot variant={preview} size={124} state="idle" playRef={play} enableClickPoke />
+                <div style={{ width: 282, maxWidth: '100%' }}>
+                  <RoppoPalette variant={preview} onChange={setPreview} />
+                </div>
+                <div style={{ width: 282, maxWidth: '100%' }}>
+                  <RoppoActions onPlay={kind => play.current?.(kind)} />
+                </div>
+              </div>
+            </Section>
+
+            <Section title={ui('小 Roppo · 颜色')}>
+              <div className="roppo-gallery-colors">
                 {MASCOT_SKIN_OPTIONS.map((skin) => (
-                  <Cell key={skin.variant} label={skin.label}>
-                    <BlobMascot variant={skin.variant} size={74} />
+                  <Cell key={skin.variant} label={english ? skin.english : skin.label}>
+                    <BlobMascot variant={skin.variant} size={68} state="idle" interactive={false} animated={false} />
                   </Cell>
                 ))}
-              </Row>
+              </div>
             </Section>
 
             <Section title="小 Roppo · 状态与道具" hint="每个状态对应的道具与眼神">
@@ -551,42 +572,6 @@ export const ElementGallery: React.FC<ElementGalleryProps> = ({
                   isLatestUnanswered
                 />
               </div>
-            </Section>
-
-            <Section title="皮肤选择器" hint="新建助理与伴侣弹窗共用">
-              <Row gap={10}>
-                {MASCOT_SKIN_OPTIONS.map((skin) => (
-                  <motion.button
-                    key={skin.variant}
-                    type="button"
-                    whileHover={{ scale: 1.06 }}
-                    whileTap={{ scale: 0.94 }}
-                    transition={ROPPO_SPRING_SNAPPY}
-                    style={{
-                      width: 52,
-                      height: 52,
-                      borderRadius: 999,
-                      background: '#F4F4F6',
-                      border:
-                        skin.variant === 'slack-manager'
-                          ? '2px solid #18181B'
-                          : '2px solid transparent',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <BlobMascot
-                      variant={skin.variant as MascotVariant}
-                      size={34}
-                      state="idle"
-                      interactive={false}
-                      animated={false}
-                    />
-                  </motion.button>
-                ))}
-              </Row>
             </Section>
           </div>
         </motion.div>

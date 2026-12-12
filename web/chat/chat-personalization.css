@@ -130,6 +130,9 @@
 .roppo-setup-purposes .rp-choice:has([value="general"]) { grid-column: 1 / -1; }
 :is(.roppo-setup-looks,.roppo-setup-styles) .rp-choices[data-appearance="tiles"] { grid-template-columns: repeat(3, minmax(0,1fr)); }
 .roppo-setup-looks .rp-choices[data-appearance="tiles"] .rp-choice-content { flex-direction: column-reverse; min-height: 75px; }
+@media (min-width: 760px) {
+  .roppo-setup-looks .rp-choices[data-appearance="tiles"] { grid-template-columns: repeat(4, minmax(0,1fr)); }
+}
 .roppo-look-portrait { display: grid; place-items: center; }
 .roppo-setup-preview {
   min-width: 0;

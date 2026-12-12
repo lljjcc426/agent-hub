@@ -1,15 +1,18 @@
 import { useReducedMotionConfig } from 'framer-motion';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import roppoBodyUrl from '../assets/roppo/roppo-body.webp';
 import { RoppoBotState } from '../engine/roppo-player.js';
 import type { MascotVariant } from '../data/mascot-variant';
+import { useUiText } from '../live/interfaceText';
+import { roppoColors, type RoppoSkin } from '../../../../src/roppo-palette.ts';
+import { gestureDuration, gesturePose, gestures, type Gesture } from './roppo-gestures';
 import './roppo-mascot.css';
 
 export type { MascotVariant } from '../data/mascot-variant';
 
 export type BotActivityState = RoppoBotState;
 
-export type RoppoSkin = 'classic' | 'sage' | 'blue' | 'clay' | 'stone';
+export type { RoppoSkin };
 
 const VARIANT_SKIN_MAP: Record<
   Exclude<MascotVariant, 'grassroots-team'>,
@@ -20,23 +23,24 @@ const VARIANT_SKIN_MAP: Record<
   'x-intel': { skin: 'blue', defaultState: 'searching', seed: 47 },
   'harness-audit': { skin: 'clay', defaultState: 'coding', seed: 71 },
   'x-ops': { skin: 'stone', defaultState: 'sleeping', seed: 97 },
+  berry: { skin: 'berry', defaultState: 'idle', seed: 103 },
+  citrus: { skin: 'citrus', defaultState: 'idle', seed: 113 },
+  honey: { skin: 'honey', defaultState: 'idle', seed: 127 },
+  lagoon: { skin: 'lagoon', defaultState: 'idle', seed: 139 },
+  cobalt: { skin: 'cobalt', defaultState: 'idle', seed: 151 },
+  iris: { skin: 'iris', defaultState: 'idle', seed: 163 },
+  blush: { skin: 'blush', defaultState: 'idle', seed: 179 },
 };
 
 export function roppoSkinFor(variant: MascotVariant): RoppoSkin {
-  return VARIANT_SKIN_MAP[variant === 'grassroots-team' ? 'alex' : variant].skin;
+  return variant === 'grassroots-team' ? 'classic' : VARIANT_SKIN_MAP[variant]?.skin ?? 'classic';
 }
 
-// Selectable skins for the "新建助理" / companion popover pickers
-export const MASCOT_SKIN_OPTIONS: Array<{
-  variant: Exclude<MascotVariant, 'grassroots-team'>;
-  label: string;
-}> = [
-  { variant: 'alex', label: '经典炭黑' },
-  { variant: 'slack-manager', label: '鼠尾草绿' },
-  { variant: 'x-intel', label: '雾蓝' },
-  { variant: 'harness-audit', label: '陶土棕' },
-  { variant: 'x-ops', label: '岩灰' },
-];
+const variants = Object.keys(VARIANT_SKIN_MAP) as Array<keyof typeof VARIANT_SKIN_MAP>;
+export const MASCOT_SKIN_OPTIONS = variants.map(variant => {
+  const [english, label] = roppoColors[roppoSkinFor(variant)];
+  return { variant, label, english };
+});
 
 export function roppoVariantFor(skin: RoppoSkin): MascotVariant {
   return MASCOT_SKIN_OPTIONS.find(option => roppoSkinFor(option.variant) === skin)?.variant ?? 'alex';
@@ -112,6 +116,7 @@ interface BlobMascotProps {
   glanceDirection?: 'auto' | 'up-right' | 'left' | 'right';
   slowMotion?: boolean;
   enableClickPoke?: boolean;
+  playRef?: React.Ref<(kind: Gesture) => void>;
   animated?: boolean;
   suppressIdleGlance?: boolean;
   className?: string;
@@ -183,6 +188,7 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
   glanceDirection = 'auto',
   slowMotion = false,
   enableClickPoke = false,
+  playRef,
   animated: requestedAnimation = true,
   suppressIdleGlance = false,
   className = '',
@@ -196,6 +202,7 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
   const armLeftRef = useRef<HTMLSpanElement>(null);
   const armRightRef = useRef<HTMLSpanElement>(null);
   const waveHandRef = useRef<HTMLSpanElement>(null);
+  const accentRef = useRef<SVGSVGElement>(null);
   const pokeCounterRef = useRef(0);
 
   // Live reactive ref values read inside 60fps rAF loop without restarting loop
@@ -216,12 +223,9 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
     suppressIdleGlance,
   };
 
-  // Poke trigger bridge into rAF physics
-  const triggerPokeRef = useRef<((kind: 'wave' | 'bounce' | 'spin') => void) | null>(
-    null
-  );
-
-  const spec = VARIANT_SKIN_MAP[variant];
+  const triggerPokeRef = useRef<((kind?: Gesture) => void) | null>(null);
+  useImperativeHandle(playRef, () => kind => triggerPokeRef.current?.(kind), []);
+  const spec = VARIANT_SKIN_MAP[variant] ?? VARIANT_SKIN_MAP.alex;
   const resolvedState: RoppoBotState =
     (isSpeaking ? 'thinking' : state) ?? spec.defaultState;
 
@@ -237,9 +241,14 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
     const gx = makeSpring(0);
     const gy = makeSpring(0);
     const pw = makeSpring(0);
-    const jumpY = makeSpring(0);
-    const squash = makeSpring(0);
-    const spinDeg = makeSpring(0);
+    const body = bodyPivRef.current;
+    const eyes = eyesBoxRef.current;
+    const leftEye = leftEyeRef.current;
+    const rightEye = rightEyeRef.current;
+    const leftArm = armLeftRef.current;
+    const rightArm = armRightRef.current;
+    const waveHand = waveHandRef.current;
+    const accent = accentRef.current;
 
     if (glanceDirection === 'up-right') {
       gx.x = gx.t = 0.72;
@@ -257,7 +266,9 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
 
     let clock = (spec.seed % 17) * 0.37;
     let idleGlanceWeight = liveConfigRef.current.suppressIdleGlance ? 0 : 1;
-    let waveTimer = 0;
+    let gesture: Gesture | undefined;
+    let elapsed = 0;
+    let queued: Gesture | undefined;
     let blinkTimer = 1.6 + (spec.seed % 5) * 0.65;
     let blinkProgress = -1; // -1 = not blinking, 0..1 = blinking
     let doubleBlinkQueued = false;
@@ -265,17 +276,17 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
     let rafId = 0;
     let lastNow = performance.now();
 
+    const startGesture = (kind: Gesture) => {
+      gesture = kind;
+      stageEl.dataset.gesture = gesture;
+      elapsed = 0;
+      queued = undefined;
+    };
     triggerPokeRef.current = (kind) => {
-      if (kind === 'wave') {
-        waveTimer = 1.25;
-        jumpY.v = -160;
-      } else if (kind === 'bounce') {
-        jumpY.v = -260;
-        squash.v = 3.2;
-      } else if (kind === 'spin') {
-        spinDeg.t += 360;
-        jumpY.v = -140;
-      }
+      // Finish the current pose before the next one. Repeated taps can't build up a backlog.
+      const next = kind ?? gestures[pokeCounterRef.current++ % gestures.length];
+      if (gesture) queued = next;
+      else startGesture(next);
     };
 
     // Proximity pointer subscriber
@@ -351,16 +362,25 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
           stepSpring(gx, 16, 0.88, subDt);
           stepSpring(gy, 16, 0.88, subDt);
           stepSpring(pw, 12, 0.94, subDt);
-          stepSpring(jumpY, 22, 0.55, subDt);
-          stepSpring(squash, 24, 0.48, subDt);
-          stepSpring(spinDeg, 14, 0.82, subDt);
         }
 
         const curState = cfg.state ?? spec.defaultState;
         const activeProp = resolveProp(curState, cfg.size);
         const baseEyeMode = resolveEyeMode(curState);
-        const proxW = clamp(pw.x, 0, 1);
-        const autoW = 1 - 0.85 * proxW;
+        if (gesture) {
+          elapsed += dt * (queued ? 4 : 1);
+          if (elapsed >= gestureDuration[gesture]) {
+            if (queued) startGesture(queued);
+            else {
+              gesture = undefined;
+              delete stageEl.dataset.gesture;
+            }
+          }
+        }
+        const pose = gesture && gesturePose(gesture, elapsed);
+        const background = 1 - (pose?.weight ?? 0);
+        const proxW = clamp(pw.x, 0, 1) * background;
+        const autoW = background * (1 - 0.85 * proxW);
 
         // Autonomous blink scheduler (with natural occasional double-blink!)
         blinkTimer -= dt;
@@ -409,9 +429,14 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
           autoEyeX = 0.25 + Math.sin(clock * 2.6) * 0.28;
           autoEyeY = -0.22;
           autoScaleY = 1 + Math.sin(clock * 6.4) * 0.016;
+        } else if (curState === 'reading') {
+          // Follow consecutive lines, then reset the gaze to the left margin.
+          const line = (clock * 0.84) % 1;
+          autoEyeX = -0.18 + 0.86 * (smoothstep01(line / 0.78) - smoothstep01((line - 0.78) / 0.22));
+          autoEyeY = -0.1 - Math.floor((clock * 0.84) % 3) * 0.16;
+          autoTiltDeg = 3 + 5 * autoEyeX;
         } else if (
           curState === 'searching' ||
-          curState === 'reading' ||
           curState === 'radar' ||
           curState === 'curious'
         ) {
@@ -427,12 +452,14 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
           autoEyeY = 0.38;
           autoBobY = -1.2 + Math.sin(clock * 2.4) * 1.0;
         } else if (curState === 'listening') {
-          // Perked-up attentive lean
-          autoBobY = -2.0;
-          autoTiltDeg = -2.5;
-          autoScaleY = 1.03;
-          autoScaleX = 0.985;
-          autoEyeY = -0.12;
+          // A pair of small nods separated by a longer attentive pause.
+          const phase = clock % 3.6;
+          const nod = phase < 0.96 ? Math.sin(phase * Math.PI / 0.48) ** 2 : 0;
+          autoBobY = -2 + 3 * nod;
+          autoTiltDeg = -3.5;
+          autoScaleY = 1.03 - 0.05 * nod;
+          autoScaleX = 0.985 + 0.024 * nod;
+          autoEyeY = -0.12 - 0.22 * nod;
         } else if (curState === 'orbit' || curState === 'waiting') {
           // Zero-gravity gentle levitation inside orbital ring
           autoBobY = Math.sin(clock * 2.6) * 2.4 - 1.0;
@@ -474,19 +501,16 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
         const finalEyeX = autoEyeX * autoW + gx.x * proxW;
         const finalEyeY = autoEyeY * autoW + gy.x * proxW;
 
-        const yaw3D = gx.x * 23 * proxW + spinDeg.x;
-        const pitch3D = -gy.x * 17 * proxW;
-        const roll3D = autoTiltDeg * autoW + gx.x * 7.5 * proxW;
+        const yaw3D = gx.x * 23 * proxW + (pose?.yaw ?? 0);
+        const pitch3D = -gy.x * 17 * proxW + (pose?.pitch ?? 0);
+        const roll3D = autoTiltDeg * autoW + gx.x * 7.5 * proxW + (pose?.tilt ?? 0);
+        const shiftX = autoPropOffset(activeProp) * autoW + gx.x * 7.5 * proxW + (pose?.x ?? 0);
+        const shiftY = autoBobY * autoW - gy.x * 5.5 * proxW + (pose?.y ?? 0);
+        const sx = 1 + (autoScaleX - 1) * background - (pose?.stretch ?? 0) * 0.68;
+        const sy = 1 + (autoScaleY - 1) * background + (pose?.stretch ?? 0);
 
-        const shiftX = (autoPropOffset(activeProp) * autoW + gx.x * 7.5 * proxW);
-        const shiftY =
-          autoBobY * autoW - gy.x * 5.5 * proxW + jumpY.x * 0.14;
-
-        const sx = autoScaleX * (1 + squash.x * 0.06);
-        const sy = autoScaleY * (1 - squash.x * 0.06);
-
-        if (bodyPivRef.current) {
-          bodyPivRef.current.style.transform = `perspective(240px) translate3d(${shiftX.toFixed(
+        if (body) {
+          body.style.transform = `perspective(240px) translate3d(${shiftX.toFixed(
             2
           )}%, ${shiftY.toFixed(2)}%, 0) rotateY(${yaw3D.toFixed(
             2
@@ -496,15 +520,15 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
         }
 
         // Apply spherical depth foreshortening to eyes on Roppo's curved "R" head
-        if (eyesBoxRef.current) {
+        if (eyes) {
           const exPct = finalEyeX * 42;
           const eyPct = -finalEyeY * 34;
-          eyesBoxRef.current.style.transform = `translate3d(${exPct.toFixed(
+          eyes.style.transform = `translate3d(${exPct.toFixed(
             2
           )}%, ${eyPct.toFixed(2)}%, 0)`;
         }
 
-        const totalLidY = clamp(lidScaleY * sleepEyeMul, 0.1, 1.15);
+        const totalLidY = pose?.lid ?? clamp(lidScaleY * sleepEyeMul, 0.1, 1.15);
         const leftForeshorten =
           finalEyeX < 0
             ? 1 - 0.32 * Math.abs(finalEyeX)
@@ -515,52 +539,44 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
             : 1 + 0.08 * Math.abs(finalEyeX);
         const listeningBoost = curState === 'listening' ? 1.1 : 1.0;
 
-        if (leftEyeRef.current) {
-          leftEyeRef.current.style.transform = `scale(${(
+        if (leftEye) {
+          leftEye.style.transform = `scale(${(
             leftForeshorten * listeningBoost
           ).toFixed(3)}, ${(totalLidY * listeningBoost).toFixed(3)})`;
         }
-        if (rightEyeRef.current) {
-          rightEyeRef.current.style.transform = `scale(${(
-            rightForeshorten * listeningBoost
-          ).toFixed(3)}, ${(totalLidY * listeningBoost).toFixed(3)})`;
+        if (rightEye) {
+          rightEye.style.transform = `scale(${(
+            rightForeshorten * listeningBoost + (pose?.wink ?? 0) * 0.4
+          ).toFixed(3)}, ${(totalLidY * listeningBoost * (1 - (pose?.wink ?? 0) * 0.86)).toFixed(3)})`;
         }
 
-        // Animate little typing arms when laptop or review prop is out
-        if (armLeftRef.current && armRightRef.current) {
-          if (activeProp === 'laptop') {
-            const lRot = Math.sin(clock * 14) * 11;
-            const lY = Math.sin(clock * 14) * 8;
-            const rRot = Math.sin(clock * 14 + Math.PI) * 11;
-            const rY = Math.sin(clock * 14 + Math.PI) * 8;
-            armLeftRef.current.style.transform = `translateY(${lY.toFixed(
-              1
-            )}%) rotate(${lRot.toFixed(1)}deg)`;
-            armRightRef.current.style.transform = `translateY(${rY.toFixed(
-              1
-            )}%) rotate(${rRot.toFixed(1)}deg)`;
-          } else if (activeProp === 'review') {
-            armRightRef.current.style.transform = `translateY(22%) rotate(-12deg)`;
-          }
-        }
+        const eyeMode = pose ? (pose.happy ? 'happy' : 'open') : baseEyeMode;
+        if (stageEl.dataset.eyeMode !== eyeMode) stageEl.dataset.eyeMode = eyeMode;
 
-        // Greeting hand wave animation (on poke wave or celebrate!)
-        const isWaving = waveTimer > 0;
-        if (waveTimer > 0) {
-          waveTimer = Math.max(0, waveTimer - dt);
-        }
-        stageEl.dataset.eyeMode = isWaving ? 'happy' : baseEyeMode;
-
-        if (waveHandRef.current) {
-          if (isWaving) {
-            const wAngle = -42 + Math.sin(clock * 18) * 20;
-            waveHandRef.current.style.opacity = '1';
-            waveHandRef.current.style.transform = `rotate(${wAngle.toFixed(
-              1
-            )}deg)`;
+        if (leftArm && rightArm) {
+          if (pose) {
+            leftArm.style.opacity = rightArm.style.opacity = String(pose.arms);
+            leftArm.style.transform = `translate(${pose.leftX}%, ${pose.leftY}%)`;
+            rightArm.style.transform = `translate(${pose.rightX}%, ${pose.rightY}%)`;
           } else {
-            waveHandRef.current.style.opacity = '0';
+            if (leftArm.style.opacity) {
+              leftArm.style.opacity = rightArm.style.opacity = '';
+              leftArm.style.transform = rightArm.style.transform = '';
+            }
+            if (activeProp === 'laptop') {
+              const tap = Math.sin(clock * 14);
+              leftArm.style.transform = `translateY(${tap * 11}%) rotate(${tap * 12}deg)`;
+              rightArm.style.transform = `translateY(${-tap * 11}%) rotate(${-tap * 12}deg)`;
+            } else if (activeProp === 'review') {
+              rightArm.style.transform = 'translateY(22%) rotate(-12deg)';
+            }
           }
+        }
+        if (waveHand && gesture === 'wave' && pose) {
+          waveHand.style.transform = `rotate(${pose.wave}deg)`;
+        }
+        if (accent && pose && (gesture === 'wink' || gesture === 'heart')) {
+          accent.style.transform = `translateY(${-pose.rise * (gesture === 'heart' ? 185 : 65)}%) scale(${pose.accent})`;
         }
       }
 
@@ -573,16 +589,21 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
       window.cancelAnimationFrame(rafId);
       pointerListeners.delete(listener);
       io?.disconnect();
+      triggerPokeRef.current = null;
+      delete stageEl.dataset.gesture;
+      stageEl.dataset.eyeMode = resolveEyeMode(liveConfigRef.current.state ?? spec.defaultState);
+      for (const layer of [body, eyes, leftEye, rightEye, leftArm, rightArm, waveHand, accent]) {
+        layer?.style.removeProperty('transform');
+        layer?.style.removeProperty('opacity');
+      }
     };
-  }, [variant, spec.seed, spec.defaultState, interactive, glanceDirection, animated]);
+  }, [variant, spec.seed, spec.defaultState, interactive, glanceDirection, animated, enableClickPoke]);
 
-  const handleClick = (e: React.MouseEvent) => {
-    if (!enableClickPoke) return;
-    e.stopPropagation();
-    const kinds: Array<'wave' | 'bounce' | 'spin'> = ['wave', 'bounce', 'spin'];
-    const kind = kinds[pokeCounterRef.current % kinds.length];
-    pokeCounterRef.current += 1;
-    triggerPokeRef.current?.(kind);
+  const canPoke = enableClickPoke && animated;
+  const hint = useUiText()('点一下小 Roppo，换个动作');
+  const poke = (event: React.SyntheticEvent) => {
+    event.stopPropagation();
+    triggerPokeRef.current?.();
   };
 
   return (
@@ -590,24 +611,29 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
       ref={stageRef}
       className={`roppo-stage ${className}`}
       data-skin={spec.skin}
+      data-state={resolvedState}
       data-prop={activeProp}
       data-eye-mode={baseEyeMode}
       data-static={animated ? undefined : 'true'}
-      onClick={enableClickPoke && animated ? handleClick : undefined}
-      title={
-        enableClickPoke && animated
-          ? '点小 Roppo 互动（挥手打招呼 / Q弹起跳 / 360° 转圈）'
-          : undefined
-      }
+      role={canPoke ? 'button' : undefined}
+      tabIndex={canPoke ? 0 : undefined}
+      onClick={canPoke ? poke : undefined}
+      onKeyDown={canPoke ? event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (!event.repeat) poke(event);
+      } : undefined}
+      title={canPoke ? hint : undefined}
+      aria-label={canPoke ? hint : undefined}
       style={{
         width: size,
         height: size,
         maxWidth: '100%',
         maxHeight: '100%',
-        cursor: enableClickPoke && animated ? 'pointer' : undefined,
+        cursor: canPoke ? 'pointer' : undefined,
       }}
     >
-      <div className="roppo-actor">
+      <div className="roppo-actor" aria-hidden="true">
         <div ref={bodyPivRef} className="roppo-body-piv">
           <img
             src={roppoBodyUrl}
@@ -647,6 +673,13 @@ const SingleRoppoMascot: React.FC<SingleRoppoProps> = ({
           <span ref={armRightRef} className="roppo-limb roppo-limb-right" />
           <span ref={waveHandRef} className="roppo-wave-hand" />
         </div>
+
+        {(enableClickPoke || playRef) && (
+          <svg ref={accentRef} className="roppo-accent" viewBox="0 0 24 24" aria-hidden="true">
+            <path className="roppo-heart" d="M12 22C10 20 1 14 1 7.6A5.9 5.9 0 0 1 12 4.8 5.9 5.9 0 0 1 23 7.6C23 14 14 20 12 22Z" />
+            <path className="roppo-spark" d="M12 0Q13.5 10.5 24 12Q13.5 13.5 12 24Q10.5 13.5 0 12Q10.5 10.5 12 0Z" />
+          </svg>
+        )}
 
         {/* Prop 1: Mini Skewed Silver Laptop */}
         <span className="roppo-prop-laptop" aria-hidden="true">

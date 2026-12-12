@@ -245,21 +245,6 @@
 .settings-value { font-variant-numeric: tabular-nums; }
 .settings-inline-form { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .settings-inline-form > div { width: min(164px, 40vw); }
-.settings-skins { display: flex; flex-wrap: wrap; gap: 7px; }
-.settings-skins button {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--settings-line);
-  border-radius: 50%;
-  background: var(--settings-control);
-}
-.settings-skins button[aria-pressed='true'] {
-  border: 2px solid var(--settings-on);
-  background: var(--settings-hover);
-}
 .settings-select { display: inline-flex; min-width: 0; max-width: 100%; }
 .settings-dialog .roppo-accordion-row { display: flex; align-items: center; padding: 0 0 0 1px; }
 .settings-dialog .roppo-accordion-row > button { flex: 1; min-height: 58px; border-radius: 12px; }

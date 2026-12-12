@@ -41,7 +41,7 @@ export interface ProjectEntry {
 export interface ChatPreferences {
   name: string;
   purpose: 'general' | 'writing' | 'research' | 'coding' | 'planning';
-  appearance: 'classic' | 'sage' | 'blue' | 'clay' | 'stone';
+  appearance: import('../../../../src/roppo-palette.ts').RoppoSkin;
   style: 'warm' | 'direct' | 'detailed';
 }
 export interface ChatPersonalization {

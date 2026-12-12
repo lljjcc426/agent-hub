@@ -270,7 +270,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   }}
                 >
                   <RoppoRequestAvatar
-                    variant="alex"
+                    variant={coordinator.variant}
                     size={48}
                     state={alexHovered ? 'curious' : botStates[coordinator.id]}
                     requesting={requestingConversations.has(coordinator.id)}
@@ -329,7 +329,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         }}
                       >
                         <BlobMascot
-                          variant="alex"
+                          variant={coordinator.variant}
                           size={18}
                           state="happy"
                           interactive={false}

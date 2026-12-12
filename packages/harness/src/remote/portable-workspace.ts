@@ -125,8 +125,8 @@ exec "$destination/node" "$destination/workspace.mjs" "$@"
 
 type Address = z.infer<typeof sshTargetAddress>
 
-function launch({ hostAlias, configFile }: Address, program: string, args: string[]) {
-  return sshLaunch({ hostAlias, configFile },
+function launch({ directory: _, ...address }: Address, program: string, args: string[]) {
+  return sshLaunch(address,
     '/bin/sh -c ' + [program, 'roppo-ssh-workspace', ...args].map(quoteSshArgument).join(' '))
 }
 

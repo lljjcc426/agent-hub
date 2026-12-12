@@ -18,6 +18,7 @@ const english: Record<string, string> = {
   '分支前缀、Worktree 隔离、提交规范与 PR 合并策略':'Branch prefixes, worktrees, commits and merge policies',
   '长期偏好记忆与对所有助理生效的全局行为规则':'Preferences, long-term memory and shared instructions',
   '内置浏览器、网页检索与外部应用和会话渠道授权':'Browser, search, applications and messaging channels',
+  设备连接:'Devices', '通过 SSH 连接远程机器，AI 可以按用途和标签查找已授权的设备':'Connect SSH hosts and let AI find authorized devices by purpose or tag',
   'Model Context Protocol 扩展服务器管理与单工具授权':'Manage Model Context Protocol servers and tool grants',
   'Token 活动热力图、连续活跃统计、调用趋势与模型分布':'Token activity, streaks, trends and model breakdown',
   '账号信息与本地数据重置':'Profile and local data controls',

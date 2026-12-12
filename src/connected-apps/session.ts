@@ -47,6 +47,7 @@ export class AppSession {
   readonly thread: AppThreadEvidence
   private readonly verifications = new InFlight<void>()
   private readonly bound = new Map<string, BoundApp>()
+  private readonly devices: ReturnType<typeof sshConnections>[number]['device'][] = []
   constructor(
     private readonly host: Runtime,
     private readonly owner: WorkOwner,
@@ -60,8 +61,10 @@ export class AppSession {
       if (office) this.bind('app:' + office.id, officeContract(kind).name + ' files', office.revision, office, lifetime, true)
     }
     if (owner.network === false || !host.config.work.network) return
-    for (const { id, label, provider } of sshConnections(host, principal))
-      this.bind(id, label, provider.revision, provider, lifetime, false)
+    for (const { id, label, provider, signal, device } of sshConnections(host, principal)) {
+      this.bind(id, label, provider.revision, provider, signal, false)
+      this.devices.push(device)
+    }
     for (const { grant, provider, signal, isCurrent } of host.connectedApps.openAll(principal))
       this.bind(grant.id, grant.resource, grant.generation, provider, signal, false, isCurrent)
   }
@@ -95,6 +98,9 @@ export class AppSession {
   }
   label(id: string) {
     return this.bound.get(id)?.resource.slice(0, 160)
+  }
+  remoteDevices() {
+    return this.devices.filter(device => this.bound.get(device.connection)?.provider.isCurrent?.())
   }
   entries(): [string, string[]][] {
     return [...this.bound]

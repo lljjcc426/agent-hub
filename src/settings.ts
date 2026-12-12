@@ -18,7 +18,7 @@ const patchShape = Object.fromEntries(Object.entries(editableSchema.shape).map((
 export const patchSchema = z.object(patchShape).strict()
 export interface SettingsVersion { revision:number; at:string; config:Config }
 export class SettingsError extends Error {
- constructor(readonly code:'settings_conflict'|'restart_required',message:string,readonly status=400){super(message)}
+ constructor(readonly code:'settings_conflict'|'restart_required'|'device_credential_required'|'device_keychain'|'device_onepassword',message:string,readonly status=400){super(message)}
 }
 export interface McpConnectionEdit {id:string; connection:ToolConnection|null; direct:boolean}
 interface SavedMcpConnection {id:string; baseline:string; connection:ToolConnection|null}

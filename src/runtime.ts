@@ -73,6 +73,7 @@ import {ToolConnections} from './tool-connections.ts'
 import {CommunicationAccounts} from './connected-apps/communications-auth.ts'
 import {visibleWork} from './connected-apps/visibility.ts'
 import {ConnectedApps} from './connected-apps/settings.ts'
+import {DeviceSettings} from './device-settings.ts'
 import {OfficeMcp} from './office-mcp.ts'
 import {pairedOfficeBot} from './office-groups.ts'
 import {GithubConnector} from './github-connector.ts'
@@ -218,6 +219,7 @@ export class Runtime {
   private workerConnections?: ToolConnections
   get toolConnections(){return this.workerConnections ??= new ToolConnections(this,this.officeMcp,this.connectorMcp)}
   readonly connectedApps=new ConnectedApps(this)
+  readonly devices=new DeviceSettings(this)
   readonly communicationAccounts:CommunicationAccounts
   readonly officeMcp:OfficeMcp
   readonly github:GithubConnector
@@ -3186,7 +3188,7 @@ export class Runtime {
       }
       return saved
     })
-    if(!this.config.work.network)this.connectedApps.close()
+    if(!this.config.work.network){this.connectedApps.close();this.devices.close()}
     for(const source of this.sources.values()){const current=this.config.sources.find(s=>s.id===source.config.id);if(current)Object.assign(source.config,current)}
     const next=makePolicy(this.config,()=>this.paused,this.sourceRegistry).version
     if(previous!==next)this.engine.policyChanged(previous,next)
@@ -3317,6 +3319,7 @@ export class Runtime {
     await this.delegation.close()
     await this.desktop.close()
     this.connectedApps.close()
+    this.devices.close()
     this.communicationAccounts.close()
     this.officeMcp.close()
     if(this.workerConnections)await this.workerConnections.close()

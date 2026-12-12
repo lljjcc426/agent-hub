@@ -99,6 +99,7 @@ import { usePanelPresence } from './panel-presence.ts';
 import {lazy,Suspense} from "react";
 const PluginMarketplace=lazy(()=>import("./plugin-marketplace.tsx").then(m=>({default:m.PluginMarketplace})));
 const ConnectorsWorkspace=lazy(()=>import("./connectors.tsx").then(m=>({default:m.ConnectorsWorkspace})));
+const DeviceSettings=lazy(()=>import("./device-settings.tsx").then(m=>({default:m.DeviceSettings})));
 const AutomationWorkspace=lazy(()=>import("./automations.tsx").then(m=>({default:m.AutomationWorkspace})));
 const WorkInbox=lazy(()=>import('./work-inbox.tsx').then(m=>({default:m.WorkInbox})));
 const TaskProgress=lazy(()=>import('./task-progress.tsx').then(m=>({default:m.TaskProgress})));
@@ -1063,6 +1064,7 @@ function Chat(p: ChatProps) {
   const appearance = configuring && hash === "appearance";
   const workView = configuring && (hash === 'attention' || hash === 'worker-templates' || hash === 'methods' || hash === 'execution-trace' || hash.startsWith('execution-trace/'));
   const workspaceIndex = configuring && hash === "workspace";
+  const devicesRoute = configuring && hash === "devices";
   const workspacePage = workspaceGroups(L).flatMap(group => group.items).find(item => hash === item.hash);
   const automationRoute=configuring&&hash==='automations';
   const marketRoute=configuring&&(hash==='integrations'||hash.startsWith('integrations/'));
@@ -1098,6 +1100,7 @@ function Chat(p: ChatProps) {
     connections: L("Conversation entries", "会话入口"),
     integrations: L("Tools & MCP", "工具与 MCP"),
     connectors: L("Connectors", "连接器"),
+    devices: L("Devices", "设备连接"),
     prompts: L("Behavior rules", "行为规则"),
     advanced: L("Workspace & system", "工作区与环境"),
     usage: L("User guide", "使用指引"),
@@ -1109,7 +1112,7 @@ function Chat(p: ChatProps) {
         ? L("Agents & Models", "智能体与模型")
         : hash === "attention" || hash === "methods" || hash === "automations" || hash === "execution-trace" || hash.startsWith("execution-trace/")
           ? L("Work & Automation", "工作与自动化")
-          : connectorsRoute || marketRoute || hash === "connections" || hash === "connections/new" || !!pluginId
+          : devicesRoute || connectorsRoute || marketRoute || hash === "connections" || hash === "connections/new" || !!pluginId
             ? L("Integrations", "连接与扩展")
             : L("Observability & System", "观测与系统");
   const pageTitle =
@@ -2176,6 +2179,7 @@ function Chat(p: ChatProps) {
             </header> : null}
             <SwitchView scope="page"><div className="workspace-page-stage" data-route={route}>
             {workspaceIndex && <WorkspaceSettings L={L}/>}
+            {devicesRoute && <Suspense fallback={<div className="workspace-view-placeholder" role="status">{L("Loading devices…","正在读取设备…")}</div>}><DeviceSettings L={L}/></Suspense>}
             {general?<General onDisplayChange={p.setDisplay} openWorkspaces={()=>{history.pushState(null,"","/configure#advanced/host");window.dispatchEvent(new Event("roppo:navigation"));setPickerRequest(v=>v+1)}} lang={lang} setLang={setLang} display={display} L={L}
               detailMode={p.detailMode} onDetailModeChange={p.saveDetailMode}
               progressMode={p.progressMode} onProgressModeChange={p.saveProgressMode}
@@ -2192,7 +2196,7 @@ function Chat(p: ChatProps) {
               <UsageStatisticsPage language={lang}/>
             </Suspense>}
             <Configuration
-              visible={configuring&&!workView&&!general&&!appearance&&!workspaceIndex&&!automationRoute&&!connectorsRoute&&!usageStatisticsRoute&&!pluginId&&(!marketRoute||marketTools)}
+              visible={configuring&&!workView&&!general&&!appearance&&!workspaceIndex&&!automationRoute&&!devicesRoute&&!connectorsRoute&&!usageStatisticsRoute&&!pluginId&&(!marketRoute||marketTools)}
               route={route}
               language={lang}
               pickerRequest={pickerRequest}

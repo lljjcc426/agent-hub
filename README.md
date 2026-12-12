@@ -105,6 +105,8 @@ npm ci
 
 Create your account to open **Conversations**. A new personal workspace uses your signed-in local Codex CLI with `gpt-6.2-sol` and medium reasoning. Task networking and Worker assignments are enabled. Under **Settings → Connectors → GitHub**, authorize Roppo on GitHub. Normal chats can then use repositories available to the authorized account. Approve file writes, pushes and pull requests in the chat. The launcher keeps your installation in `~/.roppo`.
 
+For remote work, sign in on the Roppo host and open **Settings → Devices**. Enter an SSH host or alias, working directory, purpose and tags. Use an SSH key, a password stored in the Mac Keychain, or a 1Password field reference. Test the connection and turn on **Allow AI access**. In a normal chat, try “Check free memory on the device tagged GPU.” [SSH device and workspace details](docs/DIRECT_HARNESS.md#ssh-远程命令)
+
 Prefer Docker? With Docker and Compose running:
 
 ```sh

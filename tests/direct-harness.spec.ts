@@ -1041,6 +1041,42 @@ it('restores an unread informational message from disk only for the explicitly r
   }finally{await host.close()}
 })
 
+it('matches personal SSH devices by name, purpose and tag and drops revoked access within a turn', async () => {
+  const f = fixture(async request => {
+    const input = JSON.parse(request.input)
+    expect(input.remoteDevices).toEqual([{
+      name: '实验机', purpose: '跑评测', tags: ['A100'], connection, access: 'check',
+    }])
+    expect(request.input).not.toContain('hidden-alias')
+    expect(request.input).not.toContain('offline-machine')
+    expect(request.instructions).toContain('ssh_check')
+    for (const query of ['实验机', '评测', 'A100']) {
+      const hits = await use(request, 'connector_tool_search', { query })
+      expect(hits[0]).toMatchObject({ connection, tools: [{ name: 'ssh_check' }], device: input.remoteDevices[0] })
+    }
+    const denied = await request.onTool!('connector_tool_call', {
+      connection, tool: 'ssh_exec', requestId: 'not-granted', arguments: { command: 'pwd' },
+    }, randomUUID())
+    expect(denied.success).toBe(false)
+    await f.h.devices.update('owner', { action: 'toggle', version: saved.version, id, enabled: false })
+    const again = await request.onTool!('connector_tool_search', { query: 'A100' }, randomUUID())
+    if (again.success) expect(JSON.parse(again.contentItems[0]!.text!)).toEqual([])
+    const revoked = await request.onTool!('connector_tool_call', {
+      connection, tool: 'ssh_check', requestId: 'revoked', arguments: {},
+    }, randomUUID())
+    expect(revoked.success).toBe(false)
+    return 'No access.'
+  })
+  const device = { hostAlias: 'hidden-alias', directory: '/project', label: '实验机', purpose: '跑评测',
+    tags: ['A100'], enabled: true, checkOnly: true }
+  const first = await f.h.devices.update('owner', { action: 'save', version: f.h.devices.inventory('owner').version, device })
+  const saved = await f.h.devices.update('owner', { action: 'save', version: first.version, device: { ...device, label: 'offline-machine', enabled: false } })
+  const id = first.devices[0]!.id
+  const connection = 'app:ssh:' + id
+  await f.settle(f.send('检查评测设备'))
+  expect(f.h.store.list('tool-receipt')).toHaveLength(0)
+})
+
 it('limits SSH discovery to the chat owner and requires approval before executing a command', async () => {
   const connection = 'app:ssh:devbox'
   const f = fixture(async request => {

@@ -72,15 +72,17 @@ export async function discoverConnectorTools(
   grants: ReadonlyMap<string, readonly string[]>,
   selection: CatalogSelection,
   open: (id: string) => Promise<{actions: ReadonlyMap<string, { definition: { name:string; description?:string; annotations?:unknown }; inputSchema:JsonObject }> }>,
+  searchText?: (connection: string) => string | undefined,
 ) {
   const { connection, tool, query, offset = 0 } = selection
   if (connection === undefined) {
     if (tool !== undefined || (!query && selection.offset !== undefined))
       throw new Error('Supply a query or connection to continue a catalog page, or a connection to inspect an exact tool')
     if (query) {
-      const candidates = [...grants].flatMap(([id, names]) =>
-        names.map((name) => ({ name, connection: id, description: id })),
-      )
+      const candidates = [...grants].flatMap(([id, names]) => {
+        const description = [id, searchText?.(id)].filter(Boolean).join(' ')
+        return names.map((name) => ({ name, connection: id, description }))
+      })
       const matches = findTools(candidates, query, candidates.length)
       const hits = matches.slice(offset, offset + 5).map(({ connection, name }) => ({ connection, tools: [{ name }] }))
       const top = hits[0]

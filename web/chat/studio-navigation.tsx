@@ -144,6 +144,7 @@ function sections(L: L, views: { id: string; label: string }[], query: string) {
       name: L('Integrations', '连接与扩展'),
       rows: [
         row('connectors', L('Connectors', '连接器'), Link2, (h) => h === 'connectors' || h === 'connectors/access'),
+        row('devices', L('Devices', '设备连接'), Server, undefined, L('SSH remote servers machines tags', 'SSH 远程 主机 服务器 机器 标签 用途')),
         row('integrations/library', L('Tools & MCP', '工具与 MCP'), Plug, (h) => h.startsWith('integrations')),
         row('connections', L('Conversation entries', '会话入口'), Cable),
         ...views.map((v) => row('plugin/' + v.id, v.label, LayoutGrid)),

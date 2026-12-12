@@ -87,7 +87,7 @@ export class DirectMcp {
 
   private configuration(id: string) {
     this.lifetime.throwIfAborted()
-    const config = sshWorkspaceConnection(this.host.config, this.principal, id) ?? this.host.config.toolConnections[id]
+    const config = sshWorkspaceConnection(this.host, this.principal, id) ?? this.host.config.toolConnections[id]
     if (!config?.enabled || !this.host.direct.connections(this.root).includes(id))
       throw new ToolNotExecutedError('MCP connection was not granted')
     return config
@@ -99,7 +99,8 @@ export class DirectMcp {
       id,
       key,
       async (stop) => {
-        const lifetime = AbortSignal.any([this.lifetime, stop])
+        const workspace = sshWorkspaceTarget(this.host, this.principal, id)
+        const lifetime = AbortSignal.any([this.lifetime, stop, ...(workspace ? [this.host.devices.signal(workspace)] : [])])
         const current = () => {
           try {
             const live = this.configuration(id)
@@ -136,12 +137,18 @@ export class DirectMcp {
       this.host.direct.connections(this.root).map((id) => [id, this.configuration(id).allowedTools]),
     )
     for (const [id,names] of apps?.entries() ?? []) grants.set(id,names)
+    const devices = apps?.remoteDevices() ?? []
+    const deviceFor = (id: string) => devices.find(device => device.connection === id || device.workspace === id)
     const rows=await discoverConnectorTools(grants, selection, async id =>
-      id.startsWith('app:') && apps ? apps.catalog(id) : this.session(id,this.lifetime))
+      id.startsWith('app:') && apps ? apps.catalog(id) : this.session(id,this.lifetime), id => {
+        const device = deviceFor(id)
+        if (device) return [device.name, device.purpose, ...device.tags].join(' ')
+      })
     return rows.map(row=>{
-      const target = sshWorkspaceTarget(this.host.config, this.principal, row.connection)
+      const target = sshWorkspaceTarget(this.host, this.principal, row.connection)
       const resource = apps?.label(row.connection) ?? (target && target.hostAlias + ' ' + target.directory)
-      return resource ? {...row,resource} : row
+      const device = deviceFor(row.connection)
+      return { ...row, ...(resource && { resource }), ...(device && { device }) }
     })
   }
 

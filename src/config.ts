@@ -74,6 +74,11 @@ const sourceSchema = z.object({
   if(s.kind==='wecom'&&!s.wecom)ctx.addIssue({code:'custom',message:'WeCom source requires smart-bot configuration'})
 })
 import {webhookConfigSchema} from './webhook-protocol.ts'
+export const deviceProfile = z.strictObject({
+  label: z.string().trim().min(1).max(100),
+  purpose: z.string().trim().max(240).regex(/^[^\x00-\x1f\x7f]*$/),
+  tags: z.array(z.string().trim().min(1).max(32).regex(/^[^,，\x00-\x1f\x7f]+$/)).max(12),
+})
 export const configSchema = z.object({
   stateDir: z.string().default('.roppo'),
   personalWorkspace: z.boolean().optional(),
@@ -89,8 +94,8 @@ export const configSchema = z.object({
   viewPlugins:viewPluginsSchema,
   toolConnections:toolConnectionsSchema,
   sshTargets:z.record(z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/),sshTargetAddress.extend({
+    ...deviceProfile.partial().shape,
     owner:z.string().min(1).max(256),
-    label:z.string().trim().min(1).max(100).optional(),
     workspace:remoteWorkspaceOptions.optional(),
   })).optional(),
   officeCliPath:z.string().min(1).refine(isAbsolute,'Use an absolute path to OfficeCLI').optional(),

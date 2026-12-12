@@ -1,12 +1,18 @@
 import { spawn } from 'node:child_process'
+import { isIPv6 } from 'node:net'
 import { isAbsolute, win32 } from 'node:path'
 import { z } from 'zod'
 import { ToolArgumentError, ToolNotExecutedError, ToolOutcomeUnknownError } from '../contracts/errors.js'
 import type { JsonObject } from '../contracts/index.js'
 import type { ConnectorConnection } from './manager.js'
+import { prepareAskpass, type SshPassword } from './ssh-password.js'
 
 export const sshTargetAddress = z.strictObject({
-  hostAlias: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/),
+  hostAlias: z.string().max(253).refine(value =>
+    /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(value) || (isIPv6(value) && !value.includes('%')),
+    'Enter a host name, IP address or OpenSSH alias'),
+  username: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/).optional(),
+  port: z.number().int().min(1).max(65535).optional(),
   directory: z.string().max(1024).regex(/^\/[^\0\r\n]*$/),
   configFile: z.string().max(2048).regex(/^[^\0\r\n]+$/).refine(isAbsolute, 'Use an absolute path to the OpenSSH config').optional(),
 })
@@ -15,6 +21,7 @@ type SshConnectionOptions = z.infer<typeof sshTargetAddress> & {
   id: string
   principal: string
   revision: string
+  password?: SshPassword
   isCurrent(): boolean
 }
 
@@ -29,13 +36,20 @@ const summaryBytes = 1024
 const fullBytes = 8 * 1024
 export const quoteSshArgument = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 
-export function sshLaunch(address: Pick<SshConnectionOptions, 'hostAlias' | 'configFile'>, remote: string) {
-  const { hostAlias, configFile } = sshTargetAddress.omit({ directory: true }).parse(address)
+export function sshLaunch(address: Omit<z.infer<typeof sshTargetAddress>, 'directory'>, remote: string, password = false) {
+  const { hostAlias, configFile, username, port } = sshTargetAddress.omit({ directory: true }).parse(address)
   const windows = process.platform === 'win32'
   const command = windows ? win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe') : '/usr/bin/ssh'
   const args = [
     ...(configFile ? ['-F', configFile] : []), '-T', '-e', 'none',
-    '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oUpdateHostKeys=no',
+    ...(username ? ['-l', username] : []), ...(port ? ['-p', String(port)] : []),
+    ...(password ? [
+      '-oBatchMode=no', '-oPreferredAuthentications=password', '-oPasswordAuthentication=yes',
+      '-oPubkeyAuthentication=no', '-oKbdInteractiveAuthentication=no', '-oNumberOfPasswordPrompts=1',
+      // Never let a jump host or another client inherit the destination's askpass.
+      '-oProxyJump=none', '-oProxyCommand=none',
+    ] : ['-oBatchMode=yes']),
+    '-oStrictHostKeyChecking=yes', '-oUpdateHostKeys=no',
     '-oClearAllForwardings=yes', '-oForwardAgent=no', '-oForwardX11=no',
     '-oPermitLocalCommand=no', '-oRemoteCommand=none', '-oControlPath=none',
     '-oConnectTimeout=10', '-oServerAliveInterval=5', '-oServerAliveCountMax=2',
@@ -44,26 +58,42 @@ export function sshLaunch(address: Pick<SshConnectionOptions, 'hostAlias' | 'con
   return { command, args }
 }
 
-function captureOutput(limit: number) {
+function captureOutput(limit: number, secret?: Buffer) {
+  const window = limit + (secret?.length ?? 0)
   let size = 0
   let tail = Buffer.alloc(0)
   return {
     append(chunk: Buffer) {
       size += chunk.length
-      tail = Buffer.concat([tail, chunk.subarray(-limit)]).subarray(-limit)
+      tail = Buffer.concat([tail, chunk.subarray(-window)]).subarray(-window)
     },
-    get text() { return tail.toString('utf8') },
-    get truncated() { return size > tail.length },
+    get text() {
+      if (!secret || !tail.includes(secret)) return tail.subarray(-limit).toString('utf8')
+      return Buffer.from(tail.toString('utf8').replaceAll(secret.toString('utf8'), '[redacted]')).subarray(-limit).toString('utf8')
+    },
+    get truncated() { return size > limit },
   }
 }
 
-function runSsh(options: SshConnectionOptions, command: string, timeoutMs: number, outputBytes: number, signal: AbortSignal) {
+type SshEndpoint = z.infer<typeof sshTargetAddress> & Pick<SshConnectionOptions, 'isCurrent' | 'password'>
+
+async function runSsh(options: SshEndpoint, command: string, timeoutMs: number, outputBytes: number, signal: AbortSignal) {
   if (signal.aborted || !options.isCurrent()) throw new ToolNotExecutedError('SSH access ended before launch')
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+  const askpass = options.password && await prepareAskpass(options.password, deadline)
+  try {
+    if (deadline.aborted || !options.isCurrent()) throw new ToolNotExecutedError('SSH access ended before launch')
+    return await executeSsh(options, command, outputBytes, deadline, askpass)
+  } finally { askpass?.close() }
+}
+
+function executeSsh(options: SshEndpoint, command: string, outputBytes: number, deadline: AbortSignal,
+  askpass?: Awaited<ReturnType<typeof prepareAskpass>>) {
   const windows = process.platform === 'win32'
   const remote = `cd ${quoteSshArgument(options.directory)} && exec /bin/sh -c ${quoteSshArgument(command)}`
-  const launch = sshLaunch({ hostAlias: options.hostAlias, configFile: options.configFile }, remote)
+  const { hostAlias, configFile, username, port } = options
+  const launch = sshLaunch({ hostAlias, configFile, username, port }, remote, !!askpass)
   return new Promise<{ exitCode: number; stdout: string; stderr: string; stdoutTruncated: boolean; stderrTruncated: boolean }>((resolve, reject) => {
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
     const child = spawn(launch.command, launch.args, {
       detached: !windows,
       windowsHide: true,
@@ -74,10 +104,11 @@ function runSsh(options: SshConnectionOptions, command: string, timeoutMs: numbe
         LANG: process.env.LANG,
         SystemRoot: process.env.SystemRoot,
         USERPROFILE: process.env.USERPROFILE,
+        ...askpass?.env,
       },
     })
-    const stdout = captureOutput(outputBytes)
-    const stderr = captureOutput(outputBytes)
+    const stdout = captureOutput(outputBytes, askpass?.bytes)
+    const stderr = captureOutput(outputBytes, askpass?.bytes)
     const terminate = () => {
       if (!child.pid) return
       try {
@@ -107,11 +138,18 @@ function runSsh(options: SshConnectionOptions, command: string, timeoutMs: numbe
   })
 }
 
+/** Probe only the configured working directory, including before an AI grant exists. */
+export async function checkSshAccess(address: z.infer<typeof sshTargetAddress>, signal: AbortSignal, isCurrent = () => true, password?: SshPassword) {
+  const result = await runSsh({ ...sshTargetAddress.parse(address), isCurrent, password }, 'pwd', password ? 45_000 : 20_000, summaryBytes, signal)
+  return { ...result, ready: result.exitCode === 0 }
+}
+
 /** Bind the system OpenSSH client to a target supplied by the host. */
 export function createSshConnection(options: SshConnectionOptions): ConnectorConnection {
-  const { id, principal, revision, isCurrent, ...address } = options
-  const target = { id, principal, revision, isCurrent, ...sshTargetAddress.parse(address) }
-  const identity = { host: target.hostAlias, directory: target.directory }
+  const { id, principal, revision, isCurrent, password, ...address } = options
+  const target = { id, principal, revision, isCurrent, password, ...sshTargetAddress.parse(address) }
+  const identity = { host: target.hostAlias, directory: target.directory,
+    ...(target.username && { username: target.username }), ...(target.port && { port: target.port }) }
   return {
     id: target.id,
     principal: target.principal,
@@ -125,8 +163,7 @@ export function createSshConnection(options: SshConnectionOptions): ConnectorCon
         effect: 'read',
         inputSchema: z.toJSONSchema(checkInput, { target: 'draft-7' }) as JsonObject,
         async execute(_args, { signal }) {
-          const result = await runSsh(target, 'pwd', 20_000, summaryBytes, signal)
-          return { ...identity, ...result, ready: result.exitCode === 0 }
+          return { ...identity, ...await checkSshAccess(address, signal, isCurrent, password) }
         },
       },
       {

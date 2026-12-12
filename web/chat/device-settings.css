@@ -1,0 +1,227 @@
+.device-settings {
+  --dev-text: var(--settings-ink, var(--c-text));
+  --dev-muted: var(--settings-muted, var(--c-muted));
+  --dev-line: var(--settings-line, var(--c-line));
+  --dev-bg: var(--settings-paper, var(--c-bg));
+  --dev-tint: var(--settings-alt, var(--settings-tint));
+  --dev-action: var(--settings-on, var(--c-text));
+  --dev-inverse: var(--settings-on-ink, var(--c-bg));
+  --dev-bad: var(--settings-danger, light-dark(#a32f3c, #ff9aab));
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--dev-text);
+  font-size: calc(13px + var(--settings-ui-delta, 0px));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.device-settings :is(h3,p,fieldset) { margin: 0; }
+.device-settings h3 { font-size: 1.1em; font-weight: 600; line-height: 1.4; }
+.device-settings :is(button,input,select) { font: inherit; color: inherit; margin: 0; box-sizing: border-box; }
+.device-settings :is(button,input,select):focus-visible { outline: 2px solid var(--settings-focus, var(--dev-text)); outline-offset: 2px; }
+.device-settings :is(input,button,select):disabled { cursor: not-allowed; opacity: .55; }
+.device-settings :is(.device-heading,.device-actions,.device-summary,.device-error,.device-tags) {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+}
+.device-settings .device-heading { justify-content: space-between; margin-bottom: 14px; }
+.device-settings button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 11px;
+  border: 1px solid var(--dev-line); border-radius: 9px; cursor: pointer; background: var(--dev-bg);
+  min-height: 33px; font-weight: 530; font-size: .96em; line-height: 1.25;
+}
+.device-settings button:enabled:hover { background: var(--settings-hover, var(--dev-tint)); }
+.device-settings .device-primary { background: var(--dev-action); border-color: transparent; color: var(--dev-inverse); }
+.device-settings .device-primary:enabled:hover { background: color-mix(in srgb, var(--dev-action) 84%, var(--dev-bg)); }
+.device-settings .device-note, .device-settings .device-row code, .device-settings .device-tags small {
+  font-size: .95em; line-height: 1.55; color: var(--dev-muted);
+}
+.device-settings .device-warning, .device-settings .device-error, .device-settings .device-danger { color: var(--dev-bad); }
+.device-settings .device-error { margin-top: 12px; }
+.device-settings .device-warning { margin: 10px 0; }
+.device-settings .device-row, .device-settings .device-empty {
+  background: var(--dev-bg); border: 1px solid var(--dev-line); border-radius: 16px;
+  margin: 12px 0; padding: 16px;
+}
+.device-empty { display: grid; justify-items: center; text-align: center; gap: 9px; }
+.device-settings .device-empty { padding-block: clamp(36px,10cqw,74px); }
+.device-empty > div { display: flex; align-items: center; gap: 12px; color: var(--dev-muted); margin-bottom: 10px; }
+.device-empty strong { font-weight: 570; font-size: 1.15em; }
+.device-empty p { max-width: 31em; color: var(--dev-muted); }
+.device-settings .device-summary { flex-wrap: nowrap; gap: 11px; }
+.device-summary > div { flex: 1; min-width: 0; }
+.device-settings .device-icon { display: grid; place-items: center; color: var(--dev-muted); background: var(--dev-tint); width: 36px; height: 36px; border-radius: 11px; }
+.device-settings .device-row code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
+.device-settings .device-purpose { margin-top: 12px; }
+.device-settings .device-tags { gap: 6px; margin-top: 10px; }
+.device-tags span { padding: 3px 8px; background: var(--settings-track, var(--dev-tint)); border-radius: 6px; font-size: .91em; }
+.device-settings .device-actions { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--dev-line); }
+.device-actions > :first-child { margin-inline-end: auto; }
+.device-settings .device-search { display: flex; align-items: center; gap: 7px; color: var(--dev-muted); margin-top: 14px; }
+.device-search input {
+  height: 36px; width: 100%; min-width: 0; padding: 7px 10px; background: var(--dev-bg);
+  border-radius: 8px; border: 1px solid var(--dev-line); color: var(--dev-text); font-weight: 400;
+}
+.device-fields input::placeholder, .device-search input::placeholder { color: var(--dev-muted); }
+.device-toggle { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; min-height: 28px; }
+.device-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.device-toggle span {
+  display: flex; flex: none; align-items: center; width: 34px; height: 20px; box-sizing: border-box;
+  background: color-mix(in srgb, var(--dev-muted) 38%, var(--dev-bg)); border-radius: 16px; padding: 3px;
+}
+.device-toggle span::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002; }
+.device-toggle input:checked + span { background: var(--dev-action); }
+.device-toggle input:checked + span::before { margin-inline-start: auto; background: var(--dev-inverse); }
+.device-toggle input:focus-visible + span { outline: 2px solid var(--settings-focus, var(--dev-text)); outline-offset: 2px; }
+.device-toggle input:disabled + span { opacity: .55; }
+.device-settings .device-result { display: flex; gap: 6px; align-items: center; margin-top: 12px; color: var(--dev-bad); }
+.device-actions .device-probe { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.device-actions .device-probe .device-result { flex: 1 1 175px; margin: 0; }
+.device-result > svg { flex: none; }
+.device-settings .device-result[data-ready="true"] { color: var(--settings-heat, light-dark(#247748, #8bd7aa)); }
+.device-spin { animation: device-spin 1s linear infinite; }
+@keyframes device-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .device-spin { animation: none; } }
+.device-embedded .device-settings .device-heading { margin-bottom: 10px; }
+.device-embedded .device-settings .device-row .device-actions { margin-top: 10px; padding-top: 10px; }
+.device-embedded .device-settings .device-row { padding: 13px 16px; }
+
+/* Keep the editor on one label axis in the settings dialog and the full-page view. */
+.device-editor-title { display: flex; gap: 6px; margin-inline-start: -8px; align-items: center; }
+.device-editor-title .settings-close { color: var(--settings-ink); }
+.settings-scroll:has(.device-editor) { padding-block: 16px 0; }
+:is(.settings-scroll, .general-scroll):has(.device-editor) { scroll-padding-block: 10px 96px; }
+.settings-content:has(.device-editor) { min-height: 100%; }
+.device-embedded:has(.device-editor), .device-embedded .device-settings[data-editing] { display: flex; flex: 1; flex-direction: column; }
+[data-settings-view] .device-settings.settings-directory[data-editing] {
+  max-width: calc(680px + 2 * var(--settings-gutter));
+  padding-bottom: 0;
+}
+.device-settings[data-editing] .device-heading { justify-content: start; gap: 12px; margin-bottom: 24px; }
+.device-editor {
+  --field-height: 42px;
+  --label-width: 120px;
+  --field-pad: 14px;
+  --editor-gap: 24px;
+  --dev-hint: color-mix(in srgb, var(--dev-muted) 90%, var(--dev-text));
+  display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--editor-gap);
+  font-size: calc(14px + var(--settings-ui-delta, 0px));
+}
+.device-embedded .device-editor {
+  --field-height: 37px;
+  --editor-gap: 18px;
+  font-size: inherit;
+}
+.device-settings .device-fields {
+  border: none; padding: 0; min-width: 0; display: grid;
+  grid-template-columns: minmax(0, 1fr); gap: var(--editor-gap);
+}
+.device-section { display: grid; gap: 8px; min-width: 0; }
+.device-section h3, .device-permission-title {
+  display: flex; align-items: center; gap: 8px;
+  font-weight: 600; font-size: 1.06em; line-height: 20px;
+}
+.device-section h3 > svg, .device-permission-title > svg { flex: none; stroke-width: 1.8; }
+.device-group {
+  border: 1px solid var(--dev-line); border-radius: 13px; min-width: 0;
+  padding-inline: var(--field-pad); background: var(--dev-bg);
+}
+.device-group > * + * { border-top: 1px solid color-mix(in srgb, var(--dev-line) 78%, var(--dev-bg)); }
+.device-field {
+  min-height: var(--field-height); min-width: 0; display: grid; align-items: center;
+  grid-template-columns: var(--label-width) minmax(0, 1fr); font-weight: 500;
+}
+label.device-field { cursor: text; }
+.device-field > input {
+  border: 0; background: transparent; width: 100%; min-width: 0; height: calc(var(--field-height) - 8px);
+  font-weight: 400; padding: 0 9px; border-radius: 6px; caret-color: var(--dev-text);
+  font-variant-numeric: tabular-nums; text-overflow: ellipsis;
+}
+.device-field > input::placeholder { color: var(--dev-hint); opacity: 1; }
+.device-field > input:enabled:hover { background: var(--dev-tint); }
+.device-settings .device-field > input:focus {
+  background: var(--dev-tint);
+  outline: 1.5px solid var(--settings-focus, var(--dev-text)); outline-offset: 0;
+}
+.device-login { display: grid; grid-template-columns: minmax(0, 1fr) minmax(136px, 27%); gap: var(--field-pad); }
+.device-login > label + label { grid-template-columns: 3em minmax(0, 1fr); position: relative; padding-inline-start: 16px; }
+.device-login > label + label::before {
+  content: ''; width: 1px; height: 18px; background: var(--dev-line); position: absolute; inset-inline-start: 0;
+}
+.device-auth { padding-block: 6px; }
+.device-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; background: var(--settings-track, var(--dev-tint)); border-radius: 9px; padding: 3px; }
+.device-methods label { display: grid; position: relative; min-width: 0; cursor: pointer; }
+.device-methods input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.device-methods span {
+  display: grid; place-content: center; padding: 4px; text-align: center; min-height: 27px; box-sizing: border-box;
+  color: var(--dev-hint); font-size: .96em; line-height: 1.25; font-weight: 500; border-radius: 7px;
+}
+.device-methods span small { display: block; font-size: .88em; margin-top: 2px; }
+.device-methods label:hover input:enabled + span { color: var(--dev-text); }
+.device-methods input:checked + span {
+  color: var(--dev-text); background: var(--settings-control, var(--dev-bg)); font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+.device-methods input:disabled + span { cursor: not-allowed; }
+.device-methods input:focus-visible + span { outline: 2px solid var(--settings-focus, var(--dev-text)); }
+.device-editor .device-note { color: var(--dev-hint); font-size: calc(12px + var(--settings-ui-delta, 0px)); line-height: 1.45; }
+.device-section > .device-note { padding-inline: 2px; }
+.device-permissions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.device-permission-title { grid-area: 1 / 1 / 2 / -1; }
+.device-permission-title .device-toggle { flex: 1; justify-content: space-between; flex-direction: row-reverse; }
+.device-check-limit {
+  grid-area: 1 / 2; margin-inline-end: 56px; min-height: 28px; z-index: 1;
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-weight: 400;
+}
+.device-check-limit input { width: 14px; height: 14px; accent-color: var(--dev-action); }
+.device-permissions .device-note { padding-inline-start: 24px; grid-column: 1 / -1; }
+.device-settings .device-editor .device-actions {
+  position: sticky; bottom: 0; z-index: 1; background: var(--dev-bg);
+  margin-top: auto; padding: 13px 0 16px; gap: 8px;
+}
+.device-editor .device-actions > button { min-width: 68px; }
+.device-editor .device-probe { flex: 1 1 0; min-width: 0; }
+.device-editor .device-probe .device-result { font-size: .94em; line-height: 1.45; }
+@container (max-width: 540px) {
+  .device-editor { --label-width: 106px; --field-pad: 12px; }
+  .device-embedded .device-editor { --editor-gap: 14px; }
+  .device-login { grid-template-columns: minmax(0, 1fr) 118px; gap: 8px; }
+  .device-login > label + label { padding-inline-start: 10px; grid-template-columns: 2.7em minmax(0,1fr); }
+  .device-auth { grid-template-columns: minmax(0,1fr); gap: 6px; padding-block: 8px; }
+  .device-check-limit { grid-area: auto / 1 / auto / -1; margin: 6px 0 0 24px; }
+  .device-editor .device-actions { display: grid; grid-template-columns: 1fr auto auto; }
+  .device-editor .device-probe { display: contents; }
+  .device-editor .device-probe button { justify-self: start; }
+  .device-editor .device-probe .device-result { grid-column: 1 / -1; grid-row: 1; }
+}
+@container (max-width: 420px) {
+  .device-settings .device-icon { display: none; }
+  .device-settings .device-row { padding: 12px; }
+  .device-settings button { padding: 7px 9px; min-height: 36px; }
+  .device-settings .device-actions { gap: 6px; }
+  .device-settings .device-summary { align-items: flex-start; }
+  .device-editor { --label-width: 80px; }
+  .device-field > input { padding-inline: 6px; }
+  .device-field > input[type="number"]::-webkit-inner-spin-button { appearance: none; }
+  .device-reference { grid-template-columns: minmax(0, 1fr); padding-top: 8px; }
+  .device-reference > input { padding-inline: 0; }
+  .device-methods span { font-size: 12px; padding-inline: 2px; }
+  .device-editor .device-actions > button { min-width: 56px; }
+}
+@container (max-width: 332px) {
+  .device-login { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .device-login > label + label { grid-template-columns: var(--label-width) minmax(0,1fr); padding: 0; border-top: 1px solid var(--dev-line); }
+  .device-login > label + label::before { display: none; }
+}
+@container (max-width: 320px) {
+  .device-editor .device-probe button > svg:not(.device-spin) { display: none; }
+  .device-editor .device-probe button { padding-inline: 6px; }
+  .device-editor .device-actions > button { min-width: 50px; }
+}
+@media (max-width: 800px), (pointer: coarse) {
+  .device-settings .device-editor { --field-height: 44px; }
+  .device-field > input { font-size: 16px; }
+  .device-editor .device-actions button, .device-methods span { min-height: 40px; }
+  .device-check-limit { min-height: 40px; }
+}
+@media (max-height: 520px) {
+  .device-settings .device-editor .device-actions { position: static; }
+}

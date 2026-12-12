@@ -484,6 +484,31 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       if(req.method==='POST'&&path==='/api/local-diagnostics/probe'){send(res,200,await localDiagnostics.check(await operatorBody(req),()=>requireCurrentOperator(req)));return}
       send(res,405,{code:'method_not_allowed'});return
     }
+    if(path==='/api/settings/devices'||path==='/api/settings/devices/check'){
+      if(!localDesktop||!browserOperator){send(res,403,{code:'local_host_required',error:'Manage devices from a signed-in browser on this computer.'});return}
+      const owner=account.status(req).user?.id??'local-operator'
+      const devices=runtime.devices
+      const assertSession=()=>{
+        requireCurrentOperator(req)
+        if(runtime.devices!==devices||!(account.configured?account.authorized(req):sessions.authorized(req))||
+          (account.status(req).user?.id??'local-operator')!==owner)throw new AccountError('operator_session_ended','Operator session ended',401)
+      }
+      if(req.method==='GET'&&path==='/api/settings/devices'){send(res,200,devices.inventory(owner));return}
+      if(req.method!=='POST'){send(res,405,{code:'method_not_allowed'});return}
+      if(req.headers.origin!==requestOrigin){send(res,403,{code:'same_origin_required'});return}
+      const input=await operatorBody(req)
+      assertSession()
+      const stop=new AbortController()
+      res.once('close',()=>stop.abort())
+      if(path.endsWith('/check')){
+        const result=await devices.check(owner,input,stop.signal,assertSession)
+        assertSession()
+        send(res,200,result);return
+      }
+      const saved=await devices.update(owner,input,assertSession,stop.signal)
+      assertSession()
+      send(res,200,saved);return
+    }
     if(path==='/api/connected-apps' || path.startsWith('/api/connected-apps/')){
       requireCurrentOperator(req)
       const owner=account.status(req).user?.id??'local-operator'

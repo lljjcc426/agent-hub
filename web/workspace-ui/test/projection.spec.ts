@@ -57,6 +57,7 @@ it('uses all saved appearances, preserves manual choices and keeps legacy assist
     const profile = {...row, agentAppearance}
     expect(roppoSkinFor(bot(profile, undefined, undefined, row.id).variant)).toBe(agentAppearance)
     expect(bot(profile, undefined, 'blush').variant).toBe('blush')
+    expect(roppoSkinFor(bot({...profile,agentAppearanceSynced:true}, undefined, 'blush').variant)).toBe(agentAppearance)
   }
   expect(bot(row, undefined, undefined).variant).toBe(bot(row, undefined, undefined, row.id).variant)
   expect(bot({...row, agentName:undefined}, undefined, undefined, row.id, 'iris').variant).toBe('iris')

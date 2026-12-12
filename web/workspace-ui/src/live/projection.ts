@@ -181,7 +181,7 @@ export function bot(row: Conversation, snapshot: Snapshot | undefined, variant: 
   return {
     id: row.id, name: row.agentName ?? agentDisplayName, conversationTitle: row.title,
     displayTitle: (row.titleEdited ? row.title : row.agentName) || row.title || agentDisplayName,
-    variant: variant ?? roppoVariantFor(row.agentAppearance ??
+    variant: (!row.agentAppearanceSynced ? variant : undefined) ?? roppoVariantFor(row.agentAppearance ??
       (row.id === primary && !row.agentName ? defaultAppearance : roppoAppearanceForId(row.id))),
     isCoordinator: row.id === primary, preview: view?.conversation.preview ?? row.preview ?? '',
     updatedAt: row.updatedAt, forkedFrom: row.forkedFrom,

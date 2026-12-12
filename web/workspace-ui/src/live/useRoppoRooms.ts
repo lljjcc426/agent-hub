@@ -4,7 +4,7 @@ import type { Conversation, RoomPost, RoppoRoom, RoppoRoomView } from './contrac
 
 const route = chat + '/roppos';
 const roomFromHash = () => location.hash.match(/^#roppo-room\/([0-9a-f-]{36})$/i)?.[1] ?? '';
-type Directory = { rooms: RoppoRoom[]; assistants: Conversation[] };
+type Directory = { rooms: RoppoRoom[]; assistants: Conversation[]; conversationIds: string[] };
 type Notice = { type: 'directory' } | { type: 'room'; roomId: string; previewChanged?: boolean }
   | { type: 'deleted'; roomId: string };
 
@@ -13,7 +13,7 @@ function mergeMessages(previous: RoppoRoomView, next: RoppoRoomView) {
   return Array.from(byId.values()).sort((a, b) => a.sequence - b.sequence);
 }
 
-export function useRoppoRooms(enabled: boolean, upsert: (row: Conversation) => void, report: (error: unknown) => void) {
+export function useRoppoRooms(enabled: boolean, beginDirectorySync: () => (data: Directory) => void, report: (error: unknown) => void) {
   const [roomId, setRoomId] = useState(roomFromHash);
   const [rooms, setRooms] = useState<RoppoRoom[]>([]);
   const [view, setView] = useState<RoppoRoomView>();
@@ -68,12 +68,13 @@ export function useRoppoRooms(enabled: boolean, upsert: (row: Conversation) => v
       if (reading) { pending = true; return; }
       reading = true;
       const version = mutationVersion.current;
+      const sync = beginDirectorySync();
       try {
         const data = await request<Directory>(route, { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (version !== mutationVersion.current) { pending = true; return; }
         setRooms(data.rooms);
-        data.assistants.forEach(upsert);
+        sync(data);
       } catch (error) {
         if (!controller.signal.aborted) report(error);
       } finally {
@@ -109,7 +110,7 @@ export function useRoppoRooms(enabled: boolean, upsert: (row: Conversation) => v
       window.clearTimeout(directoryTask);
       window.clearTimeout(roomTask);
     };
-  }, [enabled, report, upsert, forgetRoom]);
+  }, [enabled, report, beginDirectorySync, forgetRoom]);
 
   useEffect(() => {
     if (!enabled || !roomId) return;

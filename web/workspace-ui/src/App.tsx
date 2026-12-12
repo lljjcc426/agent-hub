@@ -116,7 +116,7 @@ export const App: React.FC = () => {
     setPlanMode(false);
   };
   const defaultVariant = roppoVariantFor(workspace.personalization?.preferences?.appearance ?? 'classic');
-  const rooms = useRoppoRooms(workspace.roppoRoomsEnabled, workspace.upsert, report);
+  const rooms = useRoppoRooms(workspace.roppoRoomsEnabled, workspace.beginDirectorySync, report);
   const teamInput = useRef<HTMLInputElement>(null);
   const openTeamPicker = () => {
     if (planMode) { showToast('关闭先规划再执行后，可加载团队模板。'); return; }

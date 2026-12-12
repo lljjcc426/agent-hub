@@ -2794,6 +2794,146 @@ it('switches connections across four wire protocols without transferring native 
   expect(JSON.stringify(calls.gemini!.at(-1))).toContain('wire-secret-gemini')
 })
 
+it('updates individual Roppos in direct and group turns without sharing private roles or resetting other fields',async()=>{
+  let id='',legacy='',manual='',dm=''
+  const seen:string[]=[]
+  const f=fixture(async req=>{
+    const {message,roppoDelivery:d}=JSON.parse(req.input)
+    const call=(args:object)=>use(req,'roppo_manage',args)
+    const deny=async(args:object)=>expect((await req.onTool!('roppo_manage',args,randomUUID())).success).toBe(false)
+    if(message==='peer'){
+      expect(JSON.stringify(req.tools)).not.toContain('update_roppo')
+      await deny({action:'update_roppo',roppoId:manual,name:'Peer edit'})
+      await deny({action:'delete_roppo',roppoId:manual,name:'Manual'})
+    }else if(message==='edit'){
+      const directory=await call({action:'list'})
+      expect(JSON.stringify(directory)).not.toContain('PRIVATE_ROLE_')
+      expect(directory.agents.filter((a:any)=>a.manageable).map((a:any)=>a.id).sort()).toEqual([id,legacy,manual].sort())
+      expect(directory.agents.find((a:any)=>a.id===legacy)).toMatchObject({legacyNamedChat:true})
+      const edit={action:'update_roppo',roppoId:id}
+      await deny(edit)
+      await deny({...edit,appearance:'invalid'})
+      await deny({...edit,systemPrompt:'   '})
+      await deny({...edit,archived:true,name:'No'})
+      expect(await call({...edit,name:'Nova',appearance:'iris'})).toEqual({id,name:'Nova',appearance:'iris'})
+      expect(await call({...edit,roppoId:legacy,name:'Renamed',appearance:'blush'})).toEqual({id:legacy,name:'Renamed',appearance:'blush'})
+      dm=(await call({action:'send_private',recipientId:id,text:'peer'})).roomId
+    }else if(message==='role'){
+      expect(d.kind).toBe('group')
+      const edit={action:'update_roppo',roppoId:id,systemPrompt:'PRIVATE_ROLE_NEW'}
+      expect(await call(edit)).toEqual({id,name:'Nova',appearance:'iris'})
+      expect(await call({...edit,roppoId:manual,appearance:'honey'})).toEqual({id:manual,name:'Manual',appearance:'honey'})
+    }else if(message==='edit self'){
+      const {self}=await call({action:'list'})
+      expect(self).toBe(manual)
+      expect(await call({action:'update_roppo',roppoId:self,name:'Revised'})).toEqual({id:manual,name:'Revised',appearance:'honey'})
+      await deny({action:'delete_roppo',roppoId:self,name:'Revised'})
+    }else{
+      expect(req.instructions).toContain(message==='before'?'PRIVATE_ROLE_ORIGINAL':'PRIVATE_ROLE_NEW')
+      if(message!=='before')expect(req.instructions).not.toContain('PRIVATE_ROLE_ORIGINAL')
+      seen.push(message)
+    }
+    return 'ok'
+  })
+  const {chat,store}=f.h,rooms=chat.roppos
+  chat.space('owner')
+  id=chat.createNamedRoppo('owner',{name:'Old',appearance:'sage',systemPrompt:'PRIVATE_ROLE_ORIGINAL'}).id
+  manual=chat.createNamedRoppo('owner',{name:'Manual',appearance:'berry',systemPrompt:''}).id
+  legacy=chat.create('owner',undefined,'direct').id
+  chat.update(legacy,'owner',{title:'Original manual name'})
+  const room=rooms.create('owner',{clientMessageId:randomUUID(),name:'Research',members:[f.c.id,id,manual,legacy]})
+  const ask=(text:string,target:string)=>{
+    const post=rooms.post('owner',room.id,{clientMessageId:randomUUID(),text,mentions:[target]})
+    return store.get<any>('chat-roppo-message',post.messageId).runs[0].runId
+  }
+  await f.settle(ask('before',id))
+  await f.settle(f.send('edit'))
+  await f.wait(()=>!!dm&&rooms.view('owner',dm).messages.length===2)
+  expect(chat.roppo('owner',id).roppoProfile?.systemPrompt).toBe('PRIVATE_ROLE_ORIGINAL')
+  expect(chat.roppo('owner',legacy)).toMatchObject({title:'Renamed',roppoProfile:{name:'Renamed',appearance:'blush'}})
+  await f.settle(ask('role',f.c.id))
+  await f.settle(ask('after in group',id))
+  await f.settle(chat.send(id,'owner',{text:'after in direct',clientMessageId:randomUUID()}).runId)
+  expect(seen).toEqual(['before','after in group','after in direct'])
+  expect(rooms.view('owner',room.id).room.members[1]).toMatchObject({name:'Nova',appearance:'iris'})
+  expect(rooms.view('owner',dm).room.title).toContain('Nova')
+  await f.settle(chat.send(manual,'owner',{text:'edit self',clientMessageId:randomUUID()}).runId)
+  expect(chat.roppo('owner',manual).roppoProfile).toMatchObject({name:'Revised',appearance:'honey',systemPrompt:'PRIVATE_ROLE_NEW'})
+  expect(JSON.stringify(rooms.directory('owner'))).not.toContain('PRIVATE_ROLE_')
+})
+
+it('deletes one Roppo atomically, preserves messages and rejects stale names, protected targets and active deliveries',async()=>{
+  const f=fixture(async()=> 'ok')
+  const {chat,store}=f.h,rooms=chat.roppos,owner='owner'
+  chat.space(owner)
+  const create=(name:string)=>chat.createNamedRoppo(owner,{name,systemPrompt:'private'}).id
+  const manual=chat.create(owner,undefined,'direct').id
+  chat.update(manual,owner,{title:'Manual'})
+  const id=create('Ada'),other=create('Ada'),manager=create('Manager')
+  const group=(name:string,members:string[])=>rooms.create(owner,{name,members,clientMessageId:randomUUID()}).id
+  const both=group('Both',[other,id,manual]),solo=group('Solo',[id])
+  const runId=chat.send(manager,owner,{clientMessageId:randomUUID(),text:'manage'}).runId
+  await f.settle(runId)
+  const call=(args:object,key=randomUUID())=>rooms.call(chat.roppo(owner,manager),store.get<any>('chat-run',runId),args,key)
+  const remove={action:'delete_roppo',roppoId:id,name:'Ada'}
+  const edit={action:'update_roppo',roppoId:id,appearance:'blush'}
+  expect(roppoReadOnly(remove)).toBe(false)
+  expect(roppoReadOnly(edit)).toBe(false)
+  chat.update(f.c.id,owner,{title:'Primary'})
+  const plain=chat.create(owner,undefined,'direct').id
+  const project=chat.create(owner,{cwd:f.source,sourceId:'local'},'direct').id
+  chat.update(project,owner,{title:'Project'})
+  const foreign=chat.createNamedRoppo('other',{name:'Ada',systemPrompt:'other'}).id
+  const fork=create('Fork')
+  store.put('chat-conversation',fork,{...chat.roppo(owner,fork),fork:{parent:other,point:'checkpoint'}})
+  for(const roppoId of [f.c.id,plain,project,fork,foreign]){
+    expect(()=>call({...edit,roppoId})).toThrow()
+    expect(()=>call({...remove,roppoId,name:store.get<any>('chat-conversation',roppoId).title||'Ada'})).toThrow()
+  }
+  expect(()=>call({...remove,roppoId:manager,name:'Manager'})).toThrow('another Roppo')
+  expect(()=>call({...remove,name:'Stale'})).toThrow('Name mismatch')
+  expect(()=>call(remove)).toThrow('Solo')
+  const members=(roomId:string)=>rooms.view(owner,roomId).room.members.map(m=>m.id)
+  expect(members(both)).toEqual([other,id,manual])
+  call({action:'invite',roomId:solo,members:[manager]})
+  const schedules=vi.spyOn(f.h.proactive,'chatSchedules').mockReturnValue([{
+    id:'plan',scopeId:'test',entryId:'entry',triggerId:runId,name:'Review',prompt:'Review',
+    mode:'standalone',notification:'always',active:true,revision:1,bindingRevision:1,createdAt:Date.now(),
+    timing:{kind:'once',timezone:'Asia/Shanghai',startAt:new Date(Date.now()+3600000).toISOString()},
+  }])
+  try{expect(()=>call(remove)).toThrow('active schedules')}finally{schedules.mockRestore()}
+  const direct=chat.send(id,owner,{text:'not finished',clientMessageId:randomUUID()}).runId
+  expect(()=>call(remove)).toThrow()
+  expect(()=>call(edit)).toThrow('work in progress')
+  await f.settle(direct)
+  const post=rooms.post(owner,both,{text:'keep this message',mentions:[id],clientMessageId:randomUUID()})
+  const queued=store.get<any>('chat-roppo-message',post.messageId).runs[0].runId
+  expect(()=>call(remove)).toThrow('work in progress')
+  expect(()=>call(edit)).toThrow('work in progress')
+  expect(members(solo)).toEqual([id,manager])
+  await f.settle(queued)
+  const dm=(call({action:'send_private',recipientId:id,text:'keep this note'}) as {roomId:string}).roomId
+  expect(()=>call(remove)).toThrow('work in progress')
+  await f.wait(()=>rooms.view(owner,dm).messages.length===2)
+  const key=randomUUID()
+  expect(call(remove,key)).toEqual({deleted:true})
+  expect(call(remove,key)).toEqual({deleted:true})
+  expect(()=>call(edit,key)).toThrow('different content')
+  expect(members(both)).toEqual([other,manual])
+  expect(members(solo)).toEqual([manager])
+  expect(rooms.view(owner,both).messages[0]?.text).toBe('keep this message')
+  expect(rooms.view(owner,dm).messages[0]?.text).toBe('keep this note')
+  expect(rooms.view(owner,dm).room.members.find(m=>m.id===id)?.unavailable).toBe(true)
+  const threads=store.list<any>('chat-conversation').filter(c=>c.roppoDelivery?.recipientId===id)
+  expect(threads.map(c=>c.archived)).toEqual([true,true])
+  expect(()=>call({action:'send_private',recipientId:id,text:'blocked'})).toThrow()
+  expect(call({...remove,roppoId:manual,name:'Manual'})).toEqual({deleted:true})
+  expect(members(both)).toEqual([other])
+  expect(rooms.directory(owner).conversationIds).not.toContain(id)
+  expect(chat.roppo(owner,other).roppoProfile?.name).toBe('Ada')
+  expect(()=>chat.roppo(owner,manual)).toThrow()
+})
+
 it('gives every Roppo owner-scoped group management without nonmember history, messages or private rooms',async()=>{
   let group='',otherGroup='',a='',b='',outsider='',dm=''
   const f=fixture(async req=>{
@@ -2919,6 +3059,7 @@ it('keeps all 12 Roppo colors on the wire, in stored profiles, rooms and the wor
   for(const t of [roppoTurnTool(),roppoTurnTool({kind:'group',roomId:'a',recipientId:'b',origin:'c',messageId:'d'})]){
     expect(Buffer.byteLength(JSON.stringify(t))).toBeLessThanOrEqual(4096)
     expect((t.inputSchema as any).properties.appearance.enum).toEqual(roppoAppearances)
+    expect((t.inputSchema as any).properties.action.enum).toEqual(expect.arrayContaining(['update_roppo','delete_roppo']))
   }
   await f.settle(f.send('create assistants'))
   const {chat,store}=f.h

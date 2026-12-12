@@ -85,7 +85,7 @@ import {accountPage} from './ui/account.ts'
 import {chatPage,chatAsset} from './ui/chat-page.ts'
 import {workspaceAssetsPath,workspaceUiAsset,workspaceUiPage} from './ui/workspace-ui-page.ts'
 import {ChatError} from './chat.ts'
-import {roppoRoomRename,roppoUserPost,roppoCreate,roppoMembers} from './chat-roppos.ts'
+import {roppoAssistantCreate,roppoRoomRename,roppoUserPost,roppoCreate,roppoMembers} from './chat-roppos.ts'
 import {listWorkbenchFiles,readWorkbenchFile} from './chat-workbench-files.ts'
 import {chatTerminalRequest,terminalPath} from './chat-terminal-http.ts'
 import {openWorkerPatch,sendWorkerPatch,revealLocalFile,revealRetainedDelivery,sendRetainedDelivery} from './chat-file-http.ts'
@@ -890,6 +890,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         res.setHeader('cache-control','private, no-store')
         send(res,200,runtime.chat.roppos.directory(owner));return
       }
+      if(path==='/api/chat/roppos/assistants'&&req.method==='POST'){
+        const profile=roppoAssistantCreate.parse(await operatorBody(req))
+        send(res,201,runtime.chat.createNamedRoppo(owner,{...profile,systemPrompt:'',appearanceSynced:true}));return
+      }
       if(path==='/api/chat/roppos'&&req.method==='POST'){
         send(res,201,runtime.chat.roppos.create(owner,roppoCreate.parse(await operatorBody(req))));return
       }
@@ -1250,7 +1254,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           send(res,200,runtime.chat.memory(id,owner,input));return
         }
         if(!action&&req.method==='PATCH'){
-          const patch=z.object({title:z.string().trim().min(1).max(100).optional(),archived:z.boolean().optional()}).strict().parse(await body(req))
+          const patch=z.object({title:z.string().trim().min(1).max(100).optional(),archived:z.boolean().optional(),appearance:roppoAssistantCreate.shape.appearance.optional()}).strict().parse(await body(req))
           send(res,200,runtime.chat.update(id,owner,patch));return
         }
         if(!action&&req.method==='DELETE'){

@@ -29,7 +29,7 @@ const content=z.string().min(1).max(64000)
 const fileIds=z.array(id).min(1).max(chatUploadLimits.maxFiles)
 const appearance=z.enum(roppoAppearances)
 const peerActions = ['list','history','send_group','send_private'] as const
-const coreActions = [...peerActions,'create','create_group','group_info','invite','remove_members','set_members',
+const coreActions = [...peerActions,'create','update_roppo','delete_roppo','create_group','group_info','invite','remove_members','set_members',
   'leave_group','rename_group','delete_group','remember'] as const
 const actions = [...coreActions,'send_user','ask_user','ask_form','send_file'] as const
 
@@ -38,8 +38,8 @@ const actions = [...coreActions,'send_user','ask_user','ask_form','send_file'] a
 const wireId=z.string().meta({format:'uuid'})
 const wireMembers=z.array(wireId).max(maxMembers)
 const parameters = z.object({
-  action:z.enum(actions), name:name.optional(), systemPrompt:systemPrompt.optional(), members:wireMembers.optional(),
-  appearance:appearance.optional(), includeSelf:z.boolean().optional(), previous:wireMembers.optional(),
+  action:z.enum(actions), name:name.max(100).optional(), systemPrompt:systemPrompt.optional(), members:wireMembers.optional(),
+  roppoId:wireId.optional(), appearance:appearance.optional(), includeSelf:z.boolean().optional(), previous:wireMembers.optional(),
   roomId:wireId.optional(), recipientId:wireId.optional(), mentions:wireMembers.optional(), text:text.optional(), offset, before,
   fields:fields.optional(),options:options.optional(),filename:filename.optional(),content:content.optional(),
   attachments:z.array(wireId).min(1).max(chatUploadLimits.maxFiles).optional(),
@@ -48,6 +48,8 @@ const actionInput = z.discriminatedUnion('action', [
   z.object({action:z.literal('list'),offset}).strict(),
   z.object({action:z.literal('recall'),text:text.max(400).optional(),offset}).strict(),
   z.object({action:z.literal('create'),name,systemPrompt,appearance:appearance.optional()}).strict(),
+  z.object({action:z.literal('update_roppo'),roppoId:id,name:name.optional(),systemPrompt:systemPrompt.optional(),appearance:appearance.optional()}).strict(),
+  z.object({action:z.literal('delete_roppo'),roppoId:id,name:name.max(100)}).strict(),
   z.object({action:z.literal('create_group'),name,members:members.min(1),includeSelf:z.boolean().optional()}).strict(),
   z.object({action:z.literal('invite'),roomId:id,members:members.min(1)}).strict(),
   z.object({action:z.literal('group_info'),roomId:id}).strict(),
@@ -68,6 +70,7 @@ const actionInput = z.discriminatedUnion('action', [
 const managementDescription = [
   'Manage persistent Roppos. list returns self, agent IDs, all your user’s groups and your own DMs; use nextOffset as offset.',
   'create takes name, systemPrompt and optional appearance ('+roppoAppearances.map(key=>key+'='+roppoColors[key][1]).join(', ')+'); omit to auto-assign.',
+  'Only on explicit user request (direct @ in groups), use list to find a manageable assistant and pass its id as roppoId. A legacyNamedChat may be a renamed chat. Clarify if unsure. update_roppo changes only supplied name, appearance or systemPrompt (full role replacement). delete_roppo also requires exact current name, closes the personal chat and removes it from groups. Never delete yourself.',
   'create_group takes name and members (agent IDs), adding you unless includeSelf=false.',
   'Any Roppo can manage any group of this user by roomId, even without membership. group_info gets title and roster.',
   'invite or remove_members takes members. set_members replaces the roster with members; pass previous (current IDs in order). Keep 1–32 members. leave_group removes you.',
@@ -112,6 +115,7 @@ export const roppoUserPost = z.object({
   privateReply:z.literal(true).optional(),answers:z.array(z.string().trim().max(2000)).min(1).max(10).optional(),
 }).strict()
 export const roppoCreate=z.object({clientMessageId:id,name,members:members.min(1)}).strict()
+export const roppoAssistantCreate=z.object({name,appearance}).strict()
 export const roppoMembers=z.object({members:members.min(1),previous:members}).strict()
 export function roppoName(bot?:ChatConversation){
   return bot?.roppoProfile?.name||(bot?.titleEdited&&bot.title)||'roppo'
@@ -123,7 +127,7 @@ export function roppoReadOnly(args:unknown) {
   return input.success&&(input.data.action==='list'||input.data.action==='group_info'||input.data.action==='history'||input.data.action==='recall')
 }
 
-export type RoppoProfile = {name:string;systemPrompt:string;appearance?:RoppoSkin}
+export type RoppoProfile = {name:string;systemPrompt:string;appearance?:RoppoSkin;appearanceSynced?:true}
 export function roppoAppearance(bot:ChatConversation) {
   return bot.roppoProfile?.appearance??roppoAppearanceForId(bot.id)
 }
@@ -240,7 +244,7 @@ export class ChatRoppos {
       }
       return {...this.roomInfo(room,true),preview,...(privateNotice&&{privateNotice})}
     })
-    return {rooms,assistants:this.chat.namedRoppos(owner)}
+    return {rooms,...this.chat.roppoDirectory(owner)}
   }
 
   private get(owner:string,roomId:string,member?:string) {
@@ -280,6 +284,27 @@ export class ChatRoppos {
     return this.chat.list(owner).filter(c=>c.executionMode==='direct').map(c=>({
       id:c.id,name:c.agentName||c.title||'roppo',model:c.model,appearance:c.agentAppearance,
     }))
+  }
+  directoryChanged(owner:string) { this.notify(owner,{type:'directory'}) }
+
+  // Called in the same transaction as the conversation tombstone. Removing an
+  // assistant must never implicitly delete a group or erase private history.
+  detachAssistant(bot:ChatConversation) {
+    const rooms=this.rooms(bot.owner,bot.id,0,-1)
+    const solo=rooms.find(room=>room.kind==='group'&&
+      !this.roomInfo(room).members.some(member=>member.id!==bot.id&&!member.unavailable))
+    if(solo)throw new ChatError('roppo_members_required','The last member of “'+solo.title+'” cannot be removed. Ask the user to choose a replacement or explicitly delete the group.')
+    // All delivery queues were checked together. Revoke memory once, in
+    // ChatSessions.delete, after all membership changes have succeeded.
+    for(const room of rooms){
+      const thread=room.threads[bot.id]
+      if(thread)this.archiveThread(bot.owner,room.id,bot.id,thread)
+      if(room.kind==='group'){
+        delete room.threads[bot.id]
+        room.members=room.members.filter(id=>id!==bot.id)
+        this.save(room)
+      }
+    }
   }
   create(owner:string,input:z.infer<typeof roppoCreate>){
     return this.host.store.atomic(()=>this.effect(stableDigest([owner,'create',input.clientMessageId]),input,()=>{
@@ -572,8 +597,21 @@ export class ChatRoppos {
       }
       if(input.action==='create'){
         const created=this.chat.createNamedRoppo(owner,{name:input.name,systemPrompt:input.systemPrompt,appearance:input.appearance})
-        this.notify(owner,{type:'directory'})
         return {id:created.id,name:created.agentName,appearance:created.agentAppearance}
+      }
+      if(input.action==='update_roppo'||input.action==='delete_roppo'){
+        if(run.feedback||run.planApproval||run.resumeAssistantId||active&&active.mode!=='direct')
+          throw new ChatError('roppo_user_turn_required','Manage assistants only on a direct user request.',403)
+        const target=this.chat.manageableRoppo(owner,input.roppoId)
+        if(input.action==='delete_roppo'){
+          if(target.id===agent.id)throw new ChatError('roppo_self_delete','Ask another Roppo to delete this assistant.',403)
+          if(roppoName(target)!==input.name)throw new ChatError('roppo_name_changed','Name mismatch. Check the assistant list again.')
+          return this.chat.delete(target.id,owner)
+        }
+        const {name,systemPrompt,appearance}=input
+        if(!name&&!systemPrompt&&!appearance)throw new ChatError('roppo_change_required','Supply name, appearance or systemPrompt.',400)
+        const updated=this.chat.updateRoppo(target,{name,systemPrompt,appearance},run)
+        return {id:updated.id,name:updated.agentName,appearance:updated.agentAppearance}
       }
       if(input.action==='create_group'){
         const members=[...new Set(input.includeSelf===false?input.members:[agent.id,...input.members])]

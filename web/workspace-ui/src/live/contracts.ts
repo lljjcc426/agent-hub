@@ -9,6 +9,7 @@ export interface Conversation {
   id: string;
   agentName?: string;
   agentAppearance?: ChatPreferences['appearance'];
+  agentAppearanceSynced?: true;
   title: string;
   titleEdited?: true;
   preview?: string;

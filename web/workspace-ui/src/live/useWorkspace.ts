@@ -3,6 +3,7 @@ import { questionCommand, type QuestionCard } from './request-cards';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TimelineUsage } from '../../../../src/usage-contract';
 import type { MascotVariant } from '../components/BlobMascot';
+import { roppoSkinFor } from '../data/mascot-variant';
 import type { ApprovalMode, AttachedFileItem, ChatSkillItem, DirectProject, ModelConnection, QuotedMessageRef, ReasoningEffort } from '../data/harness';
 import type { ChoiceOption } from '../data/bots';
 import { requestIndicatorMs } from '../data/roppo-request';
@@ -47,6 +48,8 @@ function waitingForFirstReply(view?: Snapshot) {
 export function useWorkspace(report: (message: string) => void, teamView?: 'branches' | 'context') {
   const [startup, setStartup] = useState<Bootstrap>();
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const latestConversations = useRef(conversations);
+  latestConversations.current = conversations;
   const [selected, setSelected] = useState(fromLocation);
   const [primary, setPrimary] = useState('');
   const [teamDraft, setTeamDraft] = useState(() => savedDraftTeam(selected || null));
@@ -148,6 +151,24 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
       if (previous && (previous.updatedAt > row.updatedAt || previous.sequence > row.sequence)) return list;
       return [{ ...previous, ...row }, ...list.filter(item => item.id !== row.id)].sort((a, b) => b.updatedAt - a.updatedAt);
     });
+  }, []);
+  const beginDirectorySync = useCallback(() => {
+    // Reconcile deletions even after a hidden tab reconnects. A local create
+    // or delete that completed during this request wins over its stale snapshot.
+    const before = new Set(latestConversations.current.map(row => row.id));
+    return ({ conversationIds, assistants }: { conversationIds: string[]; assistants: Conversation[] }) => {
+      const visible = new Set(conversationIds ?? before);
+      setConversations(rows => {
+        const next = new Map(rows.filter(row => !before.has(row.id) || visible.has(row.id)).map(row => [row.id, row]));
+        for (const row of assistants) {
+          const old = next.get(row.id);
+          if (!old && before.has(row.id)) continue;
+          if (old && (old.updatedAt > row.updatedAt || old.sequence > row.sequence)) continue;
+          next.set(row.id, { ...old, ...row });
+        }
+        return [...next.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+      });
+    };
   }, []);
   const select = useCallback((id: string, hash = true) => {
     if (selection.current === id) return;
@@ -341,22 +362,38 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     setStartup(data => data && { ...data, personalization });
   }, []);
   const applyVariant = useCallback((id: string, next: MascotVariant) => {
+    if (latestConversations.current.find(row => row.id === id)?.agentName) {
+      void command<Conversation>(threadPath(id), { appearance: roppoSkinFor(next) }, 'PATCH')
+        .then(upsert).catch(error => fail(report, error));
+      return;
+    }
     setVariants(prev => {
       const value = { ...prev, [id]: next };
       preferences.write('variants', value);
       return value;
     });
-  }, []);
+  }, [report, upsert]);
   const create = useCallback(async (options?: { project?: DirectProject; name?: string; variant?: MascotVariant }) => {
+    const name = options?.name?.trim();
+    const assistantSkin = !options?.project && name && options?.variant ? roppoSkinFor(options.variant) : undefined;
+    // The empty workspace renders a placeholder coordinator. Give it its own
+    // conversation before adding the first assistant, even on a second tab.
+    if (assistantSkin && !latestConversations.current.some(row => !row.project && !row.forkedFrom)) {
+      const { conversation } = await command<{ conversation: Conversation }>(chat + '/space?mode=direct', {});
+      upsert(conversation);
+      setPrimary(conversation.id);
+    }
     const row = options?.project
       ? await command<Conversation>(chat + '/projects', { sourceId: options.project.id })
-      : await command<Conversation>(chat + '/conversations?mode=direct', {});
-    const renamed = options?.name?.trim()
-      ? await command<Conversation>(threadPath(row.id), { title: options.name.trim() }, 'PATCH')
+      : assistantSkin
+        ? await command<Conversation>(chat + '/roppos/assistants', { name, appearance: assistantSkin })
+        : await command<Conversation>(chat + '/conversations?mode=direct', {});
+    const renamed = name && !assistantSkin
+      ? await command<Conversation>(threadPath(row.id), { title: name }, 'PATCH')
       : row;
     upsert(renamed);
     setPrimary(prev => prev || renamed.id);
-    if (options?.variant) applyVariant(renamed.id, options.variant);
+    if (options?.variant && !assistantSkin) applyVariant(renamed.id, options.variant);
     select(renamed.id);
     return renamed;
   }, [select, upsert, applyVariant]);
@@ -564,7 +601,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   }, [conversations, current, earlier, variants, primary, startup?.personalization?.preferences?.appearance]);
 
   return {
-    roppoRoomsEnabled: startup?.roppoRooms === true, upsert,
+    roppoRoomsEnabled: startup?.roppoRooms === true, beginDirectorySync,
     bots, selected, select, selectedRow, current, skills, modelCatalog, loadCapabilities, refreshModelsAfterSettings, reloadModels, reloadWorkspace, approvalMode,
     personalization: startup?.personalization, setPersonalization,
     projects: (startup?.projects ?? []).map(item => ({ id: item.id, label: item.label ?? item.cwd.split('/').at(-1) ?? item.id,

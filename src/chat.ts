@@ -690,7 +690,7 @@ export class ChatSessions {
     const kind=binding?.backendId ? this.host.config.backends[binding.backendId]?.kind : undefined
     return {...options,...reasoningOverride(kind??'codex',options.parameters,effort)}
   }
-  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.team && {team:c.team}),...(c.roppoProfile && {agentName:c.roppoProfile.name,agentAppearance:roppoAppearance(c)}),...(c.titleEdited&&{titleEdited:true as const}),...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directPrepared?{workspace:c.directPrepared.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
+  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.team && {team:c.team}),...(c.roppoProfile && {agentName:c.roppoProfile.name,agentAppearance:roppoAppearance(c),...(c.roppoProfile.appearanceSynced&&{agentAppearanceSynced:true as const})}),...(c.titleEdited&&{titleEdited:true as const}),...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directPrepared?{workspace:c.directPrepared.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
   private routerBinding(ready=this.readiness()):ChatRouterBinding{
     const router=this.host.config.execution.router??{}
     const definition=this.host.model instanceof BackendRegistry?this.host.model.definition(ready.backend!):undefined
@@ -738,16 +738,41 @@ export class ChatSessions {
     if(c.executionMode!=='direct'||c.roppoDelivery||c.archived)throw new ChatError('roppo_unavailable','This Roppo is unavailable.',404)
     return c
   }
+  private coordinatorId(owner:string){
+    const saved=this.host.store.get<ChatSpaceSettings>('settings','chat-space:'+owner)?.conversationId
+    const c=saved&&this.host.store.get<Conversation>('chat-conversation',saved)
+    if(c&&c.owner===owner&&!c.archived&&c.deletedAt===undefined&&!c.project&&!c.fork&&!c.roppoDelivery&&
+      !this.host.memory.cleanup.blocked('chat-conversation',c.id,c))return c.id
+    return this.listedConversations(owner).find(row=>!row.project&&!row.fork)?.id
+  }
+  private canManageRoppo(c:Conversation,coordinatorId:string|undefined){
+    // Before profiles, "New assistant" created a standalone direct chat then
+    // explicitly set its title. Never infer identity from an auto-generated title.
+    return c.id!==coordinatorId&&!c.project&&!c.fork&&!c.team&&!!(c.roppoProfile||c.titleEdited&&c.title)
+  }
+  manageableRoppo(owner:string,id:string){
+    const c=this.roppo(owner,id)
+    if(!this.canManageRoppo(c,this.coordinatorId(owner)))
+      throw new ChatError('roppo_protected','Choose a standalone assistant marked manageable in list.',403)
+    return c
+  }
   roppoContacts(owner:string,offset:number,limit:number){
+    const coordinator=this.coordinatorId(owner)
     const rows=this.host.store.db.prepare(`SELECT body FROM records WHERE kind='chat-conversation'
       AND json_extract(body,'$.owner')=? AND json_extract(body,'$.executionMode')='direct'
       AND json_extract(body,'$.roppoDelivery') IS NULL AND json_extract(body,'$.archived')=0
       AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT ? OFFSET ?`).all(owner,limit,offset)
     return rows.map(row=>JSON.parse(String(row.body)) as Conversation).filter(c=>!this.host.memory.cleanup.blocked('chat-conversation',c.id,c))
-      .map(c=>({id:c.id,name:roppoName(c),...(c.roppoProfile&&{appearance:roppoAppearance(c)})}))
+      .map(c=>{
+        const manageable=this.canManageRoppo(c,coordinator)
+        return {id:c.id,name:roppoName(c),manageable,...(manageable&&!c.roppoProfile&&{legacyNamedChat:true}),
+          ...(c.roppoProfile&&{appearance:roppoAppearance(c)}),
+          ...(manageable&&c.titleEdited&&c.title!==roppoName(c)&&{label:c.title})}
+      })
   }
-  namedRoppos(owner:string){
-    return this.listedConversations(owner).filter(c=>c.roppoProfile).map(c=>this.publicConversation(c))
+  roppoDirectory(owner:string){
+    const rows=this.listedConversations(owner)
+    return {conversationIds:rows.map(c=>c.id),assistants:rows.filter(c=>c.roppoProfile).map(c=>this.publicConversation(c))}
   }
   list(owner:string,archived=false){return this.listedConversations(owner,archived).map(c=>this.publicConversation(c))}
   workspaceConversations(owner:string){
@@ -899,10 +924,34 @@ export class ChatSessions {
     if(binding&&this.readiness('direct',binding).ready&&this.source(sourceId,'direct',binding.backendId))return binding
   }
   createNamedRoppo(owner:string,profile:RoppoProfile){
+    if(!this.host.store.get<ChatSpaceSettings>('settings','chat-space:'+owner)?.conversationId)this.space(owner)
     const appearance=profile.appearance??nextRoppoAppearance(
       this.listedConversations(owner).filter(c=>c.roppoProfile).map(roppoAppearance))
-    return this.createConversation(randomUUID(),owner,undefined,'direct',this.newAssistantModel(owner),undefined,
+    const created=this.createConversation(randomUUID(),owner,undefined,'direct',this.newAssistantModel(owner),undefined,
       {roppoProfile:{...profile,appearance}})
+    this.roppos.directoryChanged(owner)
+    return created
+  }
+  private assertRoppoIdle(c:Conversation,finishing?:ChatRun){
+    const busy=this.host.store.db.prepare(`SELECT 1 FROM jobs j JOIN records t
+      ON t.kind='chat-conversation' AND t.id=json_extract(j.payload,'$.conversationId')
+      WHERE j.kind='direct' AND j.state IN ('pending','running','background','paused','blocked','uncertain')
+      AND j.id<>? AND json_extract(t.body,'$.owner')=?
+      AND (t.id=? OR json_extract(t.body,'$.roppoDelivery.recipientId')=?) LIMIT 1`)
+      .get(finishing?'direct:'+finishing.id:'',c.owner,c.id,c.id)
+    if(busy)throw new ChatError('roppo_busy','This assistant has work in progress. Wait for it to finish.')
+  }
+  updateRoppo(c:Conversation,patch:Partial<Pick<RoppoProfile,'name'|'systemPrompt'|'appearance'>>,run:ChatRun){
+    this.assertRoppoIdle(c,run)
+    const profile:RoppoProfile={...c.roppoProfile,name:patch.name??roppoName(c),
+      systemPrompt:patch.systemPrompt??c.roppoProfile?.systemPrompt??'',
+      ...(patch.appearance&&{appearance:patch.appearance,appearanceSynced:true})}
+    const next={...c,roppoProfile:profile,...(patch.name&&c.titleEdited&&{title:patch.name}),updatedAt:Math.max(Date.now(),c.updatedAt+1)}
+    this.host.store.requireRoppoChatSchema()
+    this.host.store.put('chat-conversation',c.id,next)
+    this.changed(c.id)
+    this.roppos.directoryChanged(c.owner)
+    return this.publicConversation(next)
   }
   deliverRoppoNote(bot:Conversation,id:string,text:string){
     this.message(bot,{id,runId:id,role:'assistant',speaker:{id:'direct',label:roppoName(bot),kind:'router'},text,status:'complete'})
@@ -1096,12 +1145,17 @@ export class ChatSessions {
       return next
     })
   }
-  update(id:string,owner:string,patch:{title?:string;archived?:boolean}){
+  update(id:string,owner:string,patch:{title?:string;archived?:boolean;appearance?:RoppoProfile['appearance']}){
     const c=this.get(id,owner)
-    const next={...c,...patch,...(patch.title!==undefined&&{titleEdited:true as const}),updatedAt:Date.now()}
+    const {appearance,...changes}=patch
+    if(appearance&&!c.roppoProfile)throw new ChatError('roppo_profile_required','Choose an assistant with a profile.',400)
+    const next={...c,...changes,...(patch.title!==undefined&&{titleEdited:true as const}),
+      ...(c.roppoProfile&&{roppoProfile:{...c.roppoProfile,...(patch.title&&{name:patch.title}),
+        ...(appearance&&{appearance,appearanceSynced:true as const})}}),updatedAt:Math.max(Date.now(),c.updatedAt+1)}
     this.host.store.put('chat-conversation',id,next)
     if(next.archived)this.host.terminals.closeConversation(id,owner)
     this.changed(id)
+    if(c.roppoProfile)this.roppos.directoryChanged(owner)
     return this.publicConversation(next)
   }
   delete(id:string,owner:string){
@@ -1113,11 +1167,17 @@ export class ChatSessions {
       throw new ChatError('conversation_busy','Stop the current work before deleting this conversation.')
     // Keep the original records for forks and workspace provenance.
     this.host.store.atomic(()=>{
+      if(c.executionMode==='direct'&&!c.roppoDelivery){
+        this.assertRoppoIdle(c)
+        if(this.schedules(c).some(plan=>plan.active))throw new ChatError('roppo_scheduled','Disable this assistant’s active schedules before deletion.')
+        this.roppos.detachAssistant(c)
+      }
       this.roppos.memory.remove(c)
       this.host.store.put('chat-conversation',id,{...c,archived:true,deletedAt:Date.now()})
     })
     this.host.terminals.closeConversation(id,owner)
     this.changed(id)
+    this.roppos.directoryChanged(owner)
     return {deleted:true as const}
   }
   memory(id:string,owner:string,input?:{kind:'manage'|'memory';command:unknown}){

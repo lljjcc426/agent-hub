@@ -7082,9 +7082,9 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
         tasks:[{...base,id:'T1',phase:'smoke',logPath:'test.log',cost:2},
           {...base,id:'T2',phase:'run',logPath:'run.log',after:['T1'],cost:16}]}
       if(decision==='timeout'){
-        plan.budget=3
+        plan.budget=5
         plan.reserve=0
-        plan.tasks[1]!.cost=1
+        plan.tasks[1]!.cost=3
       }
       return 'Use paired readings.\n```json\n'+JSON.stringify(plan)+'\n```'
     }
@@ -7118,10 +7118,9 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
       return 'Remote permission denied.'
     }
     if(decision==='timeout'){
-      const workload=(taskId:string)=>use(r,'workspace_shell',{taskId,argv:[process.execPath,'-e',
-        'console.log("started");setTimeout(()=>console.log("finished"),1600)']})
-      expect(await workload('T1')).toMatchObject({state:'completed',exitCode:0})
-      await expect(workload('T2')).rejects.toThrow(/"exitCode":\s*124/)
+      expect(await command('T1')).toMatchObject({state:'completed',exitCode:0})
+      await expect(use(r,'workspace_shell',{taskId:'T2',yieldMs:12000,argv:[process.execPath,'-e',
+        'console.log("started");setTimeout(()=>console.log("finished"),7500)']})).rejects.toThrow(/"exitCode":\s*124/)
       await expect(command('T2')).rejects.toThrow(/failed or stopped/)
       return 'Stopped on the shared time limit.'
     }
@@ -7160,7 +7159,7 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
   expect(()=>answerStage(f,topic,pick)).toThrow()
   const plan=await nextStage(f,topic.id)
   expect(plan).toMatchObject({request:{stageReview:{kind:'experiment',devices:decision==='remote'?[{id:'local'},{id:'app:ssh:devbox'}]:[{id:'local'}],
-    budgets:[{id:'smoke',amount:2},{id:'full',amount:decision==='timeout'?3:20}]}}})
+    budgets:[{id:'smoke',amount:2},{id:'full',amount:decision==='timeout'?5:20}]}}})
   expect(jobs().map(j=>j.stageReview)).toEqual(['accept','awaiting-user'])
   expect(()=>answerStage(f,topic,pick)).toThrow()
   expect(()=>answerStage(f,plan,{action:'experiment',budget:'full',device:'fake'})).toThrow()
@@ -7173,7 +7172,7 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
     expect(pending()?.facts).toMatchObject({connection:'app:ssh:devbox',tool:'ssh_exec'})
     f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'decline')
   }
-  await f.settle(run)
+  await f.settle(run,15000)
   expect(cards()).toHaveLength(0)
   const output=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
   expect(output).not.toContain('```json')
@@ -7181,6 +7180,11 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
   expect(existsSync(join(f.cwd,'run.log'))).toBe(['full','timeout'].includes(decision))
   expect(existsSync(join(f.cwd,'test.log'))).toBe(['smoke','failed','full','timeout'].includes(decision))
   if(decision==='timeout'){
+    // Verify the exact shared debit without relying on the machine's process startup speed.
+    const jobs=f.h.store.list<import('../src/work.ts').WorkItem>('work').filter(w=>w.kind==='shell').sort((a,b)=>a.createdAt-b.createdAt)
+    expect(jobs.map(j=>j.exitCode)).toEqual([0,124])
+    const spec=JSON.parse(readFileSync(join(f.h.config.stateDir,'jobs',jobs[1]!.id+'.spec.json'),'utf8'))
+    expect(spec.commandDeadline-jobs[1]!.createdAt).toBe(5000-(jobs[0]!.endedAt!-jobs[0]!.createdAt))
     expect(readFileSync(join(f.cwd,'run.log'),'utf8').trim()).toBe('started')
     expect(output).toContain('Stopped on the shared time limit.')
   }
@@ -7192,7 +7196,7 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
     expect(jobs().map(j=>j.stageReview)).toEqual(['accept','accept'])
     if(decision==='smoke')expect(output).toMatch(/Pilot only[\s\S]*Drift[\s\S]*same reference[\s\S]*只跑冒烟[\s\S]*Meters \/ v1/)
   }
-})
+},18000)
 
 it('requires a fresh human decision after revision and cancels a pending confirmation',async()=>{
   let drafts=0

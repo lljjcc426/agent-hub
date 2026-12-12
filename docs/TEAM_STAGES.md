@@ -49,6 +49,27 @@ root:
 
 验收记录用于本轮运行，重启后不能靠一条缓存的模型回答重建全部验收过程。已启动阶段的中断回合不会据此直接发布定稿。跨用户请求也需要重新验收。
 
+## 可选的用户确认
+
+`requireApproval` 检查评审成员的报告首行。`userReview` 会让根角色的 `team_review` 暂停，等会话所有者确认当前报告。两个字段可以同时使用。没有设置 `userReview` 的团队使用原来的验收方式。
+
+[科研三人组](../examples/teams/research-experiment-team.yaml) 在根角色声明了两个确认点。每种确认在一份模板中最多出现一次。
+
+```yaml
+commandLogs: task-plan
+root:
+  # 省略其余角色和任务声明
+  stages:
+    - {role: research-ideation, todo: question, append: true, userReview: topic}
+    - {role: research-planning, todo: plan, after: [research-ideation], readInputs: true, append: true, userReview: experiment}
+```
+
+- `topic` 要求主助手在验收时提交 `topics`，每项包含标题 `label` 和取舍 `detail`。用户选定的原项会进入 `userSelection.topic` 和交接摘要。下游仍需回读报告。
+- `experiment` 依赖唯一一份附加的 `task-plan` 报告和 `commandLogs: task-plan`。若同时设置选题，则计划必须依赖选题并读取输入。可执行任务按 `phase` 依次分为 `prepare`、`smoke`、`run`、`verify`、`package`。至少保留小样和正式运行两个阶段。本机小样、正式运行和复算分别需要独立的 `logPath`。
+- `devices` 只能用 `local` 或会话中 `remoteDevices[].connection` 的值缩小选择范围。缺材料、只需方案或禁止执行时，主助手用 `blocked` 说明原因。宿主依据当前授权、任务表和预留计算选项。确认后按 `userSelection.device` 和 `userSelection.budget.tasks` 执行。本机命令和获准设备的远程调用在顶层传 `taskId`，连接检查 `ssh_check` 除外。宿主在调用远程连接前剥离该字段。原有工具审批仍适用。
+- 退回后，主助手把 `userFeedback` 交给原成员。用户单独填入的预算会作为 `userBudgetLimit` 随修订任务交给计划员。新报告必须重新确认。选“停在这里”或“只保留方案”会结束本轮并保留当时的报告。
+- 启用后只允许按声明派发读资料和写报告的任务。选题获准前不派依赖它的角色。执行确认前禁止实验写入和命令。确认绑定本轮会话、报告任务和当次卡片，无法复用上一版的选择。等待期间页面可刷新，服务重启会中断等待。
+
 ## 可选的结构检查
 
 子角色可以声明 `validator`。报告须提供唯一一个标记为 `json` 的围栏代码块。宿主执行预置的数据检查并将结果排成 Markdown。模板不加载自定义脚本。完整字段示例参见[研究构思与计划团队](../examples/teams/research-ideation-planning-team.yaml)。
@@ -95,7 +116,7 @@ root:
 ## 回归测试
 
 ```sh
-npx vitest run tests/direct-team-stages.spec.ts tests/direct-harness.spec.ts
+npx vitest run tests/direct-team-stages.spec.ts tests/team-confirmation.spec.ts tests/direct-harness.spec.ts tests/workspace-request-cards.spec.ts
 npm run typecheck
 npm run build:chat
 npm run build:workspace

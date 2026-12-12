@@ -60,7 +60,7 @@ export interface TimelineAssistant extends ContextReading {
   shortTitle?: string;
   variant: MascotVariant;
   state: AssistantState;
-  stageReview?: 'pending' | 'accept' | 'revise' | 'superseded';
+  stageReview?: 'pending' | 'accept' | 'revise' | 'superseded' | 'awaiting-user' | 'stopped';
   collected?: boolean;
   blocked?: boolean;
   error?: string;

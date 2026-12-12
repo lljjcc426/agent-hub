@@ -27,6 +27,7 @@ const task = z.strictObject({
   id:key, name:text, claims:ids.min(1), after:ids, inputs:ids,
   output:text, accept:text, cost:amount, isReserve:z.boolean().optional(),
   logPath:commandLogPath.optional(),
+  phase:z.enum(['prepare','smoke','run','verify','package']).optional(),
 })
 const taskPlan = planHeader.extend({reserve:amount, tasks:z.array(task).min(1).max(128)})
 type TaskPlan = z.infer<typeof taskPlan>
@@ -74,6 +75,7 @@ export function planRemovals(before:ReportBinding, after:ReportBinding) {
     const current = next.get(row.id)
     if (!current) { lost.push('task '+row.id); continue }
     if (row.logPath && row.logPath !== current.logPath) lost.push(row.id+' logPath')
+    if (row.phase && row.phase !== current.phase) lost.push(row.id+' phase')
     if (row.isReserve && !current.isReserve) lost.push(row.id+' reserve designation')
     for (const field of ['inputs','after','claims'] as const) {
       const removed = row[field].filter(id=>!current[field].includes(id))

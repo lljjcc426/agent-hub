@@ -42,6 +42,18 @@ const template = z.strictObject({
   root: node.refine(root=>!root.validator,'Report validators apply to child roles only'),
   commandLogs: z.enum(['explicit','task-plan']).optional(),
 }).superRefine(({root,commandLogs},ctx)=>{
+  const nested=(node:TeamNode):boolean=>node.stages?.some(s=>s.userReview) || node.children.some(nested)
+  if (root.children.some(nested))
+    ctx.addIssue({code:'custom',path:['root'],message:'Only a root stage may request userReview'})
+  const userStages=root.stages?.filter(s=>s.userReview) ?? []
+  if (new Set(userStages.map(s=>s.userReview)).size!==userStages.length)
+    ctx.addIssue({code:'custom',path:['root','stages'],message:'Duplicate userReview step'})
+  const topic=userStages.find(s=>s.userReview==='topic')
+  const execution=userStages.find(s=>s.userReview==='experiment')
+  if (execution && (commandLogs!=='task-plan' || !execution.append ||
+      !root.children.some(c=>c.id===execution.role && c.validator==='task-plan') ||
+      (topic && (!execution.after?.includes(topic.role) || !execution.readInputs))))
+    ctx.addIssue({code:'custom',path:['root','stages'],message:'Experiment userReview needs the logged task-plan and must read the selected topic'})
   if (commandLogs==='task-plan' && root.stages?.filter(s=>s.append &&
       root.children.some(c=>c.id===s.role && c.validator==='task-plan')).length!==1)
     ctx.addIssue({code:'custom',path:['commandLogs'],message:'Select one appended task-plan stage for command logs'})
@@ -91,6 +103,8 @@ function promptParts(node: TeamNode | undefined, board: TodoBoard | undefined, h
         'For each completed job, read job/<id>/report via resource_read from offset 0 through nextOffset, then call team_review({id,decision:"accept",summary:"key findings, evidence, constraints and gaps"}). ' +
         'For defects use decision="revise", then assistant_message the instance for a corrected full report and review the new job ID. ' +
         'Only accepted predecessors unlock dependent roles. Give successors matching source grants to read priorReports. Delegate with the relevant facts, not references outside that child’s own priorReports. A requireApproval stage must return APPROVE alone on its first line. ' +
+        (node.stages.some(s=>s.userReview) ?
+          'A userReview stage pauses team_review(accept) for the human. For topic include topics:[{label,detail}] from the report. For experiment summarize budget, constraints and risks, restrict devices when applicable and set blocked for missing requirements. Follow userSelection exactly. Never simulate consent. For revise, relay feedback to the original assistant, reread and resubmit. For stop, end this assignment immediately. ' : '') +
         'Accepted reports marked append are attached by the host. Do not copy them into your reply. Finalize only after all required stages pass.'
       : 'You can work independently, delegate suitable parallel work, or create temporary assistants without a template.',
   ]

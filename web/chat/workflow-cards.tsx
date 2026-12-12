@@ -1,3 +1,5 @@
+import { StageDecision } from '../ui/stage-decision.tsx'
+import type { StagePrompt } from '../../src/team-confirmation-types.ts'
 import {internalChatTools} from '../../src/chat-visible-tools.ts'
 import {ArrowLeft, ChevronDown, ChevronRight, CircleHelp, FileText, History, ListChecks, Search, ShieldCheck, Square} from 'lucide-react'
 import {pendingHref} from './pending-links.ts'
@@ -417,7 +419,11 @@ function HarnessQuestionCard({card}:{card:Snapshot['harnessCards'][number]}){
   const {L, answerHarnessCard, refresh, readonly} = useContext(Flow)!
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  const req=card.request as {question?:unknown;options?:{id?:unknown;label?:unknown;detail?:unknown}[];allowCustom?:unknown}
+  const req=card.request as {question?:unknown;options?:{id?:unknown;label?:unknown;detail?:unknown}[];allowCustom?:unknown;stageReview?:StagePrompt}
+  if(req.stageReview) return <StageDecision key={card.id} prompt={req.stageReview} disabled={readonly} onAnswer={async answer=>{
+    await answerHarnessCard({runId:card.runId,id:card.id,kind:'question',answer})
+    await refresh()
+  }}/>
   const options=Array.isArray(req.options)?req.options.map((o,i)=>({id:String(o.id??i),label:String(o.label??''),detail:typeof o.detail==='string'?o.detail:''})).filter(o=>o.label):[]
   async function submit(answer:string){
     if(busy||readonly)return

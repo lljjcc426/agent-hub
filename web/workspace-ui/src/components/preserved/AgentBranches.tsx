@@ -226,6 +226,8 @@ function status(assistant: TimelineAssistant): { mascot: RoppoBotState; label: s
       return { mascot: 'working', label: '执行中' };
     case 'completed':
       switch (assistant.stageReview) {
+        case 'awaiting-user': return { mascot: 'waiting', label: '等你确认' };
+        case 'stopped': return { mascot: 'idle', label: '已按要求停止' };
         case 'pending': return { mascot: 'waiting', label: '待验收' };
         case 'accept': return { mascot: 'finished', label: '已验收' };
         case 'revise': return { mascot: 'waiting', label: '待修订' };

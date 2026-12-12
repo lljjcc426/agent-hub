@@ -1,9 +1,12 @@
+import type { StagePrompt } from '../../../../src/team-confirmation-types.ts';
+
 export interface Choice { id?: string; label?: string; detail?: string; description?: string }
 export interface HarnessCard {
   id: string;
   runId: string;
   kind: 'question' | 'approval';
   request: {
+    stageReview?: StagePrompt;
     question?: string; options?: Choice[]; allowCustom?: boolean; expiresAt?: number;
     name?: string; args?: Record<string, unknown>;
   };
@@ -28,12 +31,18 @@ export interface Approval {
 export type QuestionCard = {
   id: string;
   fields: QuestionField[];
+  stageReview?: StagePrompt;
   expiresAt?: number | null;
   notice?: string;
 } & ({ kind: 'harness'; runId: string } | { kind: 'native' });
 
 export function questionCommand(card: QuestionCard, answers: readonly string[]) {
   if (card.expiresAt != null && Date.now() >= card.expiresAt) return;
+  if (card.kind === 'harness' && card.stageReview) {
+    const answer = answers[0];
+    if (!answer || answer.length > 8000) return;
+    return { route: '/harness-cards', body: { id: card.id, runId: card.runId, kind: 'question', answer } };
+  }
   const values = card.fields.map((field, i) => {
     const text = answers[i]?.trim();
     if (!text || text.length > 8000 || (!field.custom && !field.options.some(option => option.label === text))) return;
@@ -49,7 +58,8 @@ export function questionCommand(card: QuestionCard, answers: readonly string[]) 
 
 export function harnessQuestion(card: HarnessCard): QuestionCard {
   const { question, options, allowCustom, expiresAt } = card.request;
-  return { id: card.id, runId: card.runId, kind: 'harness', expiresAt, fields: [{
+  return { id: card.id, runId: card.runId, kind: 'harness', expiresAt,
+    ...(card.request.stageReview && { stageReview: card.request.stageReview }), fields: [{
     id: card.id, question: question ?? '等待答复', options: options ?? [], custom: allowCustom !== false,
   }] };
 }

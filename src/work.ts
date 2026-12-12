@@ -37,7 +37,7 @@ export const directHostCommandsAllowed=(work:Config['work'], sandbox:WorkOwner['
  sandbox==='workspace-write' && work.network
 type ShellTool = 'workspace_shell' | 'direct_edit'
 export interface WorkItem extends WorkOwner {
-  stageReview?: 'pending' | 'accept' | 'revise' | 'superseded'
+  stageReview?: 'pending' | 'accept' | 'revise' | 'superseded' | 'stopped'
   objectiveId?: string
   objectiveScope?: string
   objectiveTodoScope?: string

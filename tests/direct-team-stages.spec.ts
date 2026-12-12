@@ -43,7 +43,8 @@ it('keeps the same portable execution instructions for a single experimenter and
   expect(team.children.map(child=>child.id)).toEqual(['research-ideation','research-planning'])
   expect(team.children.flatMap(child=>child.children)).toHaveLength(0)
   expect(team.children[1]!.validator).toBe('task-plan')
-  expect(team.stages?.[1]).toMatchObject({after:['research-ideation'],readInputs:true})
+  expect(team.stages?.[0]).toMatchObject({userReview:'topic'})
+  expect(team.stages?.[1]).toMatchObject({after:['research-ideation'],readInputs:true,userReview:'experiment'})
   expect(team.todo.find(item=>item.id==='protocol')?.after).toEqual(['plan'])
   // Each lead has different delegation and log selection rules, then shares the protocol.
   const shared=solo.instructions.split('\n\n').slice(1).join('\n\n')

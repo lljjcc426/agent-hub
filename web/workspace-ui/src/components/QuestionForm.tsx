@@ -1,9 +1,18 @@
 import { useEffect, useId, useState } from 'react';
 import { questionCommand, type QuestionCard } from '../live/request-cards';
 import { useWorkspaceData } from '../live/WorkspaceData';
+import { StageDecision } from '../../../ui/stage-decision';
+import { ChatMarkdown } from './preserved/ChatMarkdown';
 import { RoppoButton } from './ui/RoppoPrimitives';
 
 export function QuestionForm({ card }: { card: QuestionCard }) {
+  const live = useWorkspaceData();
+  if (card.stageReview) return <StageDecision key={card.id} prompt={card.stageReview} disabled={!live}
+    renderReport={text => <ChatMarkdown text={text} />} onAnswer={answer => live!.answerQuestion(card, [answer])} />;
+  return <StandardQuestion card={card} />;
+}
+
+function StandardQuestion({ card }: { card: QuestionCard }) {
   const live = useWorkspaceData();
   const prefix = useId();
   const [draft, setDraft] = useState<Record<number, { value: string; typed: boolean }>>({});

@@ -7026,39 +7026,153 @@ it('keeps the approved log path visible and refuses to start after the task plan
   expect(readFileSync(join(f.cwd,'v2.log'),'utf8')).toBe('done\n')
 })
 
-it('hands an accepted question to a planner and keeps execution with the experiment lead',async()=>{
-  const teamTemplate=readFileSync('examples/teams/research-experiment-team.yaml','utf8')
+const experimentTeam=()=>readFileSync('examples/teams/research-experiment-team.yaml','utf8')
+const directions=[{label:'Accuracy',detail:'Compare errors.'},{label:'Drift',detail:'Compare change over time.'}]
+function answerStage(f:ReturnType<typeof fixture>,card:{id:string;runId:string},reply:unknown,owner='owner') {
+  return f.h.chat.answerHarnessCard(f.c.id,owner,{runId:card.runId,id:card.id,kind:'question',answer:JSON.stringify(reply)})
+}
+async function nextStage(f:ReturnType<typeof fixture>,previous?:string) {
+  const current=()=>f.h.chat.harnessCards(f.c.id,'owner').find(c=>c.id!==previous)
+  await f.wait(()=>!!current() || !!f.h.store.db.prepare("SELECT id FROM jobs WHERE state='failed' AND id LIKE 'direct:%'").get())
+  if(!current())throw Error(JSON.stringify(f.h.store.db.prepare('SELECT state,error FROM jobs').all()))
+  return current()!
+}
+
+it.each(['smoke','stop','remote','failed','full'])('waits for the human to pick a question and a machine before execution (%s)',async decision=>{
   const f=fixture(async r=>{
-    const {requiredReads}=JSON.parse(r.input)
+    const {requiredReads,priorReports}=JSON.parse(r.input)
     const role=r.instructions.match(/Your role: ([a-z-]+)/)?.[1]
-    if(role==='research-ideation')return 'Compare two meters against the same reference.'
+    if(role==='research-ideation')return 'Accuracy or Drift against the same reference.'
     if(role==='research-planning'){
+      expect(priorReports[0].summary).toContain('用户选定方向：Drift')
       expect(requiredReads).toHaveLength(1)
       const question=await use(r,'resource_read',{resource:requiredReads[0].resource})
       expect(question.text).toContain('same reference')
+      const base={name:'Measure',claims:['C'],inputs:[],after:[],output:'record',accept:'Both readings present'}
       const plan={plan_id:'Meters',version:'v1',claims:['C'],unit:'minutes',budget:20,reserve:2,
-        tasks:[{id:'T1',name:'Measure',claims:['C'],inputs:[],after:[],output:'record',accept:'Both readings present',cost:18}]}
+        tasks:[{...base,id:'T1',phase:'smoke',logPath:'test.log',cost:2},
+          {...base,id:'T2',phase:'run',logPath:'run.log',after:['T1'],cost:16}]}
       return 'Use paired readings.\n```json\n'+JSON.stringify(plan)+'\n```'
     }
     expect(role).toBe('research-experiment')
     const assign=(template:string,parentTodoId:string)=>use(r,'direct_delegate',{tasks:[{template,parentTodoId,task:template,files:[]}]})
+    const command=(taskId:string)=>use(r,'workspace_shell',{taskId,argv:[process.execPath,'-e','console.log("checked")']})
+    await expect(command('T1')).rejects.toThrow(/Human confirmation/)
     const [idea]=await assign('research-ideation','question')
     await expect(assign('research-planning','plan')).rejects.toThrow(/team_review/)
     await stageRead(r,idea.id)
-    await reviewStage(r,idea.id)
+    await expect(reviewStage(r,idea.id)).rejects.toThrow(/distinct topics/)
+    const picked=await use(r,'team_review',{id:idea.id,decision:'accept',summary:'Both possible.',topics:directions})
+    expect(picked.userSelection.topic.label).toBe('Drift')
+    await expect(command('T2')).rejects.toThrow(/Human confirmation/)
     const [plan]=await assign('research-planning','plan')
     expect(plan.state,plan.error).toBe('completed')
     expect((await stageRead(r,plan.id)).text).toContain('Meters / v1')
-    await reviewStage(r,plan.id)
-    return 'Plan only. No measurements taken.'
-  })
-  const run=f.h.chat.send(f.c.id,'owner',{text:'Plan a meter comparison only.',teamTemplate,allowSubagents:true,clientMessageId:randomUUID()}).runId
+    const reply=await reviewStage(r,plan.id)
+    if(decision==='stop'){
+      expect(reply.decision).toBe('stop')
+      await expect(command('T1')).rejects.toThrow(/user stopped/)
+      return 'Ignore this draft.'
+    }
+    if (decision==='remote') {
+      expect(reply.userSelection.device.id).toBe('app:ssh:devbox')
+      await expect(command('T1')).rejects.toThrow(/not the approved device/)
+      const remote=(taskId:string)=>use(r,'connector_tool_call',{taskId,connection:'app:ssh:devbox',
+        tool:'ssh_exec',requestId:'reviewed',arguments:{command:'pwd'}})
+      await expect(remote('T2')).rejects.toThrow(/outside/)
+      await expect(remote('T1')).rejects.toThrow()
+      return 'Remote permission denied.'
+    }
+    if(decision==='failed' || decision==='full'){
+      await expect(command('T2')).rejects.toThrow(/successful smoke/)
+      if(decision==='failed'){
+        await expect(use(r,'workspace_shell',{taskId:'T1',argv:[process.execPath,'-e','process.exit(2)']})).rejects.toThrow(/exitCode/)
+        await expect(command('T1')).rejects.toThrow(/already ran/)
+        await expect(command('T2')).rejects.toThrow(/already ran/)
+        return 'Smoke failed.'
+      }
+      expect(await command('T1')).toMatchObject({exitCode:0})
+      expect(await command('T2')).toMatchObject({exitCode:0})
+      return 'Both succeeded.'
+    }
+    expect(reply.userSelection).toMatchObject({device:{id:'local'},budget:{id:'smoke',tasks:['T1']}})
+    await expect(command('T2')).rejects.toThrow(/outside/)
+    await expect(use(r,'connector_tool_call',{connection:'app:ssh:other',tool:'ssh_exec'})).rejects.toThrow(/confirmed device|unavailable/)
+    expect(await command('T1')).toMatchObject({state:'completed',exitCode:0,taskId:'T1',logPath:'test.log'})
+    return 'Pilot only.'
+  },decision==='remote'?{sshTargets:{devbox:{owner:'owner',hostAlias:'demo-only',directory:'/srv/project'},
+    other:{owner:'other',hostAlias:'other',directory:'/srv/project'}}}:{})
+  f.h.chat.setApprovalMode('owner',decision==='remote'?'ask':'full')
+  const run=sendStaged(f,experimentTeam())
+  const cards=()=>f.h.chat.harnessCards(f.c.id,'owner')
+  const jobs=()=>f.h.direct.assistantsByRun(new Set([run])).get(run)!
+  const topic=await nextStage(f)
+  expect(topic).toMatchObject({runId:run,request:{stageReview:{kind:'topic',topics:[{id:'1'},{id:'2'}]}}})
+  const pick={action:'topic',topic:'2'}
+  expect(()=>answerStage(f,topic,pick,'other')).toThrow()
+  expect(()=>answerStage(f,topic,{...pick,topic:'3'})).toThrow()
+  expect(()=>answerStage(f,{...topic,runId:randomUUID()},pick)).toThrow()
+  expect(cards()).toEqual([topic])
+  expect(jobs().map(j=>j.stageReview)).toEqual(['awaiting-user'])
+  answerStage(f,topic,pick)
+  expect(()=>answerStage(f,topic,pick)).toThrow()
+  const plan=await nextStage(f,topic.id)
+  expect(plan).toMatchObject({request:{stageReview:{kind:'experiment',devices:decision==='remote'?[{id:'local'},{id:'app:ssh:devbox'}]:[{id:'local'}],
+    budgets:[{id:'smoke',amount:2},{id:'full',amount:20}]}}})
+  expect(jobs().map(j=>j.stageReview)).toEqual(['accept','awaiting-user'])
+  expect(()=>answerStage(f,topic,pick)).toThrow()
+  expect(()=>answerStage(f,plan,{action:'experiment',budget:'full',device:'fake'})).toThrow()
+  expect(existsSync(join(f.cwd,'test.log'))).toBe(false)
+  answerStage(f,plan,decision==='stop'?{action:'stop'}:{action:'experiment',device:decision==='remote'?'app:ssh:devbox':'local',
+    budget:['failed','full'].includes(decision)?'full':'smoke'})
+  if(decision==='remote'){
+    const pending=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
+    await f.wait(()=>!!pending())
+    expect(pending()?.facts).toMatchObject({connection:'app:ssh:devbox',tool:'ssh_exec'})
+    f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'decline')
+  }
   await f.settle(run)
-  const jobs=f.h.direct.assistantsByRun(new Set([run])).get(run)!
-  expect(jobs.map(j=>j.stageReview)).toEqual(['accept','accept'])
+  expect(cards()).toHaveLength(0)
   const output=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
-  expect(output).toMatch(/Plan only[\s\S]*same reference[\s\S]*paired readings[\s\S]*Meters \/ v1/)
   expect(output).not.toContain('```json')
+  expect(output).toContain('paired readings')
+  expect(existsSync(join(f.cwd,'run.log'))).toBe(decision==='full')
+  expect(existsSync(join(f.cwd,'test.log'))).toBe(['smoke','failed','full'].includes(decision))
+  if(decision==='stop'){
+    expect(jobs().map(j=>j.stageReview)).toEqual(['accept','stopped'])
+    expect(output).toContain('未授权运行')
+    expect(output).not.toContain('Ignore this draft.')
+  } else {
+    expect(jobs().map(j=>j.stageReview)).toEqual(['accept','accept'])
+    if(decision==='smoke')expect(output).toMatch(/Pilot only[\s\S]*Drift[\s\S]*same reference[\s\S]*只跑冒烟[\s\S]*Meters \/ v1/)
+  }
+})
+
+it('requires a fresh human decision after revision and cancels a pending confirmation',async()=>{
+  let drafts=0
+  const f=fixture(async r=>{
+    if(r.role==='subagent')return 'Draft '+(++drafts)
+    const submit=(id:string)=>use(r,'team_review',{id,decision:'accept',summary:'Ready',topics:directions})
+    const [first]=await use(r,'direct_delegate',{tasks:[{template:'research-ideation',task:'Choose',files:[]}]})
+    await stageRead(r,first.id)
+    const reply=await submit(first.id)
+    expect(reply).toMatchObject({decision:'revise',userFeedback:'narrow scope'})
+    await expect(submit(first.id)).rejects.toThrow(/new revision/)
+    const [second]=await use(r,'assistant_message',{id:first.id,message:reply.userFeedback})
+    await stageRead(r,second.id)
+    await submit(second.id)
+    throw Error('Cancelled decision should not continue')
+  })
+  const run=sendStaged(f,experimentTeam())
+  const first=await nextStage(f)
+  answerStage(f,first,{action:'revise',feedback:'narrow scope'})
+  const second=await nextStage(f,first.id)
+  expect(second).toMatchObject({request:{stageReview:{report:'Draft 2'}}})
+  expect(()=>answerStage(f,first,{action:'topic',topic:'1'})).toThrow()
+  await f.h.chat.cancel(f.c.id,'owner',run)
+  expect(f.h.chat.harnessCards(f.c.id,'owner')).toEqual([])
+  expect(()=>answerStage(f,second,{action:'topic',topic:'1'})).toThrow()
+  expect(drafts).toBe(2)
 })
 
 it('runs the research example through its actual stages, verified tables, matching web grants and independent decision',async()=>{

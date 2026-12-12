@@ -2609,12 +2609,26 @@ export class ChatSessions {
   harnessCards(id:string,owner:string){
     this.get(id,owner)
     const runs=this.rows<ChatRun>('chat-run','conversationId',id)
-    return runs.flatMap(run=>liveHarnessTurnStores(run.id)
-      .filter(store=>store.sessionId===id)
-      .flatMap(store=>store.pendingCards().map(card=>({...card,runId:run.id}))))
+    return runs.flatMap(run=>{
+      const cards=liveHarnessTurnStores(run.id)
+        .filter(store=>store.sessionId===id)
+        .flatMap(store=>store.pendingCards().map(card=>({...card,runId:run.id})))
+      const stage=this.host.direct.stageQuestion(id,run.id)
+      if (stage && !run.cancelRequested && !run.cancelled) cards.push(stage.card(run.id))
+      return cards
+    })
   }
   answerHarnessCard(id:string,owner:string,input:{runId:string;id:string;kind:'question'|'approval';answer?:string;decision?:'allow'|'deny'}){
     this.get(id,owner)
+    const stage=this.host.direct.stageQuestion(id,input.runId)
+    if (stage?.id===input.id && input.kind==='question') {
+      const run=this.host.store.get<ChatRun>('chat-run',input.runId)
+      if (!run || run.conversationId!==id || run.cancelled || run.cancelRequested)
+        throw new ChatError('harness_card_missing','This decision is no longer pending.',404)
+      try { stage.answer(input.answer ?? '') }
+      catch { throw new ChatError('stage_choice_invalid','请选择当前版本提供的选项，或退回修改。',400) }
+      return {ok:true}
+    }
     const matches=liveHarnessTurnStores(input.runId).filter(store=>store.sessionId===id&&store.hasCard(input.kind,input.id))
     const store=matches.length===1?matches[0]:undefined
     const principal=store?.principal

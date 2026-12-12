@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { BudgetLimit, StageSelection } from './team-confirmation-types.ts'
 import { planRemovals, type PlanBase, type ReportBinding } from './team-checks.ts'
 import { spec } from './direct-assistant-tools.ts'
 import type { TeamNode } from './direct-team-template.ts'
@@ -11,6 +12,7 @@ export const teamStage = z.strictObject({
   after: z.array(id).max(32).optional(),
   append: z.boolean().optional(),
   requireApproval: z.boolean().optional(),
+  userReview: z.enum(['topic','experiment']).optional(),
   readInputs: z.boolean().optional(),
 })
 type Stage = z.infer<typeof teamStage>
@@ -31,14 +33,22 @@ export function stageProblem(node: TeamNode) {
   }
 }
 
-export const reviewInput = z.strictObject({
+const standardReview = z.strictObject({
   id: z.string().uuid(),
   decision: z.enum(['accept','revise']),
   confirmChange: z.strictObject({from:z.string().uuid(), reason:z.string().trim().min(1).max(500)}).optional(),
   summary: z.string().trim().min(1).max(1800),
 })
-export const reviewTool = spec('team_review',
-  'Review one completed direct stage by its latest job id. Read its report with resource_read first. Give the reason and evidence in summary. If a plan lost required inputs, request a correction. Only explicitly justify intentional changes in confirmChange. For revise, then message that assistant with the correction.', reviewInput)
+export const reviewInput = standardReview.extend({
+  topics: z.array(z.strictObject({label:z.string().trim().min(1).max(120),detail:z.string().trim().min(1).max(400)}))
+    .min(1).max(5).optional().describe('For userReview=topic, offer the actual candidate directions from the report.'),
+  devices:z.array(z.string().min(1).max(180)).max(50).optional()
+    .describe('For userReview=experiment, optionally restrict devices to compatible IDs, e.g. ["local"] or ["app:ssh:lab"].'),
+  blocked:z.string().trim().min(1).max(500).optional().describe('For a blocked plan explain what must change. No execution will be offered.'),
+})
+const reviewDescription = 'Review one completed direct stage by its latest job id. Read its report with resource_read first. Give the reason and evidence in summary. If a plan lost required inputs, request a correction. Only explicitly justify intentional changes in confirmChange. For revise, then message that assistant with the correction.'
+export const reviewTool = spec('team_review', reviewDescription, standardReview)
+export const userReviewTool = spec('team_review', reviewDescription+' For userReview stages, accept opens a mandatory user decision.', reviewInput)
 
 // Independent resource_read calls can complete out of order. Never count a hole or
 // a repeated page as coverage of the report's missing prefix.
@@ -62,6 +72,7 @@ interface Entry {
   inputs: Map<string,ReadCoverage>
   predecessor?: string
   review?: z.infer<typeof reviewInput>
+  selection?: StageSelection
 }
 
 type Task = { template?: string; parentTodoId?: string; todoId?: string }
@@ -69,6 +80,20 @@ type Task = { template?: string; parentTodoId?: string; todoId?: string }
 // One ledger per parent identity in a single turn. No acceptance carries to a new user request.
 export class StageLedger {
   private jobs = new Map<string, Entry>()
+  stopped?: {id:string; message:string}
+  budgetLimit?: BudgetLimit
+
+  stop(id:string,kind:'topic'|'experiment') {
+    const message=kind==='topic'?'已停在选题阶段，未进入计划和实验。':'已保留实验方案，未授权运行。'
+    this.stopped={id,message}
+    this.mark?.(id,'stopped')
+    return {decision:'stop',message}
+  }
+
+  selection(kind:NonNullable<Stage['userReview']>) {
+    const stage=this.stages.find(s=>s.userReview===kind)
+    return stage && this.jobs.get(stage.role)?.selection
+  }
   // Invalidation removes approval, but must not erase what the reviewer last approved.
   private plans = new Map<string, PlanBase>()
   private lastJob = new Map<string,string>()
@@ -97,6 +122,7 @@ export class StageLedger {
   }
 
   private ready(stage: Stage) {
+    if (this.stopped) throw Error('The user stopped this assignment.')
     for (const role of stage.after ?? []) {
       if (this.jobs.get(role)?.review?.decision !== 'accept')
         throw Error('Before assigning ' + stage.role + ', read and accept ' + role + ' with team_review.')
@@ -147,6 +173,7 @@ export class StageLedger {
     for (const id of ids) {
       const entry = this.find(id)![1]
       entry.review = undefined
+      entry.selection = undefined
       entry.read = new ReadCoverage()
       this.mark?.(id,'pending')
     }
@@ -198,7 +225,9 @@ export class StageLedger {
       reads.map(r=>r.resource+' from offset '+r.offset).join(', ')+', then check your answer against it.'
   }
 
-  review(input: z.infer<typeof reviewInput>, binding?:ReportBinding) {
+  // Preflight and commit both check the exact current report. An answer can arrive much later.
+  private checkReview(input: z.infer<typeof reviewInput>, binding?:ReportBinding) {
+    if (this.stopped) throw Error('The user stopped this assignment.')
     const row = this.find(input.id)
     if (!row) throw Error('Review the latest job ID of a direct required stage.')
     const [role, entry] = row
@@ -225,11 +254,30 @@ export class StageLedger {
           throw Error('Changed reviewed plan: '+removed.join('; ').slice(0,900)+
             '. Restore lost inputs, tasks and dependencies. Only for an intentional change, review again with confirmChange: {from:"'+previous.id+'",reason:"..."} .')
       }
+    }
+    const required = !entry.review && input.decision==='accept'
+      ? this.stages.find(s=>s.role===role)?.userReview : undefined
+    return {role,entry,required,report:result.report}
+  }
+
+  confirmation(input:z.infer<typeof reviewInput>,binding?:ReportBinding) {
+    const {required,report}=this.checkReview(input,binding)
+    return required && {kind:required,report}
+  }
+
+  review(input: z.infer<typeof reviewInput>, binding?:ReportBinding, selection?:StageSelection) {
+    const {role,entry,required}=this.checkReview(input,binding)
+    if (required && (selection?.kind!==required || selection.jobId!==entry.id))
+      throw Error('Wait for the user to approve this version.')
+    if (binding && input.decision==='accept' && !entry.review)
       this.plans.set(role,{id:entry.id,binding})
+    if (required && selection) {
+      entry.selection=selection
+      input={...input,summary:selection.summary+'\n'+input.summary}
     }
     entry.review ??= input
     this.mark?.(entry.id,input.decision)
-    return {role, decision: entry.review.decision, stages: this.status()}
+    return {role, decision: entry.review.decision, stages: this.status(), ...(entry.selection && {userSelection:entry.selection})}
   }
 
   sources(id: string) {
@@ -254,7 +302,7 @@ export class StageLedger {
   }
 
   pending() {
-    return this.started && this.stages.some(s => this.jobs.get(s.role)?.review?.decision !== 'accept')
+    return !this.stopped && this.started && this.stages.some(s => this.jobs.get(s.role)?.review?.decision !== 'accept')
   }
 
   incomplete(zh: boolean, timedOut = false) {

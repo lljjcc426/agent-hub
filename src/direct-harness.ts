@@ -1,4 +1,5 @@
-import { StageLedger, reviewInput, reviewTool } from './direct-team-stages.ts'
+import { executionRestriction, experimentMachines, StageQuestion, stagePrompt } from './team-confirmation.ts'
+import { StageLedger, reviewInput, reviewTool, userReviewTool } from './direct-team-stages.ts'
 import { teamValidator } from './team-validators.ts'
 import { loggedCommand, loggedShellTool } from './direct-logged-command.ts'
 import type { ReportBinding } from './team-checks.ts'
@@ -300,6 +301,8 @@ type Active = {
   sourceChecks: Map<string, ReturnType<typeof teamValidator>>
   reportBindings: Map<string, ReportBinding>
   commandLogs?: Map<string, {taskId?:string;logPath?:string}>
+  stageQuestion?: StageQuestion
+  smokeJobs?: Map<string,string>
   todoHeads?: Map<string,string>
   searches: InFlight<ToolResult>
   connectors?: DirectConnectors
@@ -347,7 +350,7 @@ export interface DirectAssistant {
   title?: string
   stages?: AssistantStage[]
   task: string
-  stageReview?: WorkItem['stageReview']
+  stageReview?: WorkItem['stageReview'] | 'awaiting-user'
   template?: string
   report?: string
   error?: string
@@ -762,7 +765,8 @@ export class DirectHarness {
       const runId = String(row.ticketId).slice('direct:'.length)
       const group = groups.get(runId) ?? []
       group.push({
-        ...(typeof row.stageReview === 'string' && {stageReview: row.stageReview as WorkItem['stageReview']}),
+        ...(typeof row.stageReview === 'string' && {stageReview: this.active.get(runId)?.stageQuestion?.jobId===row.id
+          ? 'awaiting-user' : row.stageReview as WorkItem['stageReview']}),
         ...(typeof row.creationGroup==='string' && {creationGroup:row.creationGroup}),
         id: String(row.id), taskId: String(row.id), parentTaskId: String(row.parent ?? runId), ...(row.identity && {assistantId:String(row.identity)}) , runId, state: String(row.state), createdAt: Number(row.createdAt),
         ...(typeof row.parentIdentity === 'string' && {parentAssistantId: row.parentIdentity}),
@@ -852,8 +856,11 @@ export class DirectHarness {
       if (!actor) throw Error('Chat permission expired')
       return actor
     }
+    const experiment=this.ledger(owner)?.selection('experiment')
     return this.approvalGate.run(this.host.permissions.action(actor, name, args, facts, async id => {
       actor()
+      if (experiment && this.ledger(owner)?.selection('experiment')!==experiment)
+        throw new ToolNotExecutedError('The user-confirmed plan changed before execution.')
       if(!owner.agentId && name!=='job_control' && this.needsWorkspaceTool(name,args) &&
           this.workspaceFenced(this.context(owner.assignmentId).conversation.id))throw Error('Workspace publication is in progress')
       return perform(id)
@@ -907,6 +914,50 @@ export class DirectHarness {
     return job
   }
 
+  stageQuestion(sessionId:string,runId:string) {
+    const active=this.active.get(runId)
+    if (active?.conversationId===sessionId && !active.controller.signal.aborted)
+      return active.stageQuestion
+  }
+
+  private experimentMachines(owner:WorkOwner) {
+    const local=this.toolAllowed(owner,'workspace_shell') && directHostCommandsAllowed(this.host.config.work,owner.sandbox)
+    const remote=owner.network!==false && this.host.config.work.network && this.toolAllowed(owner,'connector_tool_call')
+      ? this.active.get(owner.assignmentId)?.connectors?.apps.remoteDevices() ?? [] : []
+    return experimentMachines(local,remote)
+  }
+
+  private reviewRestriction(active:Active,owner:WorkOwner,name:string,args:unknown) {
+    const stages=active.template?.root.stages
+    if (!stages?.some(s=>s.userReview)) return
+    const ledger=this.ledger(owner)
+    if (ledger?.stopped) return 'The user stopped this assignment. End the turn now.'
+    if (active.stageQuestion) return 'Wait for the pending user decision.'
+    if (planReads.has(name) || name==='team_review' || name==='todo_write' || name==='todo_read' || name==='connector_tool_search') return
+    const input=args as Record<string,unknown>|undefined
+    if (name==='job_control' && ['read','wait','report','workspace','stop'].includes(String(input?.action))) return
+    const connection=name==='connector_tool_call' ? String(input?.connection) : undefined
+    if (connection==='web-search' && isWebReadTool(String(input?.tool))) return
+    const kind=stages.some(s=>s.userReview==='experiment')?'experiment':'topic'
+    const approved=ledger?.selection(kind)
+    if (!approved) return 'Human confirmation required. Complete the current stage with team_review before writing or executing.'
+    if (approved.kind==='experiment') return executionRestriction(approved,name,input)
+  }
+
+  private checkSmoke(jobs:Map<string,string>,binding:ReportBinding,taskId:string) {
+    const phase=binding.plan.tasks.find(t=>t.id===taskId)?.phase
+    for (const task of binding.plan.tasks) {
+      if (task.phase!=='smoke') continue
+      const jobId=jobs.get(task.id)
+      if (!jobId && (phase==='prepare' || phase==='smoke')) continue
+      const job=jobId && this.host.store.get<WorkItem>('work',jobId)
+      if (!job || job.state==='running' || job.state==='starting')
+        throw new ToolNotExecutedError('Wait for a successful smoke check for '+task.id+' before continuing.')
+      if (job.state!=='completed' || job.exitCode!==0 || taskId===task.id)
+        throw new ToolNotExecutedError('Stop. Smoke task '+task.id+' already ran. Preserve its log. A retry needs a revised plan, a new log path and user confirmation.')
+    }
+  }
+
   private async reviewStage(owner: WorkOwner, args: unknown, signal: AbortSignal) {
     const ledger = this.ledger(owner)
     if (!ledger || !this.toolAllowed(owner,reviewTool.name)) throw Error('Stage review is unavailable')
@@ -916,15 +967,59 @@ export class DirectHarness {
     if (this.host.memory.cleanup.blocked('work',job.id,job)) throw Error('Stage report unavailable')
     await this.authorizeAssistantOutput(owner,job)
     this.assert(owner,signal)
-    const review = ledger.review(input,this.active.get(owner.assignmentId)?.reportBindings.get(job.id))
+    const active=this.active.get(owner.assignmentId)!
+    const binding=active.reportBindings.get(job.id)
+    const pending=ledger.confirmation(input,binding)
+    if (pending) {
+      if (owner.agentId || active.stageQuestion) throw Error('A stage decision is already pending.')
+      const prompt=stagePrompt(pending.kind,pending.report,input,binding,this.experimentMachines(owner),ledger.budgetLimit)
+      const question=new StageQuestion(job.id,prompt)
+      active.stageQuestion=question
+      try {
+        const wait=question.wait(signal)
+        this.host.chat.harnessCardsChanged(active.conversationId)
+        const reply=await wait
+        this.assert(owner,signal)
+        await this.authorizeAssistantOutput(owner,job)
+        this.assert(owner,signal)
+        if (!ledger.current(job.id)) throw new ToolNotExecutedError('The reviewed stage has changed.')
+        this.observeAssistant(owner,job.id)
+        if (reply.action==='stop') return response(ledger.stop(job.id,pending.kind))
+        if (reply.action==='revise') {
+          const review=ledger.review({...input,decision:'revise',summary:reply.feedback},binding)
+          if (reply.limit) ledger.budgetLimit=reply.limit
+          return response({...review,userFeedback:reply.feedback,action:'Revise this stage with assistant_message, then submit the new report for user review.'})
+        }
+        const selection=reply.selection
+        if (selection.kind==='experiment') {
+          const selected=selection.device.id
+          if (!this.experimentMachines(owner).some(d=>d.id===selected)) throw new ToolNotExecutedError('Selected device no longer available. Review again.')
+        }
+        const review=ledger.review(input,binding,selection)
+        if (selection.kind==='experiment') active.smokeJobs=selection.device.id==='local'?new Map():undefined
+        return response(review)
+      } finally {
+        active.stageQuestion=undefined
+        this.host.chat.harnessCardsChanged(active.conversationId)
+      }
+    }
+    const review = ledger.review(input,binding)
     if (!retained) this.observeAssistant(owner,job.id)
     return response(review)
   }
 
   // Assemble only the accepted versions, with the original source grants still live.
   private async appendStages(owner: WorkOwner, text: string, signal: AbortSignal) {
-    const parts = [text.trim()]
-    for (const id of this.ledger(owner)?.accepted() ?? []) {
+    const ledger=this.ledger(owner)
+    const parts = [ledger?.stopped?.message ?? text.trim()]
+    if (ledger?.stopped) {
+      const draft=this.host.work.agentItem(owner,ledger.stopped.id)
+      await this.authorizeAssistantOutput(owner,draft)
+      this.assert(owner,signal)
+      if (isAssistantResult(draft.result)) parts.push(draft.result.report)
+      return parts.join('\n\n')
+    }
+    for (const id of ledger?.accepted() ?? []) {
       const job = this.host.store.get<WorkItem>('work',id)
       if (!job || job.userStopped || job.stageReview !== 'accept' || job.assignmentId !== owner.assignmentId ||
           this.host.memory.cleanup.blocked('work',id,job) || !isAssistantResult(job.result))
@@ -933,6 +1028,9 @@ export class DirectHarness {
         throw Error('Previous stage report is no longer accessible')
       await this.authorizeAssistantOutput(owner,job)
       this.assert(owner,signal)
+      const stage=ledger?.stages.find(s=>s.userReview && ledger.selection(s.userReview)?.jobId===id)
+      const selection=stage?.userReview && ledger?.selection(stage.userReview)
+      if (selection) parts.push(selection.summary)
       parts.push(job.result.report)
     }
     return parts.join('\n\n---\n\n')
@@ -1398,6 +1496,8 @@ export class DirectHarness {
     const userSelected=item && !owner.agentId && run.resumeAssistantId===assistantIdentity(item)
     if (!item || !userSelected && this.sessions.parent(item)!==(parent ? assistantIdentity(parent) : undefined) ||
         this.host.memory.cleanup.blocked('work',item.id,item)) throw Error('Unknown assistant in this conversation')
+    if (activeTemplate?.root.stages?.some(s=>s.userReview) && item.assignmentId!==run.id && !userSelected)
+      throw new ToolNotExecutedError('Use a fresh stage assignment. Earlier assignments cannot make this decision.')
     const origin=this.host.store.get<ChatRun>('chat-run',item.assignmentId)
     if(!origin || this.host.memory.cleanup.blocked('chat-run',origin.id,origin))throw Error('Assistant history is unavailable')
     const identity=assistantIdentity(item)
@@ -1563,7 +1663,14 @@ export class DirectHarness {
       const missing = current && this.ledger(current)?.missingInput(current.id)
       if (missing) throw new ToolNotExecutedError(missing)
     }
-    if (ledger) for (const task of input.tasks) ledger.bind(task,readers)
+    const reviewed=active.template?.root.stages?.some(s=>s.userReview)
+    if (reviewed && (!ledger || owner.agentId)) throw new ToolNotExecutedError('Use the declared stages for this assignment.')
+    if (ledger) for (const task of input.tasks) {
+      const stage=ledger.bind(task,readers)
+      if (reviewed && (!stage || task.commands || task.workspaceTask==='execute' || task.createFiles?.length ||
+          task.proposeEdits || task.sharedWord || task.browser || task.connectorReads?.some(r=>r.connection.startsWith('ssh:') || r.connection.startsWith('app:ssh:'))))
+        throw new ToolNotExecutedError('User-reviewed stages may research and plan only. Only the lead executes the selected plan.')
+    }
     this.admitBackgroundWake(owner,background,wakeOnCompletion)
     const legacyFiles = actor && !actor.input.project ? actor.input.materials.map(file=>file.path) :
       run.delegationGrant?.scope === 'files' ? run.delegationGrant.paths : undefined
@@ -2048,8 +2155,10 @@ export class DirectHarness {
       const revisionBase = previous && base ? {id:previous.id,binding:base} : undefined
       const revision = revisionBase && {base:revisionBase.id, version:revisionBase.binding.version,
         tasks:revisionBase.binding.plan.tasks.map(t=>t.id),
-        format:'Instead of copying all rows, send one json block {base,version,updates:[{id,...changedFields}]}. Omit unchanged fields. Use a full list for new or deleted tasks. Keep the complete short introduction.'}
-      const handoff = {priorReports,...(requiredReads.length && {requiredReads}),...(revision && {revisionBase:revision})}
+        format:'For a new budget, unit, claims or task list, send the complete plan JSON. For row changes only, send one json block {base,version,updates:[{id,...changedTaskFields}]}. Omit unchanged fields. Never put budget or reserve in a row. Optional reserve belongs at top level. Keep the complete short introduction.'}
+      const userBudgetLimit=member?.validator==='task-plan' && parentStages?.budgetLimit
+      const handoff = {priorReports,...(requiredReads.length && {requiredReads}),...(revision && {revisionBase:revision}),
+        ...(userBudgetLimit && {userBudgetLimit})}
       // Do not silently plan from an incomplete handoff. A separate grant must be
       // requested by the parent when the receiver cannot read a prerequisite.
       const inputs = this.ledger(item)?.sources(item.id) ?? []
@@ -2891,6 +3000,9 @@ export class DirectHarness {
           const currentPlan=()=>this.ledger(owner)?.accepted().map(id=>active.reportBindings.get(id)).find(Boolean)
           const plan=mode==='task-plan'?currentPlan():undefined
           const logged=mode?loggedCommand(owner.cwd,args,mode,plan):undefined
+          const taskId=logged?.info.taskId
+          const smoke=active.smokeJobs
+          if (smoke && plan && taskId) this.checkSmoke(smoke,plan,taskId)
           const {wakeOnCompletion,...input} = directShellInput.parse(logged?.input ?? args)
           this.admitBackgroundWake(owner,input.background??false,wakeOnCompletion)
           return await executeWorkspaceShell(input,{cwd:owner.cwd, network:true, background:!owner.agentId},async (action,facts,outputMode) => {
@@ -2910,9 +3022,13 @@ export class DirectHarness {
               async id => {
                 // Approval can outlive the plan a reviewer saw. Never start against a replaced plan.
                 if (plan && currentPlan()!==plan) throw new ToolNotExecutedError('The approved task-plan changed before execution.')
-                return present(await this.host.work.shell({...owner,network:true},action.command,id,
+                if (smoke && plan && taskId) this.checkSmoke(smoke,plan,taskId)
+                const job=await this.host.work.shell({...owner,network:true},action.command,id,
                   action.background ? 0 : action.yieldMs, undefined, name, action.inputMode, backgroundSession,
-                  !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess))
+                  !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess)
+                if (smoke && taskId && plan?.plan.tasks.some(t=>t.id===taskId && t.phase==='smoke'))
+                  smoke.set(taskId,job.id)
+                return present(job)
               },callId, id => present(this.host.work.read(owner,id)))
           })
         }
@@ -3149,12 +3265,21 @@ export class DirectHarness {
         tools.push(
           delegateTool([...(active.template?.root.children ?? []),...templates], !run.startPlan && (!!active.connectors?.github || !!appSession?.size || mcpConnections.length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files',appAssistantReads || assistantReads.length > 0,this.ledger(owner) ? 'staged' : !!active.template,egoBrowser),
           readArtifactTool, active.template ? teamMessageTool : messageTool, boardTool,
-          ...(this.ledger(owner) && this.toolAllowed(owner,reviewTool.name) ? [reviewTool] : []),
+          ...(this.ledger(owner) && this.toolAllowed(owner,reviewTool.name)
+            ? [active.template?.root.stages?.some(s=>s.userReview) ? userReviewTool : reviewTool] : []),
         )
       if (run.startPlan)
         tools = tools.filter((tool) =>
           planReads.has(tool.name)
         )
+      const reviewExperiment=active.template?.root.stages?.some(s=>s.userReview==='experiment')
+      if (reviewExperiment) {
+        tools=tools.filter(t=>planReads.has(t.name) || ['team_review','todo_write','todo_read','connector_tool_search','connector_tool_call',
+          'job_control','workspace_shell','direct_edit','file_patch','file_change','direct_deliver'].includes(t.name))
+        tools=tools.map(t=>t.name!=='connector_tool_call'?t:{...t,inputSchema:{...t.inputSchema,
+          properties:{...t.inputSchema.properties as object,
+            taskId:{type:'string',description:'Approved plan task ID for remote device operations except ssh_check.'}}}})
+      }
       if(roomTurn)tools=tools.filter(tool=>tool.name===roppoTool.name||tool.name===attachmentTool.name&&this.toolAllowed(owner,tool.name))
       const recalled=await memory.prepare(principal,message.text,run,signal)
       const grant = () => {
@@ -3317,9 +3442,10 @@ export class DirectHarness {
           canDelegate && active.adaptive ? dispatchGuidance : undefined,
           canDelegate ? 'Siblings can ask each other directly with assistant_message(scope=peer). Use team_status for progress. If an assistant fails, report completed findings and mark the remaining gaps.' : undefined,
           run.delegationGrant?.scope==='files' ? 'The user granted only these files to assistants: '+JSON.stringify(run.delegationGrant.paths) : undefined,
-          canDelegate && !run.startPlan && tools.some(tool=>tool.name===shellTool.name)
+          canDelegate && !run.startPlan && !reviewExperiment && tools.some(tool=>tool.name===shellTool.name)
             ? 'For builds or tests, delegate with workspaceTask=execute and omit files. The assistant runs commands in a private copy of the current Chat workspace. For an authorized directory outside it, use your own workspace_shell in that directory.'
             : undefined,
+          reviewExperiment ? 'Only delegate the declared read-only roles. Wait for the user to choose the topic, then the version, device and budget. Stop and report any failed smoke check. Never retry against an existing log.' :
           run.startPlan && canDelegate ? 'Use direct_delegate for requested read-only research. Return the evidence and plan.' : canDelegate
             ? 'For project changes use workspaceTask=execute and integrate the returned changeSetId with job_control and a verification command. For specific file proposals set proposeEdits, review IDs with read_artifact and apply accepted IDs with apply_artifact. For independent checks assign one task per requested assistant.'
             : 'Work on this turn yourself.'
@@ -3335,6 +3461,12 @@ export class DirectHarness {
             return response('Tool is unavailable for this turn', false)
           const callSignal = directCallSignal(signal)
           callSignal.throwIfAborted()
+          const restriction=this.reviewRestriction(active,owner,name,args)
+          if (restriction) return response(restriction,false)
+          if (reviewExperiment && name==='connector_tool_call' && args && typeof args==='object' && 'taskId' in args) {
+            const {taskId:_,...providerArgs}=args
+            args=providerArgs
+          }
           if (this.workspaceFenced(conversationId) && this.needsWorkspaceTool(name,args) && name!=='job_control')return response('Workspace integration is in progress',false)
           if (owner.cwd===this.workspaces.modelDirectory() && this.needsWorkspaceTool(name,args)){
             owner.cwd=await this.prepare(this.context(id).conversation,source,id,callSignal)

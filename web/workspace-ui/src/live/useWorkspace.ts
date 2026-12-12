@@ -7,7 +7,7 @@ import type { ApprovalMode, AttachedFileItem, ChatSkillItem, DirectProject, Mode
 import type { ChoiceOption } from '../data/bots';
 import { requestIndicatorMs } from '../data/roppo-request';
 import { readTeamFile, savedDraftTeam, saveDraftTeam, teamDraftError, type TeamDraft } from '../../../chat/team-template-draft';
-import { chat, command, preferences, request, threadPath, WorkspaceRequestError } from './api';
+import { chat, command, preferences, request, threadPath, visibleEvents, WorkspaceRequestError } from './api';
 import type { Attachment, Bootstrap, Checkpoints, Conversation, Effort, SkillEntry, Snapshot, TeamUsage, Usage } from './contracts';
 import { bot, checkpoints, contextUsage, modelDefaults, schedulesFor, title, working } from './projection';
 import { useContextReading } from './useContextReading';
@@ -254,7 +254,6 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   useEffect(() => {
     if (!selected) return;
     const controller = new AbortController();
-    const stream = new EventSource(threadPath(selected, '/events'));
     let busy = false;
     let dirty = false;
     let timer = 0;
@@ -265,7 +264,11 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
       try {
         await refresh(selected, controller.signal);
       } catch (error) {
-        fail(report, error);
+        if (controller.signal.aborted || selection.current !== selected) return;
+        if (error instanceof WorkspaceRequestError && (error.code === 'conversation_missing' || error.code === 'conversation_reset')) {
+          setSnapshot(undefined);
+          await reloadWorkspace(controller.signal).catch(reason => fail(report, reason));
+        } else fail(report, error);
       } finally {
         busy = false;
         if (dirty && !controller.signal.aborted) { dirty = false; schedule(); }
@@ -274,9 +277,15 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     const schedule = () => {
       if (!timer) timer = window.setTimeout(() => { timer = 0; void read(); }, 80);
     };
-    stream.addEventListener('change', schedule);
-    stream.addEventListener('reset', () => location.reload());
-    stream.addEventListener('open', schedule);
+    const unsubscribe = visibleEvents(threadPath(selected, '/events'), stream => {
+      stream.addEventListener('change', schedule);
+      stream.addEventListener('reset', () => location.reload());
+      stream.addEventListener('open', schedule);
+      // A conversation removed while hidden can reject the stream before it opens.
+      stream.addEventListener('error', () => {
+        if (stream.readyState === EventSource.CLOSED && !controller.signal.aborted) schedule();
+      });
+    });
     request<{ attachments: Attachment[] }>(threadPath(selected, '/attachments'), { signal: controller.signal }).then(value => {
       if (!controller.signal.aborted) setAttachments(prev => {
         const merged = new Map(prev.map(file => [file.id, file]));
@@ -285,8 +294,8 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
       });
     }).catch(() => {});
     schedule();
-    return () => { controller.abort(); stream.close(); window.clearTimeout(timer); };
-  }, [selected, refresh, report]);
+    return () => { controller.abort(); unsubscribe(); window.clearTimeout(timer); };
+  }, [selected, refresh, reloadWorkspace, report]);
 
   useEffect(() => {
     const controller = new AbortController();

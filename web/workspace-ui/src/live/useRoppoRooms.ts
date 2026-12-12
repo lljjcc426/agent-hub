@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { chat, command, request, WorkspaceRequestError } from './api';
+import { chat, command, request, visibleEvents, WorkspaceRequestError } from './api';
 import type { Conversation, RoomPost, RoppoRoom, RoppoRoomView } from './contracts';
 
 const route = chat + '/roppos';
@@ -60,7 +60,6 @@ export function useRoppoRooms(enabled: boolean, upsert: (row: Conversation) => v
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    const stream = new EventSource(route + '/events');
     let directoryTask: number | undefined;
     let roomTask: number | undefined;
     let reading = false;
@@ -91,19 +90,21 @@ export function useRoppoRooms(enabled: boolean, upsert: (row: Conversation) => v
       roomTask = window.setTimeout(() => { roomTask = undefined; refresh(v => v + 1); }, 100);
     };
     const reconnect = () => { scheduleDirectory(); scheduleRoom(); };
-    stream.addEventListener('open', reconnect);
-    stream.addEventListener('change', event => {
-      const notice = JSON.parse((event as MessageEvent).data) as Notice;
-      if (notice.type === 'directory') reconnect();
-      else if (notice.type === 'deleted') forgetRoom(notice.roomId);
-      else {
-        if (notice.previewChanged) scheduleDirectory();
-        if (notice.roomId === selected.current) scheduleRoom();
-      }
+    const unsubscribe = visibleEvents(route + '/events', stream => {
+      stream.addEventListener('open', reconnect);
+      stream.addEventListener('change', event => {
+        const notice = JSON.parse((event as MessageEvent).data) as Notice;
+        if (notice.type === 'directory') reconnect();
+        else if (notice.type === 'deleted') forgetRoom(notice.roomId);
+        else {
+          if (notice.previewChanged) scheduleDirectory();
+          if (notice.roomId === selected.current) scheduleRoom();
+        }
+      });
     });
     void readDirectory();
     return () => {
-      stream.close();
+      unsubscribe();
       controller.abort();
       window.clearTimeout(directoryTask);
       window.clearTimeout(roomTask);

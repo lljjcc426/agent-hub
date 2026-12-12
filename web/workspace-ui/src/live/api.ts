@@ -21,6 +21,33 @@ export function command<T>(path: string, data: unknown, method = 'POST'): Promis
 
 export const chat = '/api/chat';
 export const threadPath = (id: string, route = '') => chat + '/conversations/' + encodeURIComponent(id) + route;
+
+// Idle tabs must not occupy the HTTP/1.1 connections needed by snapshots and settings.
+// These streams carry invalidations only. Each subscriber refreshes its snapshot on open.
+export function visibleEvents(path: string, subscribe: (stream: EventSource) => void) {
+  let stream: EventSource | undefined;
+  const close = () => {
+    stream?.close();
+    stream = undefined;
+  };
+  const sync = () => {
+    if (document.visibilityState !== 'visible') return close();
+    if (stream) return;
+    stream = new EventSource(path);
+    subscribe(stream);
+  };
+  document.addEventListener('visibilitychange', sync);
+  window.addEventListener('pagehide', close);
+  window.addEventListener('pageshow', sync);
+  sync();
+  return () => {
+    document.removeEventListener('visibilitychange', sync);
+    window.removeEventListener('pagehide', close);
+    window.removeEventListener('pageshow', sync);
+    close();
+  };
+}
+
 export const preferences = {
   read<T>(name: string, fallback: T): T {
     try { return JSON.parse(localStorage.getItem('roppo-workspace:' + name) ?? 'null') ?? fallback; }

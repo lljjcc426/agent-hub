@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import { validRetainedPath } from '#roppo-harness'
+
+export const commandLogPath = z.string().refine(path => validRetainedPath(path) &&
+  path === path.trim() && /\.log$/i.test(path), 'Choose a workspace-relative .log path')
 
 const text = z.string().trim().min(1).max(1200)
 const key = z.string().regex(/^[\p{L}\p{N}_.-]{1,80}$/u)
@@ -22,6 +26,7 @@ const summaryHeader = planHeader.extend({
 const task = z.strictObject({
   id:key, name:text, claims:ids.min(1), after:ids, inputs:ids,
   output:text, accept:text, cost:amount, isReserve:z.boolean().optional(),
+  logPath:commandLogPath.optional(),
 })
 const taskPlan = planHeader.extend({reserve:amount, tasks:z.array(task).min(1).max(128)})
 type TaskPlan = z.infer<typeof taskPlan>
@@ -46,9 +51,11 @@ export function resolveTaskPlan(data: unknown, base?: PlanBase): TaskPlan {
   const tasks = before.tasks.map(row=>{
     const update = changes.get(row.id)
     const next = {...row,...update}
-    if (before.version!==change.version && !update?.output && before.version.length>1 &&
-        oldVersion.test(row.output.replaceAll('{version}','')))
-      throw Error('Check output for '+row.id+' and supply the versioned path or use {version}.')
+    if (before.version!==change.version && before.version.length>1) {
+      for (const field of ['output','logPath'] as const)
+        if (!update?.[field] && oldVersion.test(row[field]?.replaceAll('{version}','') ?? ''))
+          throw Error('Check '+field+' for '+row.id+' and supply the versioned path or use {version}.')
+    }
     changes.delete(row.id)
     return next
   })
@@ -66,6 +73,7 @@ export function planRemovals(before:ReportBinding, after:ReportBinding) {
   for (const row of before.plan.tasks) {
     const current = next.get(row.id)
     if (!current) { lost.push('task '+row.id); continue }
+    if (row.logPath && row.logPath !== current.logPath) lost.push(row.id+' logPath')
     if (row.isReserve && !current.isReserve) lost.push(row.id+' reserve designation')
     for (const field of ['inputs','after','claims'] as const) {
       const removed = row[field].filter(id=>!current[field].includes(id))
@@ -124,13 +132,25 @@ export function checkPlanHeader(data: unknown, attached: ReportBinding[], requir
   return summary+'\n\n'+table([['执行任务','可用额度（'+list.unit+'）','每项用量（同单位）','数量上限'],...rows])
 }
 
+export function resolvedLogPath(path:string,version:string) {
+  return commandLogPath.parse(path.replaceAll('{version}',version))
+}
+
 // Inputs reference producer IDs. Requiring topological order also rejects cycles and dangling IDs.
 export function checkTaskPlan(data: unknown) {
   const plan = taskPlan.parse(data)
   const claims = new Set(plan.claims), covered = new Set<string>(), done = new Set<string>()
   if (claims.size !== plan.claims.length) throw Error('Duplicate claim ID')
+  const logs = new Set<string>()
   let total = 0
   for (const t of plan.tasks) {
+    if (t.logPath) {
+      if (/\.log\b/i.test(t.output)) throw Error(t.id+' must list its log only in logPath, not in output')
+      const path=resolvedLogPath(t.logPath,plan.version)
+      const normalized=path.normalize('NFC').toLowerCase()
+      if (logs.has(normalized)) throw Error('Duplicate logPath '+path)
+      logs.add(normalized)
+    }
     if (done.has(t.id)) throw Error('Duplicate task ' + t.id)
     for (const ref of t.after) if (!done.has(ref)) throw Error(t.id + ' requires an earlier task ' + ref)
     for (const ref of t.inputs) if (!t.after.includes(ref)) throw Error(t.id + ' missing dependency ' + ref)
@@ -147,9 +167,10 @@ export function checkTaskPlan(data: unknown) {
     throw Error('Budget exceeded. Tasks + reserve = ' + used + ' > ' + plan.budget)
   const version = plan.plan_id + ' / ' + plan.version
   return table([
-    ['任务','方案 / 版本','主张','工作','输入任务','依赖','产物','验收',plan.unit],
+    ['任务','方案 / 版本','主张','工作','输入任务','依赖','产物',...(logs.size?['日志']:[]),'验收',plan.unit],
     ...plan.tasks.map(t => [t.id,version,t.claims.join(', '),t.isReserve ? '〔预留〕'+t.name : t.name,t.inputs.join(', ')||'—',
-      t.after.join(', ')||'—',t.output.replaceAll('{version}',plan.version),t.accept,t.cost]),
+      t.after.join(', ')||'—',t.output.replaceAll('{version}',plan.version),
+      ...(logs.size?[t.logPath?resolvedLogPath(t.logPath,plan.version):'—']:[]),t.accept,t.cost]),
   ]) + '\n\n任务合计 ' + Number(total.toPrecision(12)) + '，另计预留 ' + plan.reserve + '，含预留合计 ' + Number(used.toPrecision(12)) + '，上限 ' + plan.budget + ' ' + plan.unit + '。'
 }
 

@@ -1,5 +1,6 @@
 import { StageLedger, reviewInput, reviewTool } from './direct-team-stages.ts'
 import { teamValidator } from './team-validators.ts'
+import { loggedCommand, loggedShellTool } from './direct-logged-command.ts'
 import type { ReportBinding } from './team-checks.ts'
 import { withTeamPrompt, type TeamNode, type TeamTemplate } from './direct-team-template.ts'
 import { activateTeamTodos, currentTodos, directTodoCall, directTodoTools, linkDirectTodos, memberTodoPlans, type DirectTodoPlan } from './direct-todos.ts'
@@ -298,6 +299,7 @@ type Active = {
   ledgers: Map<string, StageLedger>
   sourceChecks: Map<string, ReturnType<typeof teamValidator>>
   reportBindings: Map<string, ReportBinding>
+  commandLogs?: Map<string, {taskId?:string;logPath?:string}>
   todoHeads?: Map<string,string>
   searches: InFlight<ToolResult>
   connectors?: DirectConnectors
@@ -1141,6 +1143,7 @@ export class DirectHarness {
       ...(handoff && {handoff}),
       state: view.state,
       exitCode: job.kind === 'shell' ? view.exitCode ?? null : view.exitCode,
+      ...(job.kind==='shell' && this.active.get(owner.assignmentId)?.commandLogs?.get(job.id)),
       output: view.output,
       nextOffset: view.nextOffset,
       outputOffset: view.outputOffset,
@@ -2883,24 +2886,34 @@ export class DirectHarness {
         case 'workspace_shell': {
           if (!directHostCommandsAllowed(this.host.config.work,owner.sandbox))
             throw Error('Host commands require a writable, network-enabled workspace')
-          const {wakeOnCompletion,...input} = directShellInput.parse(args)
+          const active=this.active.get(owner.assignmentId)!
+          const mode=!owner.agentId && active.template?.commandLogs
+          const currentPlan=()=>this.ledger(owner)?.accepted().map(id=>active.reportBindings.get(id)).find(Boolean)
+          const plan=mode==='task-plan'?currentPlan():undefined
+          const logged=mode?loggedCommand(owner.cwd,args,mode,plan):undefined
+          const {wakeOnCompletion,...input} = directShellInput.parse(logged?.input ?? args)
           this.admitBackgroundWake(owner,input.background??false,wakeOnCompletion)
           return await executeWorkspaceShell(input,{cwd:owner.cwd, network:true, background:!owner.agentId},async (action,facts,outputMode) => {
             const backgroundSession = !owner.agentId && (action.background || action.inputMode !== undefined)
               ? this.context(owner.assignmentId).conversation.id : undefined
             const present = (job: ReturnType<Runtime['work']['read']>) => {
-              const {commands,wakeJobs}=this.active.get(owner.assignmentId)!
+              if (logged) (active.commandLogs ??= new Map()).set(job.id,logged.info)
+              const {commands,wakeJobs}=active
               if (!owner.agentId && (wakeOnCompletion || !job.backgroundSession) && (job.state === 'starting' || job.state === 'running')) {
                 commands.set(job.id,outputMode)
                 if(wakeOnCompletion)wakeJobs.add(job.id)
               }else commands.delete(job.id)
               return response(this.receipt(owner, job, outputMode), !['failed','interrupted','cancelled'].includes(job.state))
             }
-            return this.effect(owner,name,action,{...facts,...(wakeOnCompletion && {notification:'wake_on_completion'})},signal,
-              async id => present(await this.host.work.shell({...owner,network:true},action.command,id,
-                action.background ? 0 : action.yieldMs, undefined, name, action.inputMode, backgroundSession,
-                !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess)),
-              callId, id => present(this.host.work.read(owner,id)))
+            const approval=logged?{...facts,command:logged.display,...logged.info}:facts
+            return this.effect(owner,name,action,{...approval,...(wakeOnCompletion && {notification:'wake_on_completion'})},signal,
+              async id => {
+                // Approval can outlive the plan a reviewer saw. Never start against a replaced plan.
+                if (plan && currentPlan()!==plan) throw new ToolNotExecutedError('The approved task-plan changed before execution.')
+                return present(await this.host.work.shell({...owner,network:true},action.command,id,
+                  action.background ? 0 : action.yieldMs, undefined, name, action.inputMode, backgroundSession,
+                  !!owner.agentId && !!this.childMounts.get(owner.agentId)?.localFileAccess))
+              },callId, id => present(this.host.work.read(owner,id)))
           })
         }
         case 'file_patch':
@@ -3109,7 +3122,7 @@ export class DirectHarness {
       if(egoBrowser)tools.push(directBrowserTool)
       if(this.desktopAvailable(owner))tools.push(directDesktopTool)
       if (directHostCommandsAllowed(this.host.config.work,workspace.sandbox)) {
-        tools.push(shellTool)
+        tools.push(active.template?.commandLogs ? loggedShellTool(active.template.commandLogs) : shellTool)
         if (this.host.terminals.enabled) tools.push(workspaceTerminalTool)
       }
       if (workspace.sandbox === 'workspace-write') {

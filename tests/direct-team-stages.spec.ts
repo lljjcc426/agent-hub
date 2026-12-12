@@ -45,7 +45,7 @@ it('keeps the same portable execution instructions for a single experimenter and
   expect(team.children[1]!.validator).toBe('task-plan')
   expect(team.stages?.[1]).toMatchObject({after:['research-ideation'],readInputs:true})
   expect(team.todo.find(item=>item.id==='protocol')?.after).toEqual(['plan'])
-  // The first paragraph only describes whether delegation is allowed.
+  // Each lead has different delegation and log selection rules, then shares the protocol.
   const shared=solo.instructions.split('\n\n').slice(1).join('\n\n')
   expect(shared.length).toBeGreaterThan(0)
   expect(team.instructions.endsWith(shared)).toBe(true)

@@ -24,6 +24,7 @@ import * as workerPrograms from '../src/code-mode.ts'
 import * as workerCatalog from '../src/progressive-tools.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Runtime } from '../src/runtime.ts'
+import { StageLedger } from '../src/direct-team-stages.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
 import { ApiNetworkFailure } from '../src/backends/api-failure.ts'
@@ -6663,6 +6664,78 @@ it('requires actual predecessor reads on opt-in stages and reopens downstream re
   const jobs=f.h.direct.assistantsByRun(new Set([run])).get(run)!
   expect(jobs.map(j=>j.stageReview)).toEqual(['superseded','superseded','accept','accept'])
   expect(f.calls.some(r=>r.input.includes('Read the accepted input'))).toBe(true)
+})
+
+it('returns the logged program failure directly and through job_control without hiding stderr',async()=>{
+  const f=fixture(async r=>{
+    const argv=[process.execPath,'-e','console.log("start");console.error("bad");process.exitCode=23']
+    const args={argv,logPath:'test.log'}, callId=randomUUID()
+    const failed=await r.onTool!('workspace_shell',args,callId)
+    expect(failed.success).toBe(false)
+    const receipt=JSON.parse(failed.contentItems[0]!.text!)
+    expect(receipt).toMatchObject({state:'failed',exitCode:23,logPath:'test.log'})
+    expect(await r.onTool!('workspace_shell',args,callId)).toEqual(failed)
+    expect(await use(r,'job_control',{action:'read',id:receipt.id})).toMatchObject({
+      state:'failed',exitCode:23,logPath:'test.log',
+    })
+    const job=await use(r,'workspace_shell',{argv:[process.execPath,'-e','console.log("ok")'],logPath:'next.log',yieldMs:0})
+    let result=job
+    while(['starting','running'].includes(result.state))
+      result=await use(r,'job_control',{action:'wait',id:job.id})
+    expect(result).toMatchObject({state:'completed',exitCode:0,logPath:'next.log'})
+    return 'The first program failed.'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(sendStaged(f,readFileSync('examples/teams/research-experiment.yaml','utf8')),20000)
+  expect(readFileSync(join(f.cwd,'test.log'),'utf8')).toBe('start\nbad\n')
+  expect(readFileSync(join(f.cwd,'next.log'),'utf8')).toBe('ok\n')
+})
+
+it('keeps the approved log path visible and refuses to start after the task plan changes during approval',async()=>{
+  const template=JSON.parse(stagedTeam)
+  template.commandLogs='task-plan'
+  template.root.stages.pop()
+  template.root.children[0].validator='task-plan'
+  const reviews=vi.spyOn(StageLedger.prototype,'review')
+  cleanup.push(()=>{ reviews.mockRestore() })
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      const version=JSON.parse(r.input).followup?'v2':'v1'
+      const plan={plan_id:'P',version,claims:['C'],unit:'runs',budget:1,reserve:0,
+        tasks:[{id:'T',name:'Run',claims:['C'],inputs:[],after:[],output:'result',logPath:'{version}.log',accept:'ok',cost:1}]}
+      return 'Plan\n```json\n'+JSON.stringify(plan)+'\n```'
+    }
+    const command=()=>use(r,'workspace_shell',{argv:[process.execPath,'-e','console.log("done")'],taskId:'T'})
+    await expect(command()).rejects.toThrow(/accept/)
+    const [first]=await use(r,'direct_delegate',{tasks:[{template:'writer',task:'plan',files:[]}]})
+    await stageRead(r,first.id)
+    await reviewStage(r,first.id)
+    await expect(command()).rejects.toThrow(/changed before execution/)
+    const [second]=await use(r,'assistant_message',{id:first.id,message:'revise'})
+    expect((await stageRead(r,second.id)).text).toContain('v2.log')
+    await reviewStage(r,second.id)
+    expect(await command()).toMatchObject({state:'completed',exitCode:0,taskId:'T',logPath:'v2.log'})
+    return 'Used the current plan.'
+  })
+  f.h.chat.setApprovalMode('owner','ask')
+  const run=sendStaged(f,JSON.stringify(template))
+  const pending=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
+  await f.wait(()=>!!pending())
+  const first=pending()!
+  expect(first.facts).toMatchObject({taskId:'T',logPath:'v1.log'})
+  // Tool calls from one model are serialized. Invalidate the accepted attachment
+  // directly to exercise the approval race without queuing behind the pending call.
+  const ledger=reviews.mock.contexts[0]
+  if (!(ledger instanceof StageLedger)) throw Error('No plan was reviewed')
+  expect(ledger.reopenAttachments()).toHaveLength(1)
+  f.h.chat.answerApproval(f.c.id,'owner',first.id,'accept')
+  await f.wait(()=>!!pending() && pending()!.id!==first.id)
+  expect(pending()!.facts).toMatchObject({taskId:'T',logPath:'v2.log'})
+  f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.settle(run)
+  expect(f.h.permissions.forChat(f.c.id).find(a=>a.id===first.id)?.phase).toBe('cancelled')
+  expect(existsSync(join(f.cwd,'v1.log'))).toBe(false)
+  expect(readFileSync(join(f.cwd,'v2.log'),'utf8')).toBe('done\n')
 })
 
 it('hands an accepted question to a planner and keeps execution with the experiment lead',async()=>{

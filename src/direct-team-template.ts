@@ -40,6 +40,11 @@ const node: z.ZodType<TeamNode> = role.extend({
 const template = z.strictObject({
   id: workerTemplateSchema.shape.id, name: workerTemplateSchema.shape.label,
   root: node.refine(root=>!root.validator,'Report validators apply to child roles only'),
+  commandLogs: z.enum(['explicit','task-plan']).optional(),
+}).superRefine(({root,commandLogs},ctx)=>{
+  if (commandLogs==='task-plan' && root.stages?.filter(s=>s.append &&
+      root.children.some(c=>c.id===s.role && c.validator==='task-plan')).length!==1)
+    ctx.addIssue({code:'custom',path:['commandLogs'],message:'Select one appended task-plan stage for command logs'})
 })
 export type TeamTemplate = z.infer<typeof template>
 

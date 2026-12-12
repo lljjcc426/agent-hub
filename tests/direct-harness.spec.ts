@@ -6773,7 +6773,10 @@ it('enforces review before a phase change, scopes full reports to the successor 
   let original='',successor=''
   const f=fixture(async r=>{
     const input=JSON.parse(r.input)
-    if(input.task==='draft')return body
+    if(input.task==='draft'){
+      expect(r.harnessQuestions).toBe(true)
+      return body
+    }
     if(input.task==='inspect'){
       const {reports}=await use(r,'resource_read',{resource:'work/reports'})
       expect(reports).toMatchObject([{resource:'job/'+original+'/report',summary:'Verified key results and constraints.'}])
@@ -7067,6 +7070,7 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
   const f=fixture(async r=>{
     const {requiredReads,priorReports}=JSON.parse(r.input)
     const role=r.instructions.match(/Your role: ([a-z-]+)/)?.[1]
+    if(role==='research-ideation' || role==='research-planning')expect(r.harnessQuestions).toBe(false)
     if(role==='research-ideation')return 'Accuracy or Drift against the same reference.'
     if(role==='research-planning'){
       expect(priorReports[0].summary).toContain('用户选定方向：Drift')

@@ -2197,7 +2197,10 @@ export class DirectHarness {
         return JSON.stringify({checkpoints:readReportText(own,0,3200).text,previous,
           children:children.slice(-4).map(row=>({resource:'job/'+row.id+'/report',summary:readReportText(row.report,0,400).text}))})
       }
-      const harnessQuestions=this.toolAllowed(owner,'ask_user')
+      // The lead presents a single, version-bound decision after reading the report.
+      // An ordinary question from this child would ask twice and expire independently.
+      const reviewedStage=parentStages?.stages.some(stage=>stage.role===member?.id && stage.userReview)
+      const harnessQuestions=!reviewedStage && this.toolAllowed(owner,'ask_user')
       const toolDigest=stableDigest([tools,codeMode,harnessQuestions])
       const nativeToolsMatch=!input.forkThread && (!previous || previous.toolDigest===toolDigest)
       for(const skill of input.template?.loadedSkills??[])
@@ -2231,6 +2234,7 @@ export class DirectHarness {
           : writable ? 'You are a temporary assistant working from the assigned file snapshots.' : directAssistantInstructions) +
           (writable ? ' Your private writable workspace contains the assigned material. Use file_patch for edits the parent should review.' +
             (commands ? ' Build or test in that directory and report output paths.' : '') : '') +
+          (reviewedStage ? ' Submit options and any missing information in your report. The lead asks the user after review.' : '') +
           (input.localFileAccess ? ' You may read local files by absolute path. Changes belong in your private workspace.' : '') +
           (shared ? ' Edit the exact sharedWord path yourself using app:office-word word_read and word_batch_edit. Read the target and its revision before editing. Your successful edits are saved to the shared file. On a revision or text conflict, re-read the target before deciding whether to retry.' : '') +
           (officeTools.length && (input.project || writable) ? ' Use connector_tool_search with app:office-word, app:office-excel, or app:office-powerpoint for Office files. Pass filePath. Edited copies go to your private workspace.' : '') +

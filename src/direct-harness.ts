@@ -1,3 +1,6 @@
+import { StageLedger, reviewInput, reviewTool } from './direct-team-stages.ts'
+import { teamValidator } from './team-validators.ts'
+import type { ReportBinding } from './team-checks.ts'
 import { withTeamPrompt, type TeamNode, type TeamTemplate } from './direct-team-template.ts'
 import { activateTeamTodos, currentTodos, directTodoCall, directTodoTools, linkDirectTodos, memberTodoPlans, type DirectTodoPlan } from './direct-todos.ts'
 import { todoGuidance } from '#roppo-harness'
@@ -291,6 +294,9 @@ function assistantResultPage(result: unknown, id: string, full: boolean, offset:
 }
 type Active = {
   template?: TeamTemplate
+  ledgers: Map<string, StageLedger>
+  sourceChecks: Map<string, ReturnType<typeof teamValidator>>
+  reportBindings: Map<string, ReportBinding>
   todoHeads?: Map<string,string>
   searches: InFlight<ToolResult>
   connectors?: DirectConnectors
@@ -338,6 +344,7 @@ export interface DirectAssistant {
   title?: string
   stages?: AssistantStage[]
   task: string
+  stageReview?: WorkItem['stageReview']
   template?: string
   report?: string
   error?: string
@@ -665,6 +672,10 @@ export class DirectHarness {
     if (!checkpoint || run.backgroundWork || checkpoint.effect || checkpoint.retried || run.recovery?.state === 'held') return false
     try {
       const { conversation, source, workspace } = this.context(run.id)
+      // A retained model answer alone cannot reconstitute the stage reviews and appended reports.
+      if (conversation.team && this.host.store.db.prepare(
+        "SELECT 1 FROM records WHERE kind='work' AND body->>'$.assignmentId'=? AND body->>'$.stageReview' IS NOT NULL LIMIT 1"
+      ).get(run.id)) return false
       this.workspace(conversation, workspace)
       if (!this.host.chat.canContinueDirectApproval(conversation.owner, run) ||
           checkpoint.binding !== this.checkpointBinding(conversation, source, run)) return false
@@ -736,6 +747,7 @@ export class DirectHarness {
         json_extract(body,'$.notify') AS notify, json_extract(body,'$.dependencies') AS dependencies, json_extract(body,'$.creationGroup') AS creationGroup,
         json_extract(body,'$.assistantName') AS name, json_extract(body,'$.timelineTitle') AS title, json_extract(body,'$.timelineStages') AS stages,
         json_extract(body,'$.prompt') ->> '$.task' AS task, json_extract(body,'$.prompt') ->> '$.template.id' AS template,
+        json_extract(body,'$.stageReview') AS stageReview,
         json_extract(body,'$.result.report') AS report, json_extract(body,'$.error') AS error
       FROM records WHERE kind='work' AND json_extract(body,'$.ticketId') IN (SELECT value FROM json_each(?))
         AND json_extract(body,'$.kind')='agent' AND json_valid(json_extract(body,'$.prompt')) ORDER BY rowid
@@ -744,6 +756,7 @@ export class DirectHarness {
       const runId = String(row.ticketId).slice('direct:'.length)
       const group = groups.get(runId) ?? []
       group.push({
+        ...(typeof row.stageReview === 'string' && {stageReview: row.stageReview as WorkItem['stageReview']}),
         ...(typeof row.creationGroup==='string' && {creationGroup:row.creationGroup}),
         id: String(row.id), taskId: String(row.id), parentTaskId: String(row.parent ?? runId), ...(row.identity && {assistantId:String(row.identity)}) , runId, state: String(row.state), createdAt: Number(row.createdAt),
         ...(typeof row.parentIdentity === 'string' && {parentAssistantId: row.parentIdentity}),
@@ -858,6 +871,67 @@ export class DirectHarness {
       grant.tool === proof.tool && grant.revision === proof.revision) &&
       stableDigest(current.connectorReads) === stableDigest(origin.connectorReads ?? [])
   }
+  private newLedger(stages: NonNullable<TeamNode['stages']>, required = false) {
+    const load = (id: string) => this.host.store.get<WorkItem>('work',id)
+    return new StageLedger(stages,load,required,(id,stageReview) => {
+      const job = load(id)
+      if (!job || job.stageReview === stageReview) return
+      this.host.store.put('work',id,{...job,stageReview})
+      this.host.chat.assistantTimelineChanged(job.assignmentId)
+    })
+  }
+
+  private ledger(owner: Pick<WorkOwner,'assignmentId'|'agentId'>) {
+    return this.active.get(owner.assignmentId)?.ledgers.get(owner.agentId ?? owner.assignmentId)
+  }
+
+  // A lead can resume under a new work ID. Only its own, still-current child
+  // reports from the same ledger survive. Never change ownership of the old work.
+  private retainedStage(owner: WorkOwner, id: string) {
+    if (!owner.agentId) return
+    const ledger = this.ledger(owner)
+    if (!ledger?.current(id)) return
+    const job = this.host.store.get<WorkItem>('work',id)
+    if (!job || job.agentId === owner.agentId || job.kind !== 'agent' || job.state !== 'completed' ||
+        job.userStopped || job.assignmentId !== owner.assignmentId || job.ticketId !== owner.ticketId ||
+        this.ledger(job) !== ledger || this.host.memory.cleanup.blocked('work',id,job)) return
+    const parent = this.host.store.get<WorkItem>('work',owner.agentId)
+    if (!parent || this.sessions.parent(job) !== assistantIdentity(parent)) return
+    assertPeerGrants(job,parent,'resource_read')
+    return job
+  }
+
+  private async reviewStage(owner: WorkOwner, args: unknown, signal: AbortSignal) {
+    const ledger = this.ledger(owner)
+    if (!ledger || !this.toolAllowed(owner,reviewTool.name)) throw Error('Stage review is unavailable')
+    const input = reviewInput.parse(args)
+    const retained = this.retainedStage(owner,input.id)
+    const job = retained ?? this.host.work.agentItem(owner,input.id)
+    if (this.host.memory.cleanup.blocked('work',job.id,job)) throw Error('Stage report unavailable')
+    await this.authorizeAssistantOutput(owner,job)
+    this.assert(owner,signal)
+    const review = ledger.review(input,this.active.get(owner.assignmentId)?.reportBindings.get(job.id))
+    if (!retained) this.observeAssistant(owner,job.id)
+    return response(review)
+  }
+
+  // Assemble only the accepted versions, with the original source grants still live.
+  private async appendStages(owner: WorkOwner, text: string, signal: AbortSignal) {
+    const parts = [text.trim()]
+    for (const id of this.ledger(owner)?.accepted() ?? []) {
+      const job = this.host.store.get<WorkItem>('work',id)
+      if (!job || job.userStopped || job.stageReview !== 'accept' || job.assignmentId !== owner.assignmentId ||
+          this.host.memory.cleanup.blocked('work',id,job) || !isAssistantResult(job.result))
+        throw Error('Accepted stage report unavailable')
+      if (job.agentId !== owner.agentId && !this.retainedStage(owner,id))
+        throw Error('Previous stage report is no longer accessible')
+      await this.authorizeAssistantOutput(owner,job)
+      this.assert(owner,signal)
+      parts.push(job.result.report)
+    }
+    return parts.join('\n\n---\n\n')
+  }
+
   private async readResource(owner: WorkOwner, args: unknown, signal: AbortSignal) {
     const { resource, offset, limit } = directResourceInput.parse(args)
     if (resource === 'work/reports') {
@@ -874,6 +948,8 @@ export class DirectHarness {
       await this.authorizeAssistantOutput(owner,job)
     } else if (job.ticketId===owner.ticketId && job.assignmentId===owner.assignmentId && job.agentId===owner.agentId) {
       await this.authorizeAssistantOutput(owner,this.host.work.agentItem(owner,id))
+    } else if (this.retainedStage(owner,id)) {
+      await this.authorizeAssistantOutput(owner,job)
     } else {
       const recipient=owner.agentId && this.host.store.get<WorkItem>('work',owner.agentId)
       if (!recipient) throw Error('Assistant report is outside this assignment')
@@ -889,7 +965,12 @@ export class DirectHarness {
       const job=this.host.store.get<WorkItem>('work',source.id)
       const reader=this.host.store.get<WorkItem>('work',recipient.id)
       const origin=job && this.host.store.get<ChatRun>('chat-run',job.assignmentId)
-      if (!job || !reader || !this.objectives.canReadSource(job,reader) ||
+      // An accepted dependency bridges *only* these sibling stages within this turn.
+      // Budgets remain separate. All normal ownership and source-grant checks still apply.
+      const approved = job && reader && job.assignmentId === reader.assignmentId &&
+        job.ticketId === reader.ticketId && this.ledger(job) === this.ledger(reader) && job.state === 'completed' &&
+        this.ledger(reader)?.sources(reader.id).some(review => review.id === job.id)
+      if (!job || !reader || !(approved || this.objectives.canReadSource(job,reader)) ||
           !origin || origin.conversationId!==this.context(owner.assignmentId).conversation.id ||
           origin.cancelled || origin.cancelRequested || job.userStopped || reader.userStopped ||
           this.host.memory.cleanup.blocked('chat-run',origin.id,origin) || this.host.memory.cleanup.blocked('work',job.id,job) ||
@@ -903,8 +984,10 @@ export class DirectHarness {
     verify()
   }
   private async handoffIndex(owner:WorkOwner,item:WorkItem,preferred:string|undefined,signal:AbortSignal) {
-    const sources=this.objectives.sources(item)
-    if (preferred) sources.sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred))
+    const reviewed = this.ledger(item)?.sources(item.id) ?? []
+    const explicit = reviewed.flatMap(review => this.host.store.get<WorkItem>('work',review.id) ?? [])
+    const sources=[...explicit,...this.objectives.sources(item).filter(job=>!explicit.some(s=>s.id===job.id))]
+    if (preferred && !reviewed.length) sources.sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred))
     const index:{resource:string;summary:string;partial:boolean;sources?:string[];unresolved?:string}[]=[]
     for (const source of sources) {
       try { await this.authorizeHandoff(owner,source,item,signal) } catch {signal.throwIfAborted();continue}
@@ -913,10 +996,11 @@ export class DirectHarness {
       const resource='job/'+source.id+'/report'
       const final=retainedAssistantReport(source)?.report
       const summary=latest && final?.includes(resource) && final.length < latest.report.length ? latest.report : text
-      if (summary) index.push({resource, summary:readReportText(summary,0,240).text,
+      const review = reviewed.find(r => r.id === source.id)
+      if (summary) index.push({resource, summary:review?.summary ?? readReportText(summary,0,240).text,
         partial:source.state!=='completed', ...(latest?.sources?.length && {sources:latest.sources.slice(0,2)}),
         ...(latest?.unresolved && {unresolved:readReportText(latest.unresolved,0,160).text})})
-      if(index.length===4)break
+      if(index.length===Math.max(4,reviewed.length))break
     }
     return index.length ? index : undefined
   }
@@ -1219,7 +1303,15 @@ export class DirectHarness {
     const node=teamNode(active.template,path)
     const hasTodos=!!request.tools?.some(t=>t.name==='todo_write')
     const board=hasTodos ? currentTodos(this.host.store,{assignmentId:triggerId,agentId},active.todoHeads?.get(agentId ?? triggerId)) : undefined
-    return withTeamPrompt(request,node,board,hasTodos)
+    const ledger = active.ledgers.get(agentId ?? triggerId)
+    const job = agentId && active.ledgers.size ? this.host.store.get<WorkItem>('work',agentId) : undefined
+    const parentLedger = job && this.ledger(job)
+    const scoped = withTeamPrompt(request,node,board,hasTodos)
+    if (ledger || parentLedger) scoped.onReportPage = (id,offset,size) => {
+      ledger?.page(id,offset,size)
+      if (agentId && parentLedger) parentLedger.inputPage(agentId,id,offset,size)
+    }
+    return scoped
   }
   private async peerTurn(request:ModelRequest,inbox:PeerInbox,includeTask:true):Promise<ModelResult>
   private async peerTurn(request:ModelRequest,inbox:PeerInbox,includeTask:false):Promise<ModelResult|undefined>
@@ -1275,7 +1367,10 @@ export class DirectHarness {
       const rows=this.sessions.recent(conversation.id,parent ? assistantIdentity(parent) : undefined,9,input.offset)
       return response({assistants:rows.slice(0,8),...(rows.length>8 && {nextOffset:input.offset+8})})
     }
-    const {message,parentTodoId}=input
+    const missing = parent && this.ledger(parent)?.missingInput(parent.id)
+    if (missing) throw new ToolNotExecutedError(missing)
+    const {message}=input
+    let parentTodoId=input.parentTodoId
     let id=input.id
     const activeTemplate=this.active.get(run.id)?.template
     const role=teamNode(activeTemplate,owner.agentId ? this.actors.get(owner.agentId)?.input.teamPath : [])
@@ -1333,6 +1428,13 @@ export class DirectHarness {
       if((JSON.parse(replay.prompt!) as ChildInput).task!==message)throw Error('Assistant message key was reused')
       return response([this.receipt(owner,this.host.work.read(owner,replay.id))])
     }
+    const ledger = userSelected ? undefined : this.ledger(owner)
+    const stageRole = previous.teamPath?.at(-1)
+    if (ledger && (stageRole || parentTodoId)) {
+      const stage = ledger.bind({template:stageRole,parentTodoId})
+      if (stage && stage.role !== stageRole) throw Error('Resume the matching stage assistant.')
+      parentTodoId = stage?.todo ?? parentTodoId
+    }
     const active=this.actors.get(item.id)
     if(active && item.state==='running'){
       if(!active.control || active.control.supportsSteering===false)throw Error('Assistant cannot accept an in-flight message yet')
@@ -1372,6 +1474,7 @@ export class DirectHarness {
       })
     }
     const activeRun=this.active.get(run.id)!
+    const resumeStages = ledger?.owns(stageRole,item.id)
     const originalTeam=this.peers.room(item.assignmentId)
     if(userSelected && !item.userStopped && !origin.cancelled && !origin.cancelRequested && item.assignmentId!==run.id &&
       (originalTeam.pending(identity).length || originalTeam.due(identity).length || originalTeam.waiting(identity).length)){
@@ -1384,6 +1487,7 @@ export class DirectHarness {
       }
     }
     const reserved=this.host.store.atomic(()=>{
+      ledger?.checkBatch([stageRole])
       const latest=this.sessions.latest(conversation.id,identity)
       if(latest?.id!==item.id || latest.userStopped && run.resumeAssistantId!==identity)throw Error('Another assistant activation began')
       const entries=this.reserve(owner,[{requestId:key,prompt:JSON.stringify(next),connectorReads:next.connectorReads,assistantId:identity,assistantParentId:this.sessions.parent(item),assistantName:item.assistantName,timelineTitle:item.timelineTitle}])
@@ -1396,6 +1500,11 @@ export class DirectHarness {
       }
       return entries
     })
+    if (reserved[0]?.fresh) {
+      // Do not reuse acceptance of grandchildren when resuming a superseded branch.
+      if (!resumeStages) activeRun.ledgers.delete(item.id)
+      ledger?.start(stageRole,reserved[0].item.id)
+    }
     if(peerWake)for(const {item} of reserved)activeRun.peerWakes.add(item.id)
     const plans=parseDelegation({tasks:[{prompt:message,files:[]}]})
     return this.launch(owner,reserved,plans,[next],peerWake,signal,peerWake || undefined)
@@ -1441,6 +1550,13 @@ export class DirectHarness {
       throw Error('Delegation is unavailable for this agent or turn')
     const input=delegateInput.parse(args)
     const {background,readers,wakeOnCompletion}=input,active=this.active.get(owner.assignmentId)!
+    const ledger = this.ledger(owner)
+    if (actor && active.ledgers.size) {
+      const current = this.host.store.get<WorkItem>('work',owner.agentId!)
+      const missing = current && this.ledger(current)?.missingInput(current.id)
+      if (missing) throw new ToolNotExecutedError(missing)
+    }
+    if (ledger) for (const task of input.tasks) ledger.bind(task,readers)
     this.admitBackgroundWake(owner,background,wakeOnCompletion)
     const legacyFiles = actor && !actor.input.project ? actor.input.materials.map(file=>file.path) :
       run.delegationGrant?.scope === 'files' ? run.delegationGrant.paths : undefined
@@ -1655,6 +1771,7 @@ export class DirectHarness {
         if (previous.prompt === JSON.stringify(legacy)) request.prompt = previous.prompt
       }
       const entries=this.reserve(owner,requests)
+      ledger?.checkBatch(entries.map(({fresh},index) => fresh ? captured[index]?.teamPath?.at(-1) : undefined))
       if(standbyId)this.sessions.bindStandby(standbyId,conversation.id,entries[0]!.item)
       linkDirectTodos(this.host.store,owner,entries.flatMap(({item},index)=>{
         const todoId=tasks[index]!.parentTodoId ?? tasks[index]!.todoId
@@ -1676,6 +1793,9 @@ export class DirectHarness {
         }
       }
       return entries
+    })
+    if (ledger) reserved.forEach(({item,fresh},index) => {
+      if (fresh) ledger.start(captured[index]?.teamPath?.at(-1),item.id)
     })
     if(wakeOnCompletion)for(const {item} of reserved)active.wakeJobs.add(item.id)
     return this.launch(owner,reserved,plans,captured,background,signal,wakeOnCompletion)
@@ -1848,6 +1968,17 @@ export class DirectHarness {
       const processOwner:WorkOwner={...owner,cwd:readRoot,sandbox:childSandbox}
       const template=this.active.get(run.id)?.template
       const member=teamNode(template,input.teamPath)
+      const {ledgers, sourceChecks, reportBindings} = this.active.get(run.id)!
+      // A correction can reuse the originals already read by this instance in this
+      // turn. Resuming reauthorizes the grants. Never share headers across readers.
+      const sourceKey = member?.validator === 'source-table'
+        ? stableDigest([assistantIdentity(item),input.connectorReads ?? []]) : undefined
+      const validator = member?.validator && ((sourceKey && sourceChecks.get(sourceKey)) || teamValidator(member.validator,member.requireCapacity))
+      if (sourceKey && validator) sourceChecks.set(sourceKey,validator)
+      const stages = member?.stages
+        ? (input.resumeOf && ledgers.get(input.resumeOf)) || this.newLedger(member.stages,true)
+        : undefined
+      if (stages) ledgers.set(item.id,stages)
       const nested=this.canSpawn(owner)
       const reads = run.startPlan ? [] : (input.connectorReads ?? []).filter(read=>allowedConnectorRead(input.toolLimit,read))
       const connectors = this.active.get(owner.assignmentId)!.connectors!
@@ -1868,13 +1999,15 @@ export class DirectHarness {
       const indexedArgs = reads.some(read=>!namedWebRead(read) && read.arguments==='assistant')
       const assistantReads = reads.some(read=>read.arguments==='assistant')
       const egoBrowser=input.browser===true&&(!input.toolLimit||input.toolLimit.includes(directBrowserTool.name))&&this.browserAvailable(owner,true)
-      const ordinaryTools=[assistantProgressTool,...(this.toolAllowed(owner,'report_checkpoint') ? [reportCheckpointTool] : []),
+      const ordinaryTools=[assistantProgressTool,
+        ...(stages && this.toolAllowed(owner,reviewTool.name) ? [reviewTool] : []),
+        ...(this.toolAllowed(owner,'report_checkpoint') ? [reportCheckpointTool] : []),
         ...directTodoTools.filter(tool=>this.toolAllowed(owner,tool.name)),...workspaceReads,...officeTools,receiptTool,...(mount ? processTools : []),
         ...(egoBrowser?[directBrowserTool]:[]),
         ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool] : []),
         ...(nested ? [delegateTool(this.sessions.roles(member),!!reads.length,{
           project:input.project,localFileAccess:input.localFileAccess,writable,proposals:writable || input.proposeEdits,
-        },run.startPlan,false,assistantReads,!!template,egoBrowser)] : []),
+        },run.startPlan,false,assistantReads,stages ? 'staged' : !!template,egoBrowser)] : []),
         ...(this.toolAllowed(owner,'assistant_message') ? [template ? teamPeerTool : peerTool] : [])]
         .filter(tool=>(!input.toolLimit || input.toolLimit.includes(tool.name)) && (!run.startPlan || planReads.has(tool.name)))
       const tools=[...ordinaryTools, ...(indexed ? [indexedArgs ? readWithAssistantArguments : readAssigned] : []),
@@ -1893,7 +2026,28 @@ export class DirectHarness {
       this.peerInboxes.set(item.id,inbox)
       const roster=allowedTools.has('assistant_message') ? room.roster(identity).slice(0,8) : []
       const previous=input.resumeOf ? this.host.store.get<WorkItem>('work',input.resumeOf) : undefined
-      const priorReports=allowedTools.has('resource_read') ? await this.handoffIndex(owner,item,input.handoffFrom ?? input.resumeOf,signal) : undefined
+      const retainedAttachments = previous?.state === 'completed' ? stages?.reopenAttachments() : undefined
+      const index=allowedTools.has('resource_read') ? await this.handoffIndex(owner,item,input.handoffFrom ?? input.resumeOf,signal) : undefined
+      const parentStages = this.ledger(item)
+      const requiredReads = parentStages?.requiredReads(item.id) ?? []
+      // A required-input stage starts with the live dependency list only. The
+      // ordinary objectives index is still available explicitly via work/reports.
+      const priorReports = requiredReads.length ? index?.filter(r=>requiredReads.some(v=>v.resource===r.resource)) : index
+      const base = previous && previous.assignmentId===item.assignmentId && previous.state==='completed' &&
+        !previous.userStopped && member?.validator==='task-plan' && parentStages &&
+        parentStages.previousJob(item.id)===previous.id && parentStages===this.ledger(previous) &&
+        assistantIdentity(previous)===identity &&
+        !this.host.memory.cleanup.blocked('work',previous.id,previous) ? reportBindings.get(previous.id) : undefined
+      const revisionBase = previous && base ? {id:previous.id,binding:base} : undefined
+      const revision = revisionBase && {base:revisionBase.id, version:revisionBase.binding.version,
+        tasks:revisionBase.binding.plan.tasks.map(t=>t.id),
+        format:'Instead of copying all rows, send one json block {base,version,updates:[{id,...changedFields}]}. Omit unchanged fields. Use a full list for new or deleted tasks. Keep the complete short introduction.'}
+      const handoff = {priorReports,...(requiredReads.length && {requiredReads}),...(revision && {revisionBase:revision})}
+      // Do not silently plan from an incomplete handoff. A separate grant must be
+      // requested by the parent when the receiver cannot read a prerequisite.
+      const inputs = this.ledger(item)?.sources(item.id) ?? []
+      if (inputs.some(source=>!priorReports?.some(row=>row.resource==='job/'+source.id+'/report')))
+        throw Error('A required stage report is unavailable. Check matching source grants and resource_read before retrying.')
       const workBudget=this.objectives.state(item)
       const objective=this.objectives.admission(item)
       if(objective)objective.closingEvidence=async()=>{
@@ -1945,6 +2099,7 @@ export class DirectHarness {
           (nested && webBatch ? ' Set requires to the web tools a child must use. Omit connectorReads to inherit your grants or pass [] to withhold them.' : '') +
           (egoBrowser ? ' Use browser_control for Ego Lite. The Space belongs to this task. Stop and report if the authorized browser is unavailable.' : '') +
           (nested ? ' Use completed reports when a child fails and state any gaps. Reopen a child only for work that is still needed.' : '') +
+          (requiredReads.length ? ' Start by reading every requiredReads resource in one batch, then follow nextOffset until complete. This applies on every revision. Do this before submitting or messaging others.' : '') +
           (input.peerWake ? ' Respond to the delivered teammate messages using saved evidence. Keep the reply short and avoid reopening finished research.' : '') +
           (indexedArgs ? ' For an indexed read marked arguments="assistant", follow its inputSchema.' : '') +
           (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
@@ -1957,13 +2112,18 @@ export class DirectHarness {
           (input.template?.loadedSkills?.map(skill=>'\n'+skill.name+'\n'+skill.instructions).join('') ?? '') +
           (!input.forkInstructions && this.host.config.prompts.shared.trim()
             ? '\n\nShared operator rules within the granted task permissions:\n'+this.host.config.prompts.shared.trim() : ''),
-        input: previous ? JSON.stringify({followup:input.task,priorReports,workBudget,...(roster.length && {peers:roster}),
+        input: previous ? JSON.stringify({followup:input.task,...handoff,workBudget,...(roster.length && {peers:roster}),
+          ...(stages && {stages:stages.status()}),
+          ...(retainedAttachments?.length && {
+            retainedAttachments,
+            revisionRule:'For each listed attachment, reread and team_review if still correct. For changes use the stages[].assistantId with assistant_message. A task-plan writer can submit only the changed rows. Recheck affected stages. Only approved versions are attached. A correction note cannot replace an attached report.',
+          }),
           previousReport:isAssistantResult(previous.result)?readReportText(previous.result.report,0,240).text:undefined,
           files:input.project ? undefined : input.materials.map(f=>f.path),
           ...(readManifest.length && {assignedReads:readManifest}),
           ...(shared && {sharedWord:shared.path}),
           instruction:'Continue your investigation. Reuse verified findings and check unresolved points. Recover missing evidence before citing.'}) : JSON.stringify({
-          task: input.task, priorReports, workBudget,
+          task: input.task, ...handoff, workBudget,
           ...(roster.length && {peers:roster}),
           ...(input.localFileAccess && {localFileAccess:true}),
           ...(input.project && {startingPaths:input.startingPaths,workspace:'project'}),
@@ -1987,6 +2147,7 @@ export class DirectHarness {
               this.assistantChanged(saved)
               return response({resource:'job/'+item.id+'/report',checkpoints:saved.reportCheckpoints?.length})
             }
+            if(name===reviewTool.name) return await this.reviewStage(processOwner,args,callSignal)
             if(name==='direct_delegate') return await this.delegate(processOwner,args,callSignal,id)
             if(name==='assistant_message') return await this.messageAssistant(processOwner,args,callSignal,id)
             if (input.upstream?.length && (item.connectorReads?.length || item.appEvidence?.length)) await this.authorizeAssistantOutput(owner, item)
@@ -2006,7 +2167,11 @@ export class DirectHarness {
               return await this.call(processOwner,name,args,callSignal,id)
             }
             const webRead = isWebReadTool(name) ? named.get(name) : undefined
-            if (webRead) return await connectors.read(reads,{index:webRead.index,arguments:args},owner,id,callSignal)
+            if (webRead) {
+              const result = await connectors.read(reads,{index:webRead.index,arguments:args},owner,id,callSignal)
+              if (name === 'web_read') validator?.observe(result)
+              return result
+            }
             if (name === readAssigned.name && indexed)
               return await connectors.read(reads,args,owner,id,callSignal)
             if (name === receiptTool.name)
@@ -2075,7 +2240,8 @@ export class DirectHarness {
         }
       }
       if (allowedTools.has('resource_read')) {
-        const known=new Map((priorReports ?? []).map(row=>[row.resource,stableDigest(row)]))
+        // Reports omitted from the initial prompt are not newly arrived updates.
+        const known=new Map((index ?? []).map(row=>[row.resource,stableDigest(row)]))
         let version=this.objectives.reportRevision
         const invoke=request.onTool!
         request.onTool=async(name,args,id)=>{
@@ -2099,6 +2265,7 @@ export class DirectHarness {
       // A peer can finish its model turn while its question is still being answered.
       // Park the host waiter, freeing the model. A new letter resumes the original thread.
       const deadline=AbortSignal.timeout(60000), reminded=new Set<string>()
+      let corrections = 0
       for(;;){
         const revision=room.revision
         const followup={...request,threadId:result.threadId,forkFromThreadId:undefined,reuseDynamicTools:nativeToolsMatch}
@@ -2126,7 +2293,20 @@ export class DirectHarness {
           peerBlocked=true
         }
         const waiting=room.waiting(identity)
-        if(!waiting.length)break
+        if (!waiting.length) {
+          const check = validator?.check(result.text,stages?.accepted().flatMap(id=>reportBindings.get(id) ?? []),revisionBase)
+          const missing = parentStages?.missingInput(item.id)
+          const issue = [missing,stages?.pending() ? stages.reminder() : check?.error].filter(Boolean).join('\n')
+          if (!issue) {
+            if (check?.text !== undefined) result.text = check.text
+            if (stages) result.text = await this.appendStages(processOwner,result.text,signal)
+            if (check?.binding) reportBindings.set(item.id,check.binding)
+            break
+          }
+          if (++corrections > 2) throw Error('Team review incomplete. ' + issue)
+          result=await this.peerTurn({...followup,input:JSON.stringify({task:'Correct only these issues and resubmit the complete report.',issue})},inbox,true)
+          continue
+        }
         // An after-dependent cannot answer before its upstream task is submitted.
         const blocked=waiting.filter(l=>['failed','interrupted','cancelled','stopped'].includes(room.member(l.to)?.state??'') ||
           room.member(l.to)?.dependencies?.includes(item.id))
@@ -2573,6 +2753,8 @@ export class DirectHarness {
               await this.authorizeAssistantOutput(owner, job)
               return readReportText(saved, offset, limit)
             })
+            const ledger = this.ledger(owner)
+            if (ledger) ledger.page(id,Array.from(saved).slice(0,page.offset).join('').length,page.text.length)
             this.observeAssistant(owner,id)
             return response({ id, state: job.state, result: page })
           }
@@ -2637,10 +2819,13 @@ export class DirectHarness {
           if (name==='todo_write' && (head || !owner.agentId)) this.host.chat.assistantTimelineChanged(owner.assignmentId)
           return response(result)
         }
+        case 'team_review': return await this.reviewStage(owner,args,signal)
         case 'team_status': {
           if(owner.agentId || !this.toolAllowed(owner,name))throw Error('Team board access ended')
           const {since}=boardInput.parse(args)
-          return response(this.active.get(owner.assignmentId)!.peers.board(since))
+          const board = this.active.get(owner.assignmentId)!.peers.board(since)
+          const stages = this.ledger(owner)?.status()
+          return response(stages ? {...board,stages} : board)
         }
         case 'assistant_message': return await this.messageAssistant(owner,args,signal,callId)
         case 'direct_delegate':
@@ -2794,6 +2979,9 @@ export class DirectHarness {
       finish = resolve
     })
     const active: Active = {
+      ledgers: new Map(),
+      sourceChecks: new Map(),
+      reportBindings: new Map(),
       searches: new InFlight(),
       conversationId,
       controller,
@@ -2880,6 +3068,8 @@ export class DirectHarness {
       active.owner = owner
       if(conversation.team && !run.startPlan) {
         active.template=this.sessions.team(conversation.id)
+        if (active.template.root.stages && run.allowSubagents && !run.resumeAssistantId)
+          active.ledgers.set(id,this.newLedger(active.template.root.stages))
         active.todoHeads=new Map()
         if(this.toolAllowed(owner,'todo_write') || this.toolAllowed(owner,'todo_read'))
           active.todoHeads.set(id,activateTeamTodos(store,owner,conversation.id))
@@ -2938,8 +3128,9 @@ export class DirectHarness {
       const webRequirements = assistantReads.flatMap(grant=>namedWebRead(grant) ?? [])
       if (run.allowSubagents)
         tools.push(
-          delegateTool([...(active.template?.root.children ?? []),...templates], !run.startPlan && (!!active.connectors?.github || !!appSession?.size || mcpConnections.length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files',appAssistantReads || assistantReads.length > 0,!!active.template,egoBrowser),
+          delegateTool([...(active.template?.root.children ?? []),...templates], !run.startPlan && (!!active.connectors?.github || !!appSession?.size || mcpConnections.length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files',appAssistantReads || assistantReads.length > 0,this.ledger(owner) ? 'staged' : !!active.template,egoBrowser),
           readArtifactTool, active.template ? teamMessageTool : messageTool, boardTool,
+          ...(this.ledger(owner) && this.toolAllowed(owner,reviewTool.name) ? [reviewTool] : []),
         )
       if (run.startPlan)
         tools = tools.filter((tool) =>
@@ -3042,6 +3233,7 @@ export class DirectHarness {
         if(run.skill)this.host.chat.preparationActivity(id,'chat_skill_load',run.skill)
         for(const skill of teamSkills??[])this.host.chat.preparationActivity(id,'chat_skill_load',skill)
       }
+      const stages = this.ledger(owner)
       const request: ModelRequest = {
         directTurn: true,
         ...this.taskBinding(conversationId, id),
@@ -3089,7 +3281,7 @@ export class DirectHarness {
             : undefined,
           'Use short public commentary in the user’s language for meaningful progress between tool groups. Deliver the complete answer or report in your final response.',
           suggestedRead ? 'For the referenced object, call connector_tool_call with suggestedRead and a requestId.'+
-            (canDelegate ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
+            (canDelegate && !stages ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
           webRequirements.length
             ? 'For each web research task, set requires to the tools it needs from '+JSON.stringify(webRequirements)+'. Assign a distinct question and ask for source links. Use direct_delegate to start jobs and job_control to wait for a needed result.'
             : undefined,
@@ -3154,6 +3346,8 @@ export class DirectHarness {
             store.put('chat-run', id, { ...current, directCheckpoint: { ...checkpoint, effect: name } })
         },
         onOutput: event => {
+          // A draft from a background join must never become the published answer.
+          if (stages && event.phase === 'answer') return
           if(event.type==='commit'){
             if(event.phase==='answer' && event.text?.trim())retainAnswer(event.text,false)
           }else this.host.chat.output(outputJob,id,event,grant)
@@ -3193,10 +3387,20 @@ export class DirectHarness {
         return
       }
       let result = await this.infer(this.teamRequest(request))
-      while (active.team.pending(id).length || active.commands.size) {
+      let corrections = 0
+      while (active.team.pending(id).length || active.commands.size || stages?.pending()) {
         if(!active.commands.size)await this.finishPeerWakes(owner,active,signal)
-        if(!active.team.pending(id).length && !active.commands.size)break
-        retainAnswer(result.text,true)
+        if (!active.team.pending(id).length && !active.commands.size) {
+          if (!stages?.pending()) break
+          if (++corrections > 2) {
+            result.text = stages.incomplete(run.locale?.startsWith('zh') ?? run.openingLocale==='zh-CN')
+            break
+          }
+          result = await this.infer({...this.teamRequest(request),contextId:binding.contextId,threadId:result.threadId,
+            input:JSON.stringify({message:stages.reminder()})})
+          continue
+        }
+        if (!stages) retainAnswer(result.text,true)
         active.joining = true
         const pending=[...active.team.pending(id),...active.commands.keys()]
         const foreground=pending.filter(jobId=>!active.wakeJobs.has(jobId))
@@ -3270,6 +3474,7 @@ export class DirectHarness {
         await this.workspaces.manager.checkpoint(conversationId,signal)
         grant()
       }
+      if (stages && !stages.pending()) result.text = await this.appendStages(owner,result.text,signal)
       this.settle(id, result.text)
       delivered = true
     } catch (error) {
@@ -3283,12 +3488,18 @@ export class DirectHarness {
       if (!run?.cancelRequested && !controller.signal.aborted) {
         try {
           const current=this.context(id)
-          const reports=error instanceof ApiNetworkFailure && active.owner
+          const stages=active.ledgers.get(id)
+          const zh=current.run.locale?.startsWith('zh') ?? current.run.openingLocale==='zh-CN'
+          // Retain the original operation warning, but never publish an unapproved
+          // draft as a fallback when a staged turn times out or loses the network.
+          const incomplete=stages?.pending()
+          const reports=!incomplete && error instanceof ApiNetworkFailure && active.owner
             ? await this.savedAssistantReports(active.owner,controller.signal).catch(()=>[])
             : []
+          const prefix=incomplete ? stages!.incomplete(zh,signal.reason?.name==='TimeoutError')+'\n\n' : ''
           this.host.chat.reply(outputJob, id, reports.length
-            ? savedReportsText(reports,current.run.locale?.startsWith('zh') ?? current.run.openingLocale==='zh-CN')
-            : report(error).slice(0, 500))
+            ? savedReportsText(reports,zh)
+            : prefix + report(error).slice(0,500))
         } catch {
           /* The revoked Chat can no longer receive output. */
         }

@@ -71,6 +71,14 @@ function assignmentOverview(task: string, title: string) {
 }
 
 function status(assistant: DirectAssistant, L: Localize): { phase: CompanionPhase; label: string } {
+  if (assistant.state === 'completed') {
+    switch (assistant.stageReview) {
+      case 'pending': return { phase: 'waiting', label: L('Awaiting review', '待验收') }
+      case 'accept': return { phase: 'completed', label: L('Accepted', '已验收') }
+      case 'revise': return { phase: 'waiting', label: L('Revision requested', '待修订') }
+      case 'superseded': return { phase: 'offline', label: L('Superseded', '旧版本') }
+    }
+  }
   switch (assistant.state) {
     case 'starting': return { phase: 'waiting', label: L('Waiting', '等待中') }
     case 'running': return { phase: 'working', label: L('Running', '执行中') }

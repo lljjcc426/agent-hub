@@ -89,7 +89,7 @@ export const planReads=new Set(['direct_list','direct_read','direct_search','dir
 export const reportCheckpointTool=spec('report_checkpoint',checkpointDescription,reportCheckpointInput)
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}
-export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false, assistantReads=false, team=false, egoBrowser=false) {
+export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false, assistantReads=false, team:boolean|'staged'=false, egoBrowser=false) {
   const task=delegateInput.shape.tasks.element.shape
   const {template:_template,todoId,parentTodoId,connectorReads,requires,browser,commands,startingPaths,localFileAccess,createFiles,workspaceTask,proposeEdits,sharedWord,...common}=task
   const reads = assistantReads
@@ -113,11 +113,12 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
     ...fields,
     ...(templates.length && { template: z.enum(templates.map(role => role.id)).optional() }),
   })
-  const available=connectors?delegateInput:delegateInput.omit({readers:true})
+  const available=connectors && team!=='staged' ? delegateInput : delegateInput.omit({readers:true})
   const envelope = parent || planning ? available.omit({wakeOnCompletion:true}) : available
   const description = planning
     ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.'
     : 'Start up to '+maxSubagents+' assistants from the tasks array. Use "files": [] for work without files. '
+      + (team==='staged' ? 'Use one task per stage with its template and parentTodoId. ' : '')
       + (parent ? 'A child inherits permitted web reads when connectorReads is omitted. ' : 'Set background and wakeOnCompletion for later delivery. ')
       + (assistantReads ? 'Set requires to the web tools the task needs. ' : '')
       + (egoBrowser ? 'Set browser=true for a separate Ego Lite Space. ' : '')

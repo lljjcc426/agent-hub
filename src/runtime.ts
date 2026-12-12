@@ -114,7 +114,7 @@ import {AgentMemory} from './agent-memory.ts'
 import type {EmbedMemory} from './memory-vectors.ts'
 import {fitResourcePage,protocolBytes,scopeBudget,ContextBudgetExceeded} from './context-budget.ts'
 import {workingInputBudget,projectWorkingInput} from './working-context.ts'
-import {providerContextOverflow} from './backends/api-errors.ts'
+import {ApiResponseError,providerContextOverflow} from './backends/api-errors.ts'
 import {executionEvidenceNotice} from './execution-output.ts'
 import {GoalArtifacts} from './goal-artifacts.ts'
 import {heldArtifactReads,reconcileArtifactReads} from './artifact-read-recovery.ts'
@@ -968,7 +968,7 @@ export class Runtime {
           this.store.put('context-rebuild',context.ticketId??activity,{...context,activity,threadId,scopeId,state:'held',reason:'context_budget_exceeded',receipt:error instanceof ContextBudgetExceeded?error.receipt:undefined,at:Date.now()})
           throw error
         }
-        if(error instanceof ApiNetworkFailure&&error.retryScope==='inference')throw error
+        if((error instanceof ApiNetworkFailure||error instanceof ApiResponseError)&&error.retryScope==='inference')throw error
         const transient=typed?typed.code==='transient':error instanceof TransientModelError||/HTTP (408|429|5\d\d)|ECONNRESET|ECONNREFUSED|ETIMEDOUT|connection reset|stream disconnected|temporar(?:y|ily)|error sending request/i.test(String(error))
         if(request.signal?.aborted||invokedEffect||attempt>=3||!transient||
          !request.suppliedText&&typed&&(role==='worker'||turnId&&!typed.diagnostic?.effectFree||typed.diagnostic?.readOnlyHistory)||

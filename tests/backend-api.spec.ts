@@ -74,6 +74,79 @@ it('retries a disconnected Direct inference using the same completed tool receip
  expect(dispatched).toBe(1)
 })
 
+async function rejectedAfterReceipt(status:number, options:{persistent?:boolean;retryAfter?:string;abort?:AbortController}={}) {
+ const bodies:string[]=[]
+ const fixture=createServer(async(req,res)=>{
+  let body=''
+  for await(const chunk of req)body+=chunk.toString()
+  bodies.push(body)
+  if(bodies.length===2 || (bodies.length>2 && options.persistent)){
+   if(options.retryAfter)res.setHeader('Retry-After',options.retryAfter)
+   res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify({error:{code:'fixture_error'}}))
+   return
+  }
+  const reply=bodies.length===1
+    ?output('openai-responses','',[{id:'assignment',name:'direct_delegate',args:{}}])
+    :output('openai-responses','Delivered from the existing assignment')
+  res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(reply))
+ })
+ servers.push(fixture)
+ await new Promise<void>(resolve=>fixture.listen(0,'127.0.0.1',resolve))
+ const {port}=fixture.address() as {port:number}
+ const audits:any[]=[]
+ const store:ThreadStore={...memory(),audit:entry=>{audits.push(entry);options.abort?.abort(Error('Stopped on retry'))}}
+ const model=new ApiModel('test',definition('openai-responses','http://127.0.0.1:'+port),store,12_000)
+ const calls:string[]=[]
+ const run=model.run(request({
+  directTurn:true,role:'subagent',schema:{},signal:options.abort?.signal,
+  tools:[{type:'function',name:'direct_delegate',description:'Assign once',inputSchema:{type:'object',properties:{},additionalProperties:false}}],
+  onTool:async name=>{calls.push(name);return {success:true,contentItems:[{type:'inputText',text:'Completed job xyz'}]}},
+ }))
+ return {bodies,calls,audits,run}
+}
+
+it('resends only the rejected inference after HTTP 504 and never repeats the delegation',async()=>{
+ const {bodies,calls,audits,run}=await rejectedAfterReceipt(504,{retryAfter:'1'})
+ expect((await run).text).toContain('Delivered')
+ expect(calls).toEqual(['direct_delegate'])
+ expect(bodies).toHaveLength(3)
+ expect(bodies[1]).toContain('Completed job xyz')
+ expect(bodies[2]).toBe(bodies[1])
+ expect(audits).toMatchObject([{type:'model.retry',scope:'inference',error:'HTTP 504'}])
+ expect(audits[0].delayMs).toBeGreaterThanOrEqual(1000)
+})
+
+it.each([400,401,403,429,501])('does not retry an ineligible HTTP %i response after receipts',async status=>{
+ const {bodies,calls,audits,run}=await rejectedAfterReceipt(status)
+ await expect(run).rejects.toMatchObject({status})
+ expect(bodies).toHaveLength(2)
+ expect(calls).toHaveLength(1)
+ expect(audits).toEqual([])
+})
+
+it('respects long Retry-After and preserves HTTP diagnostics without a turn restart',async()=>{
+ const {bodies,calls,run}=await rejectedAfterReceipt(503,{retryAfter:'60'})
+ await expect(run).rejects.toMatchObject({status:503,code:'fixture_error',retryScope:'inference',retryAfterMs:60_000})
+ expect(bodies).toHaveLength(2)
+ expect(calls).toHaveLength(1)
+})
+
+it('cancels a pending HTTP retry before issuing another request',async()=>{
+ const {bodies,calls,run}=await rejectedAfterReceipt(502,{abort:new AbortController()})
+ await expect(run).rejects.toThrow(/Stopped on retry/)
+ expect(bodies).toHaveLength(2)
+ expect(calls).toHaveLength(1)
+})
+
+it('bounds repeated 504 responses and prevents a second retry at the turn level',async()=>{
+ const {bodies,calls,audits,run}=await rejectedAfterReceipt(504,{persistent:true})
+ await expect(run).rejects.toMatchObject({status:504,code:'fixture_error',retryScope:'inference'})
+ expect(bodies).toHaveLength(5)
+ expect(new Set(bodies.slice(1)).size).toBe(1)
+ expect(audits).toHaveLength(3)
+ expect(calls).toHaveLength(1)
+},15_000)
+
 it('bounds a long Direct Responses assignment while retaining older tool results for recall',async()=>{
  let step=0
  const first='FULL EARLIER EVIDENCE '+ 'readable passage '.repeat(1200)

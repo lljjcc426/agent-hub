@@ -225,7 +225,13 @@ function status(assistant: TimelineAssistant): { mascot: RoppoBotState; label: s
     case 'running':
       return { mascot: 'working', label: '执行中' };
     case 'completed':
-      return { mascot: 'finished', label: assistant.collected ? '已回传' : '已完成' };
+      switch (assistant.stageReview) {
+        case 'pending': return { mascot: 'waiting', label: '待验收' };
+        case 'accept': return { mascot: 'finished', label: '已验收' };
+        case 'revise': return { mascot: 'waiting', label: '待修订' };
+        case 'superseded': return { mascot: 'idle', label: '旧版本' };
+        default: return { mascot: 'finished', label: assistant.collected ? '已回传' : '已完成' };
+      }
     case 'failed':
       return { mascot: 'failed', label: '失败' };
     case 'cancelled':

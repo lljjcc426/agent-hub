@@ -7,7 +7,8 @@ export class ApiConnectionError extends TransientModelError {
 }
 export class ApiOutputLimitError extends ModelOutputLimitError {}
 export class ApiResponseError extends Error {
- constructor(readonly status:number,readonly code?:string,readonly parameter?:string){
+ constructor(readonly status:number,readonly code?:string,readonly parameter?:string,
+   readonly retryAfterMs?:number,readonly retryScope:'turn'|'inference'='turn'){
   super(['HTTP '+status,code,parameter].filter(Boolean).join(' · '))
  }
 }
@@ -27,7 +28,10 @@ export async function apiResponseError(response:Response,secrets:string[],signal
  let value:any
  try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{}
  const identifier=(v:unknown)=>typeof v==='string'&&/^[a-zA-Z0-9_.\[\]-]{1,100}$/.test(v)&&!secrets.some(s=>s&&v.includes(s))?v:undefined
- return new ApiResponseError(response.status,identifier(value?.error?.code)??identifier(value?.error?.type),identifier(value?.error?.param))
+ const retry=response.headers.get('retry-after')?.trim()
+ const delay=retry && (/^\d+$/.test(retry) ? Number(retry)*1000 : Date.parse(retry)-Date.now())
+ return new ApiResponseError(response.status,identifier(value?.error?.code)??identifier(value?.error?.type),
+   identifier(value?.error?.param),typeof delay==='number' && delay>0 ? delay : undefined)
 }
 
 export function apiCheckFailure(error:unknown):{code:string;detail?:string}{

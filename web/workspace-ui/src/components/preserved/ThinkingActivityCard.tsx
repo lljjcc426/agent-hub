@@ -318,6 +318,7 @@ const TOOL_ZH_NAMES: Record<string, string> = {
   direct_delegate: '分派子任务',
   assistant_message: '向助手发消息',
   team_status: '查看协作进度',
+  team_review: '验收阶段报告',
   todo_read: '查看任务清单',
   todo_write: '更新任务清单',
   read_artifact: '读取助手提案',

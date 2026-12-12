@@ -28,6 +28,7 @@ const inline = [
   'desktop_control',
   'roppo_manage',
   'direct_delegate',
+  'team_review',
   'report_checkpoint',
   'todo_write',
   'todo_read',
@@ -116,7 +117,9 @@ export function withDirectToolSurface(
         args.tasks.some((t) => t && typeof t === 'object' && 'template' in t)
       )
         return (
-          issue + '. Omit template for the default assistant, or use an installed ID from assistantTemplates.'
+          issue + (tools.some(tool => tool.name === 'team_review')
+            ? '. Use a direct role ID as template and the matching stage Todo.'
+            : '. Omit template for the default assistant, or use an installed ID from assistantTemplates.')
         )
       return issue
     },
@@ -132,7 +135,18 @@ export function withDirectToolSurface(
             }
           return fitResourcePage(await scopedReader(page), Math.min(budget, 16 * 1024))
         }
-        return withDirectSignal(signal, () => onTool(name, args, id))
+        const result = await withDirectSignal(signal, () => onTool(name, args, id))
+        if (name !== 'resource_read' || !request.onReportPage || !result.success) return result
+        const resource = (args as {resource?:string}).resource
+        if (!resource?.startsWith('job/')) return result
+        // Account for the bytes actually returned, not the requested page size.
+        const fitted = fitResourcePage(result, Math.min(budget, 16 * 1024))
+        if (fitted.success) {
+          const page = JSON.parse(fitted.contentItems[0]!.text!)
+          if (page.resource === resource && typeof page.text === 'string' && Number.isSafeInteger(page.offset))
+            request.onReportPage(resource.split('/')[1]!, page.offset, page.text.length)
+        }
+        return fitted
       }),
     programInput: async (result, id) =>
       (await projectHostedResult(
@@ -143,7 +157,7 @@ export function withDirectToolSurface(
       )) as Json,
   })
   const guidance = [surface.guidance, surface.tools.some((t) => t.name === codeTool.name) && helps,
-    surface.tools.some(t => t.name === 'direct_delegate') &&
+    !tools.some(t=>t.name==='team_review') && surface.tools.some(t => t.name === 'direct_delegate') &&
       'Use sufficient report previews directly. Check missing or conflicting evidence by section offset with job_control(action="report") or the indicated resource_read. Full results remain available via readResult.',
     surface.tools.some(t => t.name === 'todo_write') &&
       'Use one todo_write for all current changes, e.g. {"updates":[{"id":"a","status":"completed"},{"id":"b","status":"running"}]}. Pair it with independent tool calls in the same response when useful. Mark complete only after verification.',

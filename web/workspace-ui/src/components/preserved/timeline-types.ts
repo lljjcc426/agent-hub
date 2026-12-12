@@ -1,5 +1,5 @@
 import type { MascotVariant } from '../../data/mascot-variant.ts';
-import type { TodoPlan } from '../../../../chat/todo-model.ts';
+import type { TodoPlan } from '../../../../shared/todo-model.ts';
 
 export type AssistantState =
   | 'starting'

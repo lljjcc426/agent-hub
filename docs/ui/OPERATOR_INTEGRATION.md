@@ -1,6 +1,6 @@
 # Operator frontend integration · 2026-11-05
 
-The frontend expert's standalone Roppo revision is now integrated into `/configure`. The supplied preview remains separate. Its task fixtures, personal name, connection counts and demonstration-only buttons were not copied into live state.
+Historical integration record. This standalone operator UI and its preview have been retired.
 
 ## Implemented
 

@@ -2,7 +2,7 @@ import { MascotVariant } from '../components/BlobMascot';
 import { ChatMessageItem } from './bots';
 
 export type ApprovalMode = 'ask' | 'full';
-export type { SendShortcut as SendShortcutMode } from '../../../chat/send-shortcut';
+export type { SendShortcut as SendShortcutMode } from '../../../shared/send-shortcut';
 export type ReasoningEffort =
   | 'none'
   | 'minimal'

@@ -3,13 +3,13 @@ import { useUiText } from '../../live/interfaceText';
 import { LayoutGroup, MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import { BarChart3, Blocks, Brain, ChevronLeft, Cpu, GitBranch, Plug, Search, Server, ShieldCheck, SlidersHorizontal, UserRound, X } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useAppearance } from '../../../../chat/appearance-store';
-import { sendModifier, type SendShortcut } from '../../../../chat/send-shortcut';
+import { useAppearance } from '../../../../shared/appearance-store';
+import { sendModifier, type SendShortcut } from '../../../../shared/send-shortcut';
 import { useWorkspaceData } from '../../live/WorkspaceData';
 import { ROPPO_SPRING_GLIDE, ROPPO_SPRING_SNAPPY } from '../ui/RoppoPrimitives';
 import { AccountSettings, GeneralSettings, type GeneralPreferences } from './GeneralSettings';
 import { ConnectorSettings } from './ConnectorSettings';
-import { DeviceSettings, type DeviceEditorHeader } from '../../../../chat/device-settings';
+import { DeviceSettings, type DeviceEditorHeader } from '../../../../shared/device-settings';
 import { useInterfacePreferences } from '../../live/interfacePreferences';
 import { McpSettings } from './McpSettings';
 import { ModelSettings } from './ModelSettings';
@@ -34,6 +34,7 @@ const groups = [
 type SettingsTab = (typeof groups)[number]['id'];
 
 interface SettingsProps extends GeneralPreferences {
+  initialTab?: SettingsTab;
   onOpenContext?: () => void;
   onClose: () => void;
   onProfileChange: (displayName: string) => void;
@@ -52,7 +53,7 @@ export function SettingsDialog({ open, ...props }: SettingsProps & { open: boole
   );
 }
 
-function SettingsWindow({ open, onExitComplete, onClose, onProfileChange, onClearDrafts, onOpenContext, ...preferences }: SettingsProps & {
+function SettingsWindow({ open, initialTab, onExitComplete, onClose, onProfileChange, onClearDrafts, onOpenContext, ...preferences }: SettingsProps & {
   open: boolean; onExitComplete: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -63,7 +64,7 @@ function SettingsWindow({ open, onExitComplete, onClose, onProfileChange, onClea
   const reduced = useReducedMotion();
   const [appearance] = useAppearance();
   const noMotion = reduced || appearance.motion === 'on';
-  const [selected, select] = useState<SettingsTab>('general');
+  const [selected, select] = useState<SettingsTab>(initialTab ?? 'general');
   const [deviceEditor, setDeviceEditor] = useState<DeviceEditorHeader>();
   const [addSearch, setAddSearch] = useState(false);
   const [query, setQuery] = useState('');

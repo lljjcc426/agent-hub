@@ -120,7 +120,7 @@ root:
 ```sh
 npx vitest run tests/direct-team-stages.spec.ts tests/team-confirmation.spec.ts tests/direct-harness.spec.ts tests/workspace-request-cards.spec.ts
 npm run typecheck
-npm run build:chat
+npm run build:workspace
 npm run build:workspace
 ```
 

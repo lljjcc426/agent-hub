@@ -1,6 +1,6 @@
 /**
  * Local design preview with its own account, database, files, and example model.
- * Run npm run build:chat, then tsx examples/studio-preview.ts [private directory].
+ * Run npm run build:workspace, then tsx examples/studio-preview.ts [private directory].
  * Open the address in that directory's url.txt. It signs into this preview workspace.
  */
 import {desktopChatFixture} from './chat-fixture-model.ts'
@@ -240,7 +240,7 @@ host.server.on('request', (req, res) => {
         .then((session) => {
           res.writeHead(303, {
             'set-cookie': session,
-            location: req.url?.endsWith('?memory')?'/configure#advanced/memory':req.url?.endsWith('?receipts')?'/configure#connections':'/chat#conversation/'+sample!.chatId,
+            location: '/chat#conversation/'+sample!.chatId,
             'referrer-policy': 'no-referrer',
             'cache-control': 'no-store',
           });

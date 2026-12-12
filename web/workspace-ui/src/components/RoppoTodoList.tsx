@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { Check, ChevronDown, Circle, CirclePause, GitFork, ListChecks, LoaderCircle } from 'lucide-react';
-import { todoLevels, type TodoPlan } from '../../../chat/todo-model';
+import { todoLevels, type TodoPlan } from '../../../shared/todo-model';
 import './roppo-todo-list.css';
 
 const status = {

@@ -171,7 +171,7 @@ Generate another link for an existing deployment:
 
 The private connection-file picker and manual token entry establish the same browser session, so page reload does not require reimporting the file. Permanent tokens and provider keys are not placed in URLs or browser storage. A shared usage guide may retain its sanitized instructions in the tab's session storage; it has no management capability.
 
-**Advanced settings** uses the same workspace navigation. It contains Host status, Intake rules, Runtime and isolation, Publishing and merging, and Configuration maintenance. The former `/configure#advanced` bookmark opens Host status. Source access is edited inside its software connection. Roles and templates are managed under Prompts.
+Open Settings in the workspace to manage models, security, Git, memory, connectors, devices, MCP, usage and account preferences. The standalone administration screens and their bookmarks have been retired. Use the host configuration or its authenticated APIs for operations without a workspace control.
 
 Settings pages share a draft and check its base revision before saving. Configuration maintenance separates JSON from Revisions. Compare an older revision with the current one, then load it into the draft. Saving creates a new revision. Review a newer host version before rebasing a conflicting draft.
 

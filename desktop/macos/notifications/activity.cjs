@@ -114,7 +114,7 @@ async function workspaceActivity(get, ticketChats) {
     if (chat && ['task_question','native_question','native_approval'].includes(item.kind)) continue
     const key = 'attention:' + item.id
     states[key] = attentionKinds[item.kind]
-    destinations[key] = chat ? '/chat#conversation/' + chat : '/configure#attention'
+    destinations[key] = chat ? '/chat#conversation/' + chat : '/chat'
   }
   for (const task of tasks) {
     if (ticketChats.has(task.id) || covered.has(task.id)) continue
@@ -123,7 +123,7 @@ async function workspaceActivity(get, ticketChats) {
     if (!kind) continue
     const key = 'task:' + task.id
     states[key] = kind
-    destinations[key] = ['done','ended','ready'].includes(kind) ? '/configure#tasks/history' : '/configure#attention'
+    destinations[key] = '/chat'
   }
   return { states, destinations }
 }

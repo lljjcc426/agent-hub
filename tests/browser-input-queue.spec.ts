@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { BrowserInputQueue } from "../web/chat/browser-input-queue.ts";
+import { BrowserInputQueue } from "../web/shared/browser-input-queue.ts";
 
 function gate() {
   let resolve!: () => void;

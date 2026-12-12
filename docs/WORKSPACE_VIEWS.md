@@ -2,7 +2,7 @@
 
 Workspace views extend the operator UI. They are a separate category from [source plugins](PLUGINS.md), which transport application messages and resources.
 
-Views use the existing collapsible navigation, account, theme and language controls. The generic route is `/configure#plugin/<id>`; no view-specific route or component is compiled into the host. Installing a view does not grant it a source connection or Worker tool.
+The standalone operator UI and its view routes have been retired. The following describes the host API and view package format. Installing a view does not grant it a source connection or Worker tool.
 
 ## Package
 

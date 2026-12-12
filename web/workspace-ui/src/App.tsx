@@ -11,12 +11,12 @@ import { InspectorTabId, RightInspector } from './components/RightInspector';
 import { WorkspaceModals, type ConversationModalTarget, type SidebarModalKind } from './components/WorkspaceModals';
 import { agentDisplayName, type BotProfile, type ChoiceOption } from './data/bots';
 import type { AttachedFileItem, ChatSkillItem, CheckpointRecord, DirectProject, QuotedMessageRef } from './data/harness';
-import { clearChatDrafts, read, workerDiffStorageKey, write } from '../../chat/chat-preference-storage';
-import { parseSendShortcut, sendModifier, sendShortcutStorageKey, type SendShortcut } from '../../chat/send-shortcut';
+import { clearChatDrafts, read, workerDiffStorageKey, write } from '../../shared/chat-preference-storage';
+import { parseSendShortcut, sendModifier, sendShortcutStorageKey, type SendShortcut } from '../../shared/send-shortcut';
 import type { RoppoBotState } from './engine/roppo-player.js';
 import { useMascotState } from './live/mascot-state';
 import { preferences } from './live/api';
-import { useAppearance } from '../../chat/appearance-store';
+import { useAppearance } from '../../shared/appearance-store';
 import { useWorkspaceReminders } from './live/interfacePreferences';
 import { useWorkspace } from './live/useWorkspace';
 import { useRoppoRooms } from './live/useRoppoRooms';
@@ -52,11 +52,17 @@ export const App: React.FC = () => {
   const [inspectorActiveTab, setInspectorActiveTab] = useState<InspectorTabId>('home');
   const [companionOpen, setCompanionOpen] = useState(false);
   const [settingsState, setSettingsState] = useState<'idle' | 'open' | 'closed'>('idle');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'models' | 'connectors'>('general');
+  const openSettings = (tab: typeof settingsTab) => {
+    setSettingsTab(tab);
+    setSettingsState('open');
+  };
   const [updatedProfileName, setUpdatedProfileName] = useState<string>();
   useEffect(() => {
     const toggleSettings = (event: KeyboardEvent) => {
       if (event.key !== ',' || !event[sendModifier.eventKey] || event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return;
       event.preventDefault();
+      setSettingsTab('general');
       setSettingsState(state => state === 'open' ? 'closed' : 'open');
     };
     window.addEventListener('keydown', toggleSettings);
@@ -271,7 +277,7 @@ export const App: React.FC = () => {
   const effectiveRightWidth = rightWidth === undefined ? Math.round(chatAreaWidth / 2) : Math.min(rightWidth, rightWidthLimit);
 
   return (
-    <WorkspaceData.Provider value={workspace}>
+    <WorkspaceData.Provider value={{ ...workspace, openSettings }}>
     <MotionConfig reducedMotion={appearance.motion === 'on' ? 'always' : 'user'}>
       <div
         style={{
@@ -317,7 +323,7 @@ export const App: React.FC = () => {
           onRequestRenameConversation={setRenameTarget}
           onRequestDeleteConversation={setDeleteTarget}
           onOpenModal={(m) => setOpenModal(m)}
-          onOpenSettings={() => setSettingsState('open')}
+          onOpenSettings={() => openSettings('general')}
         />
 
         {/* Center Chat Stage (Hidden when Right Panel is maximized to take over Chat!) */}
@@ -420,7 +426,7 @@ export const App: React.FC = () => {
 
         {settingsState !== 'idle' && (
           <Suspense fallback={null}>
-            <SettingsDialog onOpenContext={workspace.selected && !separateRoom ? () => {
+            <SettingsDialog initialTab={settingsTab} onOpenContext={workspace.selected && !separateRoom ? () => {
               setSettingsState('closed');
               openInspectorTab('context');
             } : undefined} open={settingsState === 'open'} onClose={() => setSettingsState('closed')}
@@ -446,7 +452,7 @@ export const App: React.FC = () => {
             showToast(`已挂载技能 /${skill.name}`);
           }}
           connectors={connectors}
-          onToggleConnector={() => { location.href = '/configure#connectors'; }}
+          onManageConnector={() => { setOpenModal(null); openSettings('connectors'); }}
           renameTarget={renameTarget}
           onCloseRename={target => setRenameTarget(current => current === target ? null : current)}
           onConfirmRename={({ id, kind }, name) => kind === 'group' ? rooms.rename(id, name) : workspace.rename(id, name)}

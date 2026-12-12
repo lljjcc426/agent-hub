@@ -115,8 +115,8 @@ test('workspace pagination, reviews and deliveries; stale items and overlapping 
   ]
   const next = await collect(f.get, first.snapshot, 102)
   const result = next.notices.map(n => n.kind + ' ' + n.path)
-  assert.deepEqual(result.sort(), ['approval /configure#attention','done /configure#tasks/history','ended /configure#tasks/history',
-    'ready /configure#tasks/history','review '+chatPath,'review /configure#attention','uncertain /configure#attention'].sort())
+  assert.deepEqual(result.sort(), ['approval /chat','done /chat','ended /chat',
+    'ready /chat','review '+chatPath,'review /chat','uncertain /chat'].sort())
   assert.ok(f.calls.includes('/entry-workspace?limit=100&offset=100'))
 })
 

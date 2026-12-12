@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {activeCallDuration,companionOffer,companionStatus,pendingWaitLabel} from '../web/chat/companion-state.ts';
+import {activeCallDuration,companionOffer,companionStatus,pendingWaitLabel} from '../web/shared/companion-state.ts';
 import type {ChatSessions} from '../src/chat.ts';
 type Snapshot=ReturnType<ChatSessions['view']>;
 const L=(_en:string,zh:string)=>zh;

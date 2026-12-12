@@ -21,11 +21,11 @@ COPY src ./src
 COPY packages/harness/package.json packages/harness/tsconfig.json ./packages/harness/
 COPY packages/harness/LICENSE packages/harness/NOTICE ./packages/harness/
 COPY packages/harness/src ./packages/harness/src
-COPY bin/build-ssh-workspace.mjs ./bin/
+COPY bin/build-ssh-workspace.mjs bin/prepare-workspace.mjs ./bin/
 COPY web ./web
 COPY plugins ./plugins
 RUN --mount=type=cache,target=/opt/roppo/.local/ssh-node-cache \
-    npm run build:harness && npm run build:chat && npm run build:workspace && npm run build:ssh-workspace && npm prune --omit=dev
+    npm run build:harness && npm run build:workspace && npm run build:ssh-workspace && npm prune --omit=dev
 
 FROM apt-base AS runtime
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \

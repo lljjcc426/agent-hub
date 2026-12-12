@@ -1,8 +1,8 @@
 # Plugin marketplace
 
-Roppo's **Tools and apps → Marketplace** manages GitHub-distributed workspace views and application connectors. It shares the conversation application's navigation, account, language and white/dark themes. Opening **Tools and apps** or `/configure#integrations` shows the **Capability library**, grouped by source with Roppo first. Open **Tool connections** at `/configure#integrations/tools` to manage connections.
+The standalone marketplace UI has been retired. The host still supports package management APIs. The UI steps below document the previous release.
 
-## Install and update
+## Historical install and update flow
 
 1. Open the marketplace and refresh the catalog, or choose **Add from GitHub**.
 2. Enter a repository, catalog file or plugin-directory URL, such as `https://github.com/owner/repo/tree/main/plugins`. A plugin directory may reference a catalog in its immediate parent. For a branch whose name contains `/`, use its full commit SHA in the URL.
@@ -52,11 +52,8 @@ The initial packages were built from committed source, published through `gh`, a
 
 ```sh
 npm run typecheck
-npm run build:chat
+npm run build:workspace
 npx vitest run tests/plugin-market.spec.ts tests/plugin-packages.spec.ts tests/workspace-view.spec.ts tests/backup.spec.ts --maxWorkers=2
-npx tsx examples/plugin-market-acceptance.ts .local/market-acceptance
-# In a Python environment containing Playwright and Chromium:
-python tests/browser/plugin-market.py .local/market-acceptance
 ```
 
 The browser fixture uses the real host, sessions, database, package installer, sandboxed view and controlled connector restart. GitHub transport and both sample packages are synthetic. The fixture does not call a model or send messages to a real application.

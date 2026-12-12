@@ -32,7 +32,6 @@ const appStatus: Record<string, string> = {
 };
 
 const path = '/api/connectors';
-const settings = '/configure#connectors';
 
 export function useConnectors(enabled: boolean, tools: ConnectorItem[], report?: (message: string) => void) {
   const [inventory, setInventory] = useState<Inventory>();
@@ -79,10 +78,7 @@ export function useConnectors(enabled: boolean, tools: ConnectorItem[], report?:
   const sourceFor = (id: string) => inventory?.instances.find(item => 'source:' + item.id === id);
   const toggle = async (id: string) => {
     const source = sourceFor(id);
-    if (!source || !inventory) {
-      location.assign(id.startsWith('app:') ? settings + '/apps' : settings);
-      return;
-    }
+    if (!source || !inventory) return;
     await command(path + '/control', { sourceId: source.id, revision: inventory.revision,
       enabled: !source.enabled, requestId: crypto.randomUUID() });
     setInventory(await request<Inventory>(path));
@@ -90,10 +86,7 @@ export function useConnectors(enabled: boolean, tools: ConnectorItem[], report?:
   };
   const test = async (id: string) => {
     const source = sourceFor(id);
-    if (!source || !inventory) {
-      location.assign(id.startsWith('app:') ? settings + '/apps' : settings);
-      return;
-    }
+    if (!source || !inventory) return;
     if (testing) return;
     setTesting(id);
     try {
@@ -106,5 +99,5 @@ export function useConnectors(enabled: boolean, tools: ConnectorItem[], report?:
       setTesting('');
     }
   };
-  return { connectors, testing, toggle, test, ready: !!inventory, error, reload };
+  return { connectors, testing, toggle, test, canControl: (id: string) => !!sourceFor(id), ready: !!inventory, error, reload };
 }

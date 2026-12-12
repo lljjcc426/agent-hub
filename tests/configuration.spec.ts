@@ -21,7 +21,7 @@ async function fixture(root=mkdtempSync(join(tmpdir(),'roppo-config-')),preview=
 }
 it('serves public preview probes without operator authentication and retains private API authorization',async()=>{
  const f=await fixture()
- for(const path of ['/', '/configure', '/configure/', '/configure?preview=1', '/health']){
+ for(const path of ['/', '/chat', '/auth', '/health']){
   const get=await fetch(f.host.url+path),head=await fetch(f.host.url+path,{method:'HEAD'})
   expect(get.status).toBe(200);expect(head.status).toBe(200)
   expect(head.headers.get('content-type')).toBe(get.headers.get('content-type'))
@@ -35,7 +35,7 @@ it('returns an authenticated configuration inventory without testing providers o
  const previous=process.env.ROPPO_CONFIGURATION_TEST_KEY;process.env.ROPPO_CONFIGURATION_TEST_KEY='synthetic-do-not-expose-provider-key'
  try{
   const f=await fixture();expect((await fetch(f.host.url+'/configuration')).status).toBe(401)
-  const page=await fetch(f.host.url+'/configure');expect(page.status).toBe(200);expect(page.headers.get('content-type')).toContain('text/html');expect(page.headers.get('content-security-policy')).toContain("connect-src 'self'")
+  const page=await fetch(f.host.url+'/auth');expect(page.status).toBe(200);expect(page.headers.get('content-type')).toContain('text/html');expect(page.headers.get('content-security-policy')).toContain("connect-src 'self'")
   const scripts=[...(await page.text()).matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match=>match[1]!)
   expect(scripts.length).toBeGreaterThan(0)
   for(const script of scripts)expect(()=>new Script(script)).not.toThrow()

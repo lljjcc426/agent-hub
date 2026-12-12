@@ -12,7 +12,7 @@ The first command starts or reopens a personal installation in `~/.roppo`. The s
 
 Older checkouts used a sample configuration for a bare `./start.sh`. That is no longer the default. To keep that deployment, explicitly run `./start.sh serve examples/config.json`; no automatic migration of its tasks is performed.
 
-The launcher builds `dist/chat/`. When invoking TypeScript entry points directly, first run `npm run build:chat`. The local account authenticates browser access; CLI and MCP clients continue to use the host token. Do not share a management link as a public invitation.
+The launcher builds `dist/workspace-ui/`. When invoking TypeScript entry points directly, first run `npm run build:workspace`. The local account authenticates browser access; CLI and MCP clients continue to use the host token. Do not share a management link as a public invitation.
 
 For command options, run `./start.sh help`. Host diagnostics and reopening an account entry use:
 
@@ -20,6 +20,12 @@ For command options, run `./start.sh help`. Host diagnostics and reopening an ac
 ./start.sh check /path/to/config.json
 ./start.sh open http://127.0.0.1:PORT /path/to/state/access-token --no-open
 ```
+
+## Browser entry points
+
+Open `/` or `/chat` for the workspace. The launcher uses `/auth` for first-time setup and sign-in. Models, device connections, usage and account controls open in Settings. Previous standalone pages, the classic chat selector and the invitation guide return HTTP 404 without redirection.
+
+For programmatic invitations, `POST /entry-setup/share` returns `text`, `entries` and an `invite` value. Use the text directly or send `{"invite":"…"}` to `POST /entry-guide`. The response no longer includes a browser URL.
 
 ## Enable memory and reminders on an older personal installation
 
@@ -32,7 +38,7 @@ Fresh personal installations create a private workspace when the registered user
 
 Preview checks the registered account, each local conversation and the chain connecting every task to its chat. Review the counts, blockers and `reviewsToRecheck`. If a Chat reaction is waiting for processing, let the old service settle that conversation before stopping it again. Each listed Worker report was submitted under the previous permissions and still awaits acceptance. Finish its review before migrating, or request a fresh review in the linked chat after activation. If a record has ambiguous ownership or a non-Chat source, use an explicitly reviewed [Router scope migration](ROUTER_SCOPE_MEMORY_IMPLEMENTATION_2026-11-06.md). Applying requires a fresh fingerprint and zero blockers. The command verifies a backup before switching the database and prints its location.
 
-The upgraded service starts paused. Open `/router-management`, review the task owners, click **确认迁移状态**, then resume the host in the operations dashboard if it was running before migration. New messages can use personal memory and reminders. A chat with no routed message yet needs one new message before its entry appears in the memory settings. Historical messages are retained without replaying them into long-term memory.
+The upgraded service starts paused. Review task owners and the migration record with authenticated `GET /router-scopes`. Resolve pending items before sending `migration.activate` to `POST /router-scopes` with a fresh `operationId` and the reviewed migration revision as `expectedRevision`. If the host was running before migration, resume it using `POST /action` with `{"action":"resume"}`. Historical messages are retained without replaying them into long-term memory.
 
 To roll back before restarting or writing to the migrated database, run the following command with the operation ID printed by the preview.
 

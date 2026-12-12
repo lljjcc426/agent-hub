@@ -3,7 +3,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { normalizeMath, remarkDisplayMath } from '../../../../chat/math';
+import { normalizeMath, remarkDisplayMath } from '../../../../shared/math';
 import type { ChatMessageItem } from '../../data/bots';
 import { CopyButton } from './CopyButton';
 import { InlineLink, workspaceReference, type OpenWorkspaceReference, type WorkspaceReference } from './InlineLink';

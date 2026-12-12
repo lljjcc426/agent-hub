@@ -308,7 +308,8 @@ it('exposes operator APIs with authentication and keeps model views within the c
   const setup=await fetch(server.url+'/account/setup',{method:'POST',headers,body:JSON.stringify({username:'test.owner',displayName:'Owner',password:'local test passphrase',remember:true})})
   expect(setup.status).toBe(201)
   const cookie=setup.headers.get('set-cookie')!.split(';')[0]!
-  const html=await (await fetch(server.url+'/router-proactive',{headers:{cookie}})).text();expect(html).toContain('职责与定时任务');expect(html).not.toContain(one.triggerId)
+  const page=await fetch(server.url+'/router-proactive',{headers:{cookie},redirect:'manual'})
+  expect(page.status).toBe(404);expect(page.headers.has('location')).toBe(false);expect(await page.text()).not.toContain(one.triggerId)
  }finally{await new Promise<void>(resolve=>server.server.close(()=>resolve()))}
 })
 it('rejects an oversized batch within the full scoped context budget before inference or delegation',async()=>{

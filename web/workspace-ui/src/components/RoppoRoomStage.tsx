@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { SendShortcut } from '../../../chat/send-shortcut';
+import type { SendShortcut } from '../../../shared/send-shortcut';
 import type { BotProfile, ChatMessageItem } from '../data/bots';
 import type { RoomPost, RoppoRoom, RoppoRoomView } from '../live/contracts';
 import { roppoVariantFor } from '../data/mascot-variant';

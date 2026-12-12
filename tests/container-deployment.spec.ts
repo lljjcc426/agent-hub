@@ -125,7 +125,7 @@ it('retains native defaults and enforces mapped Host and browser Origin independ
  const h=host();expect(h.config.http).toBeUndefined();h.config.http={listenHost:'127.0.0.1',publicOrigin:'http://127.0.0.1:55009'}
  const s=await serve(h);closers.push(async()=>{s.server.closeAllConnections();await new Promise<void>(r=>s.server.close(()=>r()));await s.closeRuntime()})
  const token=readFileSync(s.tokenPath,'utf8').trim(),headers={authorization:'Bearer '+token,'content-type':'application/json',host:'127.0.0.1:55009',origin:'http://127.0.0.1:55009'}
- expect(s.operatorUrl).toMatch(/^http:\/\/127\.0\.0\.1:55009\/configure#pair=/)
+ expect(s.operatorUrl).toMatch(/^http:\/\/127\.0\.0\.1:55009\/auth#pair=/)
  expect(JSON.parse(readFileSync(s.connectionFile,'utf8')).url).toBe(s.url)
  const response=await mappedRequest(s.url+'/operator-link',headers,'{}');expect(response.status).toBe(200);expect(response.json().url).toMatch(/^http:\/\/127\.0\.0\.1:55009\//)
  expect((await mappedRequest(s.url+'/operator-link',{...headers,origin:'http://127.0.0.1:55008'},'{}')).status).toBe(403)

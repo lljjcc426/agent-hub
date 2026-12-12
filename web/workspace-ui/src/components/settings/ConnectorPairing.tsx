@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { connectorQr } from '../../../../chat/connector-qr';
+import { connectorQr } from '../../../../shared/connector-qr';
 import { command, request } from '../../live/api';
 import { CopyPillButton, RoppoCheckbox } from '../ui/RoppoPrimitives';
 import { SettingsButton, SettingsNotice } from './SettingsControls';

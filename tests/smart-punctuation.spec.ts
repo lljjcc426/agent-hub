@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {smartPunctuation} from '../web/chat/smart-punctuation.ts';
+import {smartPunctuation} from '../web/shared/smart-punctuation.ts';
 
 describe('smart punctuation in the chat composer', () => {
   it('uses opening and closing quotes and preserves text after the caret', () => {

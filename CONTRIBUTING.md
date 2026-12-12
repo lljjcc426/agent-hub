@@ -29,8 +29,9 @@ For your own local deployment, run `./start.sh setup /path/to/private-directory`
 | Directory | Responsibility |
 | --- | --- |
 | `src/` | Host, task runtime, adapters, account and browser services |
-| `web/chat/` | React conversation workspace using assistant-ui |
-| `src/ui/` | Shared navigation, configuration and account pages |
+| `web/workspace-ui/` | React workspace, conversations and settings |
+| `web/shared/` | Shared components and browser utilities |
+| `src/ui/` | Sign-in, setup, theme initialization and workspace assets |
 | `src/vendor/dsh-core/` | Fixed upstream domain core; preserve provenance |
 | `tests/` | Regression contracts and isolated browser checks |
 | `examples/` | Configuration examples, fixtures and opt-in live checks |
@@ -38,7 +39,7 @@ For your own local deployment, run `./start.sh setup /path/to/private-directory`
 
 ## Validate the behavior you change
 
-`npm run check` type-checks both host and frontend, builds chat assets, and runs Vitest. A focused run is useful while editing:
+`npm run check` type-checks both host and frontend, builds workspace assets, and runs Vitest. A focused run is useful while editing:
 
 ```sh
 npm test -- tests/chat.spec.ts tests/resource-state.spec.ts
@@ -47,7 +48,7 @@ npm test -- tests/chat.spec.ts tests/resource-state.spec.ts
 For browser work, start an isolated fixture in one terminal:
 
 ```sh
-npm run build:chat
+npm run build:workspace
 npx tsx examples/chat-acceptance.ts fixture .local/contributor-chat
 ```
 

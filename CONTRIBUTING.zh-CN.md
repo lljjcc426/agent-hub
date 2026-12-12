@@ -24,7 +24,7 @@ npm ci
 npm run check
 ```
 
-个人测试部署使用 `./start.sh setup /path/to/private-directory`，与日常使用的实例分开。宿主在 `src/`，React 会话界面在 `web/chat/`，共享管理界面在 `src/ui/`，测试在 `tests/`。
+个人测试部署使用 `./start.sh setup /path/to/private-directory`，与日常使用的实例分开。宿主在 `src/`，React 会话界面在 `web/workspace-ui/`，共用组件在 `web/shared/`，登录、首次设置和工作区资源入口在 `src/ui/`，测试在 `tests/`。
 
 `npm run check` 会检查宿主与前端类型、构建页面并执行 Vitest。编辑时可以先运行相关用例：
 
@@ -35,7 +35,7 @@ npm test -- tests/chat.spec.ts tests/resource-state.spec.ts
 界面测试可以在独立终端启动隔离 fixture：
 
 ```sh
-npm run build:chat
+npm run build:workspace
 npx tsx examples/chat-acceptance.ts fixture .local/contributor-chat
 ```
 

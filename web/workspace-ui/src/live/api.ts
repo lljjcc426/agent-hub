@@ -8,7 +8,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   const response = await fetch(path, { credentials: 'same-origin', ...init });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    if (response.status === 401) location.assign('/account');
+    if (response.status === 401) location.assign('/auth');
     throw new WorkspaceRequestError(response.status, data.code ?? 'request_failed',
       typeof data.error === 'string' ? data.error : '操作未完成，请稍后重试。');
   }

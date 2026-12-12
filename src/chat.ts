@@ -681,7 +681,7 @@ export class ChatSessions {
     if(mode==='team'&&h.config.execution.router?.mode!=='host')code='host_router_required'
     else if(code==='ready'&&!this.source(undefined,mode,backendId))code='local_source_required'
     else if(h.store.get<boolean>('settings','paused'))code='host_paused'
-    return {uploads:chatUploadLimits,routerLabel:mode==='direct'?'Roppo':h.config.execution.router?.label??'Router',workers:(mode==='direct'?[]:workerProfiles(h.config)).map(w=>({id:w.id,label:w.label??w.id,model:w.model,state:w.state??'enabled',tasks:[] as ChatTask[]})),ready:code==='ready',code,backend,model,effort,mode:h.config.execution.router?.mode??'assessment',configurationUrl:'/configure#execution/configuration'}
+    return {uploads:chatUploadLimits,routerLabel:mode==='direct'?'Roppo':h.config.execution.router?.label??'Router',workers:(mode==='direct'?[]:workerProfiles(h.config)).map(w=>({id:w.id,label:w.label??w.id,model:w.model,state:w.state??'enabled',tasks:[] as ChatTask[]})),ready:code==='ready',code,backend,model,effort,mode:h.config.execution.router?.mode??'assessment'}
   }
   private directOptions(binding?:ChatRouterBinding):AgentOptions {
     const options=agentOptionsSchema.parse(Object.fromEntries(

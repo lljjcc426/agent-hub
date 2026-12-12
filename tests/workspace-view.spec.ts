@@ -10,7 +10,7 @@ import {serve} from '../src/server.ts'
 import {viewRuntime,seedViewRuntime} from './fixtures/workspace-view-runtime.ts'
 import {Settings} from '../src/settings.ts'
 import type {Runtime} from '../src/runtime.ts'
-import {parseViewCommand,viewDestination,viewDocument} from '../web/chat/workspace-view-bridge.ts'
+import {parseViewCommand,viewDestination,viewDocument} from '../web/shared/workspace-view-bridge.ts'
 
 const roots:string[]=[],hosts:Runtime[]=[],servers:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const close of servers.splice(0))await close();for(const host of hosts.splice(0))await host.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true})})
@@ -113,7 +113,8 @@ it('requires operator auth and current capability/digest, denying tampered or di
 it('only accepts closed bridge commands and protects iframe bootstrap from markup escape',()=>{
   for(const value of [null,[],{type:'refresh',url:'evil'},{type:'navigate',destination:'javascript:alert(1)'},{type:'query',query:{state:['queued']}},{type:'query',query:{offset:-1}},{type:'query',query:{method:'execute'}},{type:'query',query:{search:'x'.repeat(101)}}])expect(parseViewCommand(value)).toBeUndefined()
   expect(parseViewCommand({type:'query',query:{source:'personal',offset:25,state:'running'}})).toEqual({type:'query',query:{source:'personal',offset:25,state:'running'}})
-  expect(viewDestination('constructor')).toBeUndefined();expect(viewDestination('team')).toBe('/configure#execution/configuration')
+  expect(viewDestination('constructor')).toBeUndefined();expect(viewDestination('team')).toBeUndefined()
+  expect(viewDestination('conversation')).toBe('/chat')
   const document=viewDocument('const x="</ScRiPt><script>alert(1)</script>"','nonce')
   expect(document.match(/<\/script>/gi)).toHaveLength(1);expect(document).toContain("connect-src 'none'");expect(document).toContain("form-action 'none'")
 })

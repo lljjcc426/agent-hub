@@ -24,7 +24,7 @@ import {
   DirectProject,
   ScheduledTaskItem,
 } from '../data/harness';
-import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
+import { RoppoButton, ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
 
 export type SidebarModalKind =
   | null
@@ -47,7 +47,7 @@ interface WorkspaceModalsProps {
   activeSkill: ChatSkillItem | null;
   onActivateSkill: (skill: ChatSkillItem) => void;
   connectors: ConnectorItem[];
-  onToggleConnector: (id: string) => void;
+  onManageConnector: () => void;
   renameTarget: ConversationModalTarget | null;
   onCloseRename: (target: ConversationModalTarget) => void;
   onConfirmRename: (target: ConversationModalTarget, nextTitle: string) => Promise<void>;
@@ -68,7 +68,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
   activeSkill,
   onActivateSkill,
   connectors,
-  onToggleConnector,
+  onManageConnector,
   renameTarget,
   onCloseRename,
   onConfirmRename,
@@ -78,13 +78,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
 }) => {
   const [newSchedTitle, setNewSchedTitle] = useState('');
   const [newSchedCron, setNewSchedCron] = useState('每天 18:00');
-  const [testingConnectorId, setTestingConnectorId] = useState<string | null>(
-    null
-  );
   const live = useWorkspaceData();
   const inventory = useConnectors(!!live && openModal === 'connectors', connectors, live?.report);
   const reportConnection = (error: unknown) => live?.report(error instanceof Error ? error.message : String(error));
-  const testTimerRef = React.useRef<number | null>(null);
 
   const anyOpen = openModal !== null || renameTarget !== null || deleteTarget !== null;
 
@@ -102,15 +98,6 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
-
-  React.useEffect(
-    () => () => {
-      if (testTimerRef.current !== null) {
-        window.clearTimeout(testTimerRef.current);
-      }
-    },
-    []
-  );
 
   return (
     <AnimatePresence>
@@ -550,7 +537,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                 }}
               >
                 {(live ? inventory.connectors : connectors).map((c) => {
-                  const testing = (live ? inventory.testing : testingConnectorId) === c.id;
+                  const manage = !live || !inventory.canControl(c.id);
+                  const testing = inventory.testing === c.id;
                   return (
                     <div
                       key={c.id}
@@ -611,7 +599,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                         <motion.button
                           type="button"
                           whileTap={{ scale: 0.96 }}
-                          onClick={() => live ? void inventory.toggle(c.id).catch(reportConnection) : onToggleConnector(c.id)}
+                          onClick={() => manage ? onManageConnector() : void inventory.toggle(c.id).catch(reportConnection)}
                           style={{
                             flex: 1,
                             height: 27,
@@ -623,26 +611,14 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                             fontWeight: 500,
                           }}
                         >
-                          {c.connected ? '断开' : '连接'}
+                          {manage ? '管理连接' : c.connected ? '断开' : '连接'}
                         </motion.button>
-                        {c.connected && (
+                        {!manage && c.connected && (
                           <motion.button
                             type="button"
                             whileTap={{ scale: 0.94 }}
-                            onClick={() => {
-                              if (live) {
-                                void inventory.test(c.id).catch(reportConnection);
-                                return;
-                              }
-                              setTestingConnectorId(c.id);
-                              if (testTimerRef.current !== null) {
-                                window.clearTimeout(testTimerRef.current);
-                              }
-                              testTimerRef.current = window.setTimeout(() => {
-                                setTestingConnectorId(null);
-                                testTimerRef.current = null;
-                              }, 600);
-                            }}
+                            onClick={() => void inventory.test(c.id).catch(reportConnection)}
+                            disabled={!!inventory.testing}
                             title="测试连接"
                             style={{
                               width: 27,
@@ -666,6 +642,9 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     </div>
                   );
                 })}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <RoppoButton size="sm" variant="outline" onClick={onManageConnector}>连接器设置</RoppoButton>
               </div>
             </ModalShell>
           )}

@@ -7,7 +7,7 @@ import { roppoSkinFor } from '../data/mascot-variant';
 import type { ApprovalMode, AttachedFileItem, ChatSkillItem, DirectProject, ModelConnection, QuotedMessageRef, ReasoningEffort } from '../data/harness';
 import type { ChoiceOption } from '../data/bots';
 import { requestIndicatorMs } from '../data/roppo-request';
-import { readTeamFile, savedDraftTeam, saveDraftTeam, teamDraftError, type TeamDraft } from '../../../chat/team-template-draft';
+import { readTeamFile, savedDraftTeam, saveDraftTeam, teamDraftError, type TeamDraft } from '../../../shared/team-template-draft';
 import { chat, command, preferences, request, threadPath, visibleEvents, WorkspaceRequestError } from './api';
 import type { Attachment, Bootstrap, Checkpoints, Conversation, Effort, SkillEntry, Snapshot, TeamUsage, Usage } from './contracts';
 import { bot, checkpoints, contextUsage, modelDefaults, schedulesFor, title, working } from './projection';
@@ -62,7 +62,6 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   const [approvalMode, setApproval] = useState<ApprovalMode>('ask');
   const [variants, setVariants] = useState<Record<string, MascotVariant>>(() => preferences.read('variants', {}));
   const capabilityCache = useRef(new Map<string, Promise<{ models: string[]; reasoning?: { efforts?: Effort[] } }>>());
-  const settingsOpened = useRef(false);
   const [attachments, setAttachments] = useState<AttachedFileItem[]>([]);
   const [uploading, setUploading] = useState(0);
   const [sending, setSending] = useState('');
@@ -222,18 +221,6 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     setStartup(data => data && { ...data, models });
     setModelCatalog(modelDefaults(models));
   }, []);
-  const refreshModelsAfterSettings = useCallback(() => { settingsOpened.current = true; }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    const refreshModels = () => {
-      if (!settingsOpened.current) return;
-      settingsOpened.current = false;
-      void reloadModels(controller.signal).catch(error => fail(report, error));
-    };
-    window.addEventListener('focus', refreshModels);
-    return () => { controller.abort(); window.removeEventListener('focus', refreshModels); };
-  }, [report, reloadModels]);
-
   useEffect(() => {
     if (!hasOtherConversations) return;
     const controller = new AbortController();
@@ -602,7 +589,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
 
   return {
     roppoRoomsEnabled: startup?.roppoRooms === true, beginDirectorySync,
-    bots, selected, select, selectedRow, current, skills, modelCatalog, loadCapabilities, refreshModelsAfterSettings, reloadModels, reloadWorkspace, approvalMode,
+    bots, selected, select, selectedRow, current, skills, modelCatalog, loadCapabilities, reloadModels, reloadWorkspace, approvalMode,
     personalization: startup?.personalization, setPersonalization,
     projects: (startup?.projects ?? []).map(item => ({ id: item.id, label: item.label ?? item.cwd.split('/').at(-1) ?? item.id,
       cwd: item.cwd, sandbox: item.sandbox ?? 'read-only', branch: '' } satisfies DirectProject)),

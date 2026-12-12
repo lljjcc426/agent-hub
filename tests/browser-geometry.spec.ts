@@ -1,5 +1,5 @@
 import {it,expect} from 'vitest'
-import {browserImageArea,browserPoint,browserPointerDuration} from '../web/chat/browser-geometry.ts'
+import {browserImageArea,browserPoint,browserPointerDuration} from '../web/shared/browser-geometry.ts'
 
 it('maps a letterboxed screencast to page coordinates using actual image dimensions',()=>{
   const point=browserPoint({x:1140.3421875,y:587.533056640625},{x:821,y:310,width:679,height:592},{width:1280,height:633},1280)

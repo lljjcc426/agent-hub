@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAppearance } from '../../../../chat/appearance-store';
+import { useAppearance } from '../../../../shared/appearance-store';
 import { changeReminder, useInterfacePreferences, setInterfacePreferences } from '../../live/interfacePreferences';
-import { modifierEnterLabel, sendModifier, type SendShortcut } from '../../../../chat/send-shortcut';
+import { modifierEnterLabel, sendModifier, type SendShortcut } from '../../../../shared/send-shortcut';
 import type { ChatPreferences } from '../../live/contracts';
 import { command } from '../../live/api';
 import { useWorkspaceData } from '../../live/WorkspaceData';
@@ -143,7 +143,7 @@ export function AccountSettings({ account, onProfileChange, onClearDrafts }: {
         <SettingsNotice error={account.error} reload={account.reload} loading={!account.value} />
         {user && <>
           <SettingsRow title={user.displayName} description={user.username + ' · 本地工作区已登录'}
-            icon={<button type="button" className="settings-avatar" title="管理账号" aria-expanded={editProfile} onClick={() => setEditProfile(!editProfile)}>{Array.from(user.displayName)[0]}</button>}>
+            icon={<button type="button" className="settings-avatar" title="管理账号" aria-label="管理账号" aria-expanded={editProfile} onClick={() => setEditProfile(!editProfile)}>{Array.from(user.displayName)[0]}</button>}>
             <SettingsButton disabled={action.busy} onClick={() => void action.run(async () => {
               await command('/account/logout', {});
               location.reload();

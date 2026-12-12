@@ -3,7 +3,7 @@ import {unified} from 'unified'
 import remarkParse from 'remark-parse'
 import remarkMath from 'remark-math'
 import remarkGfm from 'remark-gfm'
-import {normalizeMath,remarkDisplayMath} from '../web/chat/math.ts'
+import {normalizeMath,remarkDisplayMath} from '../web/shared/math.ts'
 
 it('normalizes ChatGPT delimiters without rewriting code, links, escaped examples or incomplete streaming math',()=>{
  const source=String.raw`Inline \(x^2\), display \[\frac{1}{2}\], and \(unfinished.

@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest'
 import type {ChatMessage} from '../src/chat.ts'
-import {reportsForTranscript} from '../web/chat/worker-report-groups.ts'
+import {reportsForTranscript} from '../web/shared/worker-report-groups.ts'
 
 function receipt(id:string,worker:string,paths:string[],runId='r'):ChatMessage{
   return {id,conversationId:'c',runId,sequence:1,createdAt:1,role:'assistant',text:'',workerPatchReceipt:true,

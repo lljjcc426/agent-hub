@@ -1,6 +1,6 @@
 import { AtSign, LockKeyhole, Paperclip, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { SendShortcut } from '../../../chat/send-shortcut';
+import type { SendShortcut } from '../../../shared/send-shortcut';
 import { chat, request } from '../live/api';
 import type { Attachment, RoomPost, RoppoRoomView } from '../live/contracts';
 import { ChatComposerInput, ChatComposerSend, isComposerSend } from './ChatComposer';

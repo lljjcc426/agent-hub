@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { workspaceReference } from '../web/chat/workspace-reference.ts'
+import { workspaceReference } from '../web/shared/workspace-reference.ts'
 
 it('parses inline chat references with file names, absolute paths and line ranges',()=>{
   expect(workspaceReference('roppo-file://src/组件.tsx#L42-L47')).toEqual({path:'src/组件.tsx',line:42,endLine:47})

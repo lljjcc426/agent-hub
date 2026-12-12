@@ -16,7 +16,7 @@ import {readPausedTurn,relatedPause,type ResumedWorker} from '../src/paused-work
 import type {Run} from '../src/store.ts'
 import {managedWorkspacePath} from '../src/workspace.ts'
 import {deploymentMaintenance,deploymentBlockers} from '../src/deployment-maintenance.ts'
-import {pendingWaitLabel} from '../web/chat/companion-state.ts'
+import {pendingWaitLabel} from '../web/shared/companion-state.ts'
 import {handedOffFiles} from '../src/chat-file-handoff.ts'
 
 const roots:string[]=[],hosts=new Set<Runtime>()

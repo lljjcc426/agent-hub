@@ -40,7 +40,6 @@ import {memoryWorkspace,changeMemoryWorkspace} from './memory-workspace.ts'
 import {personaFiles,importPersonaFile} from './persona.ts'
 import {deploymentMaintenance,DeploymentError} from './deployment-maintenance.ts'
 import {requestHostOrigin} from './http-deployment.ts'
-import {apiUsagePage} from './api-usage.ts'
 import {serveDelegation} from './delegation/server.ts'
 import {DelegationError} from './delegation/contract.ts'
 import {PluginMarket,MarketError} from './plugin-market.ts'
@@ -69,9 +68,6 @@ import {previewModes} from './execution-prompts.ts'
 import {configurationSnapshot} from './configuration.ts'
 import {SettingsError,patchSchema} from './settings.ts'
 import {checkMcpConnection,editMcpConnection,discoverMcpConnection,removeMcpConnection} from './mcp-settings.ts'
-import {routerManagementPage} from './ui/router-management.ts'
-import {routerProactivePage} from './ui/router-proactive.ts'
-import {configurationPage} from './ui/configuration.ts'
 import {Onboarding,OnboardingError} from './onboarding.ts'
 import {atomicPrivateFile} from './managed-config.ts'
 import {OperatorSessions} from './operator-session.ts'
@@ -82,7 +78,6 @@ import {operatorWorkspace,operatorTask} from './operator-workspace.ts'
 import {OperatorAttention} from './operator-attention.ts'
 import {PersonalAccount,AccountError,setupAccountSchema,loginAccountSchema,recoverAccountSchema,passwordSchema} from './personal-account.ts'
 import {accountPage} from './ui/account.ts'
-import {chatPage,chatAsset} from './ui/chat-page.ts'
 import {workspaceAssetsPath,workspaceUiAsset,workspaceUiPage} from './ui/workspace-ui-page.ts'
 import {ChatError} from './chat.ts'
 import {roppoAssistantCreate,roppoRoomRename,roppoUserPost,roppoCreate,roppoMembers} from './chat-roppos.ts'
@@ -103,9 +98,15 @@ const directModelChoice=z.object({backendId:z.string().min(1).max(100),model:z.s
 const chatTimeZone = z.string().max(100).transform(value => validTimeZone(value) ? value : undefined).optional()
 const approvalIdSchema = z.union([z.string().uuid(),z.string().regex(/^permission:[a-f0-9]{64}$/)])
 
-function settingsAuthorizationPage(res:ServerResponse){
-  res.writeHead(200,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"})
-  res.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>返回 Roppo 设置</title><main><h1>已回到 Roppo</h1><p>请关闭此页签，在设置面板查看授权结果。</p></main></html>')
+// Retired documents must stay absent even before login. Keep POST API routes
+// (in particular /router-proactive) separate from the former GET pages.
+const retiredPages = new Set(['/configure','/account','/usage','/router-management','/router-proactive',
+  '/memory-workbench','/webhook-workbench','/api-usage/view','/chat-assets'])
+
+function settingsAuthorizationPage(res:ServerResponse,accepted:boolean){
+  res.writeHead(accepted?200:400,{'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"})
+  const message=accepted?'请关闭此页签，在设置面板查看授权结果。':'授权没有完成，请在设置面板重新发起授权。'
+  res.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>返回 Roppo 设置</title><main><h1>已回到 Roppo</h1><p>'+message+'</p></main></html>')
 }
 
 export async function serve(runtime: Runtime,options:{configurationPreview?:boolean;createRuntime?:(config:Config,activationId?:string,startupSourceIds?:readonly string[])=>Runtime|Promise<Runtime>;pluginGitHub?:PluginGitHub;clientHome?:string;clientName?:string}={}) {
@@ -219,27 +220,23 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       const cookies=(req.headers.cookie??'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(key+'='))
       const browserNonce=cookies.length===1?cookies[0]!.slice(key.length+1):undefined
       const relay=live && appKind!=='github' && runtime.communicationAccounts.browserRelay(appKind,requestOrigin,params)
-      const inSettings=appKind==='github' && runtime.github.oauth.returnsToSettings(requestOrigin,params)
       const ok=live && !relay && (appKind==='github'
         ? await runtime.github.oauth.callback(requestOrigin,params,browserNonce,(...args)=>runtime.github.completeOAuth(...args))
         : await runtime.communicationAccounts.callback(appKind,requestOrigin,params,browserNonce))
       if(ok)res.setHeader('set-cookie',communicationCookie(appKind,requestOrigin,'',0))
-      if(inSettings){settingsAuthorizationPage(res);return}
-      res.writeHead(303,{location:relay||'/configure#connectors/apps'+(ok?'':'/auth-error'),'referrer-policy':'no-referrer'})
-      res.end()
+      // Some providers first return to a public callback and must finish on
+      // the initiating origin. Only this protocol relay needs a redirect.
+      if(relay){res.writeHead(303,{location:relay,'referrer-policy':'no-referrer'});res.end();return}
+      settingsAuthorizationPage(res,ok)
       return
     }
     const officeConnector=/^\/api\/connectors\/(dingtalk|wecom|linear|notion)\/(setup(?:\/(?:start|apply))?|disconnect|callback)$/.exec(path)
     const callbackApp=officeConnector?.[2]==='callback'&&officeAppKinds.find(kind=>kind===officeConnector[1])
     if(callbackApp&&req.method==='GET'){
       const params=new URL(req.url!,requestOrigin).searchParams
-      const inSettings=officeAuthorization.returnsToSettings(callbackApp,requestOrigin,params)
-      if(!options.configurationPreview&&!stopping&&!unavailable)
+      const accepted=!options.configurationPreview&&!stopping&&!changing&&!unavailable&&
         officeAuthorization.callback(callbackApp,requestOrigin,params)
-      if(inSettings){settingsAuthorizationPage(res);return}
-      res.writeHead(303,{location:'/configure#connectors','referrer-policy':'no-referrer',
-        'content-security-policy':"default-src 'none'; frame-ancestors 'none'"})
-      res.end()
+      settingsAuthorizationPage(res,accepted)
       return
     }
     if(path==='/terminal/pair' || path.startsWith('/api/terminal/pair/')){
@@ -262,11 +259,12 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       }
       send(res,403,{code:'pair_request_invalid'});return
     }
-    if((req.method==='GET'||req.method==='HEAD')&&path.startsWith('/chat-assets/')){
-      const name=path.slice('/chat-assets/'.length),asset=chatAsset(name)
-      if(!asset){send(res,404,{code:'not_found'});return}
-      const type=name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':name.endsWith('.png')?'image/png':name.endsWith('.svg')?'image/svg+xml':name.endsWith('.ico')?'image/x-icon':name.endsWith('.woff2')?'font/woff2':'application/octet-stream'
-      res.writeHead(200,{'content-type':type});res.end(req.method==='HEAD'?undefined:asset);return
+    if(req.method==='GET'||req.method==='HEAD'){
+      const pagePath=path.replace(/\/+$/,'')
+      if(retiredPages.has(pagePath)||path.startsWith('/chat-assets/')||
+        ((path==='/chat'||path==='/')&&new URL(req.url!,requestOrigin).searchParams.getAll('view').includes('classic'))){
+        send(res,404,{code:'not_found'});return
+      }
     }
     if((req.method==='GET'||req.method==='HEAD')&&path.startsWith(workspaceAssetsPath)){
       const asset=workspaceUiAsset(path.slice(workspaceAssetsPath.length))
@@ -274,20 +272,12 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       res.writeHead(200,{'content-type':asset.type,'cache-control':'public, max-age=31536000, immutable'})
       res.end(req.method==='HEAD'?undefined:asset.bytes);return
     }
-    if((req.method==='GET'||req.method==='HEAD')&&path==='/chat'){
+    if((req.method==='GET'||req.method==='HEAD')&&(path==='/'||path==='/chat'||path==='/auth')){
+      const page=path==='/auth'||!account.authorized(req)?accountPage:workspaceUiPage()
+      if(!page){send(res,503,{code:'workspace_unavailable',error:'Build the workspace UI before starting Roppo.'});return}
       res.setHeader('content-security-policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'")
       res.setHeader('content-type','text/html; charset=utf-8')
-      const classic=new URL(req.url!,requestOrigin).searchParams.get('view')==='classic'
-      const page=account.authorized(req)?(!classic&&!options.configurationPreview?workspaceUiPage():undefined)??chatPage():accountPage
       res.end(req.method==='HEAD'?undefined:page);return
-    }
-    if ((req.method === 'GET' || req.method === 'HEAD') && ['/', '/configure', '/configure/', '/auth', '/account', '/usage', '/router-management', '/memory-workbench', '/webhook-workbench', '/router-proactive'].includes(path)) {
-      if(path==='/memory-workbench'){res.writeHead(302,{location:'/configure#advanced/memory','cache-control':'no-store'});res.end();return}
-      if(path==='/webhook-workbench'){res.writeHead(302,{location:'/configure'+new URL(req.url!,requestOrigin).search+'#automations','cache-control':'no-store'});res.end();return}
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" })
-      const page=path==='/usage'?configurationPage:path==='/auth'||path==='/account'||!account.authorized(req)?accountPage:path==='/router-management'?routerManagementPage:path==='/router-proactive'?routerProactivePage:path==='/'&&!options.configurationPreview?(workspaceUiPage()??chatPage()):chatPage()
-      res.end(req.method==='HEAD'?undefined:page)
-      return
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && path === '/health') { send(res, 200, { ok: !unavailable, version: '0.10.0',...(changing?{restarting:true}:{}) }); return }
     if(req.method==='GET'&&path==='/connect-info'){
@@ -544,12 +534,12 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         return
       }
       if(appKind==='github' && appRoute?.[2]==='start'){
-        const {inSettings}=z.object({inSettings:z.boolean().optional()}).strict().parse(input)
+        z.object({inSettings:z.boolean().optional()}).strict().parse(input)
         const initiatingRuntime=runtime
         const started=runtime.github.oauth.start(owner,requestOrigin,()=>{
           requireCurrentOperator(req)
           if(runtime!==initiatingRuntime || (account.status(req).user?.id??'local-operator')!==owner)throw new GithubError('auth_required')
-        },inSettings)
+        })
         res.setHeader('set-cookie',communicationCookie('github',requestOrigin,started.browserNonce,600))
         send(res,200,{url:started.url});return
       }
@@ -600,8 +590,8 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       const input=await operatorBody(req)
       const authorize=()=>requireCurrentOperator(req)
       if(app&&action==='setup/start'){
-        const {inSettings}=z.object({inSettings:z.boolean().optional()}).strict().parse(input)
-        send(res,200,officeAuthorization.start(app,requestOrigin,()=>requireApplyOperator(req),inSettings));return
+        z.object({inSettings:z.boolean().optional()}).strict().parse(input)
+        send(res,200,officeAuthorization.start(app,requestOrigin,()=>requireApplyOperator(req)));return
       }
       if(app&&action==='disconnect'){
         z.object({}).strict().parse(input)
@@ -689,7 +679,6 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       return
     }
     if(req.method==='GET'&&path==='/api-usage'){send(res,200,runtime.apiUsage.snapshot());return}
-    if(req.method==='GET'&&path==='/api-usage/view'){res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(apiUsagePage(runtime.apiUsage.snapshot()));return}
     if(path==='/deployment/maintenance'&&req.method==='POST'){
       const input=await body(req)
       if(input?.action==='restore-files'){

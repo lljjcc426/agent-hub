@@ -148,7 +148,7 @@ try:
     assert api('/health', authorized=False)[1]['ok']
     assert api('/status', authorized=False)[0] == 401
     assert api('/operator-link', {}, origin='https://untrusted.invalid')[0] == 403
-    assert api('/operator-link', {})[1]['url'].startswith(base + '/configure#pair=')
+    assert api('/operator-link', {})[1]['url'].startswith(base + '/auth#pair=')
     checks['mappedPortAndAuthentication'] = True
     username, password = 'container-preview', 'Isolated-container-preview-2026!'
     created = api('/account/setup', {'username': username, 'displayName': 'Container preview', 'password': password, 'remember': True})[0]

@@ -18,7 +18,7 @@ for(const url of ['https://github.com/acme/plugins','https://github.com/acme/alt
 const response=await fetch(host.url+'/account/setup',{method:'POST',headers,body:JSON.stringify({username:'market-preview',displayName:'Alex',password:randomUUID()+'A!',remember:true})})
 if(!response.ok)throw Error('Use a new acceptance directory: '+response.status)
 const cookie=response.headers.get('set-cookie')!.split(';')[0]!
-writeFileSync(join(root,'browser.json'),JSON.stringify({base:host.url,cookie,url:host.url+'/configure#integrations/market'}),{mode:0o600})
-console.log(JSON.stringify({url:host.url+'/configure#integrations/market',fixture:true,info:join(root,'browser.json')}))
+writeFileSync(join(root,'browser.json'),JSON.stringify({base:host.url,cookie,url:host.url+'/chat'}),{mode:0o600})
+console.log(JSON.stringify({url:host.url+'/chat',fixture:true,info:join(root,'browser.json')}))
 async function close(){host.server.closeAllConnections();await new Promise<void>(r=>host.server.close(()=>r()));await host.closeRuntime()}
 process.once('SIGTERM',()=>void close());process.once('SIGINT',()=>void close())

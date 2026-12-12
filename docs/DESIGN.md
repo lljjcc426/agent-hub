@@ -290,7 +290,7 @@ Motion communicates selection, navigation or real execution. The operator reduce
 
 ## Shared conversation workspace — 2026-11-07
 
-Authenticated `/chat`, `/configure` and `/` now use the same application shell: one global feature rail, a persistent Chat space, workspace picker, header, theme and language controls. Configuration is a content outlet; the existing form controllers and revisioned drafts are retained through a build-time module adapter with scoped CSS. Account onboarding and the public usage guide remain separate entry flows.
+This earlier application shell combined the Chat space, workspace picker and configuration forms. The current workspace uses inline settings and has retired its standalone configuration and invitation pages.
 
 The conversation owns a collapsible panel with Files, Browser and Team activity tabs. Browser instances are scoped to the conversation, while authorized login profiles remain reusable. Files previews are read-only and restricted to that conversation's task directories. Team flow continues to reflect recorded execution. The black/white palette and existing controls remain; motion on the shared panel is a brief reveal, with immediate reduced-motion behavior.
 
@@ -340,7 +340,7 @@ Desktop light/dark and 390px screenshots in images/memory-settings-* use isolate
 
 ## Event automations in the shared workspace — 2026-11-15
 
-Event automations use `/configure#automations` inside the existing feature rail and header. They inherit the Chat tokens, theme and language. The 28px heading (24px on mobile) and 15px row names follow the existing plugin workspace. The separate green workbench, marketing heading, metric cards and persistent explanatory copy are removed.
+The retired event automation UI used the shared feature rail and header. The following notes record its previous design.
 
 Saved automations appear as separated rows with name, event type, receiving state and latest event time. The empty state has one action. Task, event history and connection details are separate views; JSON, key rotation, reconciliation and revocation stay behind disclosures. Creation has two steps: Task and Event connection. One Worker owns the default task, with optional custom rules preserving existing multi-node contracts. Required authorization and credential configuration are retained. Unavailable receivers and missing authorized conversations expose their actual prerequisite instead of letting users complete an unusable form.
 

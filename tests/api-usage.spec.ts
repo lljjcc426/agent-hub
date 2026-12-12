@@ -3,7 +3,7 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Store} from '../src/store.ts'
-import {ApiUsage,retentionDay,interfacePath,apiUsagePage} from '../src/api-usage.ts'
+import {ApiUsage,retentionDay,interfacePath} from '../src/api-usage.ts'
 const roots:string[]=[],stores:Store[]=[]
 afterEach(()=>{for(const s of stores.splice(0))s.close();for(const r of roots.splice(0))rmSync(r,{recursive:true,force:true})})
 it.each([
@@ -24,14 +24,11 @@ it('persists separate interface and source totals and prunes only expired teleme
  expect(JSON.stringify(result)).not.toMatch(/om_private|token=|secret/);expect(store.get('api-usage','expired')).toBeUndefined();expect(store.get('trigger','keep')).toEqual({text:'original'})
  now=Date.parse('2026-11-17T01:00:00Z');expect(usage.snapshot().interfaces).toEqual([])
 })
-it('normalizes resource IDs and escapes all rendered source labels',()=>{
+it('normalizes resource IDs before storing statistics',()=>{
  expect(interfacePath('im/v1/messages/om_x/resources/img_secret?type=image')).toBe('/open-apis/im/v1/messages/:message_id/resources/:file_key')
  expect(interfacePath('unknown/secret?secret=yes')).toBe('other')
- const root=mkdtempSync(join(tmpdir(),'api-usage-'));roots.push(root);const store=new Store(join(root,'state.sqlite'));stores.push(store);const usage=new ApiUsage(store)
- usage.record('<script>alert(1)</script>',{method:'GET',path:'bot/v3/info',measurement:'http-request',ok:true,durationMs:1})
- const html=apiUsagePage(usage.snapshot());expect(html).not.toContain('<script>');expect(html).toContain('&lt;script&gt;');expect(html).toContain('不等同于飞书配额账单')
 })
-it('requires operator authentication for both statistics formats on the real host',async()=>{
+it('keeps the authenticated statistics API without an HTML report',async()=>{
  const {Runtime}=await import('../src/runtime.ts'),{configSchema}=await import('../src/config.ts'),{serve}=await import('../src/server.ts'),{readFileSync}=await import('node:fs')
  const root=mkdtempSync(join(tmpdir(),'api-usage-http-'));roots.push(root)
  const config=configSchema.parse({stateDir:root,port:0,sources:[{id:'local',kind:'local',allowedActors:['operator'],cwd:root}]})
@@ -39,13 +36,13 @@ it('requires operator authentication for both statistics formats on the real hos
  try{
   const headers={authorization:'Bearer '+readFileSync(host.tokenPath,'utf8').trim()}
   runtime.apiUsage.record('f',{method:'GET',path:'im/v1/messages',measurement:'cli-operation',ok:true,durationMs:2})
-  for(const path of ['/api-usage','/api-usage/view']){
-   expect((await fetch(host.url+path)).status).toBe(401)
-   expect((await fetch(host.url+path,{headers:{authorization:'Bearer invalid-token'}})).status).toBe(401)
-   const response=await fetch(host.url+path,{headers});expect(response.status).toBe(200)
-   if(path.endsWith('/view'))expect(await response.text()).toContain('飞书接口统计')
-   else expect((await response.json() as any).interfaces[0]).toMatchObject({source:'f',count:1})
-  }
+  expect((await fetch(host.url+'/api-usage/view',{headers})).status).toBe(404)
+  const url=host.url+'/api-usage'
+  expect((await fetch(url)).status).toBe(401)
+  expect((await fetch(url,{headers:{authorization:'Bearer invalid-token'}})).status).toBe(401)
+  const response=await fetch(url,{headers});expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toContain('application/json')
+  expect((await response.json() as any).interfaces[0]).toMatchObject({source:'f',count:1})
   expect(runtime.store.tickets.list()).toHaveLength(0)
  }finally{host.server.closeAllConnections();await new Promise<void>(r=>host.server.close(()=>r()));await host.closeRuntime()}
 })

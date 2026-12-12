@@ -37,7 +37,6 @@ const random = () => randomBytes(32).toString('base64url')
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url')
 
 interface Attempt {
-  inSettings?: boolean
   state: string
   verifier: string
   nonceHash: string
@@ -71,12 +70,12 @@ export class GithubOAuth {
     this.cancel()
   }
   cancel() { this.attempt = undefined }
-  start(principal: string, origin: string, authorize: () => void, inSettings = false) {
+  start(principal: string, origin: string, authorize: () => void) {
     authorize()
     const client = this.client()
     if (!client) throw new GithubError('oauth_client_required')
     const browserNonce = random(), state = random(), verifier = random()
-    this.attempt = {state, inSettings, verifier, nonceHash:hash(browserNonce), principal, origin, client,
+    this.attempt = {state, verifier, nonceHash:hash(browserNonce), principal, origin, client,
       authorize, expires:Date.now()+600_000, consumed:false}
     const url = new URL('https://github.com/login/oauth/authorize')
     url.search = new URLSearchParams({
@@ -85,9 +84,6 @@ export class GithubOAuth {
       prompt:'select_account',
     }).toString()
     return {url:url.href, browserNonce}
-  }
-  returnsToSettings(origin:string, params:URLSearchParams) {
-    return !!this.attempt?.inSettings && this.attempt.origin === origin && params.get('state') === this.attempt.state
   }
   async callback(origin: string, params: URLSearchParams, browserNonce: string | undefined, commit: Commit) {
     const a = this.attempt

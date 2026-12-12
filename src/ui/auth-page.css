@@ -625,116 +625,6 @@ input {
     clip-path: inset(0);
   }
 }
-.account-layout {
-  max-width: 1120px;
-  margin: auto;
-  padding: 32px 48px 64px;
-}
-.account-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding-bottom: 28px;
-  border-bottom: 1px solid var(--line);
-}
-.account-header .auth-tools {
-  margin-left: auto;
-}
-.workspace-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-size: 13px;
-  text-decoration: none;
-  color: var(--body);
-}
-.workspace-link svg {
-  width: 16px;
-  height: 16px;
-}
-.workspace-link:hover {
-  text-decoration: underline;
-}
-.account-body {
-  max-width: 800px;
-  margin: 52px auto 0;
-}
-.account-heading {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-bottom: 40px;
-}
-.account-avatar {
-  flex-shrink: 0;
-  width: 60px;
-  height: 60px;
-  border-radius: 16px;
-  background: var(--panel);
-  display: grid;
-  place-items: center;
-  font-size: 24px;
-  font-weight: 550;
-  border: 1px solid var(--line);
-}
-.account-heading h1 {
-  font-size: var(--roppo-font-page);
-  letter-spacing: -0.02em;
-  font-weight: 600;
-}
-.account-heading p {
-  color: var(--muted);
-  font-size: 13px;
-}
-.account-identity {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.account-section {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 40px;
-  border-top: 1px solid var(--line);
-  padding: 32px 0;
-}
-.account-section h2 {
-  font-size: var(--roppo-font-section);
-  font-weight: 600;
-  margin: 0 0 8px;
-}
-.account-section .section-note {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.7;
-  max-width: 26ch;
-}
-.account-section .auth-form {
-  gap: 18px;
-}
-.account-section button[type='submit'] {
-  align-self: flex-start;
-  min-width: 120px;
-}
-.account-session {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.session-info {
-  color: var(--muted);
-  font-size: 13px;
-  margin-bottom: 18px;
-  font-variant-numeric: tabular-nums;
-}
-.account-layout .notice {
-  margin-top: 20px;
-}
-.account-layout .notice:empty {
-  margin: 0;
-}
 .recovery-warning {
   margin-top: 24px;
   color: var(--muted);
@@ -774,9 +664,6 @@ input {
   .diagram-router .roppo-mark {
     width: 64px;
     height: 64px;
-  }
-  .account-layout {
-    padding: 24px 32px 48px;
   }
 }
 @media (max-width: 760px) {
@@ -827,45 +714,6 @@ input {
   .auth-footer {
     margin-top: auto;
   }
-  .account-layout {
-    padding: 20px 24px 40px;
-  }
-  .account-header {
-    flex-wrap: wrap;
-    gap: 12px;
-    padding-bottom: 20px;
-  }
-  .account-header .auth-tools {
-    position: static;
-    gap: 4px;
-  }
-  .workspace-link {
-    order: 3;
-    width: 100%;
-  }
-  .account-body {
-    margin-top: 32px;
-  }
-  .account-heading {
-    margin-bottom: 28px;
-  }
-  .account-section {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    padding: 28px 0;
-  }
-  .account-section .section-note {
-    max-width: 45ch;
-  }
-  .account-heading h1 {
-    font-size: var(--roppo-font-page);
-  }
-  .account-session {
-    flex-direction: column;
-  }
-  .account-session button {
-    width: 100%;
-  }
 }
 @media (max-width: 360px) {
   .brand-panel {
@@ -877,9 +725,6 @@ input {
   .recovery-code {
     font-size: 14px;
     padding: 16px;
-  }
-  .account-layout {
-    padding-inline: 20px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

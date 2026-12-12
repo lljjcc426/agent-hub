@@ -1,4 +1,4 @@
-// This head bootstrap is shared by the React shell and standalone account/configuration pages.
+// This head bootstrap is shared by the workspace and sign-in screen.
 (() => {
   if (window.roppoAppearance) return
 

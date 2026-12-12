@@ -5,7 +5,7 @@ import {Readable} from 'node:stream'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
-import {deliveryHref,downloadUrl} from '../web/chat/delivery-links.ts'
+import {deliveryHref,downloadUrl} from '../web/shared/delivery-links.ts'
 import {memoryWorkspace} from '../src/memory-workspace.ts'
 import {Runtime} from '../src/runtime.ts'
 import {terminalTask} from '../src/terminal/tasks.ts'
@@ -1199,7 +1199,7 @@ it('serves the conversation memory API with ownership checks and redirects the r
  expect((await fetch(host.url+'/api/chat/conversations/'+wrong.id+'/memory',{headers})).status).toBe(404)
  expect((await fetch(host.url+'/api/chat/conversations/'+c.id+'/memory',{method:'POST',headers:{...headers,origin:'https://wrong.example'},body:JSON.stringify({kind:'manage',command:{action:'inspect'}})})).status).toBe(403)
  const redirect=await fetch(host.url+'/memory-workbench',{headers,redirect:'manual'})
- expect(redirect.status).toBe(302);expect(redirect.headers.get('location')).toBe('/configure#advanced/memory')
+ expect(redirect.status).toBe(404);expect(redirect.headers.get('location')).toBeNull()
 })
 
 it('delivers batch clarification once into chat, waits for input and recovers legacy sent replies after restart',async()=>{

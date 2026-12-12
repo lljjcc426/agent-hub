@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { readTeamFile, saveDraftTeam, savedDraftTeam, teamDraftError } from '../web/chat/team-template-draft.ts'
+import { readTeamFile, saveDraftTeam, savedDraftTeam, teamDraftError } from '../web/shared/team-template-draft.ts'
 
 it('preserves team template source text and filename until the first chat message', async () => {
   const source='name: 研究团队\nroot:\n  instructions: |\n    逐条查证\n'

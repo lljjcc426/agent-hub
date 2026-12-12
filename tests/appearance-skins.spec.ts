@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AppearanceSettings, AppearanceUpdate } from '../web/chat/appearance-store.ts'
+import type { AppearanceSettings, AppearanceUpdate } from '../web/shared/appearance-store.ts'
 
 const source = readFileSync(new URL('../src/ui/theme-init.js', import.meta.url), 'utf8')
 const appearanceKey = 'roppo.configuration.appearance'
@@ -31,7 +31,7 @@ async function boot(storage = new Map<string, string>()) {
   vi.resetModules()
   vi.stubGlobal('window', window)
   vi.stubGlobal('localStorage', localStorage)
-  const store = await import('../web/chat/appearance-skins-store.ts')
+  const store = await import('../web/shared/appearance-skins-store.ts')
   return {
     store, storage, writes, changes, runtime: window.roppoAppearance,
     receiveStorage: (value: string | null) => window.dispatchEvent(Object.assign(new Event('storage'), { key: skinsKey, newValue: value })),

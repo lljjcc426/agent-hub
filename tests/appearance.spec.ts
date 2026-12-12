@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
-import type { AppearanceMode, AppearanceSettings, AppearanceUpdate } from '../web/chat/appearance-store.ts'
+import type { AppearanceMode, AppearanceSettings, AppearanceUpdate } from '../web/shared/appearance-store.ts'
 
 const source = readFileSync(new URL('../src/ui/theme-init.js', import.meta.url), 'utf8')
 const key = 'roppo.configuration.appearance'

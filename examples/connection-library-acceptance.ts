@@ -42,7 +42,7 @@ const token=readFileSync(host.tokenPath,'utf8').trim(),username='library-preview
 const status=await fetch(host.url+'/account/status').then(r=>r.json()) as {configured:boolean}
 const response=await fetch(host.url+(status.configured?'/account/login':'/account/setup'),{method:'POST',headers:{authorization:'Bearer '+token,origin:host.url,'content-type':'application/json'},body:JSON.stringify({username,password,remember:true,...(!status.configured?{displayName:'Alex'}:{})})})
 if(!response.ok)throw Error('Fixture account setup failed')
-writeFileSync(join(root,'browser.json'),JSON.stringify({base:host.url,url:host.url+'/configure#models',cookie:response.headers.get('set-cookie')!.split(';')[0],provider:baseUrl,cli}),{mode:0o600})
-console.log(JSON.stringify({url:host.url+'/configure#models',info:join(root,'browser.json')}))
+writeFileSync(join(root,'browser.json'),JSON.stringify({base:host.url,url:host.url+'/chat',cookie:response.headers.get('set-cookie')!.split(';')[0],provider:baseUrl,cli}),{mode:0o600})
+console.log(JSON.stringify({url:host.url+'/chat',info:join(root,'browser.json')}))
 async function close(){host.server.closeAllConnections();provider.closeAllConnections();await new Promise<void>(r=>host.server.close(()=>r()));await host.closeRuntime();await new Promise<void>(r=>provider.close(()=>r()))}
 process.once('SIGTERM',()=>void close());process.once('SIGINT',()=>void close())

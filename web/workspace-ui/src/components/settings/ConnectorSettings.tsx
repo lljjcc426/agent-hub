@@ -163,7 +163,7 @@ function GithubConnector({ github: connection, revision, reload }: { github?: Gi
       await command('/api/connected-apps/github/client', { clientId: clientId.trim(), clientSecret: clientSecret.trim() });
       setClientSecret('');
     }
-    const response = await command<{url: string}>('/api/connected-apps/github/start', { inSettings: true });
+    const response = await command<{url: string}>('/api/connected-apps/github/start', {});
     if (new URL(response.url).origin !== 'https://github.com') throw Error('未收到 GitHub 官方授权地址');
     setUrl(response.url);
   });
@@ -243,7 +243,7 @@ function OfficeConnector({ app, reload }: { app: OfficeApp; reload: () => void }
       </a>}
       {!polling && <SettingsButton disabled={action.busy} onClick={() => void action.run(async () => {
         setProblem(undefined);
-        const next = await command<OfficeAppView>(path + '/start', { inSettings: true });
+        const next = await command<OfficeAppView>(path + '/start', {});
         setView(next);
         setPolling(['preparing', 'checking', 'authorize'].includes(next.status));
       })}>{app.status === 'connected' ? '重新授权' : '连接 ' + app.label}</SettingsButton>}

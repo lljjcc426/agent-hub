@@ -1,5 +1,5 @@
 """Focused auth viewport/motion checks against a disposable real local host."""
-import json,sys
+import json,os,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 info=json.loads((Path(sys.argv[1])/'browser.json').read_text());out=Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
@@ -10,7 +10,7 @@ def fits(page,inner=True):
     assert state['y']==0,state
     if inner and state['stage']:assert state['stage']['scroll']<=state['stage']['client']+1,state
 with sync_playwright() as p:
-    browser=p.chromium.launch()
+    browser=p.chromium.launch(channel=os.getenv('PLAYWRIGHT_CHANNEL'))
     context=browser.new_context(viewport={'width':390,'height':568},reduced_motion='reduce')
     page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
     page.goto(info['url']);expect(page.get_by_role('heading',name='Create your account.')).to_be_visible()
@@ -29,11 +29,11 @@ with sync_playwright() as p:
     expect(page.get_by_role('heading',name='Keep a way back in.')).to_be_visible();fits(page)
     code=page.get_by_label('Recovery code',exact=True).inner_text()
     page.get_by_label('I saved my recovery code').check();page.get_by_role('button',name='Enter workspace').click()
-    expect(page.get_by_role('heading',name='Current workspace',exact=True)).to_be_visible(timeout=15000)
-    page.goto(base+'/account');expect(page.get_by_role('heading',name='Your account',exact=True)).to_be_visible()
+    expect(page.locator('.conversation-sidebar')).to_be_attached(timeout=15000)
     assert not page.locator('html').evaluate("e=>e.classList.contains('auth-viewport')")
-    assert page.evaluate('document.documentElement.scrollHeight>innerHeight')
-    page.get_by_role('button',name='Sign out',exact=True).click();expect(page.get_by_role('heading',name='Welcome back.')).to_be_visible()
+    assert page.request.post(base+'/account/logout',data={},headers={'origin':base}).ok
+    page.goto(base+'/auth')
+    expect(page.get_by_role('heading',name='Welcome back.')).to_be_visible()
     for width,height in [(1440,960),(1024,768),(641,890),(390,844),(320,568),(760,600)]:
         page.set_viewport_size({'width':width,'height':height});fits(page)
         page.mouse.wheel(0,1500);fits(page)
@@ -43,11 +43,11 @@ with sync_playwright() as p:
             page.get_by_role('button',name='Continue',exact=True).click();fits(page)
             page.get_by_role('button',name='Back',exact=True).click()
         page.get_by_role('button',name='Back to sign in',exact=True).click()
-    checks.extend(['root and form fit at 6 viewport sizes','wheel does not scroll page','short setup and recover step navigation preserves inputs','resizing preserves entered fields','account settings remain scrollable'])
+    checks.extend(['root and form fit at 6 viewport sizes','wheel does not scroll page','short setup and recover step navigation preserves inputs','resizing preserves entered fields','signed-in workspace releases auth viewport'])
     page.set_viewport_size({'width':641,'height':890});page.get_by_role('button',name='Forgot password?',exact=True).click();page.screenshot(path=str(out/'recover-user-641.png'));fits(page)
     page.get_by_role('button',name='Back to sign in',exact=True).click()
     page.set_viewport_size({'width':390,'height':568});page.get_by_role('button',name='中文',exact=True).click();fits(page)
-    page.get_by_role('button',name='切换黑暗模式').click();fits(page);page.screenshot(path=str(out/'login-mobile-dark.png'))
+    page.emulate_media(color_scheme='dark');fits(page);page.screenshot(path=str(out/'login-mobile-dark.png'))
     # Empty/invalid submit has no movement, and reduced-motion stops both CSS and WAAPI.
     assert page.evaluate('document.getAnimations().filter(a=>a.playState==="running").length')==0
     page.emulate_media(reduced_motion='no-preference');page.set_viewport_size({'width':1440,'height':960});page.reload()
@@ -57,7 +57,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(1500);fits(page)
     assert page.evaluate('document.getAnimations().filter(a=>a.playState==="running" && a.effect.getTiming().iterations!==Infinity).length')==0,'finite entrance must settle'
     page.screenshot(path=str(out/'login-desktop-dark.png'))
-    page.get_by_role('button',name='切换白色模式').click()
+    page.emulate_media(color_scheme='light')
     assert page.locator('.auth-label').first.evaluate('(e)=>getComputedStyle(e).color===getComputedStyle(document.body).color'),'theme switch must retain readable labels'
     page.screenshot(path=str(out/'login-desktop-light.png'))
     for i in range(4):

@@ -62,15 +62,17 @@ it('requires the initiating browser cookie and relays a Slack localhost callback
     expect(relay.searchParams.get('ticket')).toBeTruthy()
     expect(relay.href).not.toContain('confidential-code')
     const again = await nativeFetch(cb, { redirect: 'manual' })
-    expect(again.headers.get('location')).toContain('auth-error')
-    expect((await nativeFetch(relay, { redirect: 'manual' })).headers.get('location')).toContain('auth-error')
+    expect(again.status).toBe(400)
+    expect((await nativeFetch(relay, { redirect: 'manual' })).status).toBe(400)
     const forged = cookie.split(';')[0]!.replace(/=.*/, '=' + provider.searchParams.get('state'))
     expect(
-      (await nativeFetch(relay, { headers: { cookie: forged }, redirect: 'manual' })).headers.get('location'),
-    ).toContain('auth-error')
+      (await nativeFetch(relay, { headers: { cookie: forged }, redirect: 'manual' })).status,
+    ).toBe(400)
     expect(exchanges).toBe(0)
     const valid = await nativeFetch(relay, { headers: { cookie: cookie.split(';')[0]! }, redirect: 'manual' })
-    expect(valid.headers.get('location')).toBe('/configure#connectors/apps')
+    expect(valid.status).toBe(200)
+    expect(valid.headers.has('location')).toBe(false)
+    expect(await valid.text()).not.toContain('confidential-code')
     expect(valid.headers.get('set-cookie')).toContain('Max-Age=0')
     expect(exchanges).toBe(1)
     expect(h.communicationAccounts.status('slack', 'local-operator').status).toBe('connected')
@@ -78,8 +80,8 @@ it('requires the initiating browser cookie and relays a Slack localhost callback
     expect(
       (
         await nativeFetch(relay, { headers: { cookie: cookie.split(';')[0]! }, redirect: 'manual' })
-      ).headers.get('location'),
-    ).toContain('auth-error')
+      ).status,
+    ).toBe(400)
     expect(exchanges).toBe(1)
   } finally {
     vi.unstubAllEnvs()

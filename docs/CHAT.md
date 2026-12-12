@@ -1,10 +1,12 @@
 # Roppo 站内对话
 
-从侧栏「对话」进入，或在当前宿主地址后加 `/chat`。首次创建本地账号，之后沿用个人版的记住登录；登录后返回原会话。账号、模型和对话都保存在自己的宿主中，不使用 assistant-ui Cloud。
+打开 `/` 或 `/chat` 进入工作区。首次创建本地账号，之后可使用记住登录。账号、模型和对话都保存在自己的宿主中。
 
-对话与工作区、任务、模型等页面共用本地登录。跳转不会要求重新连接宿主；外部客户端接入检查只在相关配置页面按需加载。登录过期后，重新登录会返回原功能页。导航回归脚本位于 `tests/browser/chat-navigation.py`。
+模型、连接器、设备、用量和账号设置在当前工作区内打开。旧管理页面与经典聊天页已下线，访问旧网址直接返回 404。导航回归脚本位于 `tests/browser/chat-navigation.py`。
 
-## 开始使用
+## 旧版 Router 工作流参考
+
+以下说明保留旧版行为用于维护宿主。旧的团队和管理界面已停用。
 
 1. 在「模型连接」配置可用后端。沿用现有 API、支持的订阅授权或 Codex CLI 能力，浏览器不接触模型密钥。
 2. 在「Agent 团队」将 Router 设置为托管模式（`execution.router.mode: "host"`），选择模型及参数。Worker 继续分别配置。
@@ -43,12 +45,12 @@
 
 ```sh
 npm ci
-npm run build:chat
+npm run build:workspace
 npm run check
 ./start.sh
 ```
 
-页面源码位于 `web/chat/`，构建产物位于忽略提交的 `dist/chat/`，由现有宿主提供。核心集成是 `src/chat.ts`、`src/server.ts`、`src/runtime.ts`；回归在 `tests/chat.spec.ts`。
+页面源码位于 `web/workspace-ui/`，构建产物位于忽略提交的 `dist/workspace-ui/`，由现有宿主提供。核心集成是 `src/chat.ts`、`src/server.ts`、`src/runtime.ts`；回归在 `tests/chat.spec.ts`。
 
 隔离验收宿主：`npx tsx examples/chat-acceptance.ts fixture` 使用明确的模型 fixture；`npx tsx examples/chat-acceptance.ts native` 使用本机真实 Codex 登录，可能消耗订阅额度。两者使用 `.local/` 中独立状态和专用测试账号，不覆盖用户实例。测试登录信息只保存在各自 `browser.json` 中，不提交仓库。
 

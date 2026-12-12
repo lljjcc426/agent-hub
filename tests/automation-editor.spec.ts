@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {automationCommand,automationState,type AutomationDraft,type SavedAutomationSkill} from '../web/chat/automations-model.ts';
+import {automationCommand,automationState,type AutomationDraft,type SavedAutomationSkill} from '../web/shared/automations-model.ts';
 import {webhookGrantSchema} from '../src/webhooks.ts';
 
 const draft:AutomationDraft={triggerId:'local:approval',authorizationQuote:'Please process signed build events.',title:'Build report',objective:'Review the failed build and write result.json.',workerId:'one',acceptance:'Explain the build failure and the verification result.',resultPath:'result.json',namespace:'build-events',eventSource:'https://example.com/events',eventTypes:'ci.failed, ci.retried',secretEnv:'IN_KEY',url:'https://example.com/results',callbackSecret:'OUT_KEY',hours:'24',maxEvents:'100',maxConcurrent:'1',idempotent:true,parameters:'{"batch":{"type":"string","maxLength":100}}',continuations:'[]',transport:'{"kind":"standard"}',resultFiles:'["result.json"]',normalizerSourceId:'',customTask:false,criteria:'[]',nodes:'[]'};

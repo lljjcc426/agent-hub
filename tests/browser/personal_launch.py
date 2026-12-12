@@ -86,9 +86,9 @@ errors = []
 try:
     first = boot()
     assert opened(1) == first['url']
-    base = first['url'].split('/configure')[0]
+    base = first['url'].split('/auth')[0]
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(channel=os.getenv('PLAYWRIGHT_CHANNEL'))
         context = browser.new_context(viewport={'width':1440, 'height':960}, reduced_motion='reduce')
         page = context.new_page()
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -107,11 +107,11 @@ try:
         expect(page.get_by_role('heading', name='Keep a way back in.')).to_be_visible()
         page.get_by_label('I saved my recovery code').check()
         page.get_by_role('button', name='Enter workspace').click()
-        expect(page.get_by_role('heading', name='Current workspace', exact=True)).to_be_visible(timeout=15000)
+        expect(page.locator('.conversation-sidebar')).to_be_visible(timeout=15000)
         second, _ = command('setup', str(install))
         assert second['reused'] is True and opened(2) == second['url']
         page.goto(second['url'])
-        expect(page.get_by_role('heading', name='Current workspace', exact=True)).to_be_visible()
+        expect(page.locator('.conversation-sidebar')).to_be_visible()
         page.screenshot(path=str(out / 'remembered-entry.png'))
         other = browser.new_context(viewport={'width':390, 'height':844}, reduced_motion='reduce')
         fresh = other.new_page()
@@ -127,10 +127,10 @@ try:
         stop()
         restarted = boot()
         assert opened(4) == restarted['url']
-        assert restarted['url'].split('/configure')[0] == base
+        assert restarted['url'].split('/auth')[0] == base
         assert hashlib.sha256(account_file.read_bytes()).hexdigest() == account_hash
         page.goto(restarted['url'])
-        expect(page.get_by_role('heading', name='Current workspace', exact=True)).to_be_visible()
+        expect(page.locator('.conversation-sidebar')).to_be_visible()
         fresh.goto(base)
         expect(fresh.get_by_role('heading', name='Welcome back.')).to_be_visible()
         manual, _ = command('setup', '--no-open', str(install))
@@ -150,7 +150,7 @@ try:
         assert len(launch_calls()) == 5
         assert hashlib.sha256(account_file.read_bytes()).hexdigest() == account_hash
         page.goto(served['url'])
-        expect(page.get_by_role('heading', name='Current workspace', exact=True)).to_be_visible()
+        expect(page.locator('.conversation-sidebar')).to_be_visible()
         assert not errors, errors
         browser.close()
     (out / 'result.json').write_text(json.dumps({'passed':True,'checks':['CLI dispatches browser entry on fresh launch, reuse, explicit open and restart','first launch creates account without manual pairing','remembered session enters workspace','new browser requires login','restart preserves owner and remembered session','manual/no-open and CI modes','opener failure keeps host alive','explicit serve preserves existing account and does not open a browser'],'pageErrors':errors,'boundary':'OS opener recorded by a test executable; pages and backend exercised in desktop Chromium; native OS browser opening not verified'}, indent=2))

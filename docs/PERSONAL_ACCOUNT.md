@@ -23,7 +23,7 @@ npm ci
 ./start.sh open http://127.0.0.1:PORT /path/to/state/access-token
 ```
 
-创建账号后，新的启动链接仍要求登录，不再代替账号密码。日常直接打开 `/configure` 即可。侧栏的个人头像进入 `/account`，可修改称呼和密码、重新生成恢复码、退出当前或所有浏览器会话。
+创建账号后，新的启动链接仍要求登录。日常打开 `/chat`，进入「设置 → 账号与数据」即可退出登录。点当前账号头像可修改称呼和密码或重新生成恢复码。撤销所有浏览器会话的接口为 `POST /account/logout-all`。
 
 无图形界面、SSH 或 CI 环境会保留终端链接，不自动打开浏览器。显式手动模式为 `./start.sh setup [安装目录] --no-open` 或 `./start.sh open HOST_URL TOKEN_FILE --no-open`。自动打开失败时宿主继续运行，终端给出备用入口。`serve CONFIG` 保持手动/服务部署行为，不弹出浏览器。
 
@@ -50,6 +50,7 @@ npm ci
 真实浏览器验收使用独立、暂停的宿主和测试账号，不调用模型服务：
 
 ```sh
+npm run build:workspace
 npx tsx examples/personal-account-preview.ts .local/account-check
 .local/browser-venv/bin/python tests/browser/personal_account.py .local/account-check .local/account-evidence
 ```

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { openLocalBrowser, parseLauncherArgs } from '../src/personal-launch.ts'
 
-const url = 'http://127.0.0.1:4319/configure#pair=local-once-only'
+const url = 'http://127.0.0.1:4319/auth#pair=local-once-only'
 
 it.each([
   ['darwin', {}, 'open', [url]],
@@ -50,10 +50,11 @@ it('does not treat CI=false as headless and does not fail the app when opening f
 it('rejects non-local destinations and credentials before invoking a desktop program', async () => {
   const run = vi.fn(async () => {})
   for (const value of [
-    'https://example.com/configure',
+    'https://example.com/auth',
     'file:///tmp/setup',
-    'http://127.0.0.1.example.com/configure',
-    'http://secret@localhost/configure',
+    'http://127.0.0.1.example.com/auth',
+    'http://secret@localhost/auth',
+    'http://localhost/configure',
     'http://localhost/worker',
     'not a URL'
   ]) {

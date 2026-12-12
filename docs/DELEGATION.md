@@ -36,7 +36,7 @@
 上游使用另一组绝对路径及端口，例如 4401。两端均需 `delegation.enabled: true`，上游也需 host Router。安装依赖并构建页面后，分别运行：
 
 ```sh
-npm run build:chat
+npm run build:workspace
 node --import tsx src/cli.ts serve /absolute/path/child/config.json
 ```
 

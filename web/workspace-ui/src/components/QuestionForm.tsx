@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { questionCommand, type QuestionCard } from '../live/request-cards';
 import { useWorkspaceData } from '../live/WorkspaceData';
-import { StageDecision } from '../../../ui/stage-decision';
+import { StageDecision } from '../../../shared/stage-decision';
 import { ChatMarkdown } from './preserved/ChatMarkdown';
 import { RoppoButton } from './ui/RoppoPrimitives';
 

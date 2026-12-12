@@ -3,7 +3,7 @@ export type { Approval, Choice, HarnessCard, Planning } from './request-cards';
 import type { ApprovalMode, CheckpointRecord, ContextUsageSnapshot, ModelConnection, ReasoningEffort } from '../data/harness';
 import type { LeadCall, TimelineAssistant } from '../components/preserved/timeline-types';
 import type { PreservedToolCall } from '../components/preserved/ThinkingActivityCard';
-import type { TodoPlan } from '../../../chat/todo-model';
+import type { TodoPlan } from '../../../shared/todo-model';
 
 export interface Conversation {
   id: string;

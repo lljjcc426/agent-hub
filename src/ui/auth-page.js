@@ -11,7 +11,6 @@ const state = {
   error: '',
   success: '',
   recoveryCode: '',
-  firstWorkspace: false,
   draft: { remember: true },
   saved: false,
   formStep: 0,
@@ -193,24 +192,8 @@ function go(view) {
 }
 function workspace() {
   state.recoveryCode = ''
-  if (location.pathname === '/chat') { location.reload(); return }
-  try {
-    localStorage.setItem('roppo.entry.role', 'operator')
-  } catch {}
-  let hash = ''
-  try {
-    hash = sessionStorage.getItem('roppo.return.hash') || ''
-    sessionStorage.removeItem('roppo.return.hash')
-  } catch {}
-  if ((state.firstWorkspace || location.pathname === '/' || location.pathname === '/auth') && !hash && !location.search) { location.replace('/chat'); return }
-  const configurationPath = /^\/configure\/?$/.test(location.pathname)
-  const destination = '/configure' + (configurationPath ? location.search : '') +
-    (hash.startsWith('#') && !/^#(pair|invite)=/.test(hash) ? hash : '')
-  // A hash-only navigation keeps the sign-in document alive even after the cookie is valid.
-  if (configurationPath) {
-    history.replaceState(null, '', destination)
-    location.reload()
-  } else location.replace(destination)
+  if (location.pathname === '/auth') location.replace('/chat')
+  else location.reload()
 }
 async function action(form, fn) {
   if (state.busy) return
@@ -621,7 +604,7 @@ function renderAuth(content) {
         ...(setup ? { displayName: state.draft.displayName.trim() } : {}),
         ...(recover ? { recoveryCode: state.draft.recoveryCode.trim() } : {})
       })
-      if (setup || recover) { state.firstWorkspace = setup; recoveryResult(result) }
+      if (setup || recover) { recoveryResult(result) }
       else {
         state.draft = { remember: true }
         workspace()
@@ -783,176 +766,13 @@ function diagram() {
   d.append(scene, toggle)
   return d
 }
-function accountSection(title, description) {
-  const s = node('section', 'account-section'),
-    intro = node('div')
-  intro.append(node('h2', '', title))
-  if (description) intro.append(node('p', 'section-note', description))
-  s.append(intro)
-  return s
-}
-function accountUI() {
-  const root = node('div', 'account-layout'),
-    header = node('header', 'account-header'),
-    link = node('a', 'workspace-link', T('Back to workspace', '返回工作区'))
-  link.href = '/configure'
-  link.prepend(icon('back'))
-  header.append(brand(), link, tools())
-  const main = node('main', 'account-body'),
-    identity = node('div', 'account-heading'),
-    person = state.status.user,
-    labels = node('div', 'account-identity')
-  labels.append(node('h1', '', T('Your account', '你的账号')), node('p', '', person.username))
-  identity.append(
-    node('div', 'account-avatar', Array.from(person.displayName)[0].toUpperCase()),
-    labels
-  )
-  main.append(identity, notice())
-  const profile = accountSection(T('Profile', '个人资料'), ''),
-    pf = node('form', 'auth-form')
-  field(pf, 'displayName', T('Display name', '称呼'), {
-    max: 60,
-    autocomplete: 'nickname',
-    value: person.displayName
-  })
-  submit(pf, T('Save changes', '保存修改'))
-  pf.addEventListener('submit', (e) => {
-    e.preventDefault()
-    void action(pf, async () => {
-      const displayName = pf.elements.namedItem('displayName').value.trim()
-      await api('/account/profile', { displayName })
-      state.status.user.displayName = displayName
-      root.querySelector('.account-avatar').textContent = Array.from(displayName)[0].toUpperCase()
-      showNotice(T('Profile saved.', '资料已保存。'), true)
-    })
-  })
-  profile.append(pf)
-  main.append(profile)
-  const password = accountSection(
-      T('Password', '密码'),
-      T(
-        'Changing your password signs out all other sessions.',
-        '修改密码后，其他所有会话都会退出。'
-      )
-    ),
-    pw = node('form', 'auth-form')
-  const user = node('input')
-  user.type = 'hidden'
-  user.name = 'username'
-  user.autocomplete = 'username'
-  user.value = person.username
-  pw.append(user)
-  field(pw, 'currentPassword', T('Current password', '当前密码'), {
-    password: true,
-    autocomplete: 'current-password'
-  })
-  passwordFields(pw)
-  submit(pw, T('Update password', '更新密码'))
-  pw.addEventListener('submit', (e) => {
-    e.preventDefault()
-    if (!confirmPassword(pw)) return
-    void action(pw, async () => {
-      await api('/account/password', {
-        currentPassword: state.draft.currentPassword,
-        password: state.draft.password
-      })
-      for (const key of ['currentPassword', 'password', 'confirmPassword']) {
-        state.draft[key] = ''
-        pw.elements.namedItem(key).value = ''
-      }
-      showNotice(
-        T('Password updated. Other sessions have been signed out.', '密码已更新，其他会话已退出。'),
-        true
-      )
-    })
-  })
-  password.append(pw)
-  main.append(password)
-  const recovery = accountSection(
-      T('Recovery code', '恢复码'),
-      T('A new code replaces your previous recovery code.', '生成新恢复码后，旧码立即失效。')
-    ),
-    rf = node('form', 'auth-form')
-  field(rf, 'recoveryPassword', T('Current password', '当前密码'), {
-    password: true,
-    autocomplete: 'current-password'
-  })
-  submit(rf, T('Generate new code', '生成新恢复码'))
-  rf.addEventListener('submit', (e) => {
-    e.preventDefault()
-    capture(rf)
-    void action(rf, async () =>
-      recoveryResult(
-        await api('/account/recovery-code', { currentPassword: state.draft.recoveryPassword })
-      )
-    )
-  })
-  recovery.append(rf)
-  main.append(recovery)
-  const sessions = accountSection(T('Sessions', '登录会话'), ''),
-    sessionBody = node('div')
-  sessionBody.append(
-    node(
-      'p',
-      'session-info',
-      state.status.session.remember
-        ? T('Remembered on this browser until ', '当前浏览器的登录有效期至 ') +
-            new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en', {
-              dateStyle: 'medium'
-            }).format(state.status.session.expiresAt)
-        : T(
-            'This is a browser session, valid for up to 12 hours.',
-            '当前为浏览器会话，最长有效期 12 小时。'
-          )
-    )
-  )
-  const actions = node('div', 'account-session')
-  for (const all of [false, true]) {
-    const label = all ? T('Sign out everywhere', '退出所有会话') : T('Sign out', '退出登录')
-    actions.append(
-      button(
-        label,
-        () => {
-          if (
-            all &&
-            !confirm(
-              T('Sign out all browsers, including this one?', '退出包括当前浏览器在内的所有会话？')
-            )
-          )
-            return
-          void action(actions, async () => {
-            await api(all ? '/account/logout-all' : '/account/logout', {})
-            state.draft = { remember: true }
-            location.replace('/auth')
-          })
-        },
-        'secondary-button'
-      )
-    )
-  }
-  sessionBody.append(actions)
-  sessions.append(sessionBody)
-  main.append(sessions)
-  root.append(header, main)
-  return root
-}
 function render(focus = false) {
-  document.documentElement.classList.toggle('auth-viewport', state.view !== 'account')
+  document.documentElement.classList.add('auth-viewport')
   document.documentElement.lang = language
-  document.title =
-    (state.view === 'account'
-      ? T('Your account', '你的账号')
-      : state.view === 'setup'
-        ? T('Create account', '创建账号')
-        : state.view === 'recovery-code'
-          ? T('Recovery code', '恢复码')
-          : state.view === 'recover'
-            ? T('Recover account', '找回账号')
-            : T('Sign in', '登录')) + ' · Roppo'
-  if (state.view === 'account') {
-    app.replaceChildren(accountUI())
-    return
-  }
+  document.title = (state.view === 'setup' ? T('Create account', '创建账号')
+    : state.view === 'recovery-code' ? T('Recovery code', '恢复码')
+    : state.view === 'recover' ? T('Recover account', '找回账号')
+    : T('Sign in', '登录')) + ' · Roppo'
   const shell = node('div', 'auth-shell'),
     panel = node('aside', 'brand-panel'),
     story = node('div', 'brand-story'),
@@ -982,13 +802,7 @@ async function initialize() {
   state.view = 'loading'
   render()
   try {
-    const fragment = new URLSearchParams(location.hash.slice(1)),
-      pair = fragment.get('pair'),
-      invite = fragment.get('invite')
-    if (invite) {
-      location.replace('/usage#invite=' + encodeURIComponent(invite))
-      return
-    }
+    const pair = new URLSearchParams(location.hash.slice(1)).get('pair')
     if (pair) {
       history.replaceState(null, '', location.pathname + location.search)
       try {
@@ -996,20 +810,11 @@ async function initialize() {
       } catch (error) {
         state.error = error.message
       }
-    } else if (location.pathname.startsWith('/configure') && location.hash) {
-      try {
-        sessionStorage.setItem('roppo.return.hash', location.hash)
-      } catch {}
     }
     state.status = await api('/account/status')
     if (state.status.authenticated) {
-      if (location.pathname === '/account') {
-        state.view = 'account'
-        state.draft = { remember: true }
-      } else {
-        workspace()
-        return
-      }
+      workspace()
+      return
     } else {
       state.view = state.status.configured
         ? 'login'
@@ -1032,6 +837,6 @@ window.addEventListener('beforeunload', (event) => {
 })
 window.addEventListener('hashchange', () => {
   const hash = new URLSearchParams(location.hash.slice(1))
-  if (!state.busy && (hash.has('pair') || hash.has('invite'))) void initialize()
+  if (!state.busy && hash.has('pair')) void initialize()
 })
 void initialize()

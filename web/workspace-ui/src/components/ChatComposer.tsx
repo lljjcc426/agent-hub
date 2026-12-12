@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithoutRef, type RefObject } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowUp, Square } from 'lucide-react';
-import { modifierEnterLabel, type SendShortcut } from '../../../chat/send-shortcut';
+import { modifierEnterLabel, type SendShortcut } from '../../../shared/send-shortcut';
 import './chat-composer.css';
 
 export function isComposerSend(event: React.KeyboardEvent<HTMLTextAreaElement>, shortcut: SendShortcut) {

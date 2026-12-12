@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { browserUrl } from '../web/chat/browser-url.ts'
-import { initialTeamPanel } from '../web/chat/chat-panel-state.ts'
+import { browserUrl } from '../web/shared/browser-url.ts'
+import { initialTeamPanel } from '../web/shared/chat-panel-state.ts'
 
 describe('conversation panel preferences', () => {
   const old = (kind: string, visible: boolean, view = 'tools') => JSON.stringify({

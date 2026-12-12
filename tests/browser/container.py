@@ -26,7 +26,7 @@ try:
             context = browser.new_context(viewport={'width': 1440, 'height': 1000})
             page = context.new_page()
             page.on('pageerror', lambda e: result['pageErrors'].append(str(e)))
-            page.goto(config['base'] + '/configure#models', wait_until='networkidle')
+            page.goto(config['base'] + '/chat', wait_until='domcontentloaded')
             page.locator('#field-username').fill(config['username'])
             page.locator('#field-username').press('Tab')
             expect(page.locator('#field-password')).to_be_focused()
@@ -36,30 +36,40 @@ try:
             expect(page.locator('#field-username')).to_be_hidden(timeout=30000)
             page.on('console', lambda m: result['consoleErrors'].append(m.text) if m.type == 'error' else None)
             page.on('response', lambda r: result['failedResponses'].append({'status': r.status, 'path': urlparse(r.url).path}) if r.status >= 400 else None)
-            page.goto(config['base'] + '/configure#models', wait_until='networkidle')
-            expect(page.get_by_role('heading', name='Model connections', exact=True)).to_be_visible()
+            expect(page.locator('.conversation-sidebar')).to_be_visible()
+            def open_settings():
+                page.locator('.conversation-sidebar__dock [aria-haspopup="dialog"]').click()
+                expect(page.locator('.settings-dialog')).to_be_visible()
+            def choose_group(label):
+                page.locator('.settings-nav').get_by_role('button', name=label, exact=True).click()
+                expect(page.locator('.settings-detail-header h2')).to_have_text(label)
+            open_settings()
             cookies = [c for c in context.cookies() if c['name'].startswith('roppo_owner_')]
             assert len(cookies) == 1 and cookies[0]['httpOnly'] and cookies[0]['sameSite'] == 'Strict'
             assert page.request.get(config['base'] + '/settings').status == 200
             result['mappedPortLoginAndAuthenticatedRequests'] = True
             for language in ('en', 'zh'):
-                if language == 'zh':
-                    page.get_by_role('button', name='Switch to Chinese', exact=True).click()
+                general, models = ('General', 'Models & reasoning') if language == 'en' else ('通用', '模型与推理')
+                page.locator('.settings-detail').get_by_role('button', name='English' if language == 'en' else '简体中文', exact=True).click()
                 for theme in ('light', 'dark'):
-                    if page.locator('html').get_attribute('data-theme') != theme:
-                        label = ('Switch to light mode' if theme == 'light' else 'Switch to dark mode') if language == 'en' else ('切换为浅色模式' if theme == 'light' else '切换为深色模式')
-                        page.get_by_role('button', name=label, exact=True).click()
-                    expect(page.locator('html')).to_have_attribute('data-theme', theme)
+                    choose_group(general)
+                    label = theme.capitalize() if language == 'en' else ('浅色' if theme == 'light' else '深色')
+                    page.locator('.settings-detail').get_by_role('button', name=label, exact=True).click()
+                    expect(page.locator('html')).to_have_attribute('data-settings-theme', theme)
+                    choose_group(models)
                     for width in (1440, 390):
                         page.set_viewport_size({'width': width, 'height': 1000})
-                        expect(page.get_by_role('heading', name='Model connections' if language == 'en' else '模型连接', exact=True)).to_be_visible()
+                        expect(page.locator('.settings-detail-header h2')).to_have_text(models)
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Horizontal overflow'
                         page.screenshot(path=str(args.output / f'{language}-{theme}-{width}.png'), full_page=True, animations='disabled')
                         result['states'].append({'language': language, 'theme': theme, 'width': width, 'overflow': False})
+                    page.set_viewport_size({'width': 1440, 'height': 1000})
+                choose_group(general)
             page.emulate_media(reduced_motion='reduce')
-            page.reload(wait_until='networkidle')
-            expect(page.get_by_role('heading', name='模型连接', exact=True)).to_be_visible()
-            expect(page.locator('html')).to_have_attribute('data-theme', 'dark')
+            page.reload()
+            open_settings()
+            choose_group('模型与推理')
+            expect(page.locator('html')).to_have_attribute('data-settings-theme', 'dark')
             result['preferencesAndReload'] = True
             # Restart only the exact project container created by our fixture.
             cid = subprocess.check_output(['docker', 'ps', '-q', '--filter', 'label=com.docker.compose.project=' + config['project'], '--filter', 'label=com.docker.compose.service=roppo'], text=True).strip()
@@ -79,10 +89,12 @@ try:
             else:
                 raise AssertionError('Container did not recover after restart')
             assert page.request.get(config['base'] + '/settings').status == 200
-            page.reload(wait_until='networkidle')
-            expect(page.get_by_role('heading', name='模型连接', exact=True)).to_be_visible()
+            page.reload()
+            open_settings()
+            choose_group('模型与推理')
             result['sameBrowserSessionAfterContainerRestart'] = True
-            page.goto(config['base'] + '/chat', wait_until='networkidle')
+            page.goto(config['base'] + '/chat')
+            expect(page.locator('.conversation-sidebar')).to_be_visible()
             expect(page.locator('#field-username')).to_have_count(0)
             result['chatAfterRestart'] = True
             known = {'/workspaces', '/connection-capabilities'}

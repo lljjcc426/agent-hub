@@ -9,7 +9,7 @@ export class OperatorSessions {
  private sessions=new Map<string,number>()
  bindOrigin(origin:string){this.cookieName='roppo_operator_'+new URL(origin).port}
  private prune(){const now=Date.now();for(const map of [this.pairs,this.sessions])for(const [key,expires]of map)if(expires<=now)map.delete(key)}
- link(origin:string){this.prune();if(this.pairs.size>=20)this.pairs.delete(this.pairs.keys().next().value!);const code=randomBytes(32).toString('base64url');this.pairs.set(digest(code),Date.now()+600000);return origin+'/configure#pair='+code}
+ link(origin:string){this.prune();if(this.pairs.size>=20)this.pairs.delete(this.pairs.keys().next().value!);const code=randomBytes(32).toString('base64url');this.pairs.set(digest(code),Date.now()+600000);return origin+'/auth#pair='+code}
  consume(code:string){this.prune();return this.pairs.delete(digest(code))}
  revokeAll(){this.sessions.clear();this.pairs.clear()}
  pair(code:string,response:ServerResponse){

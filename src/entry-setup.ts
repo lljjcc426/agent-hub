@@ -198,10 +198,10 @@ export class EntrySetup {
   this.host().store.put('entry-invite',id,{entryIds:[...new Set(ids)],at:Date.now()})
   const entries=ids.map(id=>this.usage(id))
   const text={en:entries.map(e=>`${e.label}${e.location?' — '+e.location:''}\n${e.howToUse.en}`).join('\n\n'),zh:entries.map(e=>`${e.label}${e.location?' · '+e.location:''}\n${e.howToUse.zh}`).join('\n\n')}
-  return {url:this.origin()+'/configure#invite='+invite,text,entries,operator:false,localOnly:true}
+  return {invite,text,entries,operator:false,localOnly:true}
  }
  async invitation(invite:string){
-  const record=this.host().store.get<any>('entry-invite',hash(invite));if(!record)throw new OnboardingError('invite_invalid','This usage guide link is unavailable. Ask the deployment owner for a new one.',404)
+  const record=this.host().store.get<any>('entry-invite',hash(invite));if(!record)throw new OnboardingError('invite_invalid','This invitation is unavailable. Ask the deployment owner for a new one.',404)
   return {operator:false,localOnly:true,entries:await Promise.all(record.entryIds.map(async(id:string)=>({...this.usage(id),status:await this.configured(id)?'configured':'not-configured'})))}
  }
 }

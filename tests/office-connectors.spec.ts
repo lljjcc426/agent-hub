@@ -93,7 +93,7 @@ async function fixture(options: { failRestart?: boolean; preview?: boolean; netw
     const response = await nativeFetch(host.url + path, { headers: signed === true ? headers : typeof signed === 'string'
       ? { authorization: 'Bearer ' + signed, 'content-type': 'application/json' } : {}, redirect: 'manual',
       ...(data && { method: 'POST', body: JSON.stringify(data) }) })
-    return { status: response.status, body: response.status === 303 ? await response.text() : await response.json() }
+    return { status: response.status, body: response.headers.get('content-type')?.includes('text/html') ? await response.text() : await response.json() }
   }
   return { host, config, request }
 }
@@ -343,7 +343,7 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
     await request(path + '/callback?code=wrong&state=wrong', undefined, false)
     expect((await request(path + '/setup')).body.status).toBe('authorize')
     const callback = path + '/callback?' + new URLSearchParams({ code: 'fixture-code', state, iss: consent.origin })
-    expect((await request(callback, undefined, false)).status).toBe(303)
+    expect(await request(callback, undefined, false)).toMatchObject({status:200,body:expect.stringContaining('在设置面板查看授权结果')})
     await vi.waitFor(async () => expect((await request(path + '/setup')).body).toMatchObject({ status: 'connected', toolCount: 2 }))
     const grant = host.runtime.store.get<{ id: string }>('office-app-connection', kind)!
     const stored = join(config.stateDir, 'setup', kind + '-oauth-' + grant.id + '.json')

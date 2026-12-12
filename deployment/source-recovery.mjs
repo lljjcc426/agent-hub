@@ -10,6 +10,9 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const oid = {test: value => typeof value==='string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value)};
 const limits=['Digest is integrity, not authenticity.','Remote observation is not retention or restore authorization.','No state, credentials, worktrees or external artifacts are backed up.'];
 const excluded = ['private-state','credentials','browser-profiles','uncommitted-files','task-worktrees','external-artifacts'];
+const buildPlan={artifact:'dist/workspace-ui',status:'rebuild_required',commands:['npm ci','npm run typecheck','npm run build:workspace','npm test']};
+// Accept existing source inventories for restoring their pinned revision.
+const previousBuildPlan={artifact:'dist/chat',status:'rebuild_required',commands:['npm ci','npm run typecheck','npm run build:chat','npm test']};
 function git(cwd,args) {
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('GIT_')));
   return execFileSync('git', ['--no-optional-locks','--no-replace-objects','--work-tree='+cwd,'-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null','-c','core.untrackedCache=false','-c','core.ignoreStat=false',...args], {
@@ -59,7 +62,7 @@ export function captureSourceRecovery(cwd,remoteRef) {
     backup={status:matched[0][0]===source.commit?'remote_tip_verified':'local_only',url,ref:remoteRef,observedCommit:matched[0][0],observedAt:new Date().toISOString()};
   }
   return {format:1,kind:'source-recovery',source,backup,localChanges,excluded,
-    limits,build:{artifact:'dist/chat',status:'rebuild_required',commands:['npm ci','npm run typecheck','npm run build:chat','npm test']}};
+    limits,build:buildPlan};
 }
 
 function exactKeys(value,keys) {
@@ -69,7 +72,7 @@ export function validateManifest(m) {
   const fail=()=>{throw Error('Invalid source recovery inventory');};
   if(!exactKeys(m,['format','kind','source','backup','localChanges','excluded','limits','build'])||m.format!==1||m.kind!=='source-recovery'||typeof m.localChanges!=='boolean') fail();
   if(!exactKeys(m.source,['commit','tree','lockSha256','packageName','node'])||!oid.test(m.source.commit)||!oid.test(m.source.tree)||!/^[0-9a-f]{64}$/.test(m.source.lockSha256)||typeof m.source.packageName!=='string'||m.source.packageName.length>214||typeof m.source.node!=='string'||m.source.node.length>128) fail();
-  if(JSON.stringify(m.excluded)!==JSON.stringify(excluded)||JSON.stringify(m.limits)!==JSON.stringify(limits)||JSON.stringify(m.build)!==JSON.stringify({artifact:'dist/chat',status:'rebuild_required',commands:['npm ci','npm run typecheck','npm run build:chat','npm test']})) fail();
+  if(JSON.stringify(m.excluded)!==JSON.stringify(excluded)||JSON.stringify(m.limits)!==JSON.stringify(limits)||![buildPlan,previousBuildPlan].some(plan=>JSON.stringify(m.build)===JSON.stringify(plan))) fail();
   if(m.backup?.status==='not_checked') {if(!exactKeys(m.backup,['status'])) fail();}
   else {
     if(!exactKeys(m.backup,['status','url','ref','observedCommit','observedAt'])||!['local_only','remote_tip_verified'].includes(m.backup.status)||!validRef(m.backup.ref)||!oid.test(m.backup.observedCommit)||typeof m.backup.observedAt!=='string'||!Number.isFinite(Date.parse(m.backup.observedAt))) fail();

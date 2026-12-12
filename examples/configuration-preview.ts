@@ -32,7 +32,7 @@ const createRuntime=(config:Config)=>new Runtime(config,{sources:config.sources.
 const runtime=createRuntime(config)
 runtime.pause(true)
 const host=await serve(runtime,{configurationPreview:true,createRuntime}),{server,url,tokenPath}=host
-writeFileSync(join(root,'preview-info.json'),JSON.stringify({url:url+'/configure',connectionFile:host.connectionFile},null,2)+'\n',{mode:0o600})
-console.log(JSON.stringify({url:url+'/configure',connectionFile:host.connectionFile,isolated:true,taskExecution:false}))
+writeFileSync(join(root,'preview-info.json'),JSON.stringify({url:url+'/chat',connectionFile:host.connectionFile},null,2)+'\n',{mode:0o600})
+console.log(JSON.stringify({url:url+'/chat',connectionFile:host.connectionFile,isolated:true,taskExecution:false}))
 let stopping=false
 for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>{if(stopping)return;stopping=true;server.close();void host.closeRuntime()})

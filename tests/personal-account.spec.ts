@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Script } from 'node:vm'
-import { configurationPage } from '../src/ui/configuration.ts'
 import { accountPage } from '../src/ui/account.ts'
 import { workspaceUiPage } from '../src/ui/workspace-ui-page.ts'
 import { afterEach, it, expect } from 'vitest'
@@ -95,7 +94,7 @@ it('requires local bootstrap authorization, claims once, hides secrets, and gate
     authenticated: false,
     setupAllowed: false
   })
-  expect((await f.request('/configure')).body).toContain('id="account-app"')
+  expect((await f.request('/auth')).body).toContain('id="account-app"')
   expect((await f.request('/account/setup', owner)).status).toBe(403)
   const pair = await f.request('/pair', { code: new URL(f.host.operatorUrl).hash.slice(6) })
   expect((await f.request('/account/status', undefined, pair.cookie)).body.setupAllowed).toBe(true)
@@ -109,14 +108,19 @@ it('requires local bootstrap authorization, claims once, hides secrets, and gate
   expect(account.setCookie).toContain('Max-Age=2592000')
   expect((await f.request('/configuration', undefined, pair.cookie)).status).toBe(401)
   expect((await f.request('/configuration', undefined, account.cookie)).status).toBe(200)
-  const workspacePage=(await f.request('/configure', undefined, account.cookie)).body
+  const workspacePage=(await f.request('/', undefined, account.cookie)).body
   expect(workspacePage).toContain('id="root"')
   const preparedChat = workspaceUiPage()
   const chat = await f.request('/chat', undefined, account.cookie)
   expect(chat.status).toBe(200)
-  expect(chat.body).toBe(preparedChat ?? workspacePage)
-  if (preparedChat) expect(chat.body).toContain('<title>Chat · Roppo</title>')
-  expect((await f.request('/chat?view=classic', undefined, account.cookie)).body).toBe(workspacePage)
+  expect(chat.body).toBe(preparedChat)
+  expect(chat.body).toBe(workspacePage)
+  expect(chat.body).toContain('<title>Chat · Roppo</title>')
+  for (const path of ['/chat?view=classic','/usage','/configure','/account','/router-proactive','/router-management','/memory-workbench','/webhook-workbench','/api-usage/view']) {
+    const old = await f.request(path, undefined, account.cookie)
+    expect(old.status,path).toBe(404)
+    expect(old.body).toMatchObject({code:'not_found'})
+  }
   const publicStatus = await f.request('/account/status')
   expect((await f.request('/connect-info')).status).toBe(401)
   expect(publicStatus.body).toEqual({ configured: true, authenticated: false, setupAllowed: false })
@@ -307,8 +311,8 @@ it('fails closed on corrupt or newer account data without overwriting it', () =>
 })
 
 it('ships syntactically valid account and integrated workspace documents', () => {
-  for (const page of [accountPage, configurationPage])
-    for (const match of page.matchAll(/<script>([\s\S]*?)<\/script>/g))
+  for (const page of [accountPage, workspaceUiPage()!])
+    for (const match of page.matchAll(/<script(?: data-appearance-scope="settings")?>([\s\S]*?)<\/script>/g))
       expect(() => new Script(match[1]!)).not.toThrow()
 })
 

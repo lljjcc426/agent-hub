@@ -698,6 +698,10 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                 modelId={modelId}
                 effort={effort}
                 onBrowse={value => setPage(value ? 'model-list' : 'model')}
+                onOpenSettings={live ? () => {
+                  setPaletteOpen(false);
+                  live.openSettings('models');
+                } : undefined}
                 onBackToCommands={isNestedSubpage ? () => setPage('commands') : undefined}
                 onChooseModel={(backend, model) => {
                   onChangeModel(backend, model, null);

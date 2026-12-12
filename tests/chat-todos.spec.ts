@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { mergeTodoHistory, todoLevels, type TodoPlan } from '../web/chat/todo-model.ts'
+import { mergeTodoHistory, todoLevels, type TodoPlan } from '../web/shared/todo-model.ts'
 
 const step = (id: string, ...after: string[]) => ({id, title: id, after, state: 'pending' as const})
 const card = (runId: string, live = false): TodoPlan => ({

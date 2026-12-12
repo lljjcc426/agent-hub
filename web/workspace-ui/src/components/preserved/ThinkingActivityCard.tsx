@@ -22,7 +22,7 @@ import slack from '../../assets/brands/slack.png';
 import feishu from '../../assets/brands/feishu.ico';
 import linear from '../../assets/brands/linear.svg';
 import notion from '../../assets/brands/notion.ico';
-import { AgentAvatar } from '../../../../chat/agent-avatar';
+import { AgentAvatar } from '../../../../shared/agent-avatar';
 import { ChatMarkdown } from './ChatMarkdown';
 import { CopyButton } from './CopyButton';
 import { MessageAttachments } from './MessageAttachments';

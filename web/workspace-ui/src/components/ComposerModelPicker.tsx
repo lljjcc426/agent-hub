@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ArrowUpRight, Box, Check, ChevronDown } from 'lucide-react';
+import { ArrowLeft, Settings, Box, Check, ChevronDown } from 'lucide-react';
 import { EFFORT_LABELS, MODEL_CONNECTIONS, type ReasoningEffort } from '../data/harness';
 import { useWorkspaceData } from '../live/WorkspaceData';
 import { RoppoSelect } from './ui/RoppoPrimitives';
@@ -12,13 +12,14 @@ interface ComposerModelPickerProps {
   modelId: string;
   effort: ReasoningEffort | null;
   onBrowse: (browsing: boolean) => void;
+  onOpenSettings?: () => void;
   onBackToCommands?: () => void;
   onChooseModel: (backendId: string, modelId: string) => void;
   onChooseEffort: (effort: ReasoningEffort | null) => void;
 }
 
 export function ComposerModelPicker({
-  browsing, backendId, modelId, effort, onBrowse, onBackToCommands, onChooseModel, onChooseEffort,
+  browsing, backendId, modelId, effort, onBrowse, onOpenSettings, onBackToCommands, onChooseModel, onChooseEffort,
 }: ComposerModelPickerProps) {
   const live = useWorkspaceData();
   const connections = live?.modelCatalog ?? MODEL_CONNECTIONS;
@@ -121,10 +122,10 @@ export function ComposerModelPicker({
             </div>
           )}
         </div>
-        <a className="roppo-model-picker__configure" href="/configure#models" target="_blank" rel="noopener"
-          onClick={live?.refreshModelsAfterSettings}>
-          模型连接设置 <ArrowUpRight size={13} aria-hidden="true" />
-        </a>
+        {onOpenSettings && <button type="button" className="roppo-model-picker__configure" aria-haspopup="dialog"
+          onClick={onOpenSettings}>
+          模型连接设置 <Settings size={13} aria-hidden="true" />
+        </button>}
       </div>
     </section>
   );

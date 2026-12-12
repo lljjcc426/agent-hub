@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { leadTimeline, type LeadCall } from '../web/chat/lumina/lead-timeline.ts'
-import { assistantLanes, branchPoints, timelinePeerLinks } from '../web/chat/lumina/assistant-lanes.ts'
+import { leadTimeline, type LeadCall } from '../web/shared/lumina/lead-timeline.ts'
+import { assistantLanes, branchPoints, timelinePeerLinks } from '../web/shared/lumina/assistant-lanes.ts'
 import type { DirectAssistant } from '../src/direct-harness.ts'
 import { assistantLanes as workspaceLanes, timelinePeerLinks as workspacePeerLinks, visibleAssistantLanes } from '../web/workspace-ui/src/components/preserved/assistant-lanes.ts'
 import type { TimelineAssistant } from '../web/workspace-ui/src/components/preserved/timeline-types.ts'

@@ -208,6 +208,11 @@
 
 .roppo-model-picker__configure {
   display: flex;
+  width: calc(100% - 4px);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
   align-items: center;
   justify-content: space-between;
   margin: 4px 2px 0;

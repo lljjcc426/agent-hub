@@ -1,7 +1,7 @@
 import type { ModelRequest } from './model.ts'
 import { isAlias, isNode, parseDocument, visit } from 'yaml'
 import { z } from 'zod'
-import { teamStage, stageProblem } from './direct-team-stages.ts'
+import { teamStage, stageProblem, publishesStageReports } from './direct-team-stages.ts'
 import { validatorName } from './team-validators.ts'
 import { writeTodos, type TodoBoard } from '#roppo-harness'
 import { TEMPLATE_MAX_BYTES, workerTemplateSchema } from './worker-templates.ts'
@@ -43,21 +43,9 @@ const template = z.strictObject({
   root: node.refine(root=>!root.validator,'Report validators apply to child roles only'),
   commandLogs: z.enum(['explicit','task-plan']).optional(),
 }).superRefine(({root,commandLogs},ctx)=>{
-  const nested=(node:TeamNode):boolean=>node.stages?.some(s=>s.userReview) || node.children.some(nested)
-  if (root.children.some(nested))
-    ctx.addIssue({code:'custom',path:['root'],message:'Only a root stage may request userReview'})
-  const userStages=root.stages?.filter(s=>s.userReview) ?? []
-  if (new Set(userStages.map(s=>s.userReview)).size!==userStages.length)
-    ctx.addIssue({code:'custom',path:['root','stages'],message:'Duplicate userReview step'})
-  const topic=userStages.find(s=>s.userReview==='topic')
-  const execution=userStages.find(s=>s.userReview==='experiment')
-  if (execution && (commandLogs!=='task-plan' || !execution.append ||
-      !root.children.some(c=>c.id===execution.role && c.validator==='task-plan') ||
-      (topic && (!execution.after?.includes(topic.role) || !execution.readInputs))))
-    ctx.addIssue({code:'custom',path:['root','stages'],message:'Experiment userReview needs the logged task-plan and must read the selected topic'})
-  if (commandLogs==='task-plan' && root.stages?.filter(s=>s.append &&
+  if (commandLogs==='task-plan' && root.stages?.filter(s=>
       root.children.some(c=>c.id===s.role && c.validator==='task-plan')).length!==1)
-    ctx.addIssue({code:'custom',path:['commandLogs'],message:'Select one appended task-plan stage for command logs'})
+    ctx.addIssue({code:'custom',path:['commandLogs'],message:'Select one task-plan stage for command logs'})
 })
 export type TeamTemplate = z.infer<typeof template>
 
@@ -100,13 +88,14 @@ function promptParts(node: TeamNode | undefined, board: TodoBoard | undefined, h
       'A child with a validator must supply structured data. The host renders its checked data as a table. Correct the underlying values and the related prose, never request deletion of a required table. If the same issue recurs, verify your assumption against the input before retrying.',
     node?.stages
       ? 'Required stages for this assignment: ' + JSON.stringify(node.stages) +
-        '\nFor substantive work use direct_delegate with template=role and parentTodoId=todo. Batch independent roles once. Omit readers and background. ' +
-        'For each completed job, read job/<id>/report via resource_read from offset 0 through nextOffset, then call team_review({id,decision:"accept",summary:"key findings, evidence, constraints and gaps"}). ' +
+        '\nRun the preset roles for their assigned stages. Use direct_delegate with template=role and parentTodoId=todo for each. Add temporary assistants as useful by omitting template and the stage Todo ID. ' +
+        'For each completed preset stage, read job/<id>/report via resource_read from offset 0 through nextOffset, then call team_review({id,decision:"accept",summary:"key findings, evidence, constraints and gaps"}). ' +
         'For defects use decision="revise", then assistant_message the instance for a corrected full report and review the new job ID. ' +
         'Only accepted predecessors unlock dependent roles. Give successors matching source grants to read priorReports. Delegate with the relevant facts, not references outside that child’s own priorReports. A requireApproval stage must return APPROVE alone on its first line. ' +
-        (node.stages.some(s=>s.userReview) ?
-          'A userReview stage pauses team_review(accept) for the human. For topic include topics:[{label,detail}] from the report. For experiment summarize budget, constraints and risks, restrict devices when applicable and set blocked for missing requirements. Follow userSelection exactly. Never simulate consent. For revise, relay feedback to the original assistant, reread and resubmit. For stop, end this assignment immediately. ' : '') +
-        'Accepted reports marked append are attached by the host. Do not copy them into your reply. Finalize only after all required stages pass.'
+        'A plain team_review does not ask the user. Any member can use ask_user to ask a question at any time. ' +
+        (publishesStageReports(node.stages)
+          ? 'Accepted reports marked append are attached by the host. Do not copy them into your reply. Finalize only after all required stages pass.'
+          : 'Write your own final reply. The host will not attach reports or replace your response.')
       : 'You can work independently, delegate suitable parallel work, or create temporary assistants without a template.',
   ]
   const lines = (parts: (string | false | 0 | undefined)[]) => parts.filter(Boolean).join('\n')

@@ -113,12 +113,12 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
     ...fields,
     ...(templates.length && { template: z.enum(templates.map(role => role.id)).optional() }),
   })
-  const available=connectors && team!=='staged' ? delegateInput : delegateInput.omit({readers:true})
+  const available=connectors ? delegateInput : delegateInput.omit({readers:true})
   const envelope = parent || planning ? available.omit({wakeOnCompletion:true}) : available
   const description = planning
     ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.'
     : 'Start up to '+maxSubagents+' assistants from the tasks array. Use "files": [] for work without files. '
-      + (team==='staged' ? 'Use one task per stage with its template and parentTodoId. ' : '')
+      + (team==='staged' ? 'Use one task per stage with its template and parentTodoId. For additional helpers omit both. ' : '')
       + (parent ? 'A child inherits permitted web reads when connectorReads is omitted. ' : 'Set background and wakeOnCompletion for later delivery. ')
       + (assistantReads ? 'Set requires to the web tools the task needs. ' : '')
       + (egoBrowser ? 'Set browser=true for a separate Ego Lite Space. ' : '')

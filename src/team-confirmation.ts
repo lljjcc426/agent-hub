@@ -41,26 +41,33 @@ export function stagePrompt(kind:StagePrompt['kind'],report:string,input:z.infer
   if (!binding) throw Error('Experiment review requires a validated task-plan.')
   const {unit,total,plan:{tasks,reserve}}=binding
   const devices=machines.filter(m=>!input.devices || input.devices.includes(m.id))
-  const blocked=input.blocked || (!devices.length ? '没有符合本方案要求且有执行权限的设备。请修改方案或在设置中检查设备权限。' : undefined)
+  const notes=[input.blocked]
   const budgets:Budget[]=[]
-  if (!blocked) {
+  if (!devices.length) notes.push('没有符合本方案要求且有执行权限的设备。请修改方案或在设置中检查设备权限。')
+  else {
     if (limit && (unit!==limit.unit || total>limit.amount || binding.budget>limit.amount))
-      throw Error('The user set a budget cap of '+limit.amount+' '+limit.unit+'. Return a complete revised plan with this unit and cap or mark it blocked. Do not run.')
+      throw Error('The user set a budget cap of '+limit.amount+' '+limit.unit+'. Return a revised plan with this unit and cap.')
     const order=['prepare','smoke','run','verify','package']
     const phases=tasks.map(t=>order.indexOf(t.phase ?? ''))
     const end=tasks.findLastIndex(t=>t.phase==='smoke')
     const pilot=tasks.slice(0,end+1)
-    if (end<0 || !tasks.some(t=>t.phase==='run') || phases.some((n,i)=>n<0 || (i>0 && n<phases[i-1]!)))
-      throw Error('Declare phase for every task. Use prepare, smoke, run, verify and package in order. If blocked, set blocked in team_review.')
-    if (devices.some(d=>d.id==='local') && tasks.some(t=>
-        (t.phase==='smoke'||t.phase==='run'||t.phase==='verify')&&!t.logPath))
-      throw Error('Include logPath for every local smoke, run and verify task.')
+    if (end<0 || phases.some((n,i)=>n<0 || (i>0 && n<phases[i-1]!)))
+      throw Error('Declare phase for every task in order, including a smoke test. For other choices use ask_user.')
+    // A missing log for a later task affects only local execution of that scope.
+    const offer=(scope:typeof tasks,choice:Omit<Budget,'tasks'>)=>{
+      const missing=scope.some(t=>['smoke','run','verify'].includes(t.phase ?? '') && !t.logPath)
+      const eligible=devices.filter(d=>d.id!=='local' || !missing)
+      if (eligible.length!==devices.length) notes.push(choice.label+'缺少本机日志路径。')
+      if (eligible.length) budgets.push({...choice,tasks:scope.map(t=>t.id),
+        ...(eligible.length!==devices.length && {devices:eligible.map(d=>d.id)})})
+    }
     const amount=Number(pilot.reduce((a,t)=>a+t.cost,0).toPrecision(12))
-    budgets.push({id:'smoke',label:'只跑冒烟',tasks:pilot.map(t=>t.id),amount,
+    offer(pilot,{id:'smoke',label:'只跑冒烟',amount,
       detail:'计划用量 '+amount+' '+unit+' · 只用小样验证，完成后停止'})
-    budgets.push({id:'full',label:'完整实验',tasks:tasks.map(t=>t.id),amount:total,
+    if (tasks.some(t=>t.phase==='run')) offer(tasks,{id:'full',label:'完整实验',amount:total,
       detail:'计划用量 '+total+' '+unit+(reserve?' · 含预留 '+reserve+' '+unit:'')+' · 冒烟通过后再正式运行'})
   }
+  const blocked=notes.filter(Boolean).join('\n') || undefined
   return {kind,summary,report,plan:binding.plan_id+' / '+binding.version,unit,devices,budgets,blocked,...(limit && {limit})}
 }
 
@@ -105,10 +112,10 @@ function resolveAnswer(jobId:string,prompt:StagePrompt,value:string):Outcome {
     const topic=prompt.topics.find(t=>t.id===reply.topic)
     if (topic) return {action:'accept',selection:{jobId,kind:'topic',topic,summary:'用户选定方向：'+topic.label+'\n'+topic.detail}}
   }
-  if (prompt.kind==='experiment' && reply.action==='experiment' && !prompt.blocked) {
+  if (prompt.kind==='experiment' && reply.action==='experiment') {
     const device=prompt.devices.find(d=>d.id===reply.device)
     const budget=prompt.budgets.find(b=>b.id===reply.budget)
-    if (budget && device) return {action:'accept',selection:{jobId,kind:'experiment',device,budget,
+    if (budget && device && (!budget.devices || budget.devices.includes(device.id))) return {action:'accept',selection:{jobId,kind:'experiment',device,budget,
       plan:prompt.plan,unit:prompt.unit,summary:'用户确认 '+prompt.plan+' · '+device.label+' · '+budget.label+' · 上限 '+budget.amount+' '+prompt.unit}}
   }
   throw Error('Invalid or unavailable stage choice.')

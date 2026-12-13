@@ -44,8 +44,14 @@ it('keeps the same portable execution instructions for a single experimenter and
   expect(team.children.map(child=>child.id)).toEqual(['research-ideation','research-planning'])
   expect(team.children.flatMap(child=>child.children)).toHaveLength(0)
   expect(team.children[1]!.validator).toBe('task-plan')
-  expect(team.stages?.[0]).toMatchObject({userReview:'topic'})
-  expect(team.stages?.[1]).toMatchObject({after:['research-ideation'],readInputs:true,userReview:'experiment'})
+  expect(team.stages).toEqual([{role:'research-ideation',todo:'question'},
+    {role:'research-planning',todo:'plan',after:['research-ideation'],readInputs:true}])
+  expect(team.instructions).toContain('预设角色对应的工作必须执行')
+  expect(teamPrompt(team,undefined)).toContain('temporary assistants')
+  for (const node of [solo,team,...team.children]) {
+    expect(node.instructions).toContain('ask_user')
+    expect(node.instructions).not.toMatch(/不派工|不增派|不能用 ask_user/)
+  }
   expect(team.todo.find(item=>item.id==='protocol')?.after).toEqual(['plan'])
   // Each lead has different delegation and log selection rules, then shares the protocol.
   const shared=solo.instructions.split('\n\n').slice(1).join('\n\n')
@@ -85,6 +91,16 @@ function fixture(){
   }
   return {ledger,submit,accept,reviewed}
 }
+it.each([false,true])('keeps a temporary helper on the same Todo separate from the preset role (helper first %s)',first=>{
+  const {ledger}=fixture()
+  const preset={template:'draft'}, helper={parentTodoId:'write'}
+  ledger.bindBatch(first ? [helper,preset] : [preset,helper])
+  expect(preset).toMatchObject({parentTodoId:'write',template:'draft'})
+  expect(helper).toEqual({parentTodoId:'write'})
+  expect(()=>ledger.bindBatch([{template:'draft'},{parentTodoId:'write',todoId:'other'}])).toThrow(/Conflicting/)
+  expect(()=>ledger.checkBatch(['draft','draft'])).toThrow(/once/)
+})
+
 it('routes unambiguous work, rejects mismatches and waits for actual reads before accepting',()=>{
   const {ledger,submit,accept}=fixture()
   const task={parentTodoId:'write'}
@@ -265,11 +281,15 @@ it('detects the same reserve included in both a task and the extra allowance eve
   expect(leader.check(declared,[report(0).binding!]).text).toContain('19.68 hours')
 })
 
-it('only advertises replicated readers on ordinary delegation surfaces',()=>{
+it('allows independent extra readers without duplicating a preset role',()=>{
   const schema=(team:boolean|'staged')=>delegateTool([],true,undefined,false,false,true,team).modelInputSchema.properties
   expect(schema(false)).toHaveProperty('readers')
   expect(schema(true)).toHaveProperty('readers')
-  expect(schema('staged')).not.toHaveProperty('readers')
+  expect(schema('staged')).toHaveProperty('readers')
+  const {ledger}=fixture()
+  expect(ledger.bind({},2)).toBeUndefined()
+  expect(ledger.pending()).toBe(false)
+  expect(()=>ledger.bind({template:'draft'},2)).toThrow(/without readers/)
 })
 
 const wrapped=(value:unknown)=>'\n```json\n'+JSON.stringify(value)+'\n```'

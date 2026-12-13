@@ -32,7 +32,10 @@ export function StageDecision({prompt,disabled,onAnswer,renderReport}:Props) {
   const [state,setState]=useState<'idle'|'sending'|'sent'>('idle')
   const [error,setError]=useState('')
   const plan=prompt.kind==='experiment'?prompt:undefined
-  const ready=choice!=='' && (!plan || (!!device && !plan.blocked))
+  const canChoose=!plan || (plan.budgets.length>0 && plan.devices.length>0)
+  const compatible=plan?.budgets.find(b=>b.id===choice)?.devices
+  const devices=plan?.devices.filter(d=>!compatible || compatible.includes(d.id)) ?? []
+  const ready=choice!=='' && (!plan || devices.some(d=>d.id===device))
   const over=!!limit && (!Number.isFinite(Number(limit)) || Number(limit)<0 || Number(limit)>1e9)
   const feedback=[
     plan && device && '优先设备为 '+plan.devices.find(d=>d.id===device)?.label+'。',
@@ -54,7 +57,7 @@ export function StageDecision({prompt,disabled,onAnswer,renderReport}:Props) {
   }
   if (state==='sent') return <div role="status">已收到你的决定。</div>
   return <section className="stage-decision" aria-label={plan?'确认实验计划':'确认研究选题'}>
-    <header><strong>{plan?'确认实验计划':'确认研究选题'}</strong><span>{plan?.plan ?? '选定后才制定计划'}</span></header>
+    <header><strong>{plan?'确认实验计划':'确认研究选题'}</strong><span>{prompt.kind==='topic'?prompt.topics.length+' 个方向可选':prompt.plan}</span></header>
     <p>{prompt.summary}</p>
     <details>
       <summary>{plan?'查看完整方案和任务表':'查看构思报告与依据'}</summary>
@@ -63,10 +66,14 @@ export function StageDecision({prompt,disabled,onAnswer,renderReport}:Props) {
     <fieldset disabled={disabled || state!=='idle'}>
       {plan?.blocked && <p role="status">{plan.blocked}</p>}
       {!editing && prompt.kind==='topic' && <Options title="选择研究方向" items={prompt.topics} selected={choice} onChange={setChoice}/>}
-      {!editing && plan && !plan.blocked && <>
+      {!editing && plan && canChoose && <>
         {plan.limit && <p>你设定的上限为 {plan.limit.amount} {plan.limit.unit}。</p>}
-        <Options title="执行范围与预算" items={plan.budgets} selected={choice} onChange={setChoice}/>
-        <Options title="实验设备" items={plan.devices} selected={device} onChange={setDevice}/>
+        <Options title="执行范围与预算" items={plan.budgets} selected={choice} onChange={id=>{
+          setChoice(id)
+          const allowed=plan.budgets.find(b=>b.id===id)?.devices
+          if (allowed && !allowed.includes(device)) setDevice('')
+        }}/>
+        <Options title="实验设备" items={devices} selected={device} onChange={setDevice}/>
       </>}
       {editing && <div className="stage-decision__edit">
         {plan && <label>调整预算上限（{plan.limit?.unit ?? plan.unit}，可选）
@@ -76,7 +83,7 @@ export function StageDecision({prompt,disabled,onAnswer,renderReport}:Props) {
           <textarea rows={3} maxLength={1500} value={note} onChange={e=>setNote(e.target.value)}
             placeholder={plan?'例如缩小数据量，调整机器或更换对照方法':'例如换一个研究方向，补充对照或收窄范围'}/>
         </label>
-        <small>原成员会按意见修订，更新后仍需你确认。</small>
+        <small>修改意见将发给助手，不会启动实验。</small>
       </div>}
       {error && <p role="alert">{error}</p>}
       <footer>
@@ -85,8 +92,8 @@ export function StageDecision({prompt,disabled,onAnswer,renderReport}:Props) {
         {!editing && <button type="button" onClick={()=>setEditing(true)}>{plan?'调整预算或方案':'退回修改'}</button>}
         {editing?<button className="is-primary" type="button" disabled={over || (!note.trim()&&!limit)}
           onClick={()=>void submit('revise')}>提交修改意见</button>:
-          !plan?.blocked && <button className="is-primary" type="button" disabled={!ready} onClick={()=>void submit('accept')}>
-            {plan?(choice==='smoke'?'确认，只跑冒烟':'确认并运行'):'确认选题，制定计划'}
+          canChoose && <button className="is-primary" type="button" disabled={!ready} onClick={()=>void submit('accept')}>
+            {plan?(choice==='smoke'?'确认，只跑冒烟':'确认并运行'):'确认选题'}
           </button>}
       </footer>
     </fieldset>

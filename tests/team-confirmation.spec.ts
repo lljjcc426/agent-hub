@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { it, expect } from 'vitest'
-import { reviewInput, StageLedger } from '../src/direct-team-stages.ts'
+import { reviewInput, StageLedger, userReviewTool } from '../src/direct-team-stages.ts'
 import { parseTeamTemplate } from '../src/direct-team-template.ts'
 import { executionRestriction, experimentMachines, experimentTimeMs, stagePrompt, StageQuestion } from '../src/team-confirmation.ts'
 import { taskBinding } from '../src/team-checks.ts'
@@ -27,11 +27,20 @@ const machines=experimentMachines(true,['check','workspace-read','workspace-writ
   (access,i)=>({connection:'app:ssh:'+i,name:'Lab '+i,access,...(i===3 && {workspace:'ssh:3'})})))
 const binding=taskBinding(plan)
 
-it('validates stage configuration and requires one human choice for the current report',()=>{
+it('accepts one JSON-encoded list from a provider and validates each entry',()=>{
+  const topics=[{label:'Accuracy',detail:'Compare absolute errors'}]
+  const devices=['local']
+  expect(userReviewTool.modelInputSchema.properties).toMatchObject({topics:{type:'array'},devices:{type:'array'}})
+  expect(reviewInput.parse({...input,topics:JSON.stringify(topics),devices:JSON.stringify(devices)}))
+    .toMatchObject({topics,devices})
+  for(const bad of ['{}','null','[','[]','[{"label":"missing detail"}]',JSON.stringify(JSON.stringify(topics))])
+    expect(reviewInput.safeParse({...input,topics:bad}).success).toBe(false)
+  expect(reviewInput.safeParse({...input,devices:'[1]'}).success).toBe(false)
+})
+
+it('allows ordinary reviews and binds an optional card only to the requested version',()=>{
   const template=readFileSync('examples/teams/research-experiment-team.yaml','utf8')
-  for(const bad of [template.replace('readInputs: true','readInputs: false'),
-    template.replace('userReview: topic','userReview: experiment'),template.replace('commandLogs: task-plan','commandLogs: explicit')])
-    expect(()=>parseTeamTemplate(bad)).toThrow()
+  expect(()=>parseTeamTemplate(template.replace('validator: task-plan','validator: plan-summary'))).toThrow()
   const stages=parseTeamTemplate(template).root.stages!
   const ledger=new StageLedger(stages,()=>({state:'completed',result:{report:'draft'}} as WorkItem))
   ledger.start(stages[0]!.role,id)
@@ -39,13 +48,22 @@ it('validates stage configuration and requires one human choice for the current 
   const topic={id:'1',label:'First',detail:'Check'}
   const selection={kind:'topic' as const,jobId:id,summary:'First',topic}
   expect(()=>reviewInput.parse({...input,userSelection:selection})).toThrow()
-  expect(()=>ledger.review(input)).toThrow(/user/)
-  expect(()=>ledger.review(input,undefined,{...selection,jobId:randomUUID()})).toThrow(/user/)
-  ledger.review(input,undefined,selection)
+  const request={...input,ask:'topic' as const}
+  expect(ledger.confirmation(input)).toBeUndefined()
+  expect(ledger.confirmation(request)).toEqual({kind:'topic',report:'draft'})
+  expect(()=>ledger.review(request)).toThrow(/user/)
+  expect(()=>ledger.review(request,undefined,{...selection,jobId:randomUUID()})).toThrow(/user/)
+  ledger.review(request,undefined,selection)
   expect(ledger.selection('topic')).toEqual(selection)
   ledger.start(stages[0]!.role,randomUUID())
   expect(ledger.selection('topic')).toBeUndefined()
   expect(()=>ledger.bind({template:stages[1]!.role})).toThrow(/team_review/)
+  const legacy=new StageLedger([{...stages[0]!,userReview:'topic',append:true}],()=>({state:'completed',result:{report:'draft'}} as WorkItem))
+  legacy.start(stages[0]!.role,id)
+  legacy.page(id,0,5)
+  expect(legacy.publishesReports).toBe(false)
+  expect(legacy.confirmation(input)).toBeUndefined()
+  expect(legacy.review(input)).not.toHaveProperty('userSelection')
 })
 
 it('offers real command grants only and uses planned costs including reserve, not the ceiling',async()=>{
@@ -74,11 +92,9 @@ it('offers real command grants only and uses planned costs including reserve, no
   expect(()=>question.answer(JSON.stringify(answer))).toThrow()
 })
 
-it('does not grant execution for an unsupported machine, blocked plan, or missing decision',async()=>{
+it('does not grant execution for an unsupported machine or missing decision',async()=>{
   const prompt=stagePrompt('experiment','report',{...input,devices:['app:ssh:missing']},binding,machines)
   expect(prompt).toMatchObject({devices:[],budgets:[],blocked:expect.any(String)})
-  expect(stagePrompt('experiment','report',{...input,blocked:'Plan only'},binding,machines))
-    .toMatchObject({budgets:[],blocked:'Plan only'})
   const question=new StageQuestion(id,prompt)
   const controller=new AbortController()
   const wait=question.wait(controller.signal)
@@ -89,12 +105,32 @@ it('does not grant execution for an unsupported machine, blocked plan, or missin
   expect(()=>question.answer(JSON.stringify({action:'stop'}))).toThrow()
 })
 
-it('requires distinct topics, ordered phases and local log bindings before opening a choice',()=>{
+it('shows limitations without disabling otherwise valid choices and checks device per budget',async()=>{
+  const prompt=stagePrompt('experiment','report',{...input,blocked:'Missing production data'},binding,machines)
+  expect(prompt).toMatchObject({budgets:[{id:'smoke'},{id:'full'}],blocked:'Missing production data'})
+  const question=new StageQuestion(id,prompt)
+  const wait=question.wait(new AbortController().signal)
+  question.answer(JSON.stringify({action:'experiment',device:'local',budget:'smoke'}))
+  expect(await wait).toMatchObject({action:'accept',selection:{budget:{tasks:['a','b']}}})
+  const partial=taskBinding({...plan,tasks:plan.tasks.map(t=>t.phase==='run'?{...t,logPath:undefined}:t)})
+  const local=machines.slice(0,1)
+  expect(stagePrompt('experiment','report',input,partial,local)).toMatchObject({budgets:[{id:'smoke'}]})
+  expect(stagePrompt('experiment','report',input,taskBinding({...plan,tasks:plan.tasks.slice(0,-1)}),local))
+    .toMatchObject({budgets:[{id:'smoke'}]})
+  const mixed=stagePrompt('experiment','report',input,partial,machines)
+  expect(mixed).toMatchObject({budgets:[{id:'smoke'},{id:'full',devices:['app:ssh:3','app:ssh:4']}]})
+  const both=new StageQuestion(id,mixed)
+  const choice=both.wait(new AbortController().signal)
+  expect(()=>both.answer(JSON.stringify({action:'experiment',device:'local',budget:'full'}))).toThrow()
+  both.answer(JSON.stringify({action:'experiment',device:'app:ssh:3',budget:'full'}))
+  expect(await choice).toMatchObject({action:'accept',selection:{budget:{id:'full'}}})
+})
+
+it('requires distinct topics and ordered phases before opening a structured choice',()=>{
   const one={label:'one',detail:'details'}
   expect(()=>stagePrompt('topic','report',{...input,topics:[one,one]},undefined,[])).toThrow(/distinct/)
   expect(()=>stagePrompt('experiment','report',input,undefined,machines)).toThrow(/validated/)
-  for(const tasks of [plan.tasks.slice(0,-1),[...plan.tasks].reverse(),
-    plan.tasks.map(t=>({...t,phase:undefined})),plan.tasks.map(t=>({...t,logPath:undefined}))])
+  for(const tasks of [[...plan.tasks].reverse(),plan.tasks.map(t=>({...t,phase:undefined}))])
     expect(()=>stagePrompt('experiment','report',input,taskBinding({...plan,tasks}),machines)).toThrow(/phase|logPath/)
 })
 

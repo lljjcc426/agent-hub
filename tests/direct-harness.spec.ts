@@ -7167,11 +7167,82 @@ async function nextStage(f:ReturnType<typeof fixture>,previous?:string) {
   return current()!
 }
 
-it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the human to pick a question and a machine before execution (%s)',async decision=>{
+it('lets the lead and preset members enlist extra assistants and end with an agent-written answer',async()=>{
+  let leadTurns=0
+  const answer='Two checks disagree. Which data source should we use?'
+  const f=fixture(async r=>{
+    expect(r.harnessQuestions).toBe(true)
+    const input=JSON.parse(r.input)
+    if (input.task==='independent' || input.task==='extra') return 'Separate evidence'
+    if (input.task==='ideation') {
+      const [child]=await use(r,'direct_delegate',{tasks:[{task:'extra',files:[]}]})
+      expect(child.state,child.error).toBe('completed')
+      return 'Idea draft'
+    }
+    leadTurns++
+    const [helper]=await use(r,'direct_delegate',{tasks:[{task:'independent',files:[]}]})
+    expect(helper.state,helper.error).toBe('completed')
+    expect((await use(r,'team_status',{})).stages.map((s:any)=>s.state)).toEqual(['ready','waiting'])
+    const [idea]=await use(r,'direct_delegate',{tasks:[{template:'research-ideation',task:'ideation',files:[]}]})
+    expect(idea.state,idea.error).toBe('completed')
+    await stageRead(r,idea.id)
+    expect(await reviewStage(r,idea.id)).not.toHaveProperty('userSelection')
+    return answer
+  })
+  const run=sendStaged(f,experimentTeam())
+  await f.settle(run)
+  expect(leadTurns).toBe(1)
+  expect(f.h.chat.harnessCards(f.c.id,'owner')).toEqual([])
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text).toBe(answer)
+})
+
+it('runs a logged task-plan without requiring a hardcoded question or attaching it to the final answer',async()=>{
+  const f=fixture(async r=>{
+    const {task,requiredReads}=JSON.parse(r.input)
+    if(task==='ideation')return 'Example question'
+    if(task==='check')return 'Independent cross-check'
+    if(task==='planning'){
+      await use(r,'resource_read',{resource:requiredReads[0].resource})
+      const row={name:'Check',claims:['C'],inputs:[],after:[],output:'record',accept:'OK',cost:1}
+      const plan={plan_id:'Meters',version:'v1',claims:['C'],unit:'minutes',budget:2,reserve:0,
+        tasks:[{...row,id:'T1',phase:'smoke',logPath:'smoke.log'},{...row,id:'T2',phase:'run',logPath:'run.log'}]}
+      return 'Plan\n```json\n'+JSON.stringify(plan)+'\n```'
+    }
+    for (const task of ['ideation','planning']) {
+      const [job,helper]=await use(r,'direct_delegate',{tasks:[{template:'research-'+task,task,files:[]},
+        ...(task==='planning' ? [{task:'check',parentTodoId:'plan',files:[]}] : [])]})
+      if (task==='planning') {
+        expect(helper.state,helper.error).toBe('completed')
+        expect(f.h.store.get<any>('work',helper.id).stageReview).toBeUndefined()
+      }
+      expect(job.state,job.error).toBe('completed')
+      await stageRead(r,job.id)
+      const review=await reviewStage(r,job.id)
+      expect(review).not.toHaveProperty('userSelection')
+    }
+    const command=(taskId:string)=>use(r,'workspace_shell',{taskId,argv:[process.execPath,'-e','console.log("ok")']})
+    await expect(command('T2')).rejects.toThrow(/successful smoke/)
+    expect(await command('T1')).toMatchObject({exitCode:0,logPath:'smoke.log'})
+    const [next]=await use(r,'direct_delegate',{tasks:[{template:'research-planning',task:'planning',files:[]}]})
+    await stageRead(r,next.id)
+    await reviewStage(r,next.id)
+    await expect(command('T2')).rejects.toThrow(/successful smoke/)
+    return 'Smoke verified.'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const run=sendStaged(f,experimentTeam())
+  await f.settle(run)
+  expect(f.h.chat.harnessCards(f.c.id,'owner')).toEqual([])
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text).toBe('Smoke verified.')
+  expect(readFileSync(join(f.cwd,'smoke.log'),'utf8')).toBe('ok\n')
+  expect(existsSync(join(f.cwd,'run.log'))).toBe(false)
+})
+
+it.each(['smoke','stop','remote','failed','full','timeout'])('honors a structured choice when the agent requests it (%s)',async decision=>{
   const f=fixture(async r=>{
     const {requiredReads,priorReports}=JSON.parse(r.input)
     const role=r.instructions.match(/Your role: ([a-z-]+)/)?.[1]
-    if(role==='research-ideation' || role==='research-planning')expect(r.harnessQuestions).toBe(false)
+    expect(r.harnessQuestions).toBe(true)
     if(role==='research-ideation')return 'Accuracy or Drift against the same reference.'
     if(role==='research-planning'){
       expect(priorReports[0].summary).toContain('用户选定方向：Drift')
@@ -7192,22 +7263,22 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
     expect(role).toBe('research-experiment')
     const assign=(template:string,parentTodoId:string)=>use(r,'direct_delegate',{tasks:[{template,parentTodoId,task:template,files:[]}]})
     const command=(taskId:string)=>use(r,'workspace_shell',{taskId,argv:[process.execPath,'-e','console.log("checked")']})
-    await expect(command('T1')).rejects.toThrow(/Human confirmation/)
+    await expect(command('T1')).rejects.toThrow(/accept the task-plan/)
     const [idea]=await assign('research-ideation','question')
     await expect(assign('research-planning','plan')).rejects.toThrow(/team_review/)
     await stageRead(r,idea.id)
-    await expect(reviewStage(r,idea.id)).rejects.toThrow(/distinct topics/)
-    const picked=await use(r,'team_review',{id:idea.id,decision:'accept',summary:'Both possible.',topics:directions})
+    await expect(use(r,'team_review',{id:idea.id,decision:'accept',ask:'topic',summary:'Checked.'})).rejects.toThrow(/distinct topics/)
+    const picked=await use(r,'team_review',{id:idea.id,decision:'accept',summary:'Both possible.',ask:'topic',topics:directions})
     expect(picked.userSelection.topic.label).toBe('Drift')
-    await expect(command('T2')).rejects.toThrow(/Human confirmation/)
+    await expect(command('T2')).rejects.toThrow(/accept the task-plan/)
     const [plan]=await assign('research-planning','plan')
     expect(plan.state,plan.error).toBe('completed')
     expect((await stageRead(r,plan.id)).text).toContain('Meters / v1')
-    const reply=await reviewStage(r,plan.id)
+    const reply=await use(r,'team_review',{id:plan.id,decision:'accept',ask:'experiment',summary:'Reviewed.',blocked:'Awaiting optional data.'})
     if(decision==='stop'){
       expect(reply.decision).toBe('stop')
       await expect(command('T1')).rejects.toThrow(/user stopped/)
-      return 'Ignore this draft.'
+      return 'Plan retained. The optional data is still missing.'
     }
     if (decision==='remote') {
       expect(reply.userSelection.device.id).toBe('app:ssh:devbox')
@@ -7277,7 +7348,7 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
   expect(cards()).toHaveLength(0)
   const output=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
   expect(output).not.toContain('```json')
-  expect(output).toContain('paired readings')
+  expect(output).not.toContain('paired readings')
   expect(existsSync(join(f.cwd,'run.log'))).toBe(['full','timeout'].includes(decision))
   expect(existsSync(join(f.cwd,'test.log'))).toBe(['smoke','failed','full','timeout'].includes(decision))
   if(decision==='timeout'){
@@ -7291,19 +7362,18 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('waits for the huma
   }
   if(decision==='stop'){
     expect(jobs().map(j=>j.stageReview)).toEqual(['accept','stopped'])
-    expect(output).toContain('未授权运行')
-    expect(output).not.toContain('Ignore this draft.')
+    expect(output).toBe('Plan retained. The optional data is still missing.')
   } else {
     expect(jobs().map(j=>j.stageReview)).toEqual(['accept','accept'])
-    if(decision==='smoke')expect(output).toMatch(/Pilot only[\s\S]*Drift[\s\S]*same reference[\s\S]*只跑冒烟[\s\S]*Meters \/ v1/)
+    if(decision==='smoke')expect(output).toBe('Pilot only.')
   }
 },18000)
 
-it('requires a fresh human decision after revision and cancels a pending confirmation',async()=>{
+it('offers a fresh requested decision after revision and cancels a pending confirmation',async()=>{
   let drafts=0
   const f=fixture(async r=>{
     if(r.role==='subagent')return 'Draft '+(++drafts)
-    const submit=(id:string)=>use(r,'team_review',{id,decision:'accept',summary:'Ready',topics:directions})
+    const submit=(id:string)=>use(r,'team_review',{id,decision:'accept',summary:'Ready',ask:'topic',topics:directions})
     const [first]=await use(r,'direct_delegate',{tasks:[{template:'research-ideation',task:'Choose',files:[]}]})
     await stageRead(r,first.id)
     const reply=await submit(first.id)

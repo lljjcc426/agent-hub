@@ -61,6 +61,9 @@ it('uses only an accepted task plan and an unambiguous log path',()=>{
   expect(()=>loggedCommand(cwd,args,'task-plan')).toThrow(/accept/)
   const missing=taskBinding({...data,tasks:[{...row,logPath:undefined}]})
   expect(()=>loggedCommand(cwd,args,'task-plan',missing)).toThrow(/logPath/)
+  const partial=taskBinding({...data,tasks:[{...row,id:'pilot',phase:'smoke'},{...row,phase:'run',logPath:undefined}]})
+  expect(loggedCommand(cwd,{...args,taskId:'pilot'},'task-plan',partial).info.logPath).toBe('logs/v1/run.log')
+  expect(()=>loggedCommand(cwd,args,'task-plan',partial)).toThrow(/logPath/)
   expect(()=>loggedCommand(cwd,{...args,taskId:'unknown'},'task-plan',binding)).toThrow(/Unknown/)
   expect(()=>loggedCommand(cwd,{...args,logPath:'override.log'},'task-plan',binding)).toThrow()
   for(const invalid of [{command:'true'},{argv:['sh','-c','false; echo ok']},{argv:['/bin/bash','-lc','false | cat']},

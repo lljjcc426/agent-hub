@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { JsonObject } from '#roppo-harness'
 import type { BudgetLimit, StageSelection } from './team-confirmation-types.ts'
 import { planRemovals, type PlanBase, type ReportBinding } from './team-checks.ts'
 import { spec } from './direct-assistant-tools.ts'
@@ -12,10 +13,17 @@ export const teamStage = z.strictObject({
   after: z.array(id).max(32).optional(),
   append: z.boolean().optional(),
   requireApproval: z.boolean().optional(),
+  // Read older snapshots without scheduling a question on acceptance.
   userReview: z.enum(['topic','experiment']).optional(),
   readInputs: z.boolean().optional(),
 })
 type Stage = z.infer<typeof teamStage>
+
+// Earlier choice cards used append for log lookup. They should not take
+// control of the lead's answer, including for saved team snapshots.
+export function publishesStageReports(stages: readonly Stage[]) {
+  return stages.some(s=>s.requireApproval || (s.append && !s.userReview))
+}
 
 // Declaration order is a topological ordering, not a scheduling constraint.
 export function stageProblem(node: TeamNode) {
@@ -39,16 +47,31 @@ const standardReview = z.strictObject({
   confirmChange: z.strictObject({from:z.string().uuid(), reason:z.string().trim().min(1).max(500)}).optional(),
   summary: z.string().trim().min(1).max(1800),
 })
-export const reviewInput = standardReview.extend({
+const reviewFields = standardReview.extend({
+  ask: z.enum(['topic','experiment']).optional().describe('Only on explicit request, show a choice card with this review. Omit for ordinary acceptance. Use ask_user freely for any question.'),
   topics: z.array(z.strictObject({label:z.string().trim().min(1).max(120),detail:z.string().trim().min(1).max(400)}))
-    .min(1).max(5).optional().describe('For userReview=topic, offer the actual candidate directions from the report.'),
+    .min(1).max(5).optional().describe('For ask=topic, offer the actual candidate directions from the report.'),
   devices:z.array(z.string().min(1).max(180)).max(50).optional()
-    .describe('For userReview=experiment, optionally restrict devices to compatible IDs, e.g. ["local"] or ["app:ssh:lab"].'),
-  blocked:z.string().trim().min(1).max(500).optional().describe('For a blocked plan explain what must change. No execution will be offered.'),
+    .describe('For ask=experiment, optionally restrict devices to compatible IDs, e.g. ["local"] or ["app:ssh:lab"].'),
+  blocked:z.string().trim().min(1).max(500).optional().describe('Describe limitations or missing inputs. This note does not disable any execution options.'),
+})
+// Some providers double-encode a list in optional tool arguments. Advertise
+// native arrays and validate a decoded list against exactly the same schema.
+const encodedList = z.string().max(32000).transform((text,ctx):unknown=>{
+  try { return JSON.parse(text) }
+  catch { ctx.addIssue({code:'custom',message:'Expected a JSON array'}); return z.NEVER }
+})
+const listInput = <T extends z.ZodArray>(list:T)=>z.union([list,encodedList.pipe(list)]).optional()
+export const reviewInput = reviewFields.extend({
+  topics:listInput(reviewFields.shape.topics.unwrap()),
+  devices:listInput(reviewFields.shape.devices.unwrap()),
 })
 const reviewDescription = 'Review one completed direct stage by its latest job id. Read its report with resource_read first. Give the reason and evidence in summary. If a plan lost required inputs, request a correction. Only explicitly justify intentional changes in confirmChange. For revise, then message that assistant with the correction.'
 export const reviewTool = spec('team_review', reviewDescription, standardReview)
-export const userReviewTool = spec('team_review', reviewDescription+' For userReview stages, accept opens a mandatory user decision.', reviewInput)
+export const userReviewTool = {
+  ...spec('team_review', reviewDescription+' Accept records your review. Optionally include ask to request a structured choice from the user.', reviewInput),
+  modelInputSchema: spec('team_review', reviewDescription, reviewFields).inputSchema as JsonObject,
+}
 
 // Independent resource_read calls can complete out of order. Never count a hole or
 // a repeated page as coverage of the report's missing prefix.
@@ -80,20 +103,25 @@ type Task = { template?: string; parentTodoId?: string; todoId?: string }
 // One ledger per parent identity in a single turn. No acceptance carries to a new user request.
 export class StageLedger {
   private jobs = new Map<string, Entry>()
-  stopped?: {id:string; message:string}
+  stopped = false
   budgetLimit?: BudgetLimit
+  // A user-selected scope cannot silently expand when the plan changes.
+  scopedExperiment = false
 
-  stop(id:string,kind:'topic'|'experiment') {
-    const message=kind==='topic'?'已停在选题阶段，未进入计划和实验。':'已保留实验方案，未授权运行。'
-    this.stopped={id,message}
+  stop(id:string) {
+    this.stopped=true
     this.mark?.(id,'stopped')
-    return {decision:'stop',message}
+    return {decision:'stop'}
   }
 
-  selection(kind:NonNullable<Stage['userReview']>) {
-    const stage=this.stages.find(s=>s.userReview===kind)
-    return stage && this.jobs.get(stage.role)?.selection
+  selection(kind:StageSelection['kind']) {
+    for (const entry of this.jobs.values()) if (entry.selection?.kind===kind) return entry.selection
   }
+
+  get publishesReports() {
+    return publishesStageReports(this.stages)
+  }
+
   // Invalidation removes approval, but must not erase what the reviewer last approved.
   private plans = new Map<string, PlanBase>()
   private lastJob = new Map<string,string>()
@@ -104,15 +132,18 @@ export class StageLedger {
     private mark?: (id: string, state: NonNullable<WorkItem['stageReview']>) => void,
   ) {}
 
-  bind(task: Task, readers?: number) {
-    this.started = true
+  bindBatch(tasks: Task[], readers?: number) {
+    // A helper can share the stage's Todo without taking the role explicitly
+    // assigned to its sibling. Resolve explicit roles first in either order.
+    const assigned = new Set(tasks.flatMap(t=>t.template ? [t.template] : []))
+    for (const task of tasks) this.bind(task,readers,assigned)
+  }
+
+  bind(task: Task, readers?: number, assigned?: ReadonlySet<string>) {
     const todo = task.parentTodoId ?? task.todoId
     if (task.todoId && task.parentTodoId && task.todoId !== task.parentTodoId) throw Error('Conflicting Todo IDs')
     const stage = this.stages.find(s => s.role === task.template || s.todo === todo)
-    if (!stage) {
-      if (!task.template && !todo) throw Error('Choose a stage template or a separate Todo for auxiliary work.')
-      return
-    }
+    if (!stage || (!task.template && assigned?.has(stage.role))) return
     if (readers || (task.template && task.template !== stage.role) || (todo && todo !== stage.todo))
       throw Error('Assign one task with template=' + stage.role + ' and parentTodoId=' + stage.todo + ', without readers.')
     task.template = stage.role
@@ -255,8 +286,7 @@ export class StageLedger {
             '. Restore lost inputs, tasks and dependencies. Only for an intentional change, review again with confirmChange: {from:"'+previous.id+'",reason:"..."} .')
       }
     }
-    const required = !entry.review && input.decision==='accept'
-      ? this.stages.find(s=>s.role===role)?.userReview : undefined
+    const required = !entry.review && input.decision==='accept' ? input.ask : undefined
     return {role,entry,required,report:result.report}
   }
 
@@ -273,6 +303,7 @@ export class StageLedger {
       this.plans.set(role,{id:entry.id,binding})
     if (required && selection) {
       entry.selection=selection
+      if (selection.kind==='experiment') this.scopedExperiment=true
       input={...input,summary:selection.summary+'\n'+input.summary}
     }
     entry.review ??= input
@@ -319,10 +350,10 @@ export class StageLedger {
     return 'Required stages remain. Complete ready roles, read completed reports with resource_read then team_review each latest job ID. Resume failed/revise jobs via assistant_message. ' + JSON.stringify(this.status())
   }
 
-  accepted() {
+  accepted(scope: 'attachments' | 'all' = 'attachments') {
     return this.stages.flatMap(s => {
       const entry = this.jobs.get(s.role)
-      return s.append && entry?.review?.decision === 'accept' ? [entry.id] : []
+      return (scope==='all' || s.append) && entry?.review?.decision === 'accept' ? [entry.id] : []
     })
   }
 }

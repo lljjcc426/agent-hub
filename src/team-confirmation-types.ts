@@ -1,6 +1,6 @@
 type Choice = {id:string; label:string; detail:string}
 export type Machine = Choice & {workspace?:string}
-export type Budget = Choice & {amount:number; tasks:string[]}
+export type Budget = Choice & {amount:number; tasks:string[]; devices?:string[]}
 export type BudgetLimit = {amount:number; unit:string}
 export type StagePrompt = {
   summary:string

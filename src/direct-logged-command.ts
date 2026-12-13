@@ -61,6 +61,8 @@ export function loggedCommand(cwd:string,args:unknown,mode:'explicit'|'task-plan
     const row=binding.plan.tasks.find(t=>t.id===input.taskId)
     if (!row) throw Error('Unknown taskId in accepted task-plan: '+input.taskId)
     if (row.logPath) logPath=resolvedLogPath(row.logPath,binding.version)
+    else if (row.phase==='smoke' || row.phase==='run' || row.phase==='verify')
+      throw Error('This local experiment task needs its own logPath: '+input.taskId)
   } else logPath=input.logPath
   const words=logPath?[process.execPath,'-e',record,'--',realpathSync(cwd),logPath,...argv]:argv
   const command='exec '+words.map(quote).join(' ')

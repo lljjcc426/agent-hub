@@ -55,6 +55,13 @@ button {
   user-select: none;
 }
 
+.roppo-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 /* Ultra-clean minimalist scrollbars */
 .clean-scroll {
   scrollbar-width: thin;

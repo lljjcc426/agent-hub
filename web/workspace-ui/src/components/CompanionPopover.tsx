@@ -129,7 +129,8 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
             />
             <button
               type="button"
-              title={bot.conversationTitle || ui('重命名会话')}
+              className="roppo-name"
+              title={bot.name}
               aria-label={ui('重命名会话')}
               disabled={bot.id === 'new'}
               onClick={onRequestRenameConversation}
@@ -339,19 +340,24 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    gap: 10,
                     background: 'var(--workspace-control, #FFFFFF)',
                     textAlign: 'left',
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div
                       style={{
+                        display: 'flex',
+                        gap: 4,
+                        whiteSpace: 'nowrap',
                         fontSize: 12.5,
                         fontWeight: 500,
                         color: 'var(--text-primary)',
                       }}
                     >
-                      {bot.name} · {ui('电脑')}
+                      <span className="roppo-name" title={bot.name}>{bot.name}</span>
+                      <span>· {ui('电脑')}</span>
                     </div>
                     <div
                       style={{
@@ -370,6 +376,7 @@ export const CompanionPopover: React.FC<CompanionPopoverProps> = ({
                     style={{
                       width: 54,
                       height: 34,
+                      flexShrink: 0,
                       borderRadius: 7,
                       background:
                         'linear-gradient(135deg, #d7d8dc 0%, #b5b7bd 52%, #e3e4e8 100%)',

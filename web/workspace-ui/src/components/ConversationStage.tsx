@@ -210,6 +210,7 @@ export function ConversationStage({
                       <div
                         style={{
                           display: 'inline-flex',
+                          maxWidth: '100%',
                           alignItems: 'center',
                           gap: 6,
                           marginBottom: 4,
@@ -226,6 +227,8 @@ export function ConversationStage({
                           />
                         )}
                         <span
+                          className="roppo-name"
+                          title={msg.senderName}
                           style={{
                             fontSize: 11.5,
                             fontWeight: 600,

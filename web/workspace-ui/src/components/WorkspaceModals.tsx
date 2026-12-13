@@ -670,6 +670,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                   fontSize: 13,
                   color: 'var(--workspace-subtle, #52525B)',
                   lineHeight: 1.6,
+                  overflowWrap: 'anywhere',
                   marginBottom: 14,
                 }}
               >

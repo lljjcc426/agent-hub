@@ -240,6 +240,7 @@ export const ChatStage: React.FC<ChatStageProps> = ({
         display: 'inline-flex',
         flexDirection: 'column',
         alignItems: 'center',
+        maxWidth: 'min(100%, 260px)',
       }}
     >
       <span
@@ -259,9 +260,10 @@ export const ChatStage: React.FC<ChatStageProps> = ({
         <RoppoRequestAvatar key={bot.id} variant={mascotVariant} state={botState} size={44} requesting={requesting} />
       </span>
       <span
+        className="roppo-name"
         style={{
           marginTop: -9,
-          maxWidth: 260,
+          maxWidth: '100%',
           padding: '5px 15px',
           borderRadius: 12,
           background: companionOpen ? 'var(--workspace-control-hover, #ECECEE)' : 'var(--workspace-control-hover, #F5F5F7)',
@@ -270,9 +272,6 @@ export const ChatStage: React.FC<ChatStageProps> = ({
           fontSize: 15,
           fontWeight: 600,
           color: 'var(--workspace-control-ink, #161618)',
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
           position: 'relative',
           zIndex: 1,
         }}

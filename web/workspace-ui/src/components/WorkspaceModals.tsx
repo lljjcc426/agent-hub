@@ -1,16 +1,13 @@
-import { PersonalGoals } from './PersonalGoals';
+import type { AssistantWorkProps } from './AssistantWork';
 import { useConnectors } from '../live/connectors';
 import { useWorkspaceData } from '../live/WorkspaceData';
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  CalendarClock,
   Check,
   FolderOpen,
   GitBranch,
-  Play,
   Plug,
-  Plus,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -23,9 +20,12 @@ import {
   ConnectorItem,
   DIRECT_PROJECTS,
   DirectProject,
-  ScheduledTaskItem,
 } from '../data/harness';
 import { RoppoButton, ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
+
+const AssistantWork = React.lazy(async () => ({
+  default: (await import('./AssistantWork')).AssistantWork,
+}));
 
 export type SidebarModalKind =
   | null
@@ -36,15 +36,10 @@ export type SidebarModalKind =
 
 export type ConversationModalTarget = { id: string; title: string; kind: 'assistant' | 'group' };
 
-interface WorkspaceModalsProps {
+interface WorkspaceModalsProps extends AssistantWorkProps {
   openModal: SidebarModalKind;
   onClose: () => void;
   onSelectProject: (project: DirectProject) => void;
-  schedules: ScheduledTaskItem[];
-  goalChat?: { id: string; version: string };
-  onToggleSchedule: (id: string) => void;
-  onRunScheduleNow: (id: string) => void;
-  onAddSchedule: (title: string, cron: string, target: string) => void;
   onChooseTeamTemplate: () => void;
   activeSkill: ChatSkillItem | null;
   onActivateSkill: (skill: ChatSkillItem) => void;
@@ -63,6 +58,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
   onClose,
   onSelectProject,
   schedules,
+  scheduleTarget,
   goalChat,
   onToggleSchedule,
   onRunScheduleNow,
@@ -79,13 +75,11 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
   onCloseDelete,
   onConfirmDelete,
 }) => {
-  const [newSchedTitle, setNewSchedTitle] = useState('');
-  const [newSchedCron, setNewSchedCron] = useState('每天 18:00');
   const live = useWorkspaceData();
   const inventory = useConnectors(!!live && openModal === 'connectors', connectors, live?.report);
   const reportConnection = (error: unknown) => live?.report(error instanceof Error ? error.message : String(error));
 
-  const anyOpen = openModal !== null || renameTarget !== null || deleteTarget !== null;
+  const anyOpen = (openModal !== null && openModal !== 'schedules') || renameTarget !== null || deleteTarget !== null;
 
   const handleBackdropClose = () => {
     if (openModal) onClose();
@@ -101,6 +95,14 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  if (openModal === 'schedules') {
+    return <React.Suspense fallback={null}>
+      <AssistantWork key={goalChat?.id ?? 'schedules'} onClose={onClose} goalChat={goalChat}
+        schedules={schedules} scheduleTarget={scheduleTarget} onToggleSchedule={onToggleSchedule}
+        onRunScheduleNow={onRunScheduleNow} onAddSchedule={onAddSchedule} />
+    </React.Suspense>;
+  }
 
   return (
     <AnimatePresence>
@@ -223,193 +225,6 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     </span>
                   </motion.button>
                 ))}
-              </div>
-            </ModalShell>
-          )}
-
-          {/* 2. Scheduled Tasks */}
-          {openModal === 'schedules' && (
-            <ModalShell
-              icon={<CalendarClock size={16} />}
-              title={goalChat ? '长期委托与定时任务' : '定时任务'}
-              subtitle={goalChat ? '查看当前助理的委托进度，或安排定时巡检与汇总。' : '配置 Roppo 自动唤醒的定时巡检与汇总任务'}
-              onClose={onClose}
-              width={520}
-            >
-              {goalChat && <PersonalGoals key={goalChat.id} conversationId={goalChat.id} version={goalChat.version} />}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {schedules.map((item) => (
-                  <div
-                    key={item.id}
-                    style={{
-                      padding: '11px 13px',
-                      borderRadius: 14,
-                      border: '1px solid var(--workspace-border, #EAEAEF)',
-                      background: item.enabled ? 'var(--workspace-control, #FFFFFF)' : 'var(--workspace-control-hover, #FAFAFB)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: 13.5,
-                          fontWeight: 600,
-                          color: 'var(--workspace-control-ink, #18181B)',
-                        }}
-                      >
-                        {item.title}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          color: 'var(--workspace-subtle, #7A7A84)',
-                          marginTop: 2,
-                        }}
-                      >
-                        {item.cron} · {item.target} · {item.lastRun}
-                      </div>
-                    </div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <motion.button
-                        type="button"
-                        whileHover={{ backgroundColor: 'var(--workspace-control-hover, #EFEFF2)' }}
-                        whileTap={{ scale: 0.94 }}
-                        onClick={() => onRunScheduleNow(item.id)}
-                        title="立即试跑一次"
-                        style={{
-                          height: 27,
-                          padding: '0 9px',
-                          borderRadius: 999,
-                          border: '1px solid var(--workspace-border, #E5E5EA)',
-                          fontSize: 11.5,
-                          color: 'var(--workspace-control-ink, #3F3F46)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          background: 'var(--workspace-control, #FFFFFF)',
-                        }}
-                      >
-                        <Play size={11} />
-                        试跑
-                      </motion.button>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={item.enabled}
-                        onClick={() => onToggleSchedule(item.id)}
-                        style={{
-                          width: 36,
-                          height: 20,
-                          borderRadius: 999,
-                          background: item.enabled ? 'var(--bg-user-bubble)' : 'var(--workspace-border, #E2E2E7)',
-                          padding: 2,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: item.enabled
-                            ? 'flex-end'
-                            : 'flex-start',
-                          transition: 'background-color 180ms ease',
-                        }}
-                      >
-                        <motion.span
-                          layout
-                          transition={ROPPO_SPRING_SNAPPY}
-                          style={{
-                            width: 16,
-                            height: 16,
-                            borderRadius: 999,
-                            background: '#FFFFFF',
-                            boxShadow: '0 1px 2px rgba(0,0,0,0.16)',
-                          }}
-                        />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-
-                {/* Add new schedule quick bar */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newSchedTitle.trim()) return;
-                    onAddSchedule(
-                      newSchedTitle.trim(),
-                      newSchedCron.trim() || '每天 18:00',
-                      '主会话 · Roppo'
-                    );
-                    setNewSchedTitle('');
-                  }}
-                  style={{
-                    marginTop: 6,
-                    padding: 10,
-                    borderRadius: 14,
-                    background: 'var(--workspace-control-hover, #F7F7F5)',
-                    border: '1px solid var(--workspace-border, #EAEAEF)',
-                    display: 'flex',
-                    gap: 8,
-                    alignItems: 'center',
-                  }}
-                >
-                  <input
-                    value={newSchedTitle}
-                    onChange={(e) => setNewSchedTitle(e.target.value)}
-                    placeholder="新建定时任务名称，如：晚间 PR 汇总..."
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 12.5,
-                      padding: '6px 10px',
-                      borderRadius: 9,
-                      background: 'var(--workspace-control, #FFFFFF)',
-                      border: '1px solid var(--workspace-border, #E5E5EA)',
-                      color: 'var(--workspace-control-ink, #18181B)',
-                    }}
-                  />
-                  <input
-                    value={newSchedCron}
-                    onChange={(e) => setNewSchedCron(e.target.value)}
-                    style={{
-                      width: 96,
-                      fontSize: 12,
-                      padding: '6px 8px',
-                      borderRadius: 9,
-                      background: 'var(--workspace-control, #FFFFFF)',
-                      border: '1px solid var(--workspace-border, #E5E5EA)',
-                      color: 'var(--workspace-subtle, #52525B)',
-                    }}
-                  />
-                  <motion.button
-                    type="submit"
-                    whileTap={{ scale: 0.95 }}
-                    style={{
-                      height: 30,
-                      flexShrink: 0,
-                      whiteSpace: 'nowrap',
-                      padding: '0 12px',
-                      borderRadius: 999,
-                      background: 'var(--roppo-active, #18181B)',
-                      color: 'var(--roppo-on-active, #FFFFFF)',
-                      fontSize: 12,
-                      fontWeight: 500,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    <Plus size={13} />
-                    添加
-                  </motion.button>
-                </form>
               </div>
             </ModalShell>
           )}

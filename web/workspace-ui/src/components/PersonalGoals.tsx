@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
-import { command, request, threadPath } from '../live/api';
-import { ExperiencePanel } from './ExperiencePanel';
-import './personal-goals.css';
+import { useState } from 'react';
+import { CalendarClock, CheckCircle2, Clock3, Eye, History, ListChecks, Pause, Play, X } from 'lucide-react';
+import { command, threadPath } from '../live/api';
+import { useUiText } from '../live/interfaceText';
+import { RoppoAccordion, RoppoButton } from './ui/RoppoPrimitives';
+import { WorkConfirm, WorkDetail, WorkEmpty, WorkField, WorkList, WorkSetting, useWorkDate, useWorkResource, type WorkScope } from './WorkPanel';
 
-const labels = { waiting: '等待输入', scheduled: '已安排', running: '执行中', paused: '已暂停', cancelled: '已取消', completed: '已完成', expired: '已到期' };
+const labels = {
+  waiting: '等待输入', scheduled: '已安排', running: '执行中', paused: '已暂停',
+  cancelled: '已取消', completed: '已完成', expired: '已到期',
+};
 type Goal = {
   goalId: string;
   revision: number;
@@ -15,117 +20,117 @@ type Goal = {
   focus?: string;
   feedback?: string;
   alerts?: 'auto' | 'silent';
-  reviews?: {at:number;privateMessageId?:string;progress:string}[];
-  watches?: {path?:string;include?:string;connection?:string;tool?:string}[];
+  reviews?: { at: number; privateMessageId?: string; progress: string }[];
+  watches?: { path?: string; include?: string; connection?: string; tool?: string }[];
   checkedAt?: number;
   unavailableSince?: number;
   reason?: string;
   receipt?: { publicMessageId?: string };
 };
 type ObservationSetting = { enabled: boolean; version: number };
+type GoalsView = { goals: Goal[]; observations: ObservationSetting };
 type Action = 'pause' | 'resume' | 'cancel';
 
-export function PersonalGoals({ conversationId, version }: { conversationId: string; version: string }) {
-  const [setting, setSetting] = useState<ObservationSetting>();
-  const [goals, setGoals] = useState<Goal[]>();
-  const [refresh, setRefresh] = useState(0);
-  const [pending, setPending] = useState('');
-  const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState('');
+function finished(goal: Goal) {
+  return goal.state === 'completed' || goal.state === 'cancelled' || goal.state === 'expired';
+}
+
+export function usePersonalGoals(scope?: WorkScope) {
+  const path = scope && threadPath(scope.conversationId, '/goals');
+  return useWorkResource<GoalsView>(path, scope?.version ?? '');
+}
+
+export function PersonalGoals({ conversationId, resource, openItem }: {
+  conversationId: string;
+  resource: ReturnType<typeof usePersonalGoals>;
+  openItem?: { id: string };
+}) {
   const path = threadPath(conversationId, '/goals');
-  useEffect(() => {
-    const controller = new AbortController();
-    request<{ goals: Goal[]; observations: ObservationSetting }>(path, { signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) {
-        setGoals(data.goals);
-        setSetting(data.observations);
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) setError('暂时无法读取委托，请重新打开查看。');
+  const { data, pending, save } = resource;
+  const setting = data?.observations;
+  const [confirm, setConfirm] = useState('');
+  const t = useUiText();
+  const date = useWorkDate();
+
+  function change(goal: Goal, action: Action) {
+    if (!data) return;
+    setConfirm('');
+    void save(action, async () => {
+      const next = await command<Goal>(path, { goalId: goal.goalId, revision: goal.revision, action });
+      return { ...data, goals: data.goals.map(item => item.goalId === next.goalId ? next : item) };
     });
-    return () => controller.abort();
-  }, [path, version, refresh]);
-
-  async function change(goal: Goal, action: Action) {
-    if (pending) return;
-    setPending(goal.goalId);
-    setError('');
-    try {
-      const updated = await command<Goal>(path, { goalId: goal.goalId, revision: goal.revision, action });
-      setGoals(items => items?.map(g => g.goalId === updated.goalId ? updated : g));
-    } catch {
-      setError('操作未生效，已重新读取委托，请核对最新状态。');
-    } finally {
-      setPending('');
-      setConfirm('');
-      setRefresh(v => v + 1);
-    }
   }
 
-  async function toggle() {
-    if (!setting || pending) return;
-    setPending('observation');
-    setError('');
-    try {
-      setSetting(await command<ObservationSetting>(path, { enabled: !setting.enabled, version: setting.version }, 'PATCH'));
-    } catch {
-      setError('设置未生效，请核对当前开关。');
-    } finally {
-      setConfirm('');
-      setPending('');
-      setRefresh(v => v + 1);
-    }
+  function toggle() {
+    if (!setting || !data) return;
+    setConfirm('');
+    void save('observation', async () => {
+      const observations = await command<ObservationSetting>(path,
+        { enabled: !setting.enabled, version: setting.version }, 'PATCH');
+      return { ...data, observations };
+    });
   }
-  if (!setting && !goals?.length && !error) return null;
-  return <section className="personal-goals" aria-label="当前助理的长期委托">
-    <ExperiencePanel key={conversationId} conversationId={conversationId} version={version} />
-    <h3>长期委托</h3>
-    {setting && <div className="personal-goals__setting">
-      <label><input type="checkbox" checked={setting.enabled} disabled={!!pending}
-        onChange={() => setting.enabled && goals?.some(g => g.watches?.length) ? setConfirm('off') : void toggle()} />
-        允许这位助理持续关注文件和应用</label>
-      {confirm === 'off' && <><p>关闭会移除这位助理的全部关注，重新开启后需要重新设置。已安排的定时检查仍然保留。</p>
-        <div className="personal-goals__actions">
-          <button disabled={!!pending} onClick={() => setConfirm('')}>返回</button>
-          <button disabled={!!pending} onClick={() => void toggle()}>确认关闭关注</button>
-        </div></>}
-    </div>}
-    {error && <div role="alert">{error}</div>}
-    {goals?.map(g => {
-      const done = g.state === 'completed' || g.state === 'cancelled' || g.state === 'expired';
-      const key = g.goalId + ':' + g.revision;
-      return <details key={g.goalId}>
-        <summary><strong>{g.objective}</strong><span>{g.state==='waiting'&&g.watches?.length?'持续关注':labels[g.state]}</span></summary>
-        <div className="personal-goals__body">
-          {g.progress && <p>{g.progress}</p>}
-          {g.standingUntil && <p>职责截至 · {new Date(g.standingUntil).toLocaleString('zh-CN', { hour12: false })}</p>}
-          {!done && g.focus && <p>正在留意 · {g.focus}</p>}
-          {g.feedback && <p>你的要求 · {g.feedback}</p>}
-          {!done && g.alerts === 'silent' && <p>仅更新进度，不主动发消息</p>}
-          {!!g.reviews?.length && <details>
-            <summary>最近核验记录（{g.reviews.length}）</summary>
-            <div className="personal-goals__body">{[...g.reviews].reverse().map((review, i) =>
-              <p key={i}>{new Date(review.at).toLocaleString('zh-CN', {hour12: false})} · {review.privateMessageId ? '已私聊' : '仅记录'}<br />{review.progress}</p>)}</div>
-          </details>}
-          {g.watches?.map((w,i) => <p key={i}>关注 · {w.path ?? [w.connection,w.tool].join(' / ')}{w.include ? ' / ' + w.include : ''}</p>)}
-          {g.unavailableSince ? <p>来源暂时不可用，恢复后会补查。</p> :
-            g.checkedAt && <p>上次成功检查 · {new Date(g.checkedAt).toLocaleString('zh-CN', {hour12:false})}</p>}
-          {g.reason && <p>{g.reason === 'Review interrupted observation.' ? '检查中断，请核对已发生的操作后再继续。' : '需要重新检查来源或授权，再继续执行。'}</p>}
-          {g.wakeAt && <p>下次检查 · {new Date(g.wakeAt).toLocaleString('zh-CN', { hour12: false })}</p>}
-          {g.receipt && <p>{g.receipt.publicMessageId ? '已私聊交付，群内摘要已发布' : '已私聊交付'}</p>}
-          {!done && <div className="personal-goals__actions">
-            {confirm === key ? <>
-              <button disabled={!!pending} onClick={() => setConfirm('')}>返回</button>
-              <button disabled={!!pending} onClick={() => void change(g, 'cancel')}>确认取消委托</button>
-            </> : <>
-              {g.state === 'paused' || g.state === 'waiting' ?
-                <button disabled={!!pending} onClick={() => void change(g, 'resume')}>继续执行</button> : null}
-              {g.state !== 'paused' && <button disabled={!!pending} onClick={() => void change(g, 'pause')}>暂停</button>}
-              <button disabled={!!pending} onClick={() => setConfirm(key)}>取消委托</button>
-            </>}
-          </div>}
+
+  function meta(goal: Goal) {
+    const watching = goal.state === 'waiting' && goal.watches?.length;
+    const Icon = watching ? Eye : goal.state === 'completed' ? CheckCircle2 : goal.state === 'paused' ? Pause :
+      goal.state === 'cancelled' ? X : goal.state === 'scheduled' ? CalendarClock : Clock3;
+    return <span><Icon size={14} />{t(watching ? '持续关注' : labels[goal.state])}</span>;
+  }
+  const off = 'off-' + setting?.version;
+  return <WorkList title={t('长期委托')} openItem={openItem} items={data?.goals ?? []} resource={resource}
+    getId={g => g.goalId} getTitle={g => g.objective} getMeta={meta}
+    getSearch={g => [g.objective, g.progress, g.focus, g.feedback, t(labels[g.state])].join(' ')}
+    empty={<WorkEmpty icon={ListChecks} title={t('还没有长期委托')}>
+      {t('在对话里告诉助理要持续跟进什么、何时汇报，就能在这里查看进度。')}
+    </WorkEmpty>}
+    settings={setting && <>
+      <WorkSetting label={t('持续关注')} checked={setting.enabled} disabled={!!pending}
+        onChange={() => setting.enabled && data?.goals.some(g => g.watches?.length) ? setConfirm(off) : toggle()} />
+      <p>{t('允许这位助理跟进文件和应用的变化。')}</p>
+      {confirm === off && <WorkConfirm title={t('关闭持续关注？')} action={t('确认关闭关注')}
+        onCancel={() => setConfirm('')} onConfirm={toggle}>
+        {t('现有关注会被移除，重新开启后需要重新设置。已安排的定时检查会保留。')}
+      </WorkConfirm>}
+    </>}>
+    {goal => {
+      const done = finished(goal);
+      const key = goal.goalId + ':' + goal.revision;
+      return <WorkDetail title={goal.objective} meta={meta(goal)} actions={!done && <>
+        <RoppoButton variant="ghost" disabled={!!pending} onClick={() => setConfirm(key)}>{t('取消委托')}</RoppoButton>
+        {goal.state !== 'paused' && <RoppoButton variant="outline" disabled={!!pending} icon={<Pause size={14} />}
+          onClick={() => change(goal, 'pause')}>{t('暂停')}</RoppoButton>}
+        {(goal.state === 'paused' || goal.state === 'waiting') && <RoppoButton icon={<Play size={14} />} disabled={!!pending}
+          onClick={() => change(goal, 'resume')}>{t('继续执行')}</RoppoButton>}
+        {confirm === key && <WorkConfirm title={t('取消这项委托？')} action={t('确认取消委托')} cancelLabel={t('保留委托')}
+          onCancel={() => setConfirm('')} onConfirm={() => change(goal, 'cancel')}>
+          {t('助理将停止跟进这项委托。')}<br />{goal.objective}
+        </WorkConfirm>}
+      </>}>
+        <WorkField label={t('当前进度')}>{goal.progress}</WorkField>
+        {!done && <WorkField label={t('正在留意')}>{goal.focus}</WorkField>}
+        <WorkField label={t('你的要求')}>{goal.feedback}</WorkField>
+        {!!goal.watches?.length && <WorkField label={t('关注来源')}>
+          {goal.watches.map((w, i) => <p key={i}>{w.path ?? [w.connection, w.tool].join(' / ')}{w.include && ' / ' + w.include}</p>)}
+        </WorkField>}
+        <div className="work-timeline">
+          {goal.standingUntil && <p>{t('职责截至')} · {date(goal.standingUntil, true)}</p>}
+          {!done && goal.alerts === 'silent' && <p>{t('仅更新进度，不主动发消息')}</p>}
+          {goal.unavailableSince ? <p>{t('来源暂时不可用，恢复后会补查。')}</p>
+            : !!goal.checkedAt && <p>{t('上次成功检查')} · {date(goal.checkedAt, true)}</p>}
+          {goal.reason && <p>{t(goal.reason === 'Review interrupted observation.'
+            ? '检查中断，请核对已发生的操作后再继续。' : '需要重新检查来源或授权，再继续执行。')}</p>}
+          {goal.wakeAt && <p>{t('下次检查')} · {date(goal.wakeAt, true)}</p>}
+          {goal.receipt && <p>{t(goal.receipt.publicMessageId ? '已私聊交付，群内摘要已发布' : '已私聊交付')}</p>}
         </div>
-      </details>;
-    })}
-  </section>;
+        {!!goal.reviews?.length && <RoppoAccordion revealOnOpen initialOpen={false} items={[{
+          id: 'reviews', title: t('最近核验记录'), icon: <History size={16} />, meta: String(goal.reviews.length),
+          content: <ol className="work-reviews">{[...goal.reviews].reverse().map((review, i) => <li key={i}>
+            <div>{date(review.at, true)} · {t(review.privateMessageId ? '已私聊' : '仅记录')}</div>
+            <p>{review.progress}</p>
+          </li>)}</ol>,
+        }]} />}
+      </WorkDetail>;
+    }}
+  </WorkList>;
 }

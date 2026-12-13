@@ -1,104 +1,146 @@
-import { useEffect, useState } from 'react';
-import { command, request, threadPath } from '../live/api';
+import { useState } from 'react';
+import { BookOpen, ChartNoAxesColumn, CodeXml, FileClock, History, Lightbulb, LockKeyhole, LockKeyholeOpen, Pause, RotateCcw, Trash2 } from 'lucide-react';
+import { command, threadPath } from '../live/api';
+import { useUiText } from '../live/interfaceText';
+import { RoppoAccordion, RoppoButton, type AccordionEntry } from './ui/RoppoPrimitives';
+import { WorkConfirm, WorkDetail, WorkEmpty, WorkField, WorkList, WorkSetting, useWorkDate, useWorkResource, type WorkScope } from './WorkPanel';
 
 type Item = {
-  id:string; parent?:string; when:string; method:string; exception:string; program?:string;
-  versioned?:boolean; supersedes?:string[]; inspected:number; paused:boolean; locked:boolean; offered:number; executions:number; choices:string[]; trials:string[];
-  at:number; evidence:{from:string;excerpt:string};
+  id: string;
+  parent?: string;
+  when: string;
+  method: string;
+  exception: string;
+  program?: string;
+  versioned?: boolean;
+  supersedes?: string[];
+  inspected: number;
+  paused: boolean;
+  locked: boolean;
+  offered: number;
+  executions: number;
+  choices: string[];
+  trials: string[];
+  at: number;
+  evidence: { from: string; excerpt: string };
 };
-type Library = {version:string; learning:boolean; applying:boolean; items:Item[]};
+type Library = { version: string; learning: boolean; applying: boolean; items: Item[] };
+type Action = 'learning' | 'applying' | 'pause' | 'restore' | 'unlock' | 'lock' | 'clear';
 
-const verdict:Record<string,string>={untested:'未设参考答案',both:'两边都匹配',neither:'两边都不匹配',with:'只在提供建议时匹配',without:'只在隐藏建议时匹配'};
+const verdict: Record<string, string> = {
+  untested: '未设参考答案', both: '两边都匹配', neither: '两边都不匹配',
+  with: '只在提供建议时匹配', without: '只在隐藏建议时匹配',
+};
 
-function VersionDetails({item,items}:{item:Item;items:Item[]}) {
-  const parent=items.find(v=>v.id===item.parent);
-  const replaced=items.filter(v=>item.supersedes?.includes(v.id));
-  return <>
-    {replaced.map(v=><p key={v.id}>曾提出停用 · {v.method}</p>)}
-    {item.versioned && <p>版本 {item.id.slice(0,8)}{item.parent?' · 源自 '+item.parent.slice(0,8):''}{item.program?' · 仅通过自测':''}</p>}
-    {item.program && <pre>{item.program}</pre>}
-    {parent && <>
-      {parent.when!==item.when && <p>原适用条件 · {parent.when}</p>}
-      {parent.method!==item.method && <p>原方法 · {parent.method}</p>}
-      {parent.exception!==item.exception && <p>原例外 · {parent.exception}</p>}
-      {parent.program!==item.program && <p>{parent.program?'原程序':'本版新增可执行程序'}</p>}
-      {parent.program && parent.program!==item.program && <pre>{parent.program}</pre>}
-    </>}
-    {item.trials.length>0 && <p>模拟结果 · {verdict[item.trials.at(-1)!]}。按助理提供的答案比较，未经独立验证。</p>}
-  </>;
+function ExperienceHistory({ item, items }: { item: Item; items: Item[] }) {
+  const t = useUiText();
+  const parent = items.find(v => v.id === item.parent);
+  const replaced = items.filter(v => item.supersedes?.includes(v.id));
+  const latest = item.trials.at(-1);
+  const metrics: [string, number][] = [
+    ['提供', item.offered], ['查看', item.inspected], ['主动采用', item.choices.filter(c => c === 'use').length],
+    ['拒绝', item.choices.filter(c => c === 'reject').length], ['试验', item.trials.length], ['运行', item.executions],
+  ];
+  const sections: AccordionEntry[] = [];
+  if (item.program) sections.push({
+    id: 'program', title: t('查看程序'), icon: <CodeXml size={16} />,
+    content: <><p>{t('仅通过助理自测，未经独立验证。')}</p><pre>{item.program}</pre></>,
+  });
+  if (item.versioned || replaced.length) sections.push({
+    id: 'versions', title: t('版本与变更'), icon: <History size={16} />,
+    content: <div className="work-history">
+      {item.versioned && <p>{t('当前版本')} <code>{item.id.slice(0, 8)}</code>
+        {item.parent && <> · {t('源自')} <code>{item.parent.slice(0, 8)}</code></>}</p>}
+      {replaced.map(v => <WorkField key={v.id} label={t('曾提出停用')}>{v.method}</WorkField>)}
+      {parent && <>
+        {parent.when !== item.when && <WorkField label={t('原适用条件')}>{parent.when}</WorkField>}
+        {parent.method !== item.method && <WorkField label={t('原方法')}>{parent.method}</WorkField>}
+        {parent.exception !== item.exception && <WorkField label={t('原例外')}>{parent.exception}</WorkField>}
+        {parent.program !== item.program && (parent.program
+          ? <WorkField label={t('原程序')}><pre>{parent.program}</pre></WorkField>
+          : <p>{t('本版新增可执行程序')}</p>)}
+      </>}
+    </div>,
+  });
+  sections.push({
+    id: 'usage', title: t('使用与试验记录'), icon: <ChartNoAxesColumn size={16} />,
+    content: <>
+      {metrics.some(([, count]) => count > 0)
+        ? <dl className="work-metrics">{metrics.map(([name, count]) =>
+          <div key={name}><dt>{t(name)}</dt><dd>{count}</dd></div>)}</dl>
+        : <p>{t('还没有使用记录。')}</p>}
+      {latest && <WorkField label={t('最近一次模拟')}>
+        {t(verdict[latest] ?? '未设参考答案')}<p>{t('参考答案由助理提供，未经独立验证。')}</p>
+      </WorkField>}
+    </>,
+  });
+  return <RoppoAccordion revealOnOpen initialOpen={false} items={sections} />;
 }
 
-export function ExperiencePanel({ conversationId, version }:{conversationId:string; version:string}) {
+export function ExperiencePanel({ conversationId, version }: WorkScope) {
   const path = threadPath(conversationId, '/experience');
-  const [library,setLibrary] = useState<Library>();
-  const [open,setOpen] = useState(false);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState('');
-  const [confirm,setConfirm] = useState(false);
-  const [refresh,reload] = useState(0);
-  useEffect(()=>{
-    if (!open || busy) return;
-    const abort = new AbortController();
-    request<{library?:Library}>(path,{signal:abort.signal}).then(data=>{
-      if (!abort.signal.aborted) setLibrary(data.library);
-    }).catch(()=>{
-      if (!abort.signal.aborted) setError('未能读取工作经验，请刷新。');
-    });
-    return ()=>abort.abort();
-  },[open,busy,version,path,refresh]);
-  async function change(action:string,id?:string,enabled?:boolean) {
-    if (!library || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const result=await command<{library:Library}>(path,{action,id,enabled,version:library.version},'PATCH');
-      setLibrary(result.library);
-    } catch {
-      setError('设置未生效。请核对最新版本后重试。');
-    } finally {
-      setBusy(false);
-      setConfirm(false);
-    }
+  const resource = useWorkResource<{ library?: Library }>(path, version);
+  const { data, pending, save } = resource;
+  const library = data?.library;
+  const [clearing, setClearing] = useState<string>();
+  const t = useUiText();
+  const date = useWorkDate();
+
+  function change(action: Action, id?: string, enabled?: boolean) {
+    if (!library) return;
+    setClearing(undefined);
+    void save(action, () => command(path, { action, id, enabled, version: library.version }, 'PATCH'));
   }
-  return <div className="experience-panel">
-    <button type="button" className="experience-panel__toggle" aria-expanded={open}
-      onClick={()=>{setOpen(!open);setConfirm(false);setError('');}}>工作经验与方法<span aria-hidden>{open?'−':'+'}</span></button>
-    {open && <div>
-      {error && <p role="alert">{error}</p>}
-      {library ? <>
-        <div className="experience-panel__options">
-          <label><input type="checkbox" checked={library.learning} disabled={busy}
-            onChange={()=>void change('learning',undefined,!library.learning)} /> 学习新经验</label>
-          <label><input type="checkbox" checked={library.applying} disabled={busy}
-            onChange={()=>void change('applying',undefined,!library.applying)} /> 参考已有经验</label>
-        </div>
-        <p>只供这位助理私下使用。锁定可防止自动停用。删除来源后，相关经验仍会失效。</p>
-        {!library.items.length && <p>还没有可用的经验或方法。</p>}
-        {library.items.map(item=><details key={item.id}>
-          <summary><span>{item.paused?'已停用':item.locked?'已锁定':item.program?'工具':item.versioned?'方法':'建议'}</span><span className="experience-panel__title">{item.method}</span></summary>
-          <div className="experience-panel__body">
-            <p>适用条件 · {item.when}</p>
-            <p>例外情况 · {item.exception}</p>
-            <p>{new Date(item.at).toLocaleDateString('zh-CN')} · {item.evidence.from==='past_request'?'当时的请求':'助理记录，未经独立核实'}</p>
-            <blockquote>{item.evidence.excerpt}</blockquote>
-            <VersionDetails item={item} items={library.items} />
-            <p>曾提供 {item.offered} 次 · 查看 {item.inspected} 次 · 主动采用 {item.choices.filter(c=>c==='use').length} 次 · 拒绝 {item.choices.filter(c=>c==='reject').length} 次 · 试验 {item.trials.length} 次 · 运行 {item.executions} 次</p>
-            <div className="personal-goals__actions">
-              {item.paused?<button disabled={busy} onClick={()=>void change('restore',item.id)}>恢复并锁定</button>:<>
-                <button disabled={busy} onClick={()=>void change(item.locked?'unlock':'lock',item.id)}>{item.locked?'解锁':'锁定'}</button>
-                <button disabled={busy} onClick={()=>void change('pause',item.id)}>停用</button>
-              </>}
-            </div>
-          </div>
-        </details>)}
-        {confirm && <p>清空后无法恢复本助理的工作经验、试验记录和自建方法。原始对话仍会保留。</p>}
-        <div className="personal-goals__actions">
-          {confirm?<><button disabled={busy} onClick={()=>setConfirm(false)}>取消</button>
-            <button disabled={busy} onClick={()=>void change('clear')}>确认清空</button></>:
-            <button disabled={busy} onClick={()=>setConfirm(true)}>清空工作经验</button>}
-        </div>
-      </>:<p>工作经验仅供启用了个人学习的具名助理使用。</p>}
-      <button className="experience-panel__refresh" disabled={busy} onClick={()=>{setError('');reload(n=>n+1);}}>刷新经验</button>
-    </div>}
-  </div>;
+  function meta(item: Item) {
+    const Icon = item.program ? CodeXml : item.versioned ? BookOpen : Lightbulb;
+    return <>
+      <span><Icon size={14} />{t(item.program ? '工具' : item.versioned ? '方法' : '建议')}</span>
+      {item.paused ? <span><Pause size={13} />{t('已停用')}</span> :
+        item.locked ? <span><LockKeyhole size={13} />{t('已锁定')}</span> : null}
+    </>;
+  }
+
+  return <WorkList title={t('工作经验')} items={library?.items ?? []} resource={resource}
+    getId={item => item.id} getTitle={item => item.method} getMeta={meta}
+    getSearch={item => [item.method, item.when, item.exception, item.evidence.excerpt].join(' ')}
+    empty={library
+      ? <WorkEmpty icon={BookOpen} title={t('还没有工作经验')}>{t('助理在私聊中总结的方法和建议会保存在这里。')}</WorkEmpty>
+      : <WorkEmpty icon={BookOpen} title={t('此助理未启用工作经验')}>{t('仅开启个人学习的具名助理可以使用此功能。')}</WorkEmpty>}
+    settings={library && <>
+      <WorkSetting label={t('学习新经验')} checked={library.learning} disabled={!!pending}
+        onChange={() => change('learning', undefined, !library.learning)} />
+      <WorkSetting label={t('参考已有经验')} checked={library.applying} disabled={!!pending}
+        onChange={() => change('applying', undefined, !library.applying)} />
+      <div className="work-library-note">
+        <p>{t('仅供这位助理私下使用。删除来源后，相关经验也会失效。')}</p>
+        <RoppoButton size="icon" variant="ghost" title={t('清空工作经验')} icon={<Trash2 size={15} />}
+          disabled={!!pending || !library.items.length} onClick={() => setClearing(library.version)} />
+      </div>
+      {clearing === library.version && <WorkConfirm title={t('清空这位助理的工作经验？')} action={t('确认清空')}
+        onCancel={() => setClearing(undefined)} onConfirm={() => change('clear')}>
+        {t('所有经验、自建方法和试验记录都会永久删除。原始对话会保留。')}
+      </WorkConfirm>}
+    </>}>
+    {item => <WorkDetail title={item.method} meta={<>{meta(item)}<span>{date(item.at)}</span></>}
+      actions={item.paused
+        ? <RoppoButton disabled={!!pending} icon={<RotateCcw size={15} />} onClick={() => change('restore', item.id)}>
+          {t('恢复并锁定')}
+        </RoppoButton>
+        : <>
+          <RoppoButton variant="outline" disabled={!!pending} icon={<Pause size={14} />}
+            onClick={() => change('pause', item.id)}>{t('停用')}</RoppoButton>
+          <RoppoButton variant={item.locked ? 'secondary' : 'primary'} disabled={!!pending}
+            icon={item.locked ? <LockKeyholeOpen size={15} /> : <LockKeyhole size={15} />}
+            title={t('锁定后，助理不会自动停用这条经验。')}
+            onClick={() => change(item.locked ? 'unlock' : 'lock', item.id)}>{t(item.locked ? '解锁' : '锁定')}</RoppoButton>
+        </>}>
+      <WorkField label={t('适用条件')}>{item.when}</WorkField>
+      <WorkField label={t('例外情况')}>{item.exception}</WorkField>
+      <blockquote>
+        <div><FileClock size={15} />{t(item.evidence.from === 'past_request' ? '当时的请求' : '助理记录，未经独立核实')}</div>
+        {item.evidence.excerpt}
+      </blockquote>
+      <ExperienceHistory item={item} items={library?.items ?? []} />
+    </WorkDetail>}
+  </WorkList>;
 }

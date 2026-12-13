@@ -473,11 +473,17 @@ export const App: React.FC = () => {
           onClose={() => setOpenModal(null)}
           onSelectProject={(project) => setNewAssistantDraft({ project })}
           schedules={schedules}
+          scheduleTarget={rooms.roomId ? activeBot.name : undefined}
           goalChat={!rooms.roomId && chatReady && workspace.current?.conversation.executionMode === 'direct' && !workspace.current.conversation.archived
-            ? { id: activeBot.id, version: [workspace.current.goalRevision, workspace.current.run?.state].join('/') } : undefined}
-          onToggleSchedule={id => void workspace.changeSchedule(id, 'toggle').catch(report)}
-          onRunScheduleNow={id => void workspace.changeSchedule(id, 'run').catch(report)}
-          onAddSchedule={(title, timing) => handleSendMessage({ text: '请创建定时任务「' + title + '」，时间为' + timing + '。', attachments: [], skill: null, planMode: false, quote: null })}
+            ? {
+              id: activeBot.id, name: activeBot.name, variant: activeBot.variant,
+              version: [workspace.current.goalRevision, workspace.current.run?.state].join('/'),
+            } : undefined}
+          onToggleSchedule={id => workspace.changeSchedule(id, 'toggle')}
+          onRunScheduleNow={id => workspace.changeSchedule(id, 'run')}
+          onAddSchedule={(title, timing) => workspace.send({
+            text: '请创建定时任务「' + title + '」，时间为' + timing + '。', attachments: [], skill: null, planMode: false, quote: null,
+          })}
           onChooseTeamTemplate={openTeamPicker}
           activeSkill={activeSkill}
           onActivateSkill={(skill) => {

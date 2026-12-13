@@ -257,6 +257,15 @@ export class RoppoGoals {
       // On linkIncoming the provisional handoff is consumed in this same transaction.
       if(run.goalWake&&g.id!==run.goalWake.goalId)
         store.db.prepare("DELETE FROM records WHERE kind='roppo-goal' AND id=?").run(run.goalWake.goalId)
+      // The group has no private candidate list. Before parking a new intake, give the
+      // private agent one chance to find already supplied material. Never name or
+      // select a match here, or expose that list in the group tool response.
+      if(run.roppoDelivery&&!draft.base&&g.state==='waiting'&&
+        this.visible(bot).some(other=>!roomOf(other)&&other.state!=='paused')){
+        g.state='scheduled'
+        g.wakeReason='handoff'
+        g.wakeAt=Date.now()
+      }
       store.put(goalKind,g.id,g)
       this.chat.changed(bot.id)
     }

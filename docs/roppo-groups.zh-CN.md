@@ -66,7 +66,7 @@
 
 ### 实现与检查
 
-`roppo_manage.take_goal` 仅接收有权用户的原始请求和该消息的文件引用。Agent 可用 `waitForInput` 保存已经完成的工作并等待补充，也可以立即唤起自己的 Direct 执行。普通 Direct 的 `roppo_goal` 可创建、列出、查看或更新委托。原始消息、版本、待办状态、各次执行与交付回执分开存储。没有配置 Team 时也能使用。
+`roppo_manage.take_goal` 仅接收有权用户的原始请求和该消息的文件引用。Agent 可用 `waitForInput` 保存已经完成的工作并等待补充，也可以立即唤起自己的 Direct 执行。群里收到新委托时，如果私聊还有进行中的独立委托，即使群里选择等待，系统也会让同一位助理在私聊侧核对一次。助理判断两者明确相关时可用 `linkIncoming` 接续原编号，否则分开保留。普通 Direct 的 `roppo_goal` 可创建、列出、查看或更新委托。原始消息、版本、待办状态、各次执行与交付回执分开存储。没有配置 Team 时也能使用。
 
 查看本人委托可请求 `GET /api/chat/conversations/{id}/goals`。控制用同一路径的 POST，传入 `goalId`、当前 `revision` 与 `action`（`pause`、`resume` 或 `cancel`）。旧版本的控制请求会被拒绝。更改在当前 Direct 轮次成功结束时提交，完成答复与可选群摘要共享一次本地事务。此保证只适用于这条站内交付路径，外部工具和单独发送的中途消息有各自的回执。
 

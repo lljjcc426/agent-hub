@@ -307,14 +307,14 @@ it('rolls back private and public goal delivery together on storage failure',asy
   expect(f.list()[0]?.state).toBe('completed')
 })
 
-it('joins a private goal from a later group request without exposing the private title or creating a second commitment',async()=>{
+it.each([false,true])('joins a private goal from a group request without exposing the private title or creating a second commitment (room requested wait %s)',async wait=>{
   let original=''
   const f=fixture(async r=>{
     const {message,roppoDelivery:d,personalGoals:p}=JSON.parse(r.input)
     if(d){
       expect(r.input).not.toContain('Private alias')
       expect(d.commitments).toBeUndefined()
-      await tool(r,take,'roppo_manage')
+      await tool(r,wait?{...take,waitForInput:'Missing a batch here'}:take,'roppo_manage')
     }else if(message==='private'){
       original=(await tool(r,{...create,objective:'Private alias'})).goalId
     }else{
@@ -331,6 +331,38 @@ it('joins a private goal from a later group request without exposing the private
   await f.settle()
   expect(f.list()).toMatchObject([{goalId:original,objective:'Private alias',state:'completed'}])
   expect(f.messages().map(m=>m.text)).toEqual([groupRequest,'OK','5'])
+})
+
+it('can leave an unrelated private goal intact and park a separate room request after one private review',async()=>{
+  let original=''
+  const f=fixture(async r=>{
+    const {message,roppoDelivery:d,personalGoals:p}=JSON.parse(r.input)
+    if(d){
+      expect(d.commitments).toBeUndefined()
+      expect(r.input).not.toContain(create.objective)
+      await tool(r,{...take,waitForInput:'Need two batches'},'roppo_manage')
+    }else if(message==='private'){
+      original=(await tool(r,create)).goalId
+    }else{
+      expect(p.wake.reason).toBe('handoff')
+      expect(p.current.goalId).not.toBe(original)
+      expect(p.current.inputs[0].text).toBe(groupRequest)
+      await tool(r,update(p.current,{progress:'Need two batches'}))
+    }
+    return 'OK'
+  })
+  f.send('private')
+  await f.settle()
+  f.post(groupRequest)
+  await f.settle()
+  const records=f.list()
+  expect(records).toHaveLength(2)
+  expect(records.find(g=>g.goalId===original)).toMatchObject({objective:create.objective,state:'waiting',revision:1})
+  expect(records.find(g=>g.goalId!==original)).toMatchObject({objective:groupRequest,state:'waiting',progress:'Need two batches'})
+  await f.restart()
+  f.h.chat.personalGoals.tick(Date.now()+86400000)
+  expect(f.jobs()).toHaveLength(3)
+  expect(f.list()).toEqual(records)
 })
 
 it('discards a failed staged goal and accepts a later retry without an extra timer',async()=>{

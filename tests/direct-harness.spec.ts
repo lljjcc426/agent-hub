@@ -3242,6 +3242,7 @@ it('delivers main Roppo group broadcasts, explicit mentions and private messages
   await f.settle(inbox.runId)
   await f.settle(f.h.chat.send(ada,'owner',{clientMessageId:randomUUID(),text:'unrelated private history'}).runId)
   expect(f.h.store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(27)
+  expect(f.h.store.list('roppo-episode')).toEqual([])
   expect(f.h.chat.view(lin,'owner').messages.map(message=>message.text)).toEqual(['read as Lin','read my inbox'])
 
   expect(()=>f.h.chat.roppos.delete('another-owner',group)).toThrow('not found')

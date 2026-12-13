@@ -127,8 +127,13 @@ it('learns working methods from accepted execution evidence and removes them wit
  expect(execution.locator).toBe('goal-verification:'+round.id)
  await f.restart();const current=f.context(c.trigger.id)
  expect((await f.h.agentMemory.search(current,'Unicode 回归')).items.some(f=>f.id===learned.id)).toBe(true)
+ const packet=f.h.memory.build(current,{},'test')
+ expect(JSON.parse(packet.input).memory.optionalExperience).toMatchObject([{id:learned.id,revision:learned.revision,
+   when:'本项目的摘要截断修改',method:learned.content,evidence:{from:'verification_record',excerpt:'node --test tests/reader-brief.test.mjs'}}])
+ f.h.memory.validate(packet.manifest)
  const parent=f.h.memory.ingest(current)
  f.h.memory.command(current,{action:'source.delete',id:parent.id,expectedRevision:parent.version,operationId:'delete-experience-input'},true)
+ expect(JSON.parse(f.h.memory.build(f.context(c.trigger.id),{},'test').input).memory.optionalExperience).toBeUndefined()
  expect(f.h.memory.evidence(execution.id)).toMatchObject({revoked:true,text:''})
  expect(f.h.memory.fact(learned.id)).toMatchObject({state:'revoked',content:''})
  expect(f.h.memory.fact(learned.id)?.learning).toBeUndefined()

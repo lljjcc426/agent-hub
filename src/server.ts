@@ -1145,7 +1145,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           res.end(req.method==='HEAD'?undefined:readFileSync(file.path));return
         }
       }
-      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(checkpoints|checkpoint-origin|assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|goals|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|harness-cards|file-reviews))?$/)
+      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(checkpoints|checkpoint-origin|assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|goals|experience|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|harness-cards|file-reviews))?$/)
       if(match){
         const id=match[1]!,action=match[2]
         if(action==='checkpoints'){
@@ -1233,6 +1233,13 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         if(action==='harness-cards'&&req.method==='POST'){
           const input=z.object({runId:z.string().min(1).max(500),id:z.string().regex(/^[0-9a-f]{64}$/),kind:z.enum(['question','approval']),answer:z.string().trim().min(1).max(8000).optional(),decision:z.enum(['allow','deny']).optional()}).strict().parse(await operatorBody(req))
           send(res,200,runtime.chat.answerHarnessCard(id,owner,input));return
+        }
+        if(action==='experience'&&req.method==='GET'){
+          send(res,200,{library:runtime.chat.roppos.memory.experience.view(owner,id)});return
+        }
+        if(action==='experience'&&req.method==='PATCH'){
+          const input=await operatorBody(req)
+          send(res,200,{library:runtime.chat.roppos.memory.experience.control(owner,id,input)});return
         }
         if(action==='goals'&&req.method==='GET'){
           send(res,200,{goals:runtime.chat.personalGoals.list(owner,id),observations:runtime.chat.personalGoals.options(owner,id)});return

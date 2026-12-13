@@ -16,6 +16,26 @@ it('refuses a schema downgrade that would erase Webhook execution and receipt se
  await expect(restoreState(config,join(root,'backup'))).rejects.toThrow('Downgrade cannot preserve Webhook')
 })
 
+it('keeps experience revocations on schema 29 and refuses restoring pre-experience state',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'restore-experience-'));roots.push(root)
+ const config=configSchema.parse({stateDir:join(root,'state'),sources:[{id:'local',kind:'local',allowedActors:['operator'],cwd:root}]})
+ const file=join(config.stateDir,'state.sqlite')
+ const old=new Store(file)
+ old.requireRoppoMemorySchema();old.close()
+ const before=join(root,'before')
+ await backupState(config,before)
+ expect(verifyBackup(before).schema).toBe(28)
+ const current=new Store(file)
+ try{
+  expect(()=>current.atomic(()=>{current.requireExperienceSchema();throw Error('rollback')})).toThrow('rollback')
+  expect(current.db.prepare('PRAGMA user_version').get()?.user_version).toBe(28)
+  current.requireExperienceSchema();current.requireRoppoMemorySchema()
+  expect(current.db.prepare('PRAGMA user_version').get()?.user_version).toBe(29)
+ }finally{current.close()}
+ await expect(restoreState(config,before)).rejects.toThrow('Older backup cannot preserve the experience')
+ const restored=new Store(file)
+ try{expect(restored.db.prepare('PRAGMA user_version').get()?.user_version).toBe(29)}finally{restored.close()}
+})
 it('keeps a paused skill routine from being reactivated by an old backup',async()=>{
  const root=mkdtempSync(join(tmpdir(),'restore-routine-'));roots.push(root)
  const config=configSchema.parse({stateDir:join(root,'state'),sources:[{id:'local',kind:'local',allowedActors:['operator'],cwd:root}]})

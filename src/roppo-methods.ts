@@ -17,7 +17,7 @@ export const methodTool=spec('roppo_method',
   'Your private methods. list(offset), inspect(id), create(when,method,exception), fork(id, optional changes) from any version. Optionally add program: pure JavaScript body returning a JSON value using variable value. No file, network or host access. New code requires one input and expected, both encoded as JSON strings. Test via run(id,input). Versions commit with this turn, never change external automation or permissions.',schema)
 export type Method={id:string;parent?:string;when:string;method:string;exception:string;program?:string;testHash?:string}
 export type MethodRun={id:string;inputHash:string;outputHash:string}
-type Draft={add?:Method;executed?:MethodRun;response:unknown}
+type Draft={add?:Method;executed?:MethodRun;inspected?:string;response:unknown}
 
 async function execute(program:string,value:Json,signal:AbortSignal){
   return runToolProgram('const value=await tools.input({});return await(async()=>{\n'+program+'\n})();',{
@@ -34,7 +34,7 @@ export async function operate(versions:Method[],input:unknown,runId:string,signa
   }
   const parent=x.id?versions.find(v=>v.id===x.id):undefined
   if(x.action!=='create'&&!parent)throw Error('No such available version in this private workspace')
-  if(x.action==='inspect')return {response:parent}
+  if(x.action==='inspect')return {response:parent,inspected:parent!.id}
   if(x.action==='run'){
     if(!parent?.program||x.input===undefined)throw Error('Use an executable version with a JSON input')
     const value=JSON.parse(x.input) as Json

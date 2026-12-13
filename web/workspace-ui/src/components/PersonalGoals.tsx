@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { command, request, threadPath } from '../live/api';
+import { ExperiencePanel } from './ExperiencePanel';
 import './personal-goals.css';
 
 const labels = { waiting: '等待输入', scheduled: '已安排', running: '执行中', paused: '已暂停', cancelled: '已取消', completed: '已完成', expired: '已到期' };
@@ -77,6 +78,7 @@ export function PersonalGoals({ conversationId, version }: { conversationId: str
   }
   if (!setting && !goals?.length && !error) return null;
   return <section className="personal-goals" aria-label="当前助理的长期委托">
+    <ExperiencePanel key={conversationId} conversationId={conversationId} version={version} />
     <h3>长期委托</h3>
     {setting && <div className="personal-goals__setting">
       <label><input type="checkbox" checked={setting.enabled} disabled={!!pending}

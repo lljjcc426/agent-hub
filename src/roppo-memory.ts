@@ -226,7 +226,15 @@ export class RoppoMemory {
       // Even when no long-term fact exists the provider may still remember.
       if(!changes.some(c=>c.book===bot.id))changes.push({book:bot.id,keys:[],floor:source.sequence})
       else changes.find(c=>c.book===bot.id)!.floor=source.sequence
-      for(const c of changes)if(c.book===bot.id)c.purgeExperience=true
+      const local=changes.find(c=>c.book===bot.id)!
+      local.purgeExperience=true
+      let cases=0
+      if(!d.all){
+        const sources=new Set(selected.flatMap(({entry})=>[entry.id,...(entry.evidence?.map(e=>e.id)??[])]))
+        const result=this.experience.independent(bot,d.last?'':topic(d.query),sources)
+        local.keepEpisodes=result.keep
+        cases=result.count
+      }
       this.retract(bot,changes)
       if(d.type==='restrict'){
         const own=readBook(this.store,bot.id)!
@@ -236,7 +244,7 @@ export class RoppoMemory {
         }
         putBook(this.store,bot.id,own)
       }
-      return {status:selected.length||d.all?d.type==='restrict'?'restricted':'forgotten':'missing',count:selected.length}
+      return {status:selected.length||cases||d.all?d.type==='restrict'?'restricted':'forgotten':'missing',count:selected.length+cases}
     }
     if(d.type!=='save'||ref.roomId&&d.personal)return
     const relative=d.relative?latest():undefined

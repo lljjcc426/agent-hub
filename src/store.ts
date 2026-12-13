@@ -25,7 +25,8 @@ export const GOAL_UPDATE_SOURCES_DB_SCHEMA=25
 export const DIRECT_CHAT_DB_SCHEMA=26
 export const ROPPO_CHAT_DB_SCHEMA=27
 export const ROPPO_MEMORY_DB_SCHEMA=28
-export const MAX_DB_SCHEMA=ROPPO_MEMORY_DB_SCHEMA
+export const ROPPO_EXPERIENCE_DB_SCHEMA=29
+export const MAX_DB_SCHEMA=ROPPO_EXPERIENCE_DB_SCHEMA
 
 export interface Job { id: string; kind: string; payload: unknown; state: string; attempts: number; nextAt: number }
 export interface Delivery extends OutboundMessage { inquiryId?:string; inquiryReadback?:boolean; taskResult?:number; status: string; attempts: number; nextAt: number; error?: string }
@@ -142,7 +143,8 @@ export class Store implements Repositories {
   }
   requireDirectChatSchema(){retainWebhookProtocol(this.db);this.db.exec('PRAGMA user_version='+Math.max(DIRECT_CHAT_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
   /** Older versions cannot honor personal memory restrictions after restore. */
-  requireRoppoMemorySchema(){retainWebhookProtocol(this.db);this.db.exec('PRAGMA user_version='+ROPPO_MEMORY_DB_SCHEMA)}
+  requireRoppoMemorySchema(){retainWebhookProtocol(this.db);this.db.exec('PRAGMA user_version='+Math.max(ROPPO_MEMORY_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
+  requireExperienceSchema(){retainWebhookProtocol(this.db);this.db.exec('PRAGMA user_version='+ROPPO_EXPERIENCE_DB_SCHEMA)}
   /** Older hosts would expose private delivery sessions as ordinary chats and replay them with wider grants. */
   requireRoppoChatSchema(){retainWebhookProtocol(this.db);this.db.exec('PRAGMA user_version='+Math.max(ROPPO_CHAT_DB_SCHEMA,Number(this.db.prepare('PRAGMA user_version').get()!.user_version)))}
   /** Older hosts cannot reconcile an input already claimed by the active Chat task. */

@@ -3,8 +3,7 @@ import { mkdtempSync, realpathSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
-import { fixture as communicationFixture } from './fixtures/communication-apps.ts'
-import { seedGithubGrant } from './fixtures/github-oauth.ts'
+import { backupState, restoreState } from '../src/backup.ts'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
@@ -53,7 +52,18 @@ function fixture(perform:(request:ModelRequest)=>Promise<string>){
     return sent
   }
   return {get h(){return h},owner,bot,other,room,send,list,messages,post,settle,jobs,cwd,
-    restart:async()=>{await h.close();h=new Runtime(config,{model})}}
+    snapshot:()=>backupState(config,join(root,'backup')),
+    revoke:(text:string)=>{
+      // Exercise a memory retraction without advancing Direct execution receipts.
+      const id='user:'+randomUUID()
+      h.store.put('chat-message',id,{id,text,role:'user',conversationId:bot,sequence:100,createdAt:Date.now()})
+      h.store.atomic(()=>h.chat.roppos.memory.observe(h.chat.roppo(owner,bot),{id},text))
+    },
+    restart:async(restore=false)=>{
+      await h.close()
+      if(restore)await restoreState(config,join(root,'backup'))
+      h=new Runtime(config,{model})
+    }}
 }
 async function tool(r:ModelRequest,args:object,name='roppo_experience'){
   const result=await r.onTool!(name,args,randomUUID())
@@ -240,6 +250,9 @@ it('creates, tests and forks private tools, retains old versions and validates a
   const id=f.send('build');await f.settle();await f.restart()
   f.send('fork');await f.settle()
   f.send('again');await f.settle()
+  const view=f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!
+  expect(view.items.find(x=>x.id===a)).toMatchObject({offered:2,executions:2})
+  expect(view.items.find(x=>x.id===b)).toMatchObject({offered:1,executions:1,inspected:1})
   f.send('different',f.other);await f.settle()
   f.h.store.db.prepare("DELETE FROM records WHERE kind='chat-message' AND id=?").run('user:'+id)
   f.send('invalid source');await f.settle()
@@ -262,4 +275,140 @@ it('discards a staged method after a failed foreground turn',async()=>{
   f.send('make a reusable method');await f.settle(true)
   expect(episodes(f)).toEqual([])
   expect(f.h.store.list('roppo-study')).toEqual([])
+})
+
+it('lets the agent abandon a contradicted suggestion while the owner can restore, lock and pause it',async()=>{
+  const seen:any[]=[]
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current){
+      if(p.current.request===request)return JSON.stringify({lessons:[lesson]})
+      return JSON.stringify({lessons:[],defer:p.offered.map((x:any)=>x.id)})
+    }
+    if(p.message===request||p.message.startsWith('correction'))await tool(r,{action:'reflect'})
+    seen.push(p.privateExperience)
+    return 'ok'
+  })
+  const api=()=>f.h.chat.roppos.memory.experience
+  const view=()=>api().view(f.owner,f.bot)!
+  const change=(action:string,id?:string,enabled?:boolean)=>api().control(f.owner,f.bot,{action,id,enabled,version:view().version})
+  f.send(request);await f.settle();await review(f)
+  const item=view().items[0]!
+  expect(item.paused).toBe(false)
+  expect(()=>api().view('someone else',f.bot)).toThrow()
+  f.send('correction: a newer order superseded this practice');await f.settle();await review(f)
+  expect(view().items[0]?.paused).toBe(true)
+  change('restore',item.id)
+  await f.restart()
+  f.send('correction: scope changed');await f.settle();await review(f)
+  expect(view().items[0]).toMatchObject({paused:false,locked:true})
+  const old=view().version
+  change('pause',item.id)
+  expect(()=>api().control(f.owner,f.bot,{action:'clear',version:old})).toThrow()
+  f.send('different request');await f.settle()
+  expect(seen.at(-1)).toBeUndefined()
+  change('restore',item.id)
+  change('learning',undefined,false)
+  const before=episodes(f).length
+  f.send('can you check');await f.settle()
+  expect(seen.at(-1)?.length).toBe(1)
+  expect(episodes(f)).toHaveLength(before)
+  change('applying',undefined,false)
+  f.send('same');await f.settle()
+  expect(seen.at(-1)).toBeUndefined()
+  change('clear')
+  await f.restart()
+  expect(view()).toMatchObject({items:[],learning:false,applying:false})
+  expect(f.h.store.db.prepare('PRAGMA user_version').get()?.user_version).toBe(29)
+})
+it('does not republish a version or run paused code by id',async()=>{
+  let id=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.message==='create')id=(await tool(r,program,'roppo_method')).id
+    else{
+      expect(p.optionalMethods).toEqual([])
+      await expect(tool(r,{action:'run',id,input:'[3]'},'roppo_method')).rejects.toThrow()
+    }
+    return 'ok'
+  })
+  f.send('create');await f.settle()
+  const svc=f.h.chat.roppos.memory.experience
+  svc.control(f.owner,f.bot,{action:'pause',id,version:svc.view(f.owner,f.bot)!.version})
+  await f.restart()
+  f.send('try previous tool');await f.settle()
+})
+
+it('preserves independent work but forgets a source and its forks even on ledger replay',async()=>{
+  let first=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.message==='Quartz')first=(await tool(r,program,'roppo_method')).id
+    if(p.message==='variant')await tool(r,{action:'fork',id:first,method:'Another implementation'},'roppo_method')
+    if(p.message==='Sparrow')await tool(r,{...program,method:'Independent sample'},'roppo_method')
+    return 'ok'
+  })
+  const items=()=>f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!.items
+  for(const text of ['Quartz','variant','Sparrow','forget nonexistent']){f.send(text);await f.settle()}
+  expect(items()).toHaveLength(3)
+  await f.snapshot()
+  f.revoke('forget Quartz')
+  expect(items().map(x=>x.method)).toEqual(['Independent sample'])
+  await f.restart(true)
+  expect(items().map(x=>x.method)).toEqual(['Independent sample'])
+  expect(episodes(f)).toHaveLength(1)
+})
+it('reapplies an owner clear after restoring an earlier schema 29 database',async()=>{
+  const f=fixture(async r=>{await tool(r,program,'roppo_method');return 'done'})
+  f.send('create a procedure');await f.settle()
+  const service=()=>f.h.chat.roppos.memory.experience
+  const view=()=>service().view(f.owner,f.bot)!
+  expect(view().items).toHaveLength(1)
+  await f.snapshot()
+  service().control(f.owner,f.bot,{action:'applying',enabled:false,version:view().version})
+  service().control(f.owner,f.bot,{action:'clear',version:view().version})
+  await f.restart(true)
+  expect(view()).toMatchObject({items:[],applying:false})
+  expect(episodes(f)).toEqual([])
+})
+
+it('coalesces concurrent reviews and drops an in-flight result on an owner policy change',async()=>{
+  let release!:()=>void,calls=0
+  const latch=new Promise<void>(resolve=>{release=resolve})
+  const f=fixture(async r=>{
+    if(JSON.parse(r.input).current){calls++;await latch;return JSON.stringify({lessons:[lesson]})}
+    await tool(r,{action:'reflect'});return 'ok'
+  })
+  f.send(request);await f.settle()
+  const api=f.h.chat.roppos.memory.experience
+  const original=api.view(f.owner,f.bot)!
+  const work=review(f)
+  expect(review(f)).toBeUndefined()
+  api.control(f.owner,f.bot,{action:'learning',enabled:false,version:original.version})
+  release();await work
+  await f.restart();await review(f)
+  expect(calls).toBe(1)
+  expect(f.h.chat.roppos.memory.experience.view(f.owner,f.bot)).toMatchObject({learning:false,items:[]})
+  expect(episodes(f).some(e=>e.next)).toBe(false)
+})
+it('can keep learning privately with suggestions and existing tools switched off',async()=>{
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current){
+      expect(p.offered).toEqual([])
+      return JSON.stringify({lessons:[lesson]})
+    }
+    if(p.message==='setup'){await tool(r,program,'roppo_method');return 'ok'}
+    expect(p.optionalMethods).toBeUndefined()
+    expect(p.privateExperience).toBeUndefined()
+    expect(r.tools?.some(t=>t.name==='roppo_method')).toBe(false)
+    await tool(r,{action:'reflect'})
+    await expect(tool(r,{action:'list'})).rejects.toThrow()
+    return 'ok'
+  })
+  f.send('setup');await f.settle()
+  const api=f.h.chat.roppos.memory.experience
+  api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
+  f.send(request);await f.settle();await review(f)
+  expect(api.view(f.owner,f.bot)?.items).toHaveLength(2)
 })

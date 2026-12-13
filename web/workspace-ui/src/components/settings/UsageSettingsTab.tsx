@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowUpRight, X } from 'lucide-react';
-import type { ContextUsageSnapshot } from '../../data/harness';
+import { contextWindowLabel, type ContextUsageSnapshot } from '../../data/harness';
 import {
   ROPPO_SPRING_SNAPPY,
   RoppoButton,
@@ -585,6 +585,7 @@ export function UsageSettingsTab({ activeBotName, currentUsage, overview, backen
             {liveCap ? (currentUsage.inputTokens == null ? '窗口上限 '+liveCap.toLocaleString('zh-CN')+' tokens'
               : '窗口占用 '+liveInput.toLocaleString('zh-CN')+' / '+liveCap.toLocaleString('zh-CN')+'（'+livePct+'%）')
               : currentUsage.inputTokens != null ? '已用 '+liveInput.toLocaleString('zh-CN')+' tokens · 窗口上限未知' : '暂无上下文窗口数据'}
+            {currentUsage.capacitySource && ' · ' + contextWindowLabel(currentUsage.capacitySource)}
             {currentUsage.cachedInputTokens
               ? ` · 缓存命中 ${formatCompact(currentUsage.cachedInputTokens)}`
               : ''}

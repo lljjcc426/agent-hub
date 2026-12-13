@@ -1,4 +1,5 @@
-import {apiModelCatalog,catalogModelImages,catalogModelWindow,subscriptionModelMetadata} from './model-catalog.ts'
+import {apiModelCatalog,catalogModelImages,catalogModelWindow,subscriptionModelMetadata,type CatalogEndpoint} from './model-catalog.ts'
+import {discoverDisplayWindow,type DisplayWindow} from './context-window.ts'
 import {stableDigest} from '../sources.ts'
 import {nativeToolFor} from '../cli-native-tools.ts'
 import {boundedBackendOptions} from '../backend-admission.ts'
@@ -17,22 +18,30 @@ interface Binding {
  id:string;kind:string;endpoint?:string;identity?:string
  harnessMode?:'model-api'|'native-codex';harness?:string;harnessIdentity?:string;harnessDigest?:string;harnessModel?:string;harnessAccount?:string
 }
+function catalogIdentity(d:CatalogEndpoint,subject?:string){
+ const env=[d.apiKeyEnv,...Object.values(d.headerEnv??{})].map(ref=>ref&&process.env[ref])
+ return stableDigest([d.kind,d.baseUrl,d.headers,d.headerEnv,d.apiKeyEnv,env,subject])
+}
 /** New work follows role settings; existing conversations stay bound to their original backend. */
 export class BackendRegistry implements Model {
  private readonly writers=new Set<string>()
  private catalogCache=new Map<string,{key:string;expires:number;rows:Promise<unknown[]>}>()
- private cachedCatalog(id:string,d:ApiDefinition,subject?:string,credential?:()=>Promise<string>){
-  const env=[d.apiKeyEnv,...Object.values(d.headerEnv??{})].map(ref=>ref&&process.env[ref])
-  const key=stableDigest([d.kind,d.baseUrl,d.headers,d.headerEnv,d.apiKeyEnv,env,subject])
-  let entry=this.catalogCache.get(id)
+ private cachedCatalog(id:string,d:CatalogEndpoint,{subject,credential,specialized}:{
+  subject?:string;credential?:()=>Promise<string>;specialized?:boolean
+ }){
+  const key=catalogIdentity(d,subject)
+  const slot=specialized?'window:'+id:id
+  let entry=this.catalogCache.get(slot)
   if(!entry||entry.key!==key||entry.expires<=Date.now()){
    const previous=entry?.key===key?entry.rows:undefined
-   const next={key,expires:Date.now()+120_000,rows:(async()=>apiModelCatalog(d,await credential?.(),3000))()}
+   // Dedicated display lookups can tolerate a slower link without holding up inference.
+   const load=(token?:string)=>apiModelCatalog(d,token,specialized?6000:3000)
+   const next={key,expires:Date.now()+120_000,rows:credential?credential().then(load):load()}
    next.rows=next.rows.catch(()=>{
     next.expires=Date.now()+10_000
     return previous??[]
    })
-   entry=next;this.catalogCache.set(id,next)
+   entry=next;this.catalogCache.set(slot,next)
   }
   return entry.rows
  }
@@ -43,7 +52,7 @@ export class BackendRegistry implements Model {
   const explicit=compaction?.models
   const configured=explicit&&Object.hasOwn(explicit,model)?explicit[model]:undefined
   const discover=compaction&&(compaction.discover??!explicit)
-  const load=()=>this.cachedCatalog(id,d,subject,credential)
+  const load=()=>this.cachedCatalog(id,d,{subject,credential})
   // Defer a catalog lookup until an image is actually needed. Some providers
   // publish no modalities at all. In that case the API can still accept images.
   if(!d.subscription&&(configured||!discover))
@@ -110,19 +119,30 @@ export class BackendRegistry implements Model {
       },
     }
   }
- async subscriptionWindow(threadId:string,model:string,principal:NonNullable<ModelRequest['principal']>){
+ async displayWindow(id:string,model:string,principal:NonNullable<ModelRequest['principal']>,threadId?:string):Promise<DisplayWindow|undefined>{
   try{
-   const id=this.forThread(threadId),definition=this.definition(id)
-   const binding=this.store.get<Binding>('backend-binding',threadId)
-   const thread=this.store.get<{model:string}>('backend-thread',threadId)
-   if(!isApiBackend(definition)||!definition.subscription||!binding?.harnessAccount||thread?.model!==model)return
+   const definition=this.definition(id)
+   if(!isApiBackend(definition))return
+   if(threadId && (this.forThread(threadId)!==id || this.store.get<{model:string}>('backend-thread',threadId)?.model!==model))return
    const source=this.config.sources.find(item=>item.id===principal.source)
    if(source?.kind!=='local'||!source.enabled||!source.allowedActors.includes(principal.actor))return
+   if(!definition.subscription){
+    // Share the regular catalog with image/compaction discovery. A specialized
+    // window catalog must never replace that list or limit generation.
+    const key=catalogIdentity(definition)
+    const result=await discoverDisplayWindow(definition,model,target=>
+     this.cachedCatalog(id,target,{specialized:target!==definition}))
+    const current=this.definition(id)
+    if(isApiBackend(current)&&!current.subscription&&catalogIdentity(current)===key)return result
+    return
+   }
+   const binding=threadId?this.store.get<Binding>('backend-binding',threadId):undefined
+   if(!binding?.harnessAccount)return
    const auth=this.harnessSubscription(id,definition.subscription,principal,binding)
    auth.assertAuthorized()
    const {window}=await this.modelMetadata(id,definition,model,auth.account,auth.credential)
    auth.assertAuthorized()
-   return window?.context
+   if(window)return {capacity:window.context,capacitySource:'catalog'}
   }catch{return undefined}
  }
  private model(id:string,options:AgentOptions={},credential?:()=>Promise<string>,defaultTimeoutMs=this.config.turnTimeoutMs,images?:ImageSupport):Model{

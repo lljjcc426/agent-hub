@@ -14,7 +14,7 @@ Roppo 的客户端入口、任务来源和执行后端独立。MCP 客户端调�
 
 API 连接通过独立 TypeScript Harness 管理回合，由配置的模型端点执行推理。仓库开发环境加载 SDK 的 TypeScript 入口。容器构建运行 `npm run build:harness`，生产进程通过 Node 的 `roppo-production` 条件加载编译后的 SDK。内置 Chat 请求增量回复时，宿主设置 `stream: true` 并解析对应协议的 SSE。普通 API 端点返回完整 JSON 时，Chat 会在请求完成后一次显示回复。
 
-没有自动压缩上下文、后端自动切换或跨供应商迁移。兼容服务必须实际支持所选协议、模型工具调用和所选输出格式。具体能力取决于所选模型与端点。[验收范围](BACKEND_ACCEPTANCE.md) 单独记录。
+上下文窗口查询和历史压缩分别处理。执行期间不会自动切换后端或跨供应商迁移。兼容服务必须实际支持所选协议、模型工具调用和所选输出格式。具体能力取决于所选模型与端点。[验收范围](BACKEND_ACCEPTANCE.md) 单独记录。
 
 ## 配置
 
@@ -83,6 +83,20 @@ API 连接通过独立 TypeScript Harness 管理回合，由配置的模型端�
 - `maxSteps` 和 `maxToolCalls` 分别限制每轮模型请求和工具调用次数，`maxContextBytes` 限制单次传输大小。每次 HTTP 请求受后端的 `requestTimeoutMs` 限制，整个 turn 受 `turnTimeoutMs` 限制。超限时保留历史和模型绑定。
 
 `models` 资源同时列出后端和角色分配。API 返回 `configuredOnly=true`；它是配置清单，不是远端模型发现或凭据验证。setup 只检查环境变量存在和本地依赖，也会明确返回 `remoteVerified=false`。
+
+### 上下文窗口查询
+
+输入框圆环用最近一次请求的输入 token 数计算占比。优先采用该请求的用量回执，其次读取该次请求保存的模型窗口或明确配置的窗口。当前会话仍缺少上限时，宿主根据连接地址和协议查询模型目录，按模型 ID 匹配。新会话还没有输入量时只显示窗口信息。查询不需要开启 `compaction`。
+
+| 连接 | 查询方式 | 读数含义 |
+|---|---|---|
+| Meta 官方 API | 同源 `GET /muse-code/models`，缺失时回退到 `/v1/models` | `metadata["muse-code"].limit.context` 是 Muse Code 的参考窗口，可能与 [模型规格](https://dev.meta.ai/docs/muse-ember) 不同 |
+| Gemini 原生和 Google 的 OpenAI 兼容入口 | 原生 [模型目录](https://ai.google.dev/api/models)，按页查询 | `inputTokenLimit` 是输入上限 |
+| Anthropic | [模型目录](https://platform.claude.com/docs/en/api/models/list) | `max_input_tokens` 是输入上限 |
+| OpenRouter、xAI、阿里云百炼 | 沿用各连接对应的 `/models/user`、`/language-models` 或 [百炼模型目录](https://help.aliyun.com/zh/model-studio/list-models) | 读取该模型公开的窗口，如 `context_length`、`context_window`、`model_info.context_window` |
+| 其他 API 和自建网关 | 当前连接的 `<baseUrl>/models` | 只使用明确给出的正整数窗口或输入上限，缺失时显示未知 |
+
+专用目录按官方地址及路径匹配。自建网关即使使用相同的模型名，也只访问自己的地址。目录请求不跟随重定向，按连接及凭据缓存，同一目录的并发查询共享一次请求。补查只影响当前用量展示，不改写历史记录、输出上限、压缩条件或图片能力。指定历史活动时只看当时保存的读数。
 
 ## 工具和生命周期
 

@@ -87,9 +87,11 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   const current = snapshot?.conversation.id === selected ? snapshot : undefined;
   const selectedRow = current?.conversation ?? conversations.find(item => item.id === selected);
   const rootCall = current?.contextActivity ?? current?.calls.filter(call => call.kind === 'direct' || call.kind === 'router').at(-1);
-  const { value: usage, refresh: refreshUsage } = useContextReading<Usage>(selected ? threadPath(selected, '/context') : undefined,
+  const initialModel = !selected ? startup?.models.find(entry => entry.selected) : undefined;
+  const contextPath = selected ? threadPath(selected, '/context') : initialModel ? chat + '/context' : undefined;
+  const { value: usage, refresh: refreshUsage } = useContextReading<Usage>(contextPath,
     [rootCall?.id, rootCall?.usageRevision, current?.run?.state].join(':'),
-    selectedRow?.backend, selectedRow?.model);
+    selectedRow?.backend ?? initialModel?.backend, selectedRow?.model ?? initialModel?.selected?.model);
   const timelineRound = useMemo(() => teamView === 'branches' && current
     ? collaborationTimeline(current, timelineChoice, earlier, earlierCalls) : undefined,
     [current, teamView, timelineChoice, earlier, earlierCalls]);
@@ -614,7 +616,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     removeTeamDraft: () => saveTeam(selection.current, null),
     attachments, upload, removeAttachment, uploading: uploading > 0,
     create, ensureThread, rename, remove, chooseModel, changeApproval, send, discardRetry, stop, answerApproval, answerQuestion, answerChoice, confirmPlan, cancelPlan, refresh,
-    applyVariant, usage: contextUsage(usage, team, current, selected ? undefined : startup?.models.find(entry => entry.selected)?.selected?.contextWindow ?? undefined), checkpoints: checkpoints(points, conversations), loadInspector, fork, loadOlder,
+    applyVariant, usage: contextUsage(usage, team, current, initialModel?.selected?.contextWindow ?? undefined), checkpoints: checkpoints(points, conversations), loadInspector, fork, loadOlder,
     timeline, timelineRound, chooseTimeline,
     canLoadOlder: hasEarlier && (!!earlier.length || !!current?.hasMore), loadingEarlier,
     schedules: schedulesFor(current), changeSchedule, report,

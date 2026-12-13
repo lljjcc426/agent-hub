@@ -944,6 +944,9 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         const mode=z.enum(['direct','team']).optional().parse(query.get('mode')??undefined)
         send(res,200,{...runtime.chat.readiness(mode),...(options.configurationPreview?{ready:false,code:'preview_restricted'}:{}),user:account.status(req).user??null});return
       }
+      if(path==='/api/chat/context'&&req.method==='GET'){
+        send(res,200,await runtime.chat.initialContextUsage(owner));return
+      }
       if(path==='/api/chat/direct-models'){
         if(req.method==='GET'){send(res,200,runtime.chat.directModels(undefined,owner));return}
         if(req.method==='POST'){send(res,201,runtime.chat.chooseDirectModel(undefined,owner,directModelChoice.parse(await operatorBody(req))));return}

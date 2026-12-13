@@ -30,6 +30,7 @@ import {
   CHAT_SKILLS,
   ChatSkillItem,
   ContextUsageSnapshot,
+  contextWindowLabel,
   EFFORT_LABELS,
   formatEffortLabel,
   QuotedMessageRef,
@@ -351,6 +352,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
   const usagePercentLabel = knownFraction != null
     ? `已用 ${(knownFraction * 100).toFixed(1)}%`
     : usage.inputTokens == null ? '暂无用量记录' : '窗口上限未知';
+  const windowLabel = contextWindowLabel(usage.capacitySource);
   const usageTokensLabel =
     usage.inputTokens != null
       ? [usage.inputTokens, ...(usage.capacity > 0 ? [usage.capacity] : [])].map(value => value.toLocaleString('zh-CN')).join(' / ') + ' tokens'
@@ -914,6 +916,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     >
                       {usageTokensLabel}
                     </div>
+                    {windowLabel && <div className="context-state">{windowLabel}</div>}
                     {compactionLabel && <div className="context-state">{compactionLabel}</div>}
                     {cacheRate && (
                       <div
@@ -1500,7 +1503,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
               onClick={() => { dismissPreview(); openTrigger('context'); }}
               aria-label="上下文用量"
               aria-expanded={paletteVisible && page === 'context'}
-              aria-description={[usagePercentLabel, usageTokensLabel, compactionLabel].filter(Boolean).join(' · ')}
+              aria-description={[usagePercentLabel, usageTokensLabel, windowLabel, compactionLabel].filter(Boolean).join(' · ')}
               aria-busy={usage.compaction === 'running'}
               className="context-meter"
               style={{

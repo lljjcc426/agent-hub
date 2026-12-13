@@ -44,6 +44,7 @@ import {
   CheckpointRecord,
   type CommitRecord,
   ContextUsageSnapshot,
+  contextWindowLabel,
   FileDiffSummary,
   REPO_COMMITS,
   WORKSPACE_DIFFS,
@@ -2244,6 +2245,11 @@ export const RoppoContextUsageView: React.FC<{
           )}
         </div>
 
+        {!subActor && usage.capacitySource && (
+          <span style={{ fontSize: 11.5, color: 'var(--workspace-subtle, #8E8E95)' }}>
+            {contextWindowLabel(usage.capacitySource)}
+          </span>
+        )}
         {displayUsed != null && displayCap > 0 && <div>
           <div style={{ height: 9, borderRadius: 999, background: 'var(--workspace-control-hover, #EFEFF3)', overflow: 'hidden', display: 'flex' }}>
             <div style={{ width: `${usedFraction * 100}%`, height: '100%', display: 'flex', transition: 'width 400ms ease' }}>

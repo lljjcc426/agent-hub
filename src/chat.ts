@@ -1510,20 +1510,45 @@ export class ChatSessions {
     }
     return fallback
   }
+  // Resolve the empty composer separately so opening the workspace never waits
+  // on a provider and never creates a conversation just to show its window.
+  async initialContextUsage(owner:string){
+    const {backend,model,ready}=this.readiness('direct',this.newAssistantModel(owner))
+    const capacity=backend?configuredContextWindow({model},this.host.config.backends[backend]):null
+    const empty={model:model??'',inputTokens:null,cachedInputTokens:null,capacity}
+    if(!ready||!backend||!model||capacity!==null||!(this.host.model instanceof BackendRegistry))return empty
+    const entry=this.source(undefined,'direct',backend)
+    if(!entry)return empty
+    const window=await this.host.model.displayWindow(backend,model,{source:entry.source.id,actor:entry.actor})
+    return {...empty,...window}
+  }
   async contextUsageWithCatalog(id:string,owner:string,selected?:string){
     const reading=this.contextUsage(id,owner,selected)
-    if(selected||reading.capacity!==null||!reading.activity||!reading.model||!(this.host.model instanceof BackendRegistry))return reading
-    const conversation=this.get(id,owner),session=conversation.directSession
-    const usage=this.host.store.get<UsageRecord>('model-usage',reading.activity)
-    if(conversation.executionMode!=='direct'||!session?.threadId||!session.backendId||
-      usage?.sessionKey!==stableDigest([session.backendId,session.threadId]))return reading
-    const capacity=await this.host.model.subscriptionWindow(session.threadId,reading.model,{source:conversation.sourceId,actor:conversation.actor})
-    // The catalog supplements the current reading without changing historical measurements.
+    if(selected||reading.capacity!==null||!reading.model||!(this.host.model instanceof BackendRegistry))return reading
+    const target=(value:typeof reading)=>{
+      const conversation=this.get(id,owner),session=conversation.directSession
+      const {ready,backend,model}=this.readiness(conversation.executionMode,conversation.directModel)
+      if(!ready||!backend||!model||model!==value.model)return
+      if(value.activity){
+        const usage=this.host.store.get<UsageRecord>('model-usage',value.activity)
+        if(usage?.backend!==backend)return
+        if(conversation.executionMode==='direct' && (!session?.threadId||session.backendId!==backend||
+          usage.sessionKey!==stableDigest([backend,session.threadId])))return
+        if(conversation.executionMode!=='direct' && value.previous)return
+      }
+      return {backend,model,threadId:session?.threadId,source:conversation.sourceId,actor:conversation.actor}
+    }
+    const current=target(reading)
+    if(!current)return reading
+    const window=await this.host.model.displayWindow(current.backend,current.model,current,current.threadId)
+    // A switch can finish while the catalog is in flight. Never persist a live
+    // reference in an activity snapshot or project it onto another session.
     const latest=this.contextUsage(id,owner)
-    const current=this.get(id,owner).directSession
-    if(capacity===undefined||latest.capacity!==null||latest.activity!==reading.activity||
-      latest.model!==reading.model||current?.threadId!==session.threadId)return latest
-    return {...latest,capacity}
+    if(!window||latest.capacity!==null||latest.activity!==reading.activity)return latest
+    const after=target(latest)
+    if(!after||after.backend!==current.backend||after.model!==current.model||after.threadId!==current.threadId||
+      after.source!==current.source||after.actor!==current.actor)return latest
+    return {...latest,...window}
   }
   deliveredWorker(message:{id:string;ticketId?:string;text:string;taskResult?:number}){
     if(!message.ticketId||message.id.startsWith('failure:')||!message.text.trim()||this.host.store.get('chat-message','worker:'+message.id))return

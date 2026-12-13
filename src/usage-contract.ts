@@ -2,6 +2,8 @@
 export function contextWindowSize(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
+/** Provenance for display-only readings. These must never become execution limits. */
+export type ContextWindowSource = 'catalog' | 'input-limit' | 'muse-code'
 export type ContextCompaction='running'|'completed'|'unchanged'|'failed'
 export type UsageField='inputTokens'|'cachedInputTokens'|'cacheWriteInputTokens'|'outputTokens'|'reasoningOutputTokens'|'totalTokens'
 export type TokenCounts=Record<UsageField,number|null>

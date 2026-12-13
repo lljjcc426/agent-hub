@@ -319,6 +319,7 @@ export interface ContextComposition {
 
 export interface ContextUsageSnapshot {
   compaction?: import('../../../../src/usage-contract').ContextCompaction;
+  capacitySource?: import('../../../../src/usage-contract').ContextWindowSource;
   model: string;
   inputTokens: number | null;
   cachedInputTokens: number | null;
@@ -339,6 +340,13 @@ export interface ContextUsageSnapshot {
     capacity: number;
     taskLabel: string;
   }>;
+}
+
+export function contextWindowLabel(source: ContextUsageSnapshot['capacitySource']) {
+  if (source === 'muse-code') return 'Muse Code 参考窗口';
+  if (source === 'input-limit') return '模型输入上限';
+  if (source === 'catalog') return '模型目录窗口';
+  return undefined;
 }
 
 export interface AttachedFileItem {

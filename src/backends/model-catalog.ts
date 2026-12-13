@@ -2,7 +2,7 @@ import {contextWindowSize} from '../usage-contract.ts'
 import {modelWindowSchema,type ApiDefinition} from '../backend-config.ts'
 import {apiHeaders} from './api-request.ts'
 
-type CatalogEndpoint = Pick<ApiDefinition,'kind'|'baseUrl'|'apiKeyEnv'|'headers'|'headerEnv'>
+export type CatalogEndpoint = Pick<ApiDefinition,'kind'|'baseUrl'|'apiKeyEnv'|'headers'|'headerEnv'>
 const maxModels=1000
 
 export function catalogModelWindow(rows:unknown[],model:string,options?:{allowContextOnly:boolean}){

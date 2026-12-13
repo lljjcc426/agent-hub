@@ -110,16 +110,17 @@ it('fails closed on ungrounded suggestions, retries only up to budget and never 
   expect(f.jobs()).toHaveLength(1)
 })
 it('does not resurrect an erased case on late completion',async()=>{
-  const latch=Promise.withResolvers<void>()
+  let release!:()=>void
+  const latch=new Promise<void>(r=>{release=r})
   const f=fixture(async r=>{
     const p=JSON.parse(r.input)
-    if(p.current){await latch.promise;return JSON.stringify({lessons:[lesson]})}
+    if(p.current){await latch;return JSON.stringify({lessons:[lesson]})}
     await tool(r,{action:'reflect'});return 'ok'
   })
   f.send(request);await f.settle()
   const work=review(f)
   f.h.memory.retractRoppo(f.owner,[{book:f.bot,all:true,keys:[]}])
-  latch.resolve()
+  release()
   await work
   expect(episodes(f)).toEqual([])
 })
@@ -175,3 +176,38 @@ it('records private quiet observations without an extra reply and rejects cancel
   expect(f.h.chat.roppos.memory.experience.begin(f.h.chat.roppo(f.owner,f.bot),f.h.store.get<any>('chat-run',episodes(f)[0].runId)!)).toBeUndefined()
 })
 
+
+it('runs two fresh tool-free trials, never leaks the proposed answer, rechecks grants and charges the shared budget',async()=>{
+  const calls:any[]=[]
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return JSON.stringify({lessons:[lesson]})
+    if(p.question){
+      calls.push([!!r.threadId,r.tools?.length,p])
+      return p.hypothesis?'CHECK':'SKIP'
+    }
+    if(p.message===request)await tool(r,{action:'reflect'})
+    else{
+      const cmd={action:'compare',question:'Manifest absent. CHECK or SKIP?',id:p.privateExperience[0].id,expected:'CHECK'}
+      expect(await tool(r,cmd)).toMatchObject({different:true,verdict:'with',without:'SKIP',withHint:'CHECK'})
+      expect(await tool(r,cmd)).toMatchObject({alreadyTested:true})
+      await expect(tool(r,{...cmd,question:'Another case'})).rejects.toThrow()
+    }
+    return 'done'
+  })
+  f.h.config.roppoMemory={enabled:true,writeMode:'adaptive',interestThreshold:2,maxCallsPerDay:3,workLog:true}
+  f.send(request);await f.settle();await review(f)
+  f.send('compare an exception');await f.settle()
+  expect(calls).toHaveLength(2)
+  expect(calls.every(([thread,tools,p])=>!thread&&tools===0&&!('expected' in p))).toBe(true)
+  expect(calls.filter(x=>!!x[2].hypothesis)).toHaveLength(1)
+  expect(episodes(f).flatMap(e=>e.trials??[])).toHaveLength(1)
+  expect(JSON.stringify(episodes(f))).not.toContain('Manifest absent')
+})
+it('does not confuse a changed answer with objective evidence',async()=>{
+  const {compare}=await import('../src/roppo-trials.ts')
+  const solve=async(s:string)=>JSON.parse(s).hypothesis?'other':'old'
+  expect((await compare('task',{},undefined,solve)).verdict).toBe('untested')
+  expect((await compare('task',{},'old',solve)).verdict).toBe('without')
+  await expect(compare('task',{},'old',async()=>'' )).rejects.toThrow()
+})

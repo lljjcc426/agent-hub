@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import { spec } from './direct-assistant-tools.ts'
+import { reserve, tryHypothesis, type Trial } from './roppo-trials.ts'
 import { shareable } from './roppo-learning.ts'
 import { stableDigest } from './sources.ts'
 
@@ -12,17 +13,19 @@ export const hypothesis = z.strictObject({
 type Hypothesis = z.infer<typeof hypothesis>
 const result = z.strictObject({ lessons:z.array(hypothesis).max(3) })
 const command = z.strictObject({
-  action:z.enum(['list','inspect','reflect','use','reject']), id:z.string().optional(),
+  action:z.enum(['list','inspect','reflect','use','reject','compare']), id:z.string().optional(),
+  question:z.string().trim().min(1).max(4000).refine(shareable).optional(),
+  expected:statement.optional(),
   offset:z.number().int().nonnegative().optional(),
 })
 export const experienceTool = spec('roppo_experience',
-  'Optional private experience. list(offset) or inspect(id) for past evidence. use(id) or reject(id) records your choice, never an instruction. reflect asks for an independent review of this turn once committed. Do not use for personal facts or permissions.', command)
+  'Optional private experience. list(offset) or inspect(id) for past evidence. use(id) or reject(id) records your choice, never an instruction. reflect asks for an independent review of this turn once committed. compare(id,question,expected?) tests your self-contained counterexample twice with no tools, with/without one suggestion. expected is an optional exact answer you propose, never an independent verdict. Do not supply personal data.', command)
 
 type GoalSource = { id:string; conversationId:string; sources:{runId:string;room?:unknown}[]; state:string;
   reviews?:{at:number;progress:string}[] }
 type Source = { messageId:string; hash:string; goalId?:string; reviewAt?:number; replyId?:string }
 type Choice = { id:string; choice:'use'|'reject' }
-type Trace = {conversationId:string; runId:string; epoch:number; offered:string[]; choices:Choice[]; reflect?:true}
+type Trace = {conversationId:string; runId:string; epoch:number; offered:string[]; choices:Choice[]; trials?:Trial[]; reflect?:true}
 type Episode = Trace & { scope:string; at:number; source:Source; attempts:number; next?:number; lessons?:Hypothesis[]; previous?:string }
 type Call = { name:string; runId:string; conversationId:string; state:string; kind:string; permission?:unknown }
 type Proof = { request:string; reported?:string; tools:string[]; kind:'work'|'observation' }
@@ -136,7 +139,7 @@ export class RoppoExperience {
     this.store.put(trace,run.id,row)
     return items.length?items:undefined
   }
-  async call(bot:ChatConversation,run:ChatRun,input:unknown){
+  async call(bot:ChatConversation,run:ChatRun,input:unknown,signal:AbortSignal){
     const cmd=command.parse(input)
     const session=this.read<Trace>(trace,run.id)
     if(!session||session.conversationId!==bot.id||!this.enabled(bot,run)||session.epoch!==this.epoch(bot))throw Error('Private experience unavailable')
@@ -152,7 +155,24 @@ export class RoppoExperience {
     const found=items.find(x=>x.id===cmd.id)
     if(!found)throw Error('Experience unavailable')
     const {row,i,id}=found
-    if(cmd.action==='inspect')return {id,at:row.at,hypothesis:row.lessons![i],evidence:this.resolve(bot,row)}
+    if(cmd.action==='inspect')return {id,at:row.at,hypothesis:row.lessons![i],evidence:this.resolve(bot,row),
+      trials:this.rows(bot).flatMap(e=>e.trials?.filter(t=>t.id===id)??[]).slice(0,10)}
+    if(cmd.action==='compare'){
+      if(!cmd.question)throw Error('Supply a self-contained trial question.')
+      const key=stableDigest([id,cmd.question,cmd.expected])
+      const old=session.trials?.find(t=>t.key===key)
+      if(old)return {alreadyTested:true,trial:old}
+      const result=await tryHypothesis(this.host,bot,run,cmd.question,
+        {when:found.when,method:found.method,exception:found.exception,evidence:found.evidence},cmd.expected,signal)
+      signal.throwIfAborted()
+      const current=this.read<Trace>(trace,run.id)
+      if(!current||current.epoch!==this.epoch(bot)||!this.enabled(bot,run)||!this.items(bot).some(x=>x.id===id))
+        throw Error('Trial no longer authorized')
+      if(current.trials?.some(t=>t.key===key))return {alreadyTested:true}
+      const trial={id,key,at:Date.now(),verdict:result.verdict,different:result.different}
+      this.store.put(trace,run.id,{...current,trials:[...(current.trials??[]),trial]})
+      return {...result,note:'Simulation only. Any match uses your proposed answer without independent validation.'}
+    }
     const choices=session.choices.filter(c=>c.id!==id)
     choices.push({id,choice:cmd.action})
     this.store.put(trace,run.id,{...session,choices})
@@ -175,7 +195,7 @@ export class RoppoExperience {
     const earlier=this.rows(bot)
     const prev=earlier.find(r=>r.scope===scope(bot)&&this.evidence(bot,r))
     const learn=draft.reflect||goalId||proof.tools.length||prev&&prev.epoch===draft.epoch&&Date.now()-prev.at<day&&!!(prev.source.goalId||prev.lessons?.length)
-    if(!learn&&!draft.choices.length&&!draft.offered.length)return
+    if(!learn&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length)return
     const at=Date.now()
     const row:Episode={...draft,scope:scope(bot),at,attempts:0,source:{...ref,hash:stableDigest(proof)},
       ...(learn&&{next:at+60000}),...(prev?.epoch===draft.epoch&&{previous:prev.runId})}
@@ -206,13 +226,10 @@ export class RoppoExperience {
       return
     }
     const {bot,row}=job
-    const key=stableDigest([bot.owner,new Date().toISOString().slice(0,10)])
-    const calls=this.store.get<number>('roppo-daily',key)??0
-    if(calls>=(this.host.config.roppoMemory?.maxCallsPerDay??32)){
+    if(!reserve(this.host,bot,1)){
       this.store.put(episode,row.runId,{...row,next:Date.now()+3600000})
       return
     }
-    this.store.put('roppo-daily',key,calls+1)
     this.store.put(episode,row.runId,{...row,attempts:row.attempts+1,next:Date.now()+120000})
     const controller=new AbortController()
     const work=this.study(job,controller.signal).catch(()=>{

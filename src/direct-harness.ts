@@ -2664,7 +2664,7 @@ export class DirectHarness {
         case 'roppo_experience': {
           if(owner.agentId||owner.depth||!this.toolAllowed(owner,name))throw Error('Only the private main assistant can review experience.')
           const {conversation,run}=this.context(owner.assignmentId)
-          return response(await this.host.chat.roppos.memory.experience.call(conversation,run,args))
+          return response(await this.host.chat.roppos.memory.experience.call(conversation,run,args,signal))
         }
         case 'roppo_goal': {
           if(owner.agentId||owner.depth||!this.toolAllowed(owner,name))throw Error('Only the main Roppo manages commitments.')

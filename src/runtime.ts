@@ -1335,6 +1335,7 @@ export class Runtime {
         this.heartbeat.tick()
         flushDueFeishuGroupMessages(this,this.clock())
         this.proactive.tick()
+        this.chat.personalGoals.tick(this.clock())
       }
       await this.watchdog.advance()
       if(!this.paused){this.webhooks.dispatch();this.webhooks.reconcile();this.github.enqueueReadbacks();await this.goals.advance();this.goals.tick();this.webhooks.flush()}

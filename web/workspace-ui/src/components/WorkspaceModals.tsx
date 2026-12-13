@@ -1,3 +1,4 @@
+import { PersonalGoals } from './PersonalGoals';
 import { useConnectors } from '../live/connectors';
 import { useWorkspaceData } from '../live/WorkspaceData';
 import React, { useState } from 'react';
@@ -40,6 +41,7 @@ interface WorkspaceModalsProps {
   onClose: () => void;
   onSelectProject: (project: DirectProject) => void;
   schedules: ScheduledTaskItem[];
+  goalChat?: { id: string; version: string };
   onToggleSchedule: (id: string) => void;
   onRunScheduleNow: (id: string) => void;
   onAddSchedule: (title: string, cron: string, target: string) => void;
@@ -61,6 +63,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
   onClose,
   onSelectProject,
   schedules,
+  goalChat,
   onToggleSchedule,
   onRunScheduleNow,
   onAddSchedule,
@@ -228,11 +231,12 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
           {openModal === 'schedules' && (
             <ModalShell
               icon={<CalendarClock size={16} />}
-              title="定时任务"
-              subtitle="配置 Roppo 自动唤醒的定时巡检与汇总任务，空闲期零 Token 消耗"
+              title={goalChat ? '长期委托与定时任务' : '定时任务'}
+              subtitle={goalChat ? '查看当前助理的委托进度，或安排定时巡检与汇总。' : '配置 Roppo 自动唤醒的定时巡检与汇总任务'}
               onClose={onClose}
               width={520}
             >
+              {goalChat && <PersonalGoals key={goalChat.id} conversationId={goalChat.id} version={goalChat.version} />}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {schedules.map((item) => (
                   <div
@@ -362,6 +366,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     placeholder="新建定时任务名称，如：晚间 PR 汇总..."
                     style={{
                       flex: 1,
+                      minWidth: 0,
                       fontSize: 12.5,
                       padding: '6px 10px',
                       borderRadius: 9,
@@ -388,6 +393,8 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     whileTap={{ scale: 0.95 }}
                     style={{
                       height: 30,
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
                       padding: '0 12px',
                       borderRadius: 999,
                       background: 'var(--roppo-active, #18181B)',

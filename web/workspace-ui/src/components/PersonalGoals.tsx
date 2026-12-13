@@ -1,0 +1,80 @@
+import { useEffect, useState } from 'react';
+import { command, request, threadPath } from '../live/api';
+import './personal-goals.css';
+
+const labels = { waiting: '等待输入', scheduled: '已安排', running: '执行中', paused: '已暂停', cancelled: '已取消', completed: '已完成' };
+type Goal = {
+  goalId: string;
+  revision: number;
+  objective: string;
+  progress: string;
+  state: keyof typeof labels;
+  wakeAt?: string;
+  reason?: string;
+  receipt?: { publicMessageId?: string };
+};
+type Action = 'pause' | 'resume' | 'cancel';
+
+export function PersonalGoals({ conversationId, version }: { conversationId: string; version: string }) {
+  const [goals, setGoals] = useState<Goal[]>();
+  const [refresh, setRefresh] = useState(0);
+  const [pending, setPending] = useState('');
+  const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const path = threadPath(conversationId, '/goals');
+  useEffect(() => {
+    const controller = new AbortController();
+    request<{ goals: Goal[] }>(path, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) setGoals(data.goals);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('暂时无法读取委托，请重新打开查看。');
+    });
+    return () => controller.abort();
+  }, [path, version, refresh]);
+
+  async function change(goal: Goal, action: Action) {
+    if (pending) return;
+    setPending(goal.goalId);
+    setError('');
+    try {
+      const updated = await command<Goal>(path, { goalId: goal.goalId, revision: goal.revision, action });
+      setGoals(items => items?.map(g => g.goalId === updated.goalId ? updated : g));
+    } catch {
+      setError('操作未生效，已重新读取委托，请核对最新状态。');
+    } finally {
+      setPending('');
+      setConfirm('');
+      setRefresh(v => v + 1);
+    }
+  }
+
+  if (!goals?.length && !error) return null;
+  return <section className="personal-goals" aria-label="当前助理的长期委托">
+    <h3>长期委托</h3>
+    {error && <div role="alert">{error}</div>}
+    {goals?.map(g => {
+      const done = g.state === 'completed' || g.state === 'cancelled';
+      const key = g.goalId + ':' + g.revision;
+      return <details key={g.goalId}>
+        <summary><strong>{g.objective}</strong><span>{labels[g.state]}</span></summary>
+        <div className="personal-goals__body">
+          {g.progress && <p>{g.progress}</p>}
+          {g.reason && <p>需要重新检查来源或授权，再继续执行。</p>}
+          {g.wakeAt && <p>下次检查 · {new Date(g.wakeAt).toLocaleString('zh-CN', { hour12: false })}</p>}
+          {g.receipt && <p>{g.receipt.publicMessageId ? '已私聊交付，群内摘要已发布' : '已私聊交付'}</p>}
+          {!done && <div className="personal-goals__actions">
+            {confirm === key ? <>
+              <button disabled={!!pending} onClick={() => setConfirm('')}>返回</button>
+              <button disabled={!!pending} onClick={() => void change(g, 'cancel')}>确认取消委托</button>
+            </> : <>
+              {g.state === 'paused' || g.state === 'waiting' ?
+                <button disabled={!!pending} onClick={() => void change(g, 'resume')}>继续执行</button> : null}
+              {g.state !== 'paused' && <button disabled={!!pending} onClick={() => void change(g, 'pause')}>暂停</button>}
+              <button disabled={!!pending} onClick={() => setConfirm(key)}>取消委托</button>
+            </>}
+          </div>}
+        </div>
+      </details>;
+    })}
+  </section>;
+}

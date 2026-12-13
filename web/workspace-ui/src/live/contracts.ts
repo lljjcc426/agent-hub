@@ -168,6 +168,7 @@ export interface Schedule {
   lastRun: { state: string; at: number } | null;
 }
 export interface Snapshot {
+  goalRevision?: string;
   conversation: Conversation;
   messages: Message[];
   hasMore: boolean;

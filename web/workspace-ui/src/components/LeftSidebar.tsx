@@ -445,7 +445,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <div className="conversation-sidebar__dock">
               {([
                 { id: 'projects', title: '打开已有项目', Icon: FolderOpen },
-                { id: 'schedules', title: '定时任务', Icon: CalendarClock },
+                { id: 'schedules', title: '长期委托与定时任务', Icon: CalendarClock },
                 { id: 'skills', title: '技能与模板', Icon: Sparkles },
                 { id: 'connectors', title: '连接与工具', Icon: Plug },
               ] as const).map(({ id, title, Icon }) => (

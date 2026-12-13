@@ -1,0 +1,433 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, realpathSync, mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { afterEach, expect, it } from 'vitest'
+import { Runtime } from '../src/runtime.ts'
+import { configSchema } from '../src/config.ts'
+import type { ModelRequest } from '../src/model.ts'
+
+const cleanup:(()=>Promise<void>)[]=[]
+afterEach(async()=>{for(const dispose of cleanup.splice(0))await dispose()})
+
+function fixture(perform:(request:ModelRequest)=>Promise<string>){
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'roppo-goals-')))
+  const cwd=join(root,'project')
+  mkdirSync(cwd)
+  const config=configSchema.parse({stateDir:join(root,'state'),port:0,execution:{router:{mode:'assessment'},workers:[]},
+    work:{sandboxDriver:'disabled',network:false},sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'source'}}]})
+  const model={async run(r:ModelRequest){
+    const threadId=r.threadId??randomUUID()
+    r.onThread?.(threadId)
+    return {threadId,turnId:randomUUID(),text:await perform(r)}
+  }}
+  let h=new Runtime(config,{model})
+  cleanup.push(async()=>{await h.close();rmSync(root,{recursive:true,force:true})})
+  const owner='owner'
+  const bot=h.chat.createNamedRoppo(owner,{name:'Research',systemPrompt:''}).id
+  const other=h.chat.createNamedRoppo(owner,{name:'Research',systemPrompt:''}).id
+  const room=h.chat.roppos.create(owner,{clientMessageId:randomUUID(),name:'Lab',members:[bot,other]}).id
+  const send=(text:string,id=bot)=>h.chat.send(id,owner,{text,clientMessageId:randomUUID()}).runId
+  const list=()=>h.chat.personalGoals.list(owner,bot)
+  const messages=()=>h.chat.roppos.view(owner,room).messages
+  const jobs=()=>h.store.db.prepare("SELECT state,error FROM jobs WHERE kind='direct'").all()
+  async function settle(allowFailure=false){
+    const until=Date.now()+8000
+    do{
+      await h.tick()
+      await new Promise(r=>setTimeout(r,10))
+      if(jobs().every(j=>!['running','pending','background'].includes(String(j.state)))&&
+        !list().some(g=>g.state==='scheduled'&&Date.parse(g.wakeAt!)<=Date.now())){
+        if(!allowFailure)expect(jobs().filter(j=>j.state!=='done')).toEqual([])
+        return
+      }
+    }while(Date.now()<until)
+    throw Error(JSON.stringify(jobs()))
+  }
+  const post=(text:string,options:object={})=>{
+    const input={text,clientMessageId:randomUUID(),mentions:[bot],...options}
+    const sent=h.chat.roppos.post(owner,room,input)
+    expect(h.chat.roppos.post(owner,room,input)).toEqual(sent)
+    return sent
+  }
+  return {get h(){return h},owner,bot,other,room,send,list,messages,post,settle,jobs,
+    restart:async()=>{await h.close();h=new Runtime(config,{model})}}
+}
+async function tool(r:ModelRequest,args:object,name='roppo_goal'){
+  const result=await r.onTool!(name,args,randomUUID())
+  if(!result.success)throw Error(result.contentItems[0]?.text)
+  return JSON.parse(result.contentItems[0]!.text!)
+}
+const groupRequest='Review both batches. Post just the count.'
+const take={action:'take_goal',publicScope:'Post just the count.'}
+const create={action:'create',objective:'Track the releases',state:'waiting',progress:'Need an input'}
+const update=(g:{goalId:string;revision:number},changes:object={})=>({
+  action:'update',goalId:g.goalId,revision:g.revision,state:'waiting',progress:'Waiting',...changes,
+})
+
+it('carries the same commitment across group, private edits and two restarts, with paired delivery receipts',async()=>{
+  let id='',file=''
+  const f=fixture(async r=>{
+    const {message,roppoDelivery:d,personalGoals:p}=JSON.parse(r.input)
+    if(d){
+      expect(p).toBeUndefined()
+      if(message==='status'){
+        expect(d.commitments).toEqual([{goalId:id,request:groupRequest}])
+        expect(r.input).not.toContain('private-token')
+        await expect(tool(r,{action:'list'})).rejects.toThrow()
+        return 'Waiting for the next batch'
+      }
+      const result=await tool(r,take,'roppo_manage')
+      id=result.goalId
+      expect(await tool(r,take,'roppo_manage')).toEqual(result)
+      return 'OK'
+    }
+    const g=p.goals[0]
+    expect(g.goalId).toBe(id)
+    if(p.wake){
+      expect(p.current.inputs[0].attachments[0].id).toBe(file)
+      expect((await tool(r,{id:file},'direct_attachment')).text).toBe('alpha,1')
+      await tool(r,update(g,{progress:'checked first input'}))
+      return 'Ready'
+    }
+    if(message==='private-token'){
+      expect(g.progress).toBe('checked first input')
+      await tool(r,update(g,{progress:message}))
+      return 'Noted'
+    }
+    expect((await tool(r,{action:'inspect',goalId:id})).inputs[1].text).toBe('private-token')
+    await expect(tool(r,update(g,{state:'completed'}))).rejects.toThrow(/missing/)
+    const complete=update(g,{state:'completed',progress:'Verified',publicText:'2'})
+    expect(await tool(r,complete)).toEqual(await tool(r,complete))
+    return 'private-token: alpha, beta'
+  })
+  file=randomUUID()
+  await f.h.chat.roppos.uploads.upload(f.room,f.owner,file,{name:'batch.csv',mimeType:'text/csv'},(async function*(){yield Buffer.from('alpha,1')})())
+  f.post(groupRequest,{attachments:[file]})
+  await f.settle()
+  expect(f.jobs()).toHaveLength(2)
+  await f.restart()
+  f.send('private-token')
+  await f.settle()
+  f.post('status')
+  await f.settle()
+  await f.restart()
+  f.send('final batch')
+  await f.settle()
+  expect(f.list()).toHaveLength(1)
+  const g=f.list()[0]!
+  expect(g).toMatchObject({state:'completed',goalId:id})
+  expect(f.messages().filter(m=>m.text==='2')).toHaveLength(1)
+  expect(f.messages().at(-1)?.id).toBe(g.receipt?.publicMessageId)
+  expect(JSON.stringify(f.messages())).not.toContain('private-token')
+  expect(f.h.store.get('chat-message',g.receipt!.privateMessageId)).toMatchObject({text:'private-token: alpha, beta'})
+})
+
+it('allows independent same-title goals and denies cross-owner, same-name bot and stale edits',async()=>{
+  const f=fixture(async r=>{
+    const {message}=JSON.parse(r.input)
+    if(message==='other'){
+      expect(JSON.parse(r.input).personalGoals).toBeUndefined()
+      await expect(tool(r,{action:'inspect',goalId:f.list()[0]!.goalId})).rejects.toThrow()
+    }else await tool(r,{...create,progress:message})
+    return 'OK'
+  })
+  f.send('one')
+  await f.settle()
+  f.send('two')
+  await f.settle()
+  expect(f.list()).toHaveLength(2)
+  f.send('other',f.other)
+  await f.settle()
+  const g=f.list()[0]!
+  const control=(id:string)=>f.h.chat.personalGoals.control(f.owner,id,g.goalId,{action:'cancel',revision:g.revision})
+  expect(()=>f.h.chat.personalGoals.list('foreign',f.bot)).toThrow()
+  await expect(control(f.other)).rejects.toThrow()
+  await control(f.bot)
+  await expect(control(f.bot)).rejects.toThrow()
+  expect(f.list().map(v=>v.state).sort()).toEqual(['cancelled','waiting'])
+})
+
+it('admits exactly one due wake across restart, without polling for an unscheduled wait',async()=>{
+  const time=Date.now()+60000
+  let wakes=0
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    if(!p)await tool(r,{...create,state:'scheduled',wakeAt:new Date(time).toISOString()})
+    else{
+      wakes++
+      expect(p.wake.goalId).toBe(p.goals[0].goalId)
+      await tool(r,update(p.goals[0]))
+    }
+    return 'OK'
+  })
+  f.send('check later')
+  await f.settle()
+  f.h.chat.personalGoals.tick(time-1)
+  expect(f.jobs()).toHaveLength(1)
+  await f.restart()
+  f.h.chat.personalGoals.tick(time)
+  f.h.chat.personalGoals.tick(time+1000)
+  expect(f.jobs()).toHaveLength(2)
+  await f.restart()
+  await f.settle()
+  f.h.chat.personalGoals.tick(time+1_000_000)
+  expect(wakes).toBe(1)
+  expect(f.jobs()).toHaveLength(2)
+})
+
+it('prevents a queued wake after pause or cancellation, and can resume a paused target',async()=>{
+  const f=fixture(async r=>{
+    if(JSON.parse(r.input).personalGoals)throw Error('cancelled wake ran')
+    await tool(r,create)
+    return 'OK'
+  })
+  f.send('later')
+  await f.settle()
+  async function control(action:'pause'|'resume'|'cancel'){
+    const g=f.list()[0]!
+    return f.h.chat.personalGoals.control(f.owner,f.bot,g.goalId,{action,revision:g.revision})
+  }
+  await control('pause')
+  f.h.chat.personalGoals.tick(Date.now()+1e6)
+  expect(f.jobs()).toHaveLength(1)
+  await control('resume')
+  f.h.chat.personalGoals.tick(Date.now()+100)
+  expect(f.jobs()).toHaveLength(2)
+  await control('cancel')
+  await f.restart()
+  await f.settle(true)
+  expect(f.jobs().map(j=>j.state).sort()).toEqual(['cancelled','done'])
+  expect(f.list()[0]?.state).toBe('cancelled')
+  await expect(control('resume')).rejects.toThrow()
+})
+
+it('does not grant a peer, broadcast or multi-recipient message authority over a personal goal',async()=>{
+  const f=fixture(async r=>{
+    const {roppoDelivery:d}=JSON.parse(r.input)
+    if(!d){
+      await tool(r,{action:'send_private',recipientId:f.other,text:'request'},'roppo_manage')
+      return 'ok'
+    }
+    await expect(tool(r,take,'roppo_manage')).rejects.toThrow()
+    return 'Denied'
+  })
+  f.post(groupRequest,{everyone:true})
+  await f.settle()
+  f.post(groupRequest,{mentions:[f.other,f.bot]})
+  await f.settle()
+  f.send('send peer message')
+  await f.settle()
+  expect(f.list()).toEqual([])
+  expect(f.h.chat.personalGoals.list(f.owner,f.other)).toEqual([])
+  expect(f.jobs()).toHaveLength(6)
+})
+
+it('rejects invented release scopes and keeps explicitly private deliveries private',async()=>{
+  const f=fixture(async r=>{
+    const {roppoDelivery:d,personalGoals:p}=JSON.parse(r.input)
+    if(d){
+      await expect(tool(r,{...take,publicScope:'not from owner'},'roppo_manage')).rejects.toThrow()
+      await expect(tool(r,take,'roppo_manage')).rejects.toThrow()
+      await tool(r,{action:'take_goal'},'roppo_manage')
+      return 'private only'
+    }
+    const g=p.goals[0]
+    await expect(tool(r,update(g,{state:'completed',publicText:'public rejection'}))).rejects.toThrow()
+    await tool(r,update(g,{state:'completed',progress:'done'}))
+    return 'sensitive'
+  })
+  f.post(groupRequest,{privateReply:true})
+  await f.settle()
+  expect(f.messages()).toHaveLength(1)
+  expect(f.list()[0]).toMatchObject({state:'completed',receipt:{privateMessageId:expect.any(String)}})
+  expect(f.list()[0]?.receipt?.publicMessageId).toBeUndefined()
+})
+
+it('revokes room data after removal even if the same Roppo rejoins before the wake',async()=>{
+  const f=fixture(async r=>{
+    await tool(r,take,'roppo_manage')
+    return 'ok'
+  })
+  f.post(groupRequest)
+  // Settle the original room turn, before the next scheduler admission.
+  await f.h.tick()
+  await viWait(()=>f.list().length===1)
+  const rooms=f.h.chat.roppos
+  rooms.updateMembers(f.owner,f.room,{previous:[f.bot,f.other],members:[f.other]})
+  rooms.updateMembers(f.owner,f.room,{previous:[f.other],members:[f.other,f.bot]})
+  await f.settle()
+  expect(f.list()).toEqual([])
+  expect(f.jobs()).toHaveLength(1)
+})
+
+async function viWait(check:()=>boolean){
+  const end=Date.now()+5000
+  while(!check()&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,8))
+  expect(check()).toBe(true)
+}
+
+it('does not publish a stale result when a correction arrives after staging and before commit',async()=>{
+  const f=fixture(async r=>{
+    const {roppoDelivery:d,personalGoals:p,message}=JSON.parse(r.input)
+    if(d){await tool(r,take,'roppo_manage');return 'ok'}
+    if(message==='correction'){
+      await tool(r,update(p.goals[0],{progress:'private correction'}))
+      return 'ack'
+    }
+    await tool(r,update(p.goals[0],{state:'completed',publicText:'stale count'}))
+    f.send('correction')
+    return 'stale private answer'
+  })
+  f.post(groupRequest)
+  await f.settle(true)
+  expect(f.list()[0]).toMatchObject({state:'waiting',progress:'private correction'})
+  expect(f.messages().some(m=>m.text==='stale count')).toBe(false)
+  expect(f.h.chat.view(f.bot,f.owner).messages.some(m=>m.text==='stale private answer')).toBe(false)
+})
+
+it('rolls back private and public goal delivery together on storage failure',async()=>{
+  const f=fixture(async r=>{
+    const {roppoDelivery:d,personalGoals:p}=JSON.parse(r.input)
+    if(d){await tool(r,take,'roppo_manage');return 'ok'}
+    await tool(r,update(p.goals[0],{state:'completed',publicText:'exact count'}))
+    return 'private report'
+  })
+  f.h.store.db.exec(`CREATE TRIGGER reject_goal AFTER UPDATE ON records WHEN new.kind='roppo-goal' AND json_extract(new.body,'$.state')='completed'
+    BEGIN SELECT RAISE(ABORT,'commit interrupted'); END`)
+  f.post(groupRequest)
+  await f.settle(true)
+  expect(f.messages().filter(m=>m.text==='exact count')).toHaveLength(0)
+  expect(f.h.chat.view(f.bot,f.owner).messages.some(m=>m.text==='private report')).toBe(false)
+  expect(f.list()[0]?.receipt).toBeUndefined()
+  f.h.store.db.exec('DROP TRIGGER reject_goal')
+  f.send('retry')
+  await f.settle(true)
+  expect(f.messages().filter(m=>m.text==='exact count')).toHaveLength(1)
+  expect(f.list()[0]?.state).toBe('completed')
+})
+
+it('joins a private goal from a later group request without exposing the private title or creating a second commitment',async()=>{
+  let original=''
+  const f=fixture(async r=>{
+    const {message,roppoDelivery:d,personalGoals:p}=JSON.parse(r.input)
+    if(d){
+      expect(r.input).not.toContain('Private alias')
+      expect(d.commitments).toBeUndefined()
+      await tool(r,take,'roppo_manage')
+    }else if(message==='private'){
+      original=(await tool(r,{...create,objective:'Private alias'})).goalId
+    }else{
+      const g=p.goals.find((item:any)=>item.goalId===original)
+      await expect(tool(r,{action:'send_group',roomId:f.room,text:'leak'},'roppo_manage')).rejects.toThrow()
+      await expect(tool(r,update(g))).rejects.toThrow()
+      await tool(r,update(g,{linkIncoming:true,state:'completed',progress:'done',publicText:'5'}))
+    }
+    return 'OK'
+  })
+  f.send('private')
+  await f.settle()
+  f.post(groupRequest)
+  await f.settle()
+  expect(f.list()).toMatchObject([{goalId:original,objective:'Private alias',state:'completed'}])
+  expect(f.messages().map(m=>m.text)).toEqual([groupRequest,'OK','5'])
+})
+
+it('discards a failed staged goal and accepts a later retry without an extra timer',async()=>{
+  const f=fixture(async r=>{
+    await tool(r,create)
+    if(JSON.parse(r.input).message==='fail')throw Error('inference failed')
+    return 'ready'
+  })
+  f.send('fail')
+  await f.settle(true)
+  expect(f.h.store.list('roppo-goal-draft')).toEqual([])
+  expect(f.list()).toEqual([])
+  f.send('retry')
+  await f.settle(true)
+  expect(f.list()).toHaveLength(1)
+})
+
+it('prevents publication after the owner withdraws permission in private',async()=>{
+  const f=fixture(async r=>{
+    const {roppoDelivery:d,personalGoals:p,message}=JSON.parse(r.input)
+    if(d)await tool(r,take,'roppo_manage')
+    else if(p.wake)await tool(r,update(p.current))
+    else if(message==='private now')await tool(r,update(p.goals[0],{privateOnly:true,objective:'Private report'}))
+    else{
+      expect(p.goals[0].publicScope).toBeUndefined()
+      expect(p.goals[0].objective).toBe('Private report')
+      expect((await tool(r,{action:'inspect',goalId:p.goals[0].goalId})).inputs[0].text).toBe(groupRequest)
+      await expect(tool(r,update(p.goals[0],{state:'completed',publicText:'x'}))).rejects.toThrow()
+      await tool(r,update(p.goals[0],{state:'completed'}))
+    }
+    return 'OK'
+  })
+  f.post(groupRequest)
+  await f.settle()
+  f.send('private now')
+  await f.settle()
+  f.send('finish')
+  await f.settle()
+  expect(f.messages().map(m=>m.text)).toEqual([groupRequest,'OK'])
+  expect(f.list()[0]?.state).toBe('completed')
+})
+
+it('keeps a paused group commitment idle when a new post tries to restart it',async()=>{
+  const f=fixture(async r=>{
+    const {roppoDelivery:d,message,personalGoals:p}=JSON.parse(r.input)
+    if(!d)await tool(r,update(p.current))
+    else if(message===groupRequest)await tool(r,take,'roppo_manage')
+    else await expect(tool(r,{action:'take_goal',goalId:d.commitments[0].goalId},'roppo_manage')).rejects.toThrow(/paused/)
+    return 'OK'
+  })
+  f.post(groupRequest)
+  await f.settle()
+  const g=f.list()[0]!
+  const rev=f.h.chat.revision(f.bot,f.owner)
+  await f.h.chat.personalGoals.control(f.owner,f.bot,g.goalId,{action:'pause',revision:g.revision})
+  expect(f.h.chat.revision(f.bot,f.owner)).toBeGreaterThan(rev)
+  f.post('continue')
+  await f.settle()
+  expect(f.list()[0]?.state).toBe('paused')
+  expect(f.jobs()).toHaveLength(3)
+})
+
+it('fences scheduled work after a permission change, without calling the model again',async()=>{
+  const when=Date.now()+60000
+  const f=fixture(async r=>{
+    await tool(r,{...create,state:'scheduled',wakeAt:new Date(when).toISOString()})
+    return 'OK'
+  })
+  f.send('schedule')
+  await f.settle()
+  f.h.chat.setApprovalMode(f.owner,'full')
+  f.h.chat.personalGoals.tick(when)
+  expect(f.list()[0]?.state).toBe('paused')
+  expect(f.jobs()).toHaveLength(1)
+})
+
+it('parks work already done in the room until human input, without redoing it privately',async()=>{
+  const f=fixture(async r=>{
+    const {roppoDelivery:d,personalGoals:p}=JSON.parse(r.input)
+    if(d){
+      const receipt=await tool(r,{...take,waitForInput:'alpha done; need beta',text:'untrusted invented instructions'},'roppo_manage')
+      expect(receipt.continuation).toBe('waiting')
+      return 'alpha done'
+    }
+    expect(p.wake).toBeUndefined()
+    expect(p.goals[0].objective).toBe(groupRequest)
+    expect(p.goals[0].progress).toBe('alpha done; need beta')
+    await tool(r,update(p.goals[0],{state:'completed',publicText:'2'}))
+    return 'both done'
+  })
+  f.post(groupRequest)
+  await f.settle()
+  await f.restart()
+  f.h.chat.personalGoals.tick(Date.now()+86400000)
+  expect(f.jobs()).toHaveLength(1)
+  f.send('beta')
+  await f.settle()
+  expect(f.jobs()).toHaveLength(2)
+  expect(f.messages().map(m=>m.text)).toEqual([groupRequest,'alpha done','2'])
+})

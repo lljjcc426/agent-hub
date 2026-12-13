@@ -156,6 +156,7 @@ export const App: React.FC = () => {
   const activeRoom = rooms.rooms.find(room => room.id === rooms.roomId) ?? rooms.current?.room;
   const privateRoom = activeRoom?.kind === 'private' ? activeRoom : undefined;
   const separateRoom = !!rooms.roomId && !privateRoom;
+  useEffect(() => { setOpenModal(value => value === 'schedules' ? null : value); }, [rooms.roomId, workspace.selected]);
   const selected = workspace.selected;
   useEffect(() => { setDrawer(null); }, [selected, separateRoom]);
   const privateOrigin = useRef<{ trigger: HTMLButtonElement; scroll: HTMLElement | null; top: number }>();
@@ -472,6 +473,8 @@ export const App: React.FC = () => {
           onClose={() => setOpenModal(null)}
           onSelectProject={(project) => setNewAssistantDraft({ project })}
           schedules={schedules}
+          goalChat={!rooms.roomId && chatReady && workspace.current?.conversation.executionMode === 'direct' && !workspace.current.conversation.archived
+            ? { id: activeBot.id, version: [workspace.current.goalRevision, workspace.current.run?.state].join('/') } : undefined}
           onToggleSchedule={id => void workspace.changeSchedule(id, 'toggle').catch(report)}
           onRunScheduleNow={id => void workspace.changeSchedule(id, 'run').catch(report)}
           onAddSchedule={(title, timing) => handleSendMessage({ text: '请创建定时任务「' + title + '」，时间为' + timing + '。', attachments: [], skill: null, planMode: false, quote: null })}

@@ -28,20 +28,29 @@ const change = z.object({
 }).strict()
 const command = z.discriminatedUnion('action',[
   z.object({action:z.literal('list')}).strict(),
+  z.object({action:z.literal('sources')}).strict(),
   z.object({action:z.literal('preview'),watches:watchesInput}).strict(),
   z.object({action:z.literal('inspect'),goalId}).strict(),
   change.omit({publicText:true}).extend({action:z.literal('create'),objective:text}),
   change.extend({action:z.literal('update'),goalId,revision,objective:text.optional(),linkIncoming:z.boolean().optional()}),
 ])
+const actions=z.enum(['list','inspect','sources','preview','create','update'])
 export const goalTool = spec('roppo_goal',
-  'Persist personal commitments across chats/restarts. list or inspect(goalId). create(objective) for new ongoing work. '+
-  'update(goalId,revision) for an existing commitment. Both writes require progress (evidence, changes and next need) and state: waiting for input, scheduled with wakeAt (ISO with time zone), paused, cancelled or completed. '+
-  'To follow a file or directory across restarts, use watches:[{path,include?,recursive?,intervalSeconds?}] with waiting or scheduled. Use the owner-provided absolute path or your workspace. Omit watches to keep, [] to stop. Background checks are quiet unless completed or notify=true. '+
-  'Watch a connected app with {connection,tool,arguments,intervalSeconds?} using a fixed read. On files or app reads add select (optional JS body returning the useful part of value). preview(watches) verifies a sample without subscribing. '+
-  'For an ongoing remit with a user-given end time, set standingUntil and keep investigating after individual findings. You can revise focus and watches. Save explicit private feedback verbatim. '+
-  'When the user changes the objective in a direct chat, update may include the new objective. On a new group handoff that unambiguously continues a private commitment, update the original goal with linkIncoming=true. '+
-  'On completion publicText sends ONLY the expressly authorized part to the original group. Set privateOnly=true to withdraw group sharing. Final answer goes privately to the owner.',
-  change.partial().extend({linkIncoming:z.boolean().optional(),action:z.enum(['list','inspect','preview','create','update']),goalId:goalId.optional(),revision:revision.optional(),objective:text.optional()}))
+  'Persist commitments. list, inspect(goalId), sources, preview(watches), create(objective), update(goalId,revision). Writes require progress and state. Use ISO timestamps with offsets. '+
+  'watches is an array of objects. Use path or connection + tool + arguments for a read. Omit to keep, [] to stop. '+
+  'For a linked group only share an explicitly authorized excerpt via publicText on completion. privateOnly withdraws sharing. See tool_describe for details.',
+  change.partial().extend({linkIncoming:z.boolean().optional(),action:actions,goalId:goalId.optional(),revision:revision.optional(),objective:text.optional()}))
+// Keep the array shape visible even on providers that serialize untyped parameters
+// as strings. The full, stricter schemas above remain authoritative on execution.
+const short=z.string(),flag=z.boolean()
+const modelWatch=z.strictObject({path:short,include:short,recursive:flag,connection:short,tool:short,
+  arguments:z.record(short,z.unknown()),intervalSeconds:z.number(),select:short}).partial()
+goalTool.modelInputSchema=spec(goalTool.name,'',z.strictObject({
+  goalId:short,revision:z.number(),objective:short,progress:short,state,wakeAt:short,standingUntil:short,focus:short,
+  watches:z.array(modelWatch),feedback:short,alerts:z.enum(['auto','silent']),notify:flag,
+  publicText:short,privateOnly:flag,linkIncoming:flag,
+}).partial().extend({action:actions})).inputSchema as NonNullable<typeof goalTool.modelInputSchema>
+export const observationControl=z.object({enabled:z.boolean(),version:z.number().int().nonnegative()}).strict()
 export const goalControl = z.object({action:z.enum(['pause','resume','cancel']),revision}).strict()
 export type GoalWake = {goalId:string;revision:number;reason:'handoff'|'manual'|'timer'|'observation';quiet?:true}
 type Status = z.infer<typeof state>|'expired'
@@ -57,7 +66,7 @@ type Goal = {
   receipt?:Receipt;reason?:string;wakeReason?:GoalWake['reason']
 }
 type Draft = {base:number;goal:Goal;notify?:boolean;publicText?:string;fingerprint:string}
-type Drafts = {conversationId:string;runId:string;items:Draft[]}
+type Drafts = {conversationId:string;runId:string;items:Draft[];writes?:Record<string,{before:string;after:string}>}
 const terminal = (g:Goal)=>g.state==='completed'||g.state==='cancelled'||g.state==='expired'
 const expired = (g:Goal,now=Date.now())=>g.standingUntil!==undefined&&g.standingUntil<=now
 const missing = ()=>new ChatError('roppo_goal_missing','No accessible goal with that ID.',404)
@@ -135,11 +144,45 @@ export class RoppoGoals {
         attachments:m.attachments?.map(({id,name,bytes,mimeType})=>({id,name,bytes,mimeType}))}
     })}
   }
+  private setting(id:string){
+    return this.host.store.get<z.infer<typeof observationControl>>('settings','roppo-observation:'+id)??{enabled:true,version:0}
+  }
+  options(owner:string,id:string){
+    this.chat.roppo(owner,id)
+    return this.setting(id)
+  }
+  async configure(owner:string,id:string,input:z.infer<typeof observationControl>){
+    const bot=this.chat.roppo(owner,id),store=this.host.store
+    const stops:string[]=[]
+    const setting=store.atomic(()=>{
+      const current=this.setting(id)
+      if(input.version!==current.version)throw conflict()
+      if(input.enabled===current.enabled)return current
+      const next={enabled:input.enabled,version:current.version+1}
+      store.put('settings','roppo-observation:'+id,next)
+      if(!next.enabled)for(const g of this.rows(bot,false)){
+        if(!g.observation)continue
+        if(g.wakeRunId)stops.push(g.wakeRunId)
+        // Drop subscriptions. Re-enabling never silently recreates a previous grant.
+        // Preserve an independently scheduled review even if a file wake preempted it.
+        const timer=g.wakeReason==='observation'?g.afterChange:g.wakeAt
+        const state=g.state==='paused'?'paused':timer?'scheduled':'waiting'
+        store.put(goalKind,g.id,{...g,observation:undefined,revision:g.revision+1,updatedAt:Date.now(),state,
+          afterChange:undefined,wakeRunId:undefined,wakeAt:timer,wakeReason:timer?'timer':undefined})
+        this.sampler.forget(g.id)
+      }
+      this.chat.changed(id)
+      return next
+    })
+    await Promise.all(stops.map(run=>this.chat.cancel(id,owner,run).catch(()=>store.audit({type:'roppo.observation.stop_failed'}))))
+    return setting
+  }
   // Include only a version stamp in the main snapshot. Streaming can finish without a new message sequence.
   stamp(id:string){
     const rows=this.host.store.db.prepare(`SELECT id,json_extract(body,'$.revision') AS version FROM records
       WHERE kind='roppo-goal' AND json_extract(body,'$.conversationId')=? ORDER BY id`).all(id)
-    return rows.length?stableDigest(rows):undefined
+    const {version}=this.setting(id)
+    return rows.length||version?stableDigest([version,rows]):undefined
   }
   list(owner:string,id:string){
     return this.visible(this.chat.roppo(owner,id),true).map(g=>{
@@ -165,7 +208,7 @@ export class RoppoGoals {
     for(const g of this.visible(bot))for(const s of g.sources)
       if(s.room?.files?.includes(id))return this.chat.roppos.readAttachment(bot.owner,s.room,id,offset)
   }
-  private drafts(run:ChatRun){
+  private drafts(run:ChatRun):Drafts{
     return this.host.store.get<Drafts>(draftKind,run.id)??{runId:run.id,conversationId:run.conversationId,items:[]}
   }
   private init(bot:ChatConversation,objective:string):Goal{
@@ -217,6 +260,18 @@ export class RoppoGoals {
       const visible=this.visible(bot,true).filter(g=>!staged.some(d=>d.id===g.id))
       return [...staged,...visible].map(g=>this.summary(g))
     }
+    const setting=this.setting(bot.id)
+    if(input.action==='sources'){
+      if(!setting.enabled)return {enabled:false}
+      const apps=allowed('connector_tool_call')&&allowed('connector_tool_search')
+        ?Array.from(this.host.connectedApps.openAll(bot.owner)).flatMap(({grant,provider,isCurrent})=>{
+          const reads=provider.tools.filter(t=>t.effect==='read'&&!provider.liveViews?.[t.name]).map(t=>t.name)
+          return isCurrent()&&reads.length?[{connection:grant.id,reads}]:[]
+        }):[]
+      return {enabled:true,file:allowed('direct_read'),directory:allowed('direct_read')&&allowed('direct_list'),select:allowed('code_mode'),apps}
+    }
+    if(!setting.enabled&&(input.action==='preview'||input.watches?.length))
+      throw new Error('The owner disabled observations for this assistant. Manual follow-up and independently requested timers remain available.')
     if(input.action==='preview'){
       const requests=run.goalWake?this.get(bot,run.goalWake.goalId).sources.map(s=>this.source(bot,s).text):[this.source(bot,{runId:run.id}).text]
       const reads=this.bind(bot,input.watches,allowed)
@@ -273,7 +328,7 @@ export class RoppoGoals {
       const snapshot=await capture(input.watches,access)
       this.check(bot,g)
       this.validateWake(bot,run)
-      g.observation={workspace,inputs:input.watches,bindings:reads.map(r=>r.revision),snapshot,checkedAt:Date.now()}
+      g.observation={workspace,epoch:setting.version,inputs:input.watches,bindings:reads.map(r=>r.revision),snapshot,checkedAt:Date.now()}
     }
     if(g.observation)delete g.observation.pending
     g.progress=input.progress
@@ -378,6 +433,8 @@ export class RoppoGoals {
     const live=this.host.config.execution.direct?.tools
     const granted=source.router?.options?.tools
     const allowed=(name:string)=>[live,granted].every(tools=>!tools||tools.some(t=>currentToolName(t)===name))
+    const setting=this.setting(bot.id)
+    if(!setting.enabled||setting.version!==(g.observation!.epoch??0))throw conflict()
     const workspace=g.observation!.workspace
     const config=this.host.sources.get(bot.sourceId)?.config
     if(!this.chat.currentPermissionEpoch(g.owner,source.permissionEpoch)||!allowed(goalTool.name)||
@@ -431,6 +488,17 @@ export class RoppoGoals {
   }
   async close(){this.closed=true;await this.scanning}
 
+  // Only trust a successful version-checked edit by this very wake. Retain the
+  // full precondition for a chain of edits. Never guess authorship by timestamp.
+  written(run:ChatRun,path:string,before:string,after:string){
+    if(!run.goalWake?.quiet)return
+    const drafts=this.drafts(run)
+    const writes=drafts.writes??={}
+    const previous=writes[path]
+    if(previous&&previous.after!==before)return
+    writes[path]={before:previous?.before??before,after}
+    this.host.store.put(draftKind,run.id,drafts)
+  }
   // Compare the input snapshot again before delivering a result. Never let
   // a slow inference publish a result after its evidence has been replaced.
   async confirmObservation(run:ChatRun){
@@ -441,7 +509,19 @@ export class RoppoGoals {
     const snapshot=await capture(g.observation.inputs,this.access(bot,g))
     this.validateWake(bot,run)
     this.access(bot,g)
-    if(!diff(g.observation.snapshot,snapshot,Date.now()))return true
+    const drafts=this.drafts(run)
+    for(const [path,{before,after}] of Object.entries(drafts.writes??{})){
+      const original=g.observation.snapshot[path]
+      if(snapshot[path]===after&&(original===before||before==='new'&&(!original||original==='absent'))){
+        g.observation.snapshot[path]=after
+        const next=drafts.items[0]?.goal.observation
+        if(next&&stableDigest(next.inputs)===stableDigest(g.observation.inputs))next.snapshot[path]=after
+      }
+    }
+    if(!diff(g.observation.snapshot,snapshot,Date.now())){
+      if(drafts.writes)this.host.store.put(draftKind,run.id,drafts)
+      return true
+    }
     this.discard(run.id)
     this.host.store.put(goalKind,g.id,{...g,revision:g.revision+1,wakeRunId:undefined,
       state:g.wakeAt?'scheduled':'waiting',wakeReason:g.wakeAt?'timer':undefined})

@@ -111,12 +111,16 @@ export function editFacts(input: EditInput) {
 // The mutation runs in the same OS sandbox as a project command. Check the revision
 // again inside the sandbox, including after a human has spent time reviewing the edit.
 export async function editCommand(root: string, input: EditInput) {
+  return (await prepareEdit(root,input)).command
+}
+export async function prepareEdit(root:string,input:EditInput){
   if (input.revision === 'new') await workbenchDirectory(root, input.path.split('/').slice(0, -1).join('/'))
-  const operations = editPlan(
-    input,
-    input.revision === 'new' ? undefined : await sourceText(root, input.path)
-  )
-  return versionedEditCommand(root, input.path, input.revision, operations)
+  const current=input.revision==='new'?undefined:await sourceText(root,input.path)
+  const operations=editPlan(input,current)
+  return {
+    command:versionedEditCommand(root,input.path,input.revision,operations),
+    output:()=>applyTextReplacements(current?.text??'',operations),
+  }
 }
 export function versionedEditCommand(root: string, path: string, revision: string, operations: ReturnType<typeof planTextReplacements>) {
   if (!visibleWorkbenchPath(path) || isHostPrivateFile(join(root, path))) throw Error('File is unavailable')

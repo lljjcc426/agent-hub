@@ -35,3 +35,7 @@
 }
 .personal-goals__actions button:hover { border-color: currentColor; }
 .personal-goals__actions button:disabled { opacity: .6; cursor: wait; }
+.personal-goals__setting { padding: 2px 0 8px; line-height: 1.55; }
+.personal-goals__setting label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.personal-goals__setting input { accent-color: currentColor; }
+.personal-goals__setting p { color: var(--workspace-subtle, #676773); margin: 8px 0; }

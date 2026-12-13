@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, mkdirSync, rmSync, writeFileSync, renameSync
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
+import { fixture as communicationFixture } from './fixtures/communication-apps.ts'
 import { seedGithubGrant } from './fixtures/github-oauth.ts'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
@@ -803,4 +804,124 @@ it('acknowledges a committed change on a bare tool opener and preserves literal 
   f.send('Resume alerts and show a code example')
   await f.settle()
   expect(msgs().at(-1)?.text).toBe(example)
+})
+
+it('discovers authorized read tools on another app, wakes on a Slack message and hides interactive searches and writes',async()=>{
+  const f=fixture(async r=>{
+    const current=JSON.parse(r.input).personalGoals?.current
+    const options=await tool(r,{action:'sources'})
+    expect(options.apps[0].connection).toBe('app:slack')
+    expect(options.apps[0].reads).toContain('channel_history')
+    expect(options.apps[0].reads).not.toContain('message_post')
+    expect(options.apps[0].reads).not.toContain('workspace_search')
+    const probe={connection:'app:slack',tool:'channel_history',arguments:{channel:'C001'},intervalSeconds:5,
+      select:'return value.items.map(x=>x.text)'}
+    if(current)await tool(r,update(current,{state:'completed',progress:'new conversation'}))
+    else await tool(r,{...create,watches:[probe]})
+    return current?'updated':'ready'
+  })
+  f.h.config.work.network=true
+  const app=communicationFixture('slack')
+  await app.login(true,{searchAccess:'public'},f.owner)
+  vi.spyOn(f.h.communicationAccounts,'bind').mockImplementation(app.accounts.bind.bind(app.accounts))
+  f.h.connectedApps.save(f.owner,'slack','',0)
+  f.send('Follow changes in the discussion')
+  await f.settle()
+  app.setSubject('updated')
+  await scan(f)
+  await f.settle()
+  expect(f.list()[0]?.state).toBe('completed')
+  expect(f.h.chat.view(f.bot,f.owner).messages.at(-1)?.text).toBe('updated')
+  expect(app.writes()).toBe(0)
+})
+it('disables changes per assistant across restarts, preserves timers and rejects stale controls and new probes',async()=>{
+  const when=new Date(Date.now()+3600000).toISOString()
+  const f=fixture(async r=>{
+    if(!JSON.parse(r.input).personalGoals)await tool(r,{...watching(f.cwd),state:'scheduled',wakeAt:when})
+    else{
+      expect(await tool(r,{action:'sources'})).toEqual({enabled:false})
+      await expect(tool(r,{action:'preview',watches:[{path:f.cwd}]})).rejects.toThrow()
+      await expect(tool(r,watching(f.cwd))).rejects.toThrow()
+    }
+    return 'ok'
+  })
+  f.send('watch '+f.cwd)
+  await f.settle()
+  const api=f.h.chat.personalGoals
+  expect(()=>api.options('other',f.bot)).toThrow()
+  await api.configure(f.owner,f.bot,{version:0,enabled:false})
+  await expect(api.configure(f.owner,f.bot,{version:0,enabled:true})).rejects.toThrow()
+  await f.restart()
+  const active=f.h.chat.personalGoals
+  expect(active.options(f.owner,f.other).enabled).toBe(true)
+  expect(active.options(f.owner,f.bot).enabled).toBe(false)
+  expect(f.list()[0]).toMatchObject({state:'scheduled',wakeAt:when})
+  writeFileSync(join(f.cwd,'seen.csv'),'data')
+  await scan(f)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(1)
+  f.send('watch '+f.cwd)
+  await f.settle()
+  await active.configure(f.owner,f.bot,{version:1,enabled:true})
+  expect(f.list()[0]?.watches).toBeUndefined()
+  expect(f.list()).toHaveLength(1)
+})
+it('samples overlapping files and projections as one change and preserves both fields',async()=>{
+  const f=fixture(async r=>{
+    const current=JSON.parse(r.input).personalGoals?.current
+    const watch={path:f.cwd,include:'*.csv',select:'return value.split(",")[0]'}
+    if(!current)await tool(r,{...create,watches:[watch,watch,{path,select:'return value.split(",")[1]'}]})
+    else{
+      expect(current.change.total).toBe(1)
+      await tool(r,update(current))
+    }
+    return 'ok'
+  })
+  const path=join(f.cwd,'item.csv')
+  writeFileSync(path,'a,b,0')
+  f.send('watch '+f.cwd)
+  await f.settle()
+  for(const [i,data] of ['a,b,1','a,d,1','c,d,1'].entries()){
+    writeFileSync(path,data)
+    await scan(f,i*30000)
+    await f.settle()
+    expect(f.jobs()).toHaveLength(i+1)
+  }
+})
+
+it('does not wake on its own verified output and still sees a later human edit to the same file',async()=>{
+  const f=fixture(async r=>{
+    const current=JSON.parse(r.input).personalGoals?.current
+    if(!current){
+      const spec=r.tools?.find(t=>t.name==='roppo_goal')
+      expect(spec?.inputSchema.properties).toMatchObject({watches:{type:'array'}})
+      await tool(r,watching(f.cwd))
+    }else{
+      if(current.change.changed.includes(join(f.cwd,'input.csv'))){
+        await tool(r,{path,revision:'new',edits:[{oldText:'',newText:'private draft'}]},'file_patch')
+        await tool(r,update(current,{progress:'draft ready'}))
+      }else{
+        expect(current.change.changed).toEqual([path])
+        await tool(r,update(current,{progress:'edited by another author'}))
+      }
+    }
+    return 'ok'
+  })
+  const path=join(f.cwd,'output.csv')
+  f.h.chat.setApprovalMode(f.owner,'full')
+  f.send('watch '+f.cwd+' and create a draft')
+  await f.settle()
+  writeFileSync(join(f.cwd,'input.csv'),'source')
+  await scan(f)
+  await f.settle()
+  expect(f.list()[0]?.progress).toBe('draft ready')
+  await f.restart()
+  await scan(f,30000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(2)
+  writeFileSync(path,'human edit')
+  await scan(f,60000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(3)
+  expect(f.list()[0]?.progress).toBe('edited by another author')
 })

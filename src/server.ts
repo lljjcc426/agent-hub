@@ -80,7 +80,7 @@ import {PersonalAccount,AccountError,setupAccountSchema,loginAccountSchema,recov
 import {accountPage} from './ui/account.ts'
 import {workspaceAssetsPath,workspaceUiAsset,workspaceUiPage} from './ui/workspace-ui-page.ts'
 import {ChatError} from './chat.ts'
-import {goalControl} from './roppo-goals.ts'
+import {goalControl,observationControl} from './roppo-goals.ts'
 import {roppoAssistantCreate,roppoRoomRename,roppoUserPost,roppoCreate,roppoMembers} from './chat-roppos.ts'
 import {listWorkbenchFiles,readWorkbenchFile} from './chat-workbench-files.ts'
 import {chatTerminalRequest,terminalPath} from './chat-terminal-http.ts'
@@ -1235,7 +1235,11 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           send(res,200,runtime.chat.answerHarnessCard(id,owner,input));return
         }
         if(action==='goals'&&req.method==='GET'){
-          send(res,200,{goals:runtime.chat.personalGoals.list(owner,id)});return
+          send(res,200,{goals:runtime.chat.personalGoals.list(owner,id),observations:runtime.chat.personalGoals.options(owner,id)});return
+        }
+        if(action==='goals'&&req.method==='PATCH'){
+          const input=observationControl.parse(await operatorBody(req))
+          send(res,200,await runtime.chat.personalGoals.configure(owner,id,input));return
         }
         if(action==='goals'&&req.method==='POST'){
           const {goalId,...input}=goalControl.extend({goalId:z.string().uuid()}).parse(await operatorBody(req))

@@ -24,6 +24,7 @@ type SampleCache={
 }
 export type Observation={
   inputs:WatchInput[]
+  epoch?:number
   workspace:string
   bindings?:string[]
   snapshot:Snapshot
@@ -57,10 +58,15 @@ async function canonical(path:string,access:ObserverAccess){
 export async function capture(inputs:WatchInput[],access:ObserverAccess,cache?:SampleCache):Promise<Snapshot>{
   if(inputs.some(i=>'path' in i)&&!access.allowed('direct_read'))throw denied()
   const result:Snapshot=Object.create(null)
-  let entries=0,files=0,bytes=0
+  const seen=new Set<string>()
+  let entries=0,bytes=0
   async function file(path:string,select?:string){
-    if(result[path])throw Error('Watch inputs overlap. Choose one projection per file.')
-    if(++files>maxFiles)throw Error('Observation too broad. Use a narrower folder or include glob.')
+    // A directory and a specific file can overlap. Deduplicate identical reads
+    // and combine distinct projections into one stable change for that path.
+    const key=select?path+'\0'+stableDigest(select):path
+    if(seen.has(key))return
+    seen.add(key)
+    if(seen.size>maxFiles)throw Error('Observation too broad. Use a narrower folder or include glob.')
     const opened=await openLocalFile(access.stateDir,path,access.workspace)
     try{
       if(opened.path!==path||opened.links!==1n)throw denied()
@@ -70,24 +76,27 @@ export async function capture(inputs:WatchInput[],access:ObserverAccess,cache?:S
       // On restart, preview and before delivery always re-read the bytes.
       const stat=cache&&await opened.handle.stat({bigint:true})
       const identity=stat?[stat.dev,stat.ino,stat.ctimeNs,stat.mtimeNs,stat.size].join('/'):''
-      const previous=cache?.files.get(path)
+      const previous=cache?.files.get(key)
+      const record=(digest:string)=>{
+        result[path]=result[path]?stableDigest([result[path],digest]):digest
+        cache?.files.set(key,{identity,digest})
+      }
       if(previous?.identity===identity){
         await opened.verify()
-        result[path]=previous.digest
+        record(previous.digest)
         return
       }
       if(select){
         if(opened.size>1024*1024)throw Error('Select a smaller file for a custom script.')
         const text=await opened.handle.readFile('utf8')
         await opened.verify()
-        result[path]=await projectedHash(text,select)
+        record(await projectedHash(text,select))
       }else{
         const hash=createHash('sha256')
         for await(const chunk of opened.handle.createReadStream({autoClose:false,end:opened.size}))hash.update(chunk)
         await opened.verify()
-        result[path]=hash.digest('hex')
+        record(hash.digest('hex'))
       }
-      cache?.files.set(path,{identity,digest:result[path]})
     }finally{await opened.handle.close()}
   }
   async function directory(root:string,relative:string,input:z.infer<typeof watchInput>){
@@ -115,7 +124,7 @@ export async function capture(inputs:WatchInput[],access:ObserverAccess,cache?:S
       }else{
         const value=await ref.read()
         result[key]=await projectedHash(value,input.select)
-        cache?.apps.set(appIndex,{when:cache!.now,digest:result[key]})
+        if(cache)cache.apps.set(appIndex,{when:cache.now,digest:result[key]})
       }
       continue
     }
@@ -136,7 +145,7 @@ export async function capture(inputs:WatchInput[],access:ObserverAccess,cache?:S
       await file(path,input.select)
     }else throw denied()
   }
-  if(cache)for(const key of cache.files.keys())if(!result[key])cache.files.delete(key)
+  if(cache)for(const key of cache.files.keys())if(!seen.has(key))cache.files.delete(key)
   return result
 }
 

@@ -17,7 +17,8 @@ const planned = single.omit({logPath:true}).extend({
 export function loggedShellTool(mode:'explicit'|'task-plan') {
   return spec('workspace_shell',
     'Execute one local program with literal argv and preserve its exit code. A log is created exclusively, before execution. ' +
-    'Print results to stdout/stderr, never open the same log in your program. Use background:true for long jobs to wake on completion, or job_control for unfinished jobs. ' +
+    'Print results to stdout/stderr, never open the same log in your program. For a retry within scope use the same task or log name. The receipt gives the actual new logPath. ' +
+    'Use background:true for long jobs to wake on completion, or job_control for unfinished jobs. ' +
     (mode==='explicit'?'Pass logPath for runs.':'Supply taskId for every invocation. Do not pass logPath.'),
     mode==='explicit'?single:planned)
 }
@@ -47,7 +48,34 @@ try{
 }finally{fs.closeSync(fd)}
 `
 
-export function loggedCommand(cwd:string,args:unknown,mode:'explicit'|'task-plan',binding?:ReportBinding) {
+// Keep a redelivered tool call bound to its original command. Only a new call
+// may use a new log, and never take the path reserved for a different task.
+export type LogAttempt = {requested:string; path:string; jobId:string}
+type LogHistory = {callId:string; attempts:ReadonlyMap<string,LogAttempt>; finished:(jobId:string)=>boolean}
+function attemptLog(path:string, history:LogHistory, binding?:ReportBinding) {
+  const previous=history.attempts.get(history.callId)
+  if (previous) {
+    if (previous.requested!==path) throw Error('Shell call identity was reused with a different log path')
+    return previous.path
+  }
+  const key=(name:string)=>name.normalize('NFC').toLowerCase()
+  const requested=key(path), used=new Set<string>()
+  let last:LogAttempt|undefined
+  for (const item of history.attempts.values()) {
+    used.add(key(item.path))
+    if (key(item.requested)===requested || key(item.path)===requested) last=item
+  }
+  if (!last) return path
+  if (!history.finished(last.jobId)) throw Error('Check the existing job with job_control before retrying: '+last.jobId)
+  if (binding) for (const task of binding.plan.tasks)
+    if (task.logPath) used.add(key(resolvedLogPath(task.logPath,binding.version)))
+  for (let attempt=2; ; attempt++) {
+    const next=path.slice(0,-4)+'.attempt-'+attempt+'.log'
+    if (!used.has(key(next))) return commandLogPath.parse(next)
+  }
+}
+
+export function loggedCommand(cwd:string,args:unknown,mode:'explicit'|'task-plan',binding?:ReportBinding,history?:LogHistory) {
   const input=mode==='explicit'?single.parse(args):planned.parse(args)
   const {argv,yieldMs,outputMode}=input
   const executable=argv[0]!
@@ -64,8 +92,10 @@ export function loggedCommand(cwd:string,args:unknown,mode:'explicit'|'task-plan
     else if (row.phase==='smoke' || row.phase==='run' || row.phase==='verify')
       throw Error('This local experiment task needs its own logPath: '+input.taskId)
   } else logPath=input.logPath
+  const requested=logPath
+  if (logPath && history) logPath=attemptLog(logPath,history,binding)
   const words=logPath?[process.execPath,'-e',record,'--',realpathSync(cwd),logPath,...argv]:argv
   const command='exec '+words.map(quote).join(' ')
   const info={...('taskId' in input && {taskId:input.taskId}),...(logPath && {logPath})}
-  return {input:{command,yieldMs,outputMode,...(input.background && {background:true,wakeOnCompletion:true})},info,display:argv.map(quote).join(' ')}
+  return {input:{command,yieldMs,outputMode,...(input.background && {background:true,wakeOnCompletion:true})},info,requested,display:argv.map(quote).join(' ')}
 }

@@ -294,15 +294,27 @@ export class StageLedger {
       }
     }
     if (input.ask && input.decision !== 'accept') throw Error('Use ask only with an acceptance review.')
-    if (input.ask && entry.review && !isDeepStrictEqual(input.ask,entry.review.ask))
-      throw Error('Already reviewed. Use ask_user for a new question or submit a revised report to request a different grant.')
-    const required = !entry.review ? input.ask : undefined
+    const required = isDeepStrictEqual(input.ask,entry.review?.ask) ? undefined : input.ask
+    if (required && entry.review && !(binding && required.execution))
+      throw Error('Already reviewed. Use ask_user for a follow-up question. An implementation retry needs no new review.')
     return {role,entry,required,report:result.report}
   }
 
   confirmation(input:z.infer<typeof reviewInput>,binding?:ReportBinding) {
     const {required,report}=this.checkReview(input,binding)
     return required && {ask:required,report}
+  }
+
+  // Only the answer to a live question can withdraw an accepted grant. A
+  // model-authored "revise" still cannot reverse the user's earlier decision.
+  userRevision(id:string,feedback:string) {
+    const row=this.find(id)
+    if (!row) throw Error('The reviewed stage has changed.')
+    const [role,entry]=row
+    entry.review={id,decision:'revise',summary:feedback.slice(0,1800)}
+    entry.selection=undefined
+    this.mark?.(id,'revise')
+    return {role,decision:entry.review.decision,stages:this.status()}
   }
 
   review(input: z.infer<typeof reviewInput>, binding?:ReportBinding, selection?:StageSelection) {
@@ -314,7 +326,7 @@ export class StageLedger {
     if (required && selection) {
       entry.selection=selection
       if (selection.execution) this.scopedExperiment=true
-      input={...input,summary:selection.summary+'\n'+input.summary}
+      entry.review={...input,summary:selection.summary+'\n'+input.summary}
     }
     entry.review ??= input
     this.mark?.(entry.id,input.decision)

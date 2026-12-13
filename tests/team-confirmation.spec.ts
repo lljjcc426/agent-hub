@@ -85,6 +85,31 @@ it('binds an optional submission to one reviewed version and preserves plain rev
   expect(()=>legacy.confirmation(request)).toThrow(/Already reviewed/)
 })
 
+it('accepts a new scope question on the current plan and honors a user withdrawal without reusing the old grant',async()=>{
+  const load=()=>({state:'completed',result:{report:'draft'}} as WorkItem)
+  const ledger=new StageLedger([{role:'planner',todo:'plan'}],load)
+  ledger.start('planner',id)
+  ledger.page(id,0,5)
+  const request={...input,ask}
+  const q=new StageQuestion(id,promptFor())
+  const wait=q.wait(new AbortController().signal)
+  q.answer(submitted({scope:'verify',device:'local'}))
+  const reply=await wait
+  if (reply.action!=='accept') throw Error('expected accept')
+  ledger.review(request,binding,reply.selection)
+  expect(ledger.execution()?.budget.tasks).toEqual(['a','b'])
+  expect(ledger.confirmation(request,binding)).toBeUndefined()
+  const next={...input,ask:{...ask,question:'Run the comparison too?'}}
+  expect(ledger.confirmation(next,binding)?.ask).toEqual(next.ask)
+  expect(()=>ledger.review(next,binding)).toThrow(/user/)
+  expect(()=>ledger.review({...input,decision:'revise'},binding)).toThrow(/revision/)
+  expect(ledger.execution()?.budget.tasks).toEqual(['a','b'])
+  expect(ledger.userRevision(id,'Use a smaller sample')).toMatchObject({decision:'revise'})
+  expect(ledger.execution()).toBeUndefined()
+  expect(ledger.scopedExperiment).toBe(true)
+  expect(()=>ledger.confirmation(next,binding)).toThrow(/revision/)
+})
+
 it('allows agent-specified ranges and exposes only public device metadata and computed costs',async()=>{
   expect(machines.map(m=>m.id)).toEqual(['local','app:ssh:3','app:ssh:4'])
   const prompt=promptFor({...ask,execution:{...execution,choices:[

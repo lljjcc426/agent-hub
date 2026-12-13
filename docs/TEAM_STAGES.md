@@ -72,7 +72,7 @@ root:
 }
 ```
 
-根角色要等用户决定再验收时，在 `team_review` 的 `accept` 请求中传入可选的 `ask` 对象。将 `question` 与上例的 `form` 内容放到同一层。通过 `reportLabel` 指定原报告的展开标题，或提供 `details: {title, text}`。两者不要同时使用。没有这些参数时不展示报告。`reviseLabel` 和 `stopLabel` 控制退回与停止的文案。`userSelection.answers` 返回所选值，摘要随验收记录交给后续成员。修改意见通过 `userFeedback` 返回，停止后由主助手自行答复。对同一份报告重试相同的提问会复用原答复。验收完成后要追问，请使用 `ask_user`。如需改变授权范围，先请对应成员提交新版报告。
+根角色要等用户决定再验收时，在 `team_review` 的 `accept` 请求中传入可选的 `ask` 对象。将 `question` 与上例的 `form` 内容放到同一层。通过 `reportLabel` 指定原报告的展开标题，或提供 `details: {title, text}`。两者不要同时使用。没有这些参数时不展示报告。`reviseLabel` 和 `stopLabel` 控制退回与停止的文案。`userSelection.answers` 返回所选值，摘要随验收记录交给后续成员。修改意见通过 `userFeedback` 返回，停止后由主助手自行答复。对同一份报告重试相同的提问会复用原答复。验收完成后要追问，请使用 `ask_user`。在已获准的设备、任务范围和剩余预算内修复实现并重试，无需再提问。任务表未变但需要改变执行范围时，可对同一版报告提交新的 `ask.execution` 请求，待用户明确选择后生效。此前运行已花的时间仍计入本机总限额。实际方案变更才需要提交新版报告。
 
 需要按已核验的任务表圈定执行范围时，可在 `ask` 中附带 `execution`。它适用于 `commandLogs: task-plan`，不需要额外的 `fields`。任务 ID 和选项由成员按实际计划填写。
 

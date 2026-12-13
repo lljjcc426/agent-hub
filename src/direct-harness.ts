@@ -2,7 +2,7 @@ import type { StageSelection } from './team-confirmation-types.ts'
 import { executionRestriction, experimentMachines, experimentTimeMs, StageQuestion, stagePrompt } from './team-confirmation.ts'
 import { StageLedger, reviewInput, reviewTool, userReviewTool } from './direct-team-stages.ts'
 import { teamValidator } from './team-validators.ts'
-import { loggedCommand, loggedShellTool } from './direct-logged-command.ts'
+import { loggedCommand, loggedShellTool, type LogAttempt } from './direct-logged-command.ts'
 import type { ReportBinding } from './team-checks.ts'
 import { withTeamPrompt, type TeamNode, type TeamTemplate } from './direct-team-template.ts'
 import { activateTeamTodos, currentTodos, directTodoCall, directTodoTools, linkDirectTodos, memberTodoPlans, type DirectTodoPlan } from './direct-todos.ts'
@@ -303,6 +303,7 @@ type Active = {
   sourceChecks: Map<string, ReturnType<typeof teamValidator>>
   reportBindings: Map<string, ReportBinding>
   commandLogs?: Map<string, {taskId?:string;logPath?:string}>
+  logAttempts?: Map<string,LogAttempt>
   stageQuestion?: StageQuestion
   localExperiment?: {planId:string; smokeJobs:Map<string,string>; jobs:Set<string>; budgetMs?:number; launching:boolean}
   todoHeads?: Map<string,string>
@@ -955,8 +956,10 @@ export class DirectHarness {
         if (remaining!==undefined) throw new ToolNotExecutedError('Wait for the running experiment command before spending the remaining time.')
         continue
       }
-      if (job.state!=='completed' || job.exitCode!==0 || !job.endedAt)
-        throw new ToolNotExecutedError('Experiment failed or stopped. Preserve the log and request a revised plan and confirmation.')
+      // A known failure spends time just like a success. It does not revoke
+      // the grant or erase the cost of earlier attempts.
+      if (!job.endedAt || (job.state!=='completed' && job.state!=='failed') || !Number.isInteger(job.exitCode))
+        throw new ToolNotExecutedError('Experiment interrupted or outcome unknown. Check the job and its log before continuing.')
       if (remaining!==undefined) remaining-=Math.max(0,job.endedAt-job.createdAt)
     }
     if (remaining!==undefined && remaining<=0) throw new ToolNotExecutedError('Experiment time budget exhausted. Stop and request confirmation.')
@@ -965,15 +968,18 @@ export class DirectHarness {
 
   private checkSmoke(jobs:Map<string,string>,binding:ReportBinding,taskId:string) {
     const phase=binding.plan.tasks.find(t=>t.id===taskId)?.phase
+    // Allow setup and repairs. Only the latest real attempt at each smoke
+    // task can satisfy the prerequisite for subsequent phases.
+    if (phase==='prepare') return
     for (const task of binding.plan.tasks) {
       if (task.phase!=='smoke') continue
       const jobId=jobs.get(task.id)
-      if (!jobId && (phase==='prepare' || phase==='smoke')) continue
+      if (phase==='smoke' && (task.id!==taskId || !jobId)) continue
       const job=jobId && this.host.store.get<WorkItem>('work',jobId)
       if (!job || job.state==='running' || job.state==='starting')
         throw new ToolNotExecutedError('Wait for a successful smoke check for '+task.id+' before continuing.')
-      if (job.state!=='completed' || job.exitCode!==0 || taskId===task.id)
-        throw new ToolNotExecutedError('Stop. Smoke task '+task.id+' already ran. Preserve its log. A retry needs a revised plan, a new log path and user confirmation.')
+      if (phase!=='smoke' && (job.state!=='completed' || job.exitCode!==0))
+        throw new ToolNotExecutedError('A successful smoke check is required for '+task.id+'. Fix the error and rerun that task within the approved scope.')
     }
   }
 
@@ -1009,7 +1015,7 @@ export class DirectHarness {
         this.observeAssistant(owner,job.id)
         if (reply.action==='stop') return response(ledger.stop(job.id))
         if (reply.action==='revise') {
-          const review=ledger.review({id:input.id,decision:'revise',summary:reply.feedback.slice(0,1800)},binding)
+          const review=ledger.userRevision(input.id,reply.feedback)
           if (pending.ask.execution) ledger.scopedExperiment=true
           if (reply.limit) ledger.budgetLimit=reply.limit
           return response({...review,userFeedback:reply.feedback,action:'Revise this stage with assistant_message, then submit the new report for user review.'})
@@ -1025,15 +1031,14 @@ export class DirectHarness {
       }
     }
     const review = ledger.review(input,binding,selection)
-    // Keep the receipt and timer on repeated reviews. A new version must
-    // pass its own smoke checks even when the agent used ordinary questions.
+    // A changed scope on the same report changes the ceiling, not the amount
+    // already spent. A new plan must pass its own smoke checks.
     if (!owner.agentId && active.template?.commandLogs==='task-plan' && binding &&
-        input.decision==='accept' && active.localExperiment?.planId!==job.id) {
+        input.decision==='accept') {
       const scope=review.userSelection?.execution
-      active.localExperiment=scope && scope.device.id!=='local' ? undefined : {
-        planId:job.id, smokeJobs:new Map(),jobs:new Set(),launching:false,
-        budgetMs:experimentTimeMs(scope?.budget.amount ?? binding.budget,binding.unit),
-      }
+      if (active.localExperiment?.planId!==job.id)
+        active.localExperiment={planId:job.id,smokeJobs:new Map(),jobs:new Set(),launching:false}
+      active.localExperiment.budgetMs=experimentTimeMs(scope?.budget.amount ?? binding.budget,binding.unit)
     }
     if (!retained && !pending) this.observeAssistant(owner,job.id)
     return response(review)
@@ -3024,7 +3029,13 @@ export class DirectHarness {
           const mode=!owner.agentId && active.template?.commandLogs
           const currentPlan=()=>this.ledger(owner)?.accepted('all').map(id=>active.reportBindings.get(id)).find(Boolean)
           const plan=mode==='task-plan'?currentPlan():undefined
-          const logged=mode?loggedCommand(owner.cwd,args,mode,plan):undefined
+          const logged=mode?loggedCommand(owner.cwd,args,mode,plan,{
+            callId,attempts:active.logAttempts ??= new Map(),
+            finished:id=>{
+              const job=this.host.store.get<WorkItem>('work',id)
+              return !!job && (job.state==='completed' || job.state==='failed') && Number.isInteger(job.exitCode)
+            },
+          }):undefined
           const taskId=logged?.info.taskId
           const experiment=!owner.agentId?active.localExperiment:undefined
           const smoke=experiment?.smokeJobs
@@ -3036,6 +3047,8 @@ export class DirectHarness {
               ? this.context(owner.assignmentId).conversation.id : undefined
             const present = (job: ReturnType<Runtime['work']['read']>) => {
               if (logged) (active.commandLogs ??= new Map()).set(job.id,logged.info)
+              if (logged?.requested && logged.info.logPath)
+                active.logAttempts!.set(callId,{requested:logged.requested,path:logged.info.logPath,jobId:job.id})
               const {commands,wakeJobs}=active
               if (!owner.agentId && (wakeOnCompletion || !job.backgroundSession) && (job.state === 'starting' || job.state === 'running')) {
                 commands.set(job.id,outputMode)
@@ -3481,7 +3494,7 @@ export class DirectHarness {
           canDelegate && !run.startPlan && !loggedExperiment && tools.some(tool=>tool.name===shellTool.name)
             ? 'For builds or tests, delegate with workspaceTask=execute and omit files. The assistant runs commands in a private copy of the current Chat workspace. For an authorized directory outside it, use your own workspace_shell in that directory.'
             : undefined,
-          loggedExperiment ? 'Run experiment commands through the lead with a logged task ID. Stop on a failed smoke check and preserve its log.' :
+          loggedExperiment ? 'Run experiment commands through the lead with a task ID. Diagnose known failures and retry within the same scope and remaining budget. No new plan or review is needed for repairs. Keep all logs and pass smoke checks before formal runs.' :
           run.startPlan && canDelegate ? 'Use direct_delegate for requested read-only research. Return the evidence and plan.' : canDelegate
             ? 'For project changes use workspaceTask=execute and integrate the returned changeSetId with job_control and a verification command. For specific file proposals set proposeEdits, review IDs with read_artifact and apply accepted IDs with apply_artifact. For independent checks assign one task per requested assistant.'
             : 'Work on this turn yourself.'

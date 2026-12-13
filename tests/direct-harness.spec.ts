@@ -7095,17 +7095,19 @@ it('returns the logged program failure directly and through job_control without 
     expect(await use(r,'job_control',{action:'read',id:receipt.id})).toMatchObject({
       state:'failed',exitCode:23,logPath:'test.log',
     })
-    const job=await use(r,'workspace_shell',{argv:[process.execPath,'-e','console.log("ok")'],logPath:'next.log',yieldMs:0})
+    const job=await use(r,'workspace_shell',{argv:[process.execPath,'-e','console.log("ok")'],logPath:'test.log',yieldMs:0})
     let result=job
     while(['starting','running'].includes(result.state))
       result=await use(r,'job_control',{action:'wait',id:job.id})
-    expect(result).toMatchObject({state:'completed',exitCode:0,logPath:'next.log'})
+    expect(result).toMatchObject({state:'completed',exitCode:0,logPath:'test.attempt-2.log'})
+    expect(await r.onTool!('workspace_shell',args,callId)).toEqual(failed)
     return 'The first program failed.'
   })
   f.h.chat.setApprovalMode('owner','full')
   await f.settle(sendStaged(f,readFileSync('examples/teams/research-experiment.yaml','utf8')),20000)
   expect(readFileSync(join(f.cwd,'test.log'),'utf8')).toBe('start\nbad\n')
-  expect(readFileSync(join(f.cwd,'next.log'),'utf8')).toBe('ok\n')
+  expect(readFileSync(join(f.cwd,'test.attempt-2.log'),'utf8')).toBe('ok\n')
+  expect(existsSync(join(f.cwd,'test.attempt-3.log'))).toBe(false)
 })
 
 it('keeps the approved log path visible and refuses to start after the task plan changes during approval',async()=>{
@@ -7211,8 +7213,8 @@ it('runs a logged task-plan without requiring a hardcoded question or attaching 
     if(task==='planning'){
       await use(r,'resource_read',{resource:requiredReads[0].resource})
       const row={name:'Check',claims:['C'],inputs:[],after:[],output:'record',accept:'OK',cost:1}
-      const plan={plan_id:'Meters',version:'v1',claims:['C'],unit:'minutes',budget:2,reserve:0,
-        tasks:[{...row,id:'T1',phase:'smoke',logPath:'smoke.log'},{...row,id:'T2',phase:'run',logPath:'run.log'}]}
+      const plan={plan_id:'Meters',version:'v1',claims:['C'],unit:'minutes',budget:3,reserve:0,
+        tasks:[{...row,id:'T0',phase:'prepare'},{...row,id:'T1',phase:'smoke',logPath:'smoke.log'},{...row,id:'T2',phase:'run',logPath:'run.log'}]}
       return 'Plan\n```json\n'+JSON.stringify(plan)+'\n```'
     }
     for (const task of ['ideation','planning']) {
@@ -7228,8 +7230,17 @@ it('runs a logged task-plan without requiring a hardcoded question or attaching 
       expect(review).not.toHaveProperty('userSelection')
     }
     const command=(taskId:string)=>use(r,'workspace_shell',{taskId,argv:[process.execPath,'-e','console.log("ok")']})
+    const setup=()=>use(r,'workspace_shell',{taskId:'T0',argv:[process.execPath,'prepare.cjs']})
+    writeFileSync(join(f.cwd,'prepare.cjs'),'process.exit(1)')
+    await expect(setup()).rejects.toThrow(/"exitCode":\s*1/)
+    writeFileSync(join(f.cwd,'prepare.cjs'),'console.log("fixed")')
+    expect(await setup()).toMatchObject({taskId:'T0',exitCode:0})
     await expect(command('T2')).rejects.toThrow(/successful smoke/)
     expect(await command('T1')).toMatchObject({exitCode:0,logPath:'smoke.log'})
+    await expect(use(r,'workspace_shell',{taskId:'T1',argv:[process.execPath,'-e','process.exit(3)']})).rejects.toThrow(/"exitCode":\s*3/)
+    await expect(command('T2')).rejects.toThrow(/successful smoke/)
+    expect(await setup()).toMatchObject({exitCode:0})
+    expect(await command('T1')).toMatchObject({exitCode:0,logPath:'smoke.attempt-3.log'})
     const [next]=await use(r,'direct_delegate',{tasks:[{template:'research-planning',task:'planning',files:[]}]})
     await stageRead(r,next.id)
     await reviewStage(r,next.id)
@@ -7245,7 +7256,7 @@ it('runs a logged task-plan without requiring a hardcoded question or attaching 
   expect(existsSync(join(f.cwd,'run.log'))).toBe(false)
 })
 
-it.each(['smoke','stop','remote','failed','full','timeout'])('honors a structured choice when the agent requests it (%s)',async decision=>{
+it.each(['smoke','stop','remote','failed','full','timeout','expand'])('honors a structured choice when the agent requests it (%s)',async decision=>{
   const f=fixture(async r=>{
     const {requiredReads,priorReports}=JSON.parse(r.input)
     const role=r.instructions.match(/Your role: ([a-z-]+)/)?.[1]
@@ -7300,16 +7311,25 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('honors a structure
       expect(await command('T1')).toMatchObject({state:'completed',exitCode:0})
       await expect(use(r,'workspace_shell',{taskId:'T2',yieldMs:12000,argv:[process.execPath,'-e',
         'console.log("started");setTimeout(()=>console.log("finished"),7500)']})).rejects.toThrow(/"exitCode":\s*124/)
-      await expect(command('T2')).rejects.toThrow(/failed or stopped/)
+      await expect(command('T2')).rejects.toThrow(/time budget exhausted/)
       return 'Stopped on the shared time limit.'
     }
     if(decision==='failed' || decision==='full'){
       await expect(command('T2')).rejects.toThrow(/successful smoke/)
       if(decision==='failed'){
-        await expect(use(r,'workspace_shell',{taskId:'T1',argv:[process.execPath,'-e','process.exit(2)']})).rejects.toThrow(/exitCode/)
-        await expect(command('T1')).rejects.toThrow(/already ran/)
-        await expect(command('T2')).rejects.toThrow(/already ran/)
-        return 'Smoke failed.'
+        const args={taskId:'T1',argv:[process.execPath,'check.cjs']}
+        writeFileSync(join(f.cwd,'check.cjs'),'console.error("failed smoke");process.exit(2)')
+        const original=randomUUID()
+        const failed=await r.onTool!('workspace_shell',args,original)
+        expect(failed.success).toBe(false)
+        expect(JSON.parse(failed.contentItems[0]!.text!)).toMatchObject({exitCode:2,logPath:'test.log'})
+        await expect(command('T2')).rejects.toThrow(/successful smoke/)
+        writeFileSync(join(f.cwd,'check.cjs'),'console.log("repaired")')
+        expect(await use(r,'workspace_shell',args)).toMatchObject({exitCode:0,logPath:'test.attempt-2.log'})
+        expect(await r.onTool!('workspace_shell',args,original)).toEqual(failed)
+        await expect(use(r,'workspace_shell',{taskId:'T2',argv:[process.execPath,'-e','console.error("failed run");process.exit(3)']})).rejects.toThrow(/"exitCode":\s*3/)
+        expect(await command('T2')).toMatchObject({exitCode:0,logPath:'run.attempt-2.log'})
+        return 'Recovered within the approved scope.'
       }
       expect(await command('T1')).toMatchObject({exitCode:0})
       expect(await command('T2')).toMatchObject({exitCode:0})
@@ -7317,6 +7337,15 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('honors a structure
     }
     expect(reply.userSelection.execution).toMatchObject({device:{id:'local'},budget:{id:'quick',tasks:['T1']}})
     await expect(command('T2')).rejects.toThrow(/outside/)
+    if(decision==='expand'){
+      expect(await command('T1')).toMatchObject({exitCode:0})
+      const renewal={id:plan.id,decision:'accept',summary:'Pilot finished.',ask:{...executionQuestion,question:'Include the run?'}}
+      const approved=await use(r,'team_review',renewal)
+      expect(approved.userSelection.execution.budget.tasks).toEqual(['T1','T2'])
+      expect(await use(r,'team_review',renewal)).toEqual(approved)
+      expect(await command('T2')).toMatchObject({exitCode:0})
+      return 'Expanded after consent.'
+    }
     await expect(use(r,'connector_tool_call',{connection:'app:ssh:other',tool:'ssh_exec'})).rejects.toThrow(/confirmed device|unavailable/)
     expect(await command('T1')).toMatchObject({state:'completed',exitCode:0,taskId:'T1',logPath:'test.log'})
     return 'Pilot only.'
@@ -7347,6 +7376,12 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('honors a structure
   expect(existsSync(join(f.cwd,'test.log'))).toBe(false)
   answerStage(f,plan,decision==='stop'?{action:'stop'}:{action:'submit',values:{
     device:decision==='remote'?'app:ssh:devbox':'local',scope:['failed','full','timeout'].includes(decision)?'all':'quick'}})
+  if(decision==='expand'){
+    const expansion=await nextStage(f,plan.id)
+    expect(expansion.request.question).toBe('Include the run?')
+    expect(()=>answerStage(f,plan,{action:'submit',values:{scope:'all',device:'local'}})).toThrow()
+    answerStage(f,expansion,{action:'submit',values:{scope:'all',device:'local'}})
+  }
   if(decision==='remote'){
     const pending=()=>f.h.permissions.forChat(f.c.id).find(a=>a.phase==='pending')
     await f.wait(()=>!!pending())
@@ -7358,8 +7393,20 @@ it.each(['smoke','stop','remote','failed','full','timeout'])('honors a structure
   const output=f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
   expect(output).not.toContain('```json')
   expect(output).not.toContain('paired readings')
-  expect(existsSync(join(f.cwd,'run.log'))).toBe(['full','timeout'].includes(decision))
-  expect(existsSync(join(f.cwd,'test.log'))).toBe(['smoke','failed','full','timeout'].includes(decision))
+  expect(existsSync(join(f.cwd,'run.log'))).toBe(['full','failed','timeout','expand'].includes(decision))
+  expect(existsSync(join(f.cwd,'test.log'))).toBe(['smoke','failed','full','timeout','expand'].includes(decision))
+  if(decision==='failed' || decision==='expand'){
+    const jobs=f.h.store.list<import('../src/work.ts').WorkItem>('work').filter(w=>w.kind==='shell').sort((a,b)=>a.createdAt-b.createdAt)
+    expect(jobs.map(j=>j.exitCode)).toEqual(decision==='failed'?[2,0,3,0]:[0,0])
+    const last=jobs.at(-1)!
+    const spec=JSON.parse(readFileSync(join(f.h.config.stateDir,'jobs',last.id+'.spec.json'),'utf8'))
+    const spent=jobs.slice(0,-1).reduce((ms,j)=>ms+j.endedAt!-j.createdAt,0)
+    expect(spec.commandDeadline-last.createdAt).toBe(20*60_000-spent)
+    expect(output).toBe(decision==='failed'?'Recovered within the approved scope.':'Expanded after consent.')
+    if(decision==='failed')
+      expect(['test.log','test.attempt-2.log','run.log','run.attempt-2.log'].map(path=>readFileSync(join(f.cwd,path),'utf8').trim()))
+        .toEqual(['failed smoke','repaired','failed run','checked'])
+  }
   if(decision==='timeout'){
     // Verify the exact shared debit without relying on the machine's process startup speed.
     const jobs=f.h.store.list<import('../src/work.ts').WorkItem>('work').filter(w=>w.kind==='shell').sort((a,b)=>a.createdAt-b.createdAt)

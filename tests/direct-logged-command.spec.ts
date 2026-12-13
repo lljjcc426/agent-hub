@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { loggedCommand } from '../src/direct-logged-command.ts'
+import { loggedCommand, type LogAttempt } from '../src/direct-logged-command.ts'
 import { parseTeamTemplate } from '../src/direct-team-template.ts'
 import { checkTaskPlan, planRemovals, resolveTaskPlan, taskBinding } from '../src/team-checks.ts'
 
@@ -54,6 +54,22 @@ it('fails before starting when the log exists or its parent is missing or linked
 
 const row={id:'run',name:'Run',claims:['C'],inputs:[],after:[],output:'raw.csv',accept:'complete',cost:1,logPath:'logs/{version}/run.log'}
 const data={plan_id:'P',version:'v1',unit:'hours',claims:['C'],budget:2,reserve:0,tasks:[row]}
+it('keeps retry logs separate from other task paths and binds redeliveries to the original attempt',()=>{
+  const cwd=temp()
+  const binding=taskBinding({...data,tasks:[row,{...row,id:'other',logPath:'logs/{version}/RUN.ATTEMPT-2.log'}]})
+  const attempts=new Map<string,LogAttempt>()
+  const call=(callId:string,finished=true,taskId='run')=>loggedCommand(cwd,{taskId,argv:['true']},'task-plan',binding,
+    {callId,attempts,finished:()=>finished}).info.logPath!
+  const requested='logs/v1/run.log'
+  attempts.set('a',{requested,path:call('a'),jobId:'first'})
+  expect(()=>call('b',false)).toThrow(/job_control.*first/)
+  expect(()=>call('a',true,'other')).toThrow(/different log path/)
+  attempts.set('b',{requested,path:call('b'),jobId:'second'})
+  expect(call('a')).toBe('logs/v1/run.log')
+  expect(call('b')).toBe('logs/v1/run.attempt-3.log')
+  expect(call('c')).toBe('logs/v1/run.attempt-4.log')
+})
+
 it('uses only an accepted task plan and an unambiguous log path',()=>{
   const cwd=temp(), binding=taskBinding(data), argv=['python3','study.py']
   const args={argv,taskId:'run'}

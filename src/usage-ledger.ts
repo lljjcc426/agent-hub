@@ -33,8 +33,11 @@ export class UsageLedger {
  record(id:string,attempt:number,value:unknown){
   const usage=normalizeUsage(value),r=this.store.get<UsageRecord>('model-usage',id);if(!usage||!r?.steps)return // History cleanup can remove detail; never restore it from a late event.
   const key=attempt+':'+usage.id
-  const requestInputTokens=r.steps[key]?.requestInputTokens
-  if(usage.requestInputTokens===undefined&&requestInputTokens!==undefined)usage.requestInputTokens=requestInputTokens
+  // Streaming updates can omit request metadata. Keep it within the same
+  // attempt and inference only. Billing counters remain replacement snapshots.
+  const prior=r.steps[key]
+  if(usage.requestInputTokens===undefined&&prior?.requestInputTokens!==undefined)usage.requestInputTokens=prior.requestInputTokens
+  if(usage.contextWindowTokens===undefined&&prior?.contextWindowTokens!==undefined)usage.contextWindowTokens=prior.contextWindowTokens
   if(JSON.stringify(r.steps[key])===JSON.stringify(usage))return
   r.steps[key]=usage
   const current=attempt>=Math.max(...Object.keys(r.attempts??{}).map(Number))

@@ -1,15 +1,20 @@
+import {contextWindowSize} from '../usage-contract.ts'
 import {modelWindowSchema,type ApiDefinition} from '../backend-config.ts'
 import {apiHeaders} from './api-request.ts'
 
 type CatalogEndpoint = Pick<ApiDefinition,'kind'|'baseUrl'|'apiKeyEnv'|'headers'|'headerEnv'>
 const maxModels=1000
 
-export function catalogModelWindow(rows:unknown[],model:string){
+export function catalogModelWindow(rows:unknown[],model:string,options?:{allowContextOnly:boolean}){
   const row=catalogRecord(rows.find(row=>catalogIds(row).includes(model)))
   if(!row)return
   const limit=catalogRecord(row.limit),provider=catalogRecord(row.top_provider)
-  const parsed=modelWindowSchema.safeParse({context:row.context_window??row.context_length??row.inputTokenLimit??limit?.context,
-    output:row.max_output_tokens??row.outputTokenLimit??provider?.max_completion_tokens??limit?.output})
+  const context=contextWindowSize(row.context_window??row.context_length??row.inputTokenLimit??limit?.context)
+  if(context===null)return
+  const output=row.max_output_tokens??row.outputTokenLimit??provider?.max_completion_tokens??limit?.output
+  // Display-only metadata never supplies an output allowance for execution.
+  if(output===undefined&&options?.allowContextOnly)return {context,output:undefined}
+  const parsed=modelWindowSchema.safeParse({context,output})
   if(parsed.success)return parsed.data
 }
 
@@ -18,7 +23,7 @@ export function subscriptionModelMetadata(rows:unknown[],model:string) {
   const row=catalogRecord(rows.find(item=>catalogIds(item).includes(model)))
   const context=row?.context_window, modalities=row?.input_modalities
   return {
-    context:typeof context==='number'&&Number.isSafeInteger(context)&&context>0?context:undefined,
+    context:contextWindowSize(context)??undefined,
     images:Array.isArray(modalities)&&modalities.every(value=>typeof value==='string')?modalities.includes('image'):undefined,
   }
 }

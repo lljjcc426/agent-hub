@@ -12,6 +12,18 @@ it('enables compaction only for the selected model with valid token limits',()=>
  for(const id of ['unknown','invalid','other'])expect(catalogModelWindow(rows,id)).toBeUndefined()
 })
 
+it('reads a context-only catalog entry for display without fabricating output limits',()=>{
+ const rows=[{id:'chat',context_window:100000,max_context_window:500000},{model:'proxy',context_length:96000},
+  {name:'models/text',inputTokenLimit:24576},{slug:'custom',limit:{context:33000}},
+  {id:'maximum',max_context_window:123456},{id:'invalid',context_window:64,max_output_tokens:100},
+  {id:'fraction',context_window:4.2}]
+ for(const [model,value] of Object.entries({chat:100000,proxy:96000,text:24576,custom:33000})){
+   expect(catalogModelWindow(rows,model,{allowContextOnly:true})?.context).toBe(value)
+   expect(catalogModelWindow(rows,model)).toBeUndefined()
+ }
+ for(const model of ['unknown','maximum','invalid','fraction'])expect(catalogModelWindow(rows,model,{allowContextOnly:true})?.context).toBeUndefined()
+})
+
 it('reads default windows and image input for each subscription model independently',()=>{
  const rows=[{slug:'sol',context_window:500000,max_context_window:872000,input_modalities:['text','image']},
   {id:'other',context_window:32000,input_modalities:['text']},

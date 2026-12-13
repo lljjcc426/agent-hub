@@ -1,5 +1,5 @@
 import {z} from 'zod'
-import type {TokenCounts} from './usage-contract.ts'
+import {contextWindowSize,type TokenCounts} from './usage-contract.ts'
 export type {TokenCounts,UsageField} from './usage-contract.ts'
 
 const count=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
@@ -22,6 +22,10 @@ const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n
 /** Whitelist provider metadata; malformed/missing telemetry never changes task execution. */
 export function providerUsage(id:string,kind:string,value:any):ModelUsage{
  const u=value??{},out:ModelUsage={id}
+ // Only explicit token-window readings qualify. A maximum output, advertised
+ // maximum context, total usage or byte budget is never a session window.
+ const window=contextWindowSize(u.contextWindowTokens??u.context_window_tokens??u.model_context_window??u.context_window)
+ if(window!==null)out.contextWindowTokens=window
  const fields=kind==='openai-chat'?{inputTokens:u.prompt_tokens,cachedInputTokens:u.prompt_tokens_details?.cached_tokens,outputTokens:u.completion_tokens,reasoningOutputTokens:u.completion_tokens_details?.reasoning_tokens,totalTokens:u.total_tokens}
   :kind==='gemini'?{inputTokens:u.promptTokenCount,cachedInputTokens:u.cachedContentTokenCount,outputTokens:valid(u.candidatesTokenCount)?u.candidatesTokenCount+(valid(u.thoughtsTokenCount)?u.thoughtsTokenCount:0):undefined,reasoningOutputTokens:u.thoughtsTokenCount,totalTokens:u.totalTokenCount}
   :kind==='anthropic'?{inputTokens:valid(u.input_tokens)?u.input_tokens+(valid(u.cache_read_input_tokens)?u.cache_read_input_tokens:0)+(valid(u.cache_creation_input_tokens)?u.cache_creation_input_tokens:0):undefined,cachedInputTokens:u.cache_read_input_tokens,cacheWriteInputTokens:u.cache_creation_input_tokens,outputTokens:u.output_tokens}

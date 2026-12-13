@@ -47,7 +47,6 @@
 }
 
 .chat-composer-toolbar {
-  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -56,17 +55,15 @@
 }
 
 .chat-composer-toolbar > :last-child { margin-inline-start: auto; }
-.context-meter-label { display: none; }
-@container (min-width: 540px) {
-  .context-meter-label {
-    display: inline;
-    padding: 0 5px 0 8px;
-    font-size: 11px;
-    color: var(--workspace-subtle, #52525B);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
+.context-meter[aria-busy="true"] circle:first-child {
+  stroke: var(--accent-blue);
+  stroke-dasharray: 36 18;
 }
+.context-meter[aria-busy="true"] circle + circle { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .context-meter[aria-busy="true"] svg { animation: context-meter-turn 1.4s linear infinite; }
+}
+@keyframes context-meter-turn { to { transform: rotate(1turn); } }
 .context-state {
   padding: 4px 2px;
   color: var(--workspace-subtle, #52525B);

@@ -42,7 +42,7 @@ export class BackendRegistry implements Model {
   }
   const rows=await entry.rows
   const subscription=d.subscription?subscriptionModelMetadata(rows,model):undefined
-  const window=configured??(discover?catalogModelWindow(rows,model):undefined)
+  const window=configured??(discover?catalogModelWindow(rows,model,{allowContextOnly:true}):undefined)
     ??(subscription?.context!==undefined?{context:subscription.context}:undefined)
   return {window,images:subscription?.images}
  }

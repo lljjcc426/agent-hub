@@ -1623,22 +1623,29 @@ it('uses the Router configuration for an unreported window and prefers a reporte
   expect(h.chat.contextUsage(chat.id,'owner',reading.activity!)).toMatchObject({inputTokens:null,capacity:null})
 })
 
-it('fills formerly unknown Muse windows from the original connection and never from a later proxy change',()=>{
+it('drops unverified historical defaults and preserves real windows, including identical values',()=>{
   const {h}=fixture(),chat=h.chat.create('owner')
   const model='muse-ember-1.1'
-  const meta={kind:'openai-responses',baseUrl:'https://api.meta.ai/v1',model}
-  const proxy={...meta,baseUrl:'https://proxy.test/v1'}
-  h.settings.save(0,{backends:{official:meta,proxy}})
-  for(const id of ['official','proxy']){
-    h.store.put('chat-call',id,{id,kind:'worker',conversationId:chat.id,backend:id,startedAt:1,state:'completed'})
+  const direct={kind:'openai-responses',baseUrl:'https://api.meta.ai/v1',model}
+  const explicit={...direct,compaction:{models:{[model]:{context:1048576,output:1024}}}}
+  h.settings.save(0,{backends:{direct,explicit}})
+  function record(id:string,backend:string,saved:number|null,sent:Record<string,unknown>={model}){
+    h.store.put('chat-call',id,{id,kind:'worker',conversationId:chat.id,backend,startedAt:1,state:'completed'})
     h.usage.begin(id,'worker')
-    h.usage.update(id,{backend:id,model})
+    h.usage.update(id,{backend,model})
     h.usage.record(id,0,{id:'step',inputTokens:123})
-    h.store.put('agent-configuration',id,{revision:1,sent:{model},contextWindows:{0:null}})
+    h.store.put('agent-configuration',id,{revision:1,sent,contextWindows:{0:saved}})
   }
-  h.settings.save(1,{backends:{official:proxy,proxy:meta}})
+  record('inferred','direct',1048576)
+  record('missing','direct',null)
+  record('unverified','direct',54321)
+  record('configured','explicit',1048576)
+  record('discovered','direct',1048576,{model,contextWindowTokens:1048576})
+  record('reported','direct',1048576)
+  h.usage.record('reported',0,{id:'next',inputTokens:9,contextWindowTokens:12000})
+  h.settings.save(1,{backends:{direct:explicit,explicit:direct}})
   const windows=Object.fromEntries(h.chat.teamContext(chat.id,'owner').map(row=>[row.activity,row.capacity]))
-  expect(windows).toEqual({official:1048576,proxy:null})
+  expect(windows).toEqual({inferred:null,missing:null,unverified:null,configured:1048576,discovered:1048576,reported:12000})
 })
 
 it('looks up historical windows by the sent model, bound connection and settings revision',()=>{
@@ -1660,7 +1667,7 @@ it('looks up historical windows by the sent model, bound connection and settings
   record('unknown-revision','first',{model:'selected'},99)
   record('pending','first',{model:'selected'})
   h.usage.attempt('pending',1,'running')
-  h.store.put('agent-configuration','pending',{contextWindows:{0:8192,1:16384}})
+  h.store.put('agent-configuration','pending',{contextWindowsVersion:2,contextWindows:{0:8192,1:16384}})
   h.settings.save(1,{backends:{first:connection(262144)}})
   const windows=Object.fromEntries(h.chat.teamContext(chat.id,'owner').map(row=>[row.activity,row.capacity]))
   expect(windows).toEqual({one:32768,two:65536,native:131072,unconfigured:null,'unknown-revision':null,pending:16384})

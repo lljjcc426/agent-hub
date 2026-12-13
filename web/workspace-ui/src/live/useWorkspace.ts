@@ -82,7 +82,8 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   const selectedRow = current?.conversation ?? conversations.find(item => item.id === selected);
   const rootCall = current?.contextActivity ?? current?.calls.filter(call => call.kind === 'direct' || call.kind === 'router').at(-1);
   const { value: usage, refresh: refreshUsage } = useContextReading<Usage>(selected ? threadPath(selected, '/context') : undefined,
-    [rootCall?.id, rootCall?.usageRevision, current?.run?.state, selectedRow?.backend, selectedRow?.model].join(':'));
+    [rootCall?.id, rootCall?.usageRevision, current?.run?.state].join(':'),
+    selectedRow?.backend, selectedRow?.model);
   const timelineRound = useMemo(() => teamView === 'branches' && current
     ? collaborationTimeline(current, timelineChoice, earlier, earlierCalls) : undefined,
     [current, teamView, timelineChoice, earlier, earlierCalls]);
@@ -607,7 +608,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     removeTeamDraft: () => saveTeam(selection.current, null),
     attachments, upload, removeAttachment, uploading: uploading > 0,
     create, ensureThread, rename, remove, chooseModel, changeApproval, send, discardRetry, stop, answerApproval, answerQuestion, answerChoice, confirmPlan, cancelPlan, refresh,
-    applyVariant, usage: contextUsage(usage, team, current, selected ? undefined : modelCatalog[0]?.models[0]?.contextWindow), checkpoints: checkpoints(points, conversations), loadInspector, fork, loadOlder,
+    applyVariant, usage: contextUsage(usage, team, current, selected ? undefined : startup?.models.find(entry => entry.selected)?.selected?.contextWindow ?? undefined), checkpoints: checkpoints(points, conversations), loadInspector, fork, loadOlder,
     timeline, timelineRound, chooseTimeline,
     canLoadOlder: hasEarlier && (!!earlier.length || !!current?.hasMore), loadingEarlier,
     schedules: schedulesFor(current), changeSchedule, report,

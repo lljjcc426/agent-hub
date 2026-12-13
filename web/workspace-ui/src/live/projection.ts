@@ -214,7 +214,7 @@ export function contextUsage(usage: Usage | undefined, team: TeamUsage[] | undef
   const activity = snapshot?.contextActivity;
   const state = activity && activity.runId === snapshot?.run?.id ? activity.compaction : undefined;
   return {
-    ...(usage ?? emptyUsage), capacity: usage?.capacity ?? window ?? 0,
+    ...(usage ?? emptyUsage), capacity: (usage ? usage.capacity : window) ?? 0,
     compaction: state === 'running' && !working(snapshot?.run?.state) ? undefined : state,
     composition: usage?.composition ? { ...usage.composition, toolOutput: usage.composition.toolOutput ?? 0, reasoning: usage.composition.reasoning ?? 0 } : undefined,
     teamActors: team?.flatMap(row => {

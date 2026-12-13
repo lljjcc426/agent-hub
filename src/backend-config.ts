@@ -1,3 +1,4 @@
+import {contextWindowSize} from './usage-contract.ts'
 import { currentToolName } from './tool-names.ts'
 import {modelSteps,modelToolCalls,maxOutputTokens,maxTurnMs,maxWireBytes,workerPoolDefault,messageCharacters} from './execution-limits.ts'
 import {nativeToolFor} from './cli-native-tools.ts'
@@ -103,24 +104,20 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
 export type PluginBackendDefinition=Extract<BackendDefinition,{kind:'plugin'}>
 export function isApiBackend(d:BackendDefinition):d is ApiDefinition{return d.kind!=='codex'&&d.kind!=='plugin'}
 
-// https://dev.meta.ai/docs/muse-ember — the official catalog currently returns only model IDs.
-export const hasPublishedWindow=(model:unknown)=>model==='muse-ember-1.1' || model==='muse-ember-1.0'
-
-/** Display metadata only. Never enable compaction, change a request limit, or infer a proxy's window. */
-export function publishedContextWindow(backend:BackendDefinition|undefined,model:unknown):number|null{
- if(!hasPublishedWindow(model))return null
- if(!backend || (backend.kind!=='openai-chat' && backend.kind!=='openai-responses') || backend.subscription)return null
- return backend.baseUrl.replace(/\/+$/,'')==='https://api.meta.ai/v1'?1_048_576:null
-}
+// Earlier snapshots could mix inferred maxima with measured or configured windows.
+export const contextWindowsVersion=2
 
 /** Window for the model actually selected by the executor, including a resolved catalog limit. */
 export function configuredContextWindow(sent:Record<string,unknown>,backend?:BackendDefinition):number|null{
- let limit=sent.contextWindowTokens
- if(limit==null && backend?.kind==='codex'){
+ const reported=contextWindowSize(sent.contextWindowTokens)
+ if(reported!==null)return reported
+ if(backend?.kind==='codex'){
   const parameters=sent.parameters as {config?:{model_context_window?:unknown}}|undefined
-  limit=parameters?.config?.model_context_window
- }else if(limit==null && backend && isApiBackend(backend) && backend.compaction && typeof sent.model==='string'){
-  limit=backend.compaction.models?.[sent.model]?.context
+  return contextWindowSize(parameters?.config?.model_context_window)
  }
- return typeof limit==='number'&&Number.isSafeInteger(limit)&&limit>0?limit:publishedContextWindow(backend,sent.model)
+ if(backend && isApiBackend(backend) && backend.compaction && typeof sent.model==='string'){
+  const models=backend.compaction.models
+  if(models && Object.hasOwn(models,sent.model))return contextWindowSize(models[sent.model]?.context)
+ }
+ return null
 }

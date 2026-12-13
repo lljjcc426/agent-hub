@@ -14,6 +14,32 @@ const root=()=>{const p=mkdtempSync(join(tmpdir(),'model-usage-'));roots.push(p)
 afterEach(async()=>{for(const h of hosts.splice(0))await h.close();for(const s of stores.splice(0))s.close();for(const p of roots.splice(0))rmSync(p,{recursive:true,force:true})})
 function ledger(){const store=new Store(join(root(),'state.sqlite'));stores.push(store);return {store,usage:new UsageLedger(store)}}
 
+it.each(['openai-chat','openai-responses','gemini','anthropic'])('uses explicit %s window telemetry independently of billing tokens',kind=>{
+ const counts=kind==='openai-chat'?{prompt_tokens:5}:kind==='gemini'?{promptTokenCount:5}:{input_tokens:5}
+ for(const key of ['context_window','contextWindowTokens','context_window_tokens','model_context_window']){
+  expect(providerUsage('r',kind,{...counts,[key]:43521})).toEqual({id:'r',inputTokens:5,contextWindowTokens:43521})
+ }
+ for(const value of [undefined,0,-1,'5024',1.1,Infinity]){
+  expect(providerUsage('r',kind,{...counts,context_window:value,max_context_window:999999,max_output_tokens:1024}))
+   .toEqual({id:'r',inputTokens:5})
+ }
+})
+
+it('retains a streamed window only for the same inference and attempt',()=>{
+ const {store,usage}=ledger()
+ usage.begin('stream','router')
+ usage.record('stream',0,{id:'one',inputTokens:10,contextWindowTokens:31234})
+ usage.record('stream',0,{id:'one',inputTokens:12,outputTokens:5})
+ const steps=()=>store.get<any>('model-usage','stream').steps
+ expect(steps()['0:one']).toMatchObject({inputTokens:12,contextWindowTokens:31234})
+ usage.record('stream',0,{id:'one',inputTokens:13,contextWindowTokens:42000})
+ expect(steps()['0:one'].contextWindowTokens).toBe(42000)
+ usage.record('stream',0,{id:'two',inputTokens:19})
+ usage.record('stream',1,{id:'one',inputTokens:20})
+ expect(steps()['0:two'].contextWindowTokens).toBeUndefined()
+ expect(steps()['1:one'].contextWindowTokens).toBeUndefined()
+})
+
 it('replaces repeated step snapshots and keeps retries, failed usage, and missing counts distinct',()=>{
  const {usage}=ledger();usage.begin('call','router',{sourceId:'one'})
  usage.record('call',0,{id:'step',inputTokens:100,cachedInputTokens:80,outputTokens:10,reasoningOutputTokens:4})

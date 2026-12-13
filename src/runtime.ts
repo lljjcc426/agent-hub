@@ -80,7 +80,7 @@ import {GithubConnector} from './github-connector.ts'
 import {githubPublicReadSpec,githubReadSpec,githubReadSchema} from './github-read.ts'
 import type {Model,ModelRequest,ModelResult} from './model.ts'
 import {BackendRegistry} from './backends/registry.ts'
-import {configuredContextWindow,isApiBackend,validateBackendSelection} from './backend-config.ts'
+import {configuredContextWindow,contextWindowsVersion,isApiBackend,validateBackendSelection} from './backend-config.ts'
 import {ProjectCode} from './project-code.ts'
 import {branchKey,managedBranch} from './delivery-branch.ts'
 import { boundRetainedWorkspace, prepareGoalWorkspace, prepareWorkspace, usesSourceWorkspace } from './workspace.ts'
@@ -921,7 +921,7 @@ export class Runtime {
           onConfiguration:value=>{
             hasNativeTooling=Array.isArray(value.sent.nativeTools)
             contextWindows[attempt]=configuredContextWindow(value.sent,backend)
-            this.store.put('agent-configuration',activity,{...value,contextWindows,revision:configurationRevision,role,workerId:context.workerId,at:Date.now()})
+            this.store.put('agent-configuration',activity,{...value,contextWindows,contextWindowsVersion,revision:configurationRevision,role,workerId:context.workerId,at:Date.now()})
             onConfiguration?.(value)
           },
           onBudget:receipt=>{

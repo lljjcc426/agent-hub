@@ -7004,18 +7004,18 @@ it('requires actual predecessor reads on opt-in stages and reopens downstream re
 const museConnection={backends:{meta:{kind:'openai-responses',baseUrl:'https://api.meta.ai/v1',model:'muse-ember-1.1'}}}
 it.each(['low','high','max',null,undefined] as const)('preserves the selected effort %s on the first research turn and its follow-up',async effort=>{
   const f=fixture(async r=>{
-    expect(f.h.chat.contextUsage(f.c.id,'owner').capacity).toBe(1048576)
+    expect(f.h.chat.contextUsage(f.c.id,'owner').capacity).toBeNull()
     r.onConfiguration?.({requested:{},sent:{model:'muse-ember-1.1'}})
     r.onUsage?.({id:'step',inputTokens:123})
     return 'ready'
   },museConnection)
   const chat=f.h.chat
   chat.chooseDirectModel(f.c.id,'owner',{backendId:'meta',model:'muse-ember-1.1',effort})
-  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:null,capacity:1048576})
+  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:null,capacity:null})
   const expected=effort===undefined?'medium':effort
   await f.settle(sendStaged(f,readFileSync('examples/teams/research-experiment.yaml','utf8')))
   expect(chat.view(f.c.id,'owner').conversation.effort).toBe(expected)
-  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:123,capacity:1048576})
+  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:123,capacity:null})
   await f.settle(f.send('follow up'))
   expect(f.calls.map(r=>r.options?.effort)).toEqual([expected,expected])
 })
@@ -7031,7 +7031,7 @@ it('does not show an earlier model window after switching models on the same con
   const first=chat.contextUsage(f.c.id,'owner')
   expect(first).toMatchObject({inputTokens:123,capacity:4096})
   chat.chooseDirectModel(f.c.id,'owner',{backendId:'meta',model:'muse-ember-1.1'})
-  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:null,capacity:1048576})
+  expect(chat.contextUsage(f.c.id,'owner')).toMatchObject({inputTokens:null,capacity:null})
   expect(chat.contextUsage(f.c.id,'owner',first.activity!)).toMatchObject({inputTokens:123,capacity:4096})
 })
 

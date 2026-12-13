@@ -6,7 +6,9 @@ import { groupProcessEntries } from '../src/components/preserved/process-groups.
 import type { Call, Message, Snapshot } from '../src/live/contracts.ts'
 
 it('shows context capacity before sending and only displays live compaction for the active turn', () => {
-  expect(contextUsage(undefined, undefined, undefined, 1048576).capacity).toBe(1048576)
+  expect(contextUsage(undefined, undefined, undefined, 96000).capacity).toBe(96000)
+  expect(contextUsage({ model: 'active', inputTokens: 12, cachedInputTokens: null, capacity: null }, undefined, undefined, 96000))
+    .toMatchObject({ inputTokens: 12, capacity: 0 })
   const snapshot = {
     run: { id: 'now', state: 'running', createdAt: 1 },
     contextActivity: { id: 'call', runId: 'before', compaction: 'running' },

@@ -226,7 +226,25 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
   const [paletteSource, setPaletteSource] = useState<
     'slash' | 'plus' | 'model' | 'permissions' | 'context'
   >('plus');
-  const [page, setPage] = useState<PalettePage>('commands');
+  const [selectedPage, setPage] = useState<PalettePage>('commands');
+  const [previewContext, setPreviewContext] = useState(false);
+  const previewTimer = useRef<number>();
+  const previewing = previewContext && !paletteOpen;
+  const page = previewing ? 'context' : selectedPage;
+  const paletteVisible = paletteOpen || previewing;
+  const cancelPreviewTimer = () => window.clearTimeout(previewTimer.current);
+  const dismissPreview = () => {
+    cancelPreviewTimer();
+    setPreviewContext(false);
+  };
+  const schedulePreview = (show: boolean) => {
+    cancelPreviewTimer();
+    if (!paletteOpen) previewTimer.current = window.setTimeout(() => setPreviewContext(show), show ? 250 : 180);
+  };
+  useEffect(() => {
+    if (paletteOpen) dismissPreview();
+    return cancelPreviewTimer;
+  }, [paletteOpen]);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const live = useWorkspaceData();
@@ -269,33 +287,35 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
 
   // Escape closes the palette wherever focus currently sits
   useEffect(() => {
-    if (!paletteOpen) return;
+    if (!paletteVisible) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
+      dismissPreview();
       setPaletteOpen(false);
       slashDismissedRef.current = slashQuery;
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, slashQuery]);
+  }, [paletteVisible, slashQuery]);
 
   // Click outside to close palette
   useEffect(() => {
-    if (!paletteOpen) return;
+    if (!paletteVisible) return;
     const handlePointerDown = (e: PointerEvent) => {
       if (
         e.target instanceof Node &&
         containerRef.current &&
         !containerRef.current.contains(e.target)
       ) {
+        dismissPreview();
         setPaletteOpen(false);
         slashDismissedRef.current = slashQuery;
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [paletteOpen, slashQuery]);
+  }, [paletteVisible, slashQuery]);
 
   // Matching slash commands & skills
   const query = paletteSource === 'slash' ? (slashQuery ?? '') : '';
@@ -332,7 +352,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
   const usageTokensLabel =
     usage.inputTokens != null
       ? [usage.inputTokens, ...(usage.capacity > 0 ? [usage.capacity] : [])].map(value => value.toLocaleString('zh-CN')).join(' / ') + ' tokens'
-      : usage.capacity > 0 ? '窗口上限 ' + usage.capacity.toLocaleString('zh-CN') + ' tokens' : '';
+      : usage.capacity > 0 ? '窗口上限 ' + usage.capacity.toLocaleString('zh-CN') + ' tokens' : '窗口上限未知';
   const cacheRate =
     usage.cachedInputTokens != null &&
     usage.inputTokens &&
@@ -485,7 +505,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
   };
 
   const modelPage = page === 'model' || page === 'model-list';
-  const isNestedSubpage =
+  const isNestedSubpage = !previewing &&
     (paletteSource === 'plus' || paletteSource === 'slash') &&
     page !== 'commands';
 
@@ -507,9 +527,11 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
 
       {/* Floating Command / Model / Approval / Context / Ref Popover Palette */}
       <AnimatePresence>
-        {paletteOpen && (
+        {paletteVisible && (
           <motion.div
             key="harness-composer-palette"
+            onPointerEnter={previewing ? cancelPreviewTimer : undefined}
+            onPointerLeave={previewing ? () => schedulePreview(false) : undefined}
             initial={modelPage ? { opacity: 0, transform: 'translateY(6px)' } : { opacity: 0, y: 10, scale: 0.97 }}
             animate={modelPage ? { opacity: 1, transform: 'translateY(0px)' } : { opacity: 1, y: 0, scale: 1 }}
             exit={modelPage ? { opacity: 0, transform: 'translateY(4px)' } : { opacity: 0, y: 8, scale: 0.97 }}
@@ -909,6 +931,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                   type="button"
                   onClick={() => {
                     setPaletteOpen(false);
+                    dismissPreview();
                     onOpenContextDetails();
                   }}
                   style={{
@@ -1292,9 +1315,6 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
           onKeyDown={handleKeyDown}
         />
 
-        {compactionLabel && usage.compaction !== 'unchanged' && (
-          <div className="context-state" role="status" aria-live="polite">{compactionLabel}</div>
-        )}
         <div className="chat-composer-toolbar">
           {/* Left Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -1437,9 +1457,14 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                     : 'rgba(242, 242, 245, 0)',
               }}
               transition={ROPPO_SPRING_SNAPPY}
-              onClick={() => openTrigger('context')}
+              onPointerEnter={event => { if (event.pointerType === 'mouse') schedulePreview(true); }}
+              onPointerLeave={() => schedulePreview(false)}
+              onClick={() => { dismissPreview(); openTrigger('context'); }}
               aria-label="上下文用量"
-              title={['上下文用量', usagePercentLabel, usageTokensLabel, compactionLabel].filter(Boolean).join(' · ')}
+              aria-expanded={paletteVisible && page === 'context'}
+              aria-description={[usagePercentLabel, usageTokensLabel, compactionLabel].filter(Boolean).join(' · ')}
+              aria-busy={usage.compaction === 'running'}
+              className="context-meter"
               style={{
                 minWidth: 27,
                 height: 27,
@@ -1449,9 +1474,6 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                 justifyContent: 'center',
               }}
             >
-              {usage.capacity > 0 && <span className="context-meter-label">
-                {usage.inputTokens?.toLocaleString('zh-CN') ?? '—'} / {usage.capacity.toLocaleString('zh-CN')}
-              </span>}
               <UsageRing fraction={knownFraction} size={19} />
             </motion.button>
 

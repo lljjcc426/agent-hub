@@ -14,17 +14,27 @@ function host(backends: Record<string, unknown>, native?: unknown) {
   } as Runtime
 }
 
-it('uses official context metadata only for known models on their published endpoint, after explicit limits',()=>{
+it.each(['openai-chat','openai-responses','gemini','anthropic'])('reads explicit windows for %s without inferring them from a name, URL or output budget',kind=>{
   const model='muse-ember-1.1'
-  const meta=apiBackendDefinition.parse({kind:'openai-responses',baseUrl:'https://api.meta.ai/v1/',model})
-  expect(configuredContextWindow({model},meta)).toBe(1048576)
-  expect(configuredContextWindow({model:'muse-ember-1.0'},meta)).toBe(1048576)
-  expect(configuredContextWindow({model:'muse-ember-next'},meta)).toBeNull()
-  expect(configuredContextWindow({model,contextWindowTokens:8192},meta)).toBe(8192)
-  const custom=apiBackendDefinition.parse({...meta,compaction:{models:{[model]:{context:65536,output:1024}}}})
+  const connection=apiBackendDefinition.parse({kind,baseUrl:'https://api.meta.ai/v1/',model})
+  expect(configuredContextWindow({model},connection)).toBeNull()
+  expect(configuredContextWindow({model:'muse-ember-1.0'},connection)).toBeNull()
+  expect(configuredContextWindow({model,contextWindowTokens:8192},connection)).toBe(8192)
+  const custom=apiBackendDefinition.parse({...connection,compaction:{models:{[model]:{context:65536,output:1024}}}})
   expect(configuredContextWindow({model},custom)).toBe(65536)
-  expect(configuredContextWindow({model},{...meta,baseUrl:'https://proxy.test/v1'})).toBeNull()
-  expect(configuredContextWindow({model},{...meta,kind:'gemini'})).toBeNull()
+  expect(configuredContextWindow({model,contextWindowTokens:32768},custom)).toBe(32768)
+  expect(configuredContextWindow({model:'other'},custom)).toBeNull()
+  for(const value of [0,-4,1.2,Infinity,Number.MAX_SAFE_INTEGER+1,'65536',false]){
+    expect(configuredContextWindow({model,contextWindowTokens:value},connection)).toBeNull()
+    expect(configuredContextWindow({model,contextWindowTokens:value},custom)).toBe(65536)
+  }
+})
+
+it('keeps native configuration separate from generic executor metadata',()=>{
+  const sent={parameters:{config:{model_context_window:98765}}}
+  expect(configuredContextWindow(sent,{kind:'codex'})).toBe(98765)
+  expect(configuredContextWindow(sent)).toBeNull()
+  expect(configuredContextWindow({contextWindowTokens:41000})).toBe(41000)
 })
 
 it('applies role preferences only for explicitly supported reasoning levels and endpoints',()=>{

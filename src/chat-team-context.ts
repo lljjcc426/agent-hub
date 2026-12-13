@@ -1,31 +1,35 @@
-import { configuredContextWindow, hasPublishedWindow, publishedContextWindow } from './backend-config.ts'
+import { configuredContextWindow, contextWindowsVersion } from './backend-config.ts'
 import type { SettingsVersion } from './settings.ts'
 import type { ChatInputSize } from './chat-input.ts'
 import type { Store } from './store.ts'
 import type { UsageRecord } from './usage-ledger.ts'
 import { sumUsage, type ModelUsage } from './model-usage.ts'
-import type { TimelineUsage } from './usage-contract.ts'
+import { contextWindowSize, type TimelineUsage } from './usage-contract.ts'
 
 interface ConfigurationReceipt {
   sent?: Record<string,unknown>
   revision?: number
   contextWindows?: Record<number,number|null>
+  contextWindowsVersion?: number
 }
 
 function sessionCapacity(store: Store, usage: UsageRecord, attempt: number, backendId?: string) {
   const receipt = store.get<ConfigurationReceipt>('agent-configuration', usage.id)
+  const saved = contextWindowSize(receipt?.contextWindows?.[attempt])
   if (receipt?.contextWindows) {
-    const saved = receipt.contextWindows[attempt]
-    if (saved !== null || !hasPublishedWindow(receipt.sent?.model)) return saved ?? null
+    if (saved === null || receipt.contextWindowsVersion === contextWindowsVersion) return saved
+    // Legacy snapshots could contain an inferred maximum. Only reuse values
+    // supported by this attempt's request or its original settings revision.
   }
-  if (!receipt?.sent || receipt.revision == null || !backendId) return null
-  // Older calls stored the sent model and settings revision, before limits were saved per attempt.
-  if (Object.keys(usage.attempts ?? {}).some(key => Number(key) > attempt)) return null
-  const settings = store.get<SettingsVersion>('settings-history', String(receipt.revision)) ?? store.get<SettingsVersion>('settings','current')
-  if (settings?.revision !== receipt.revision) return null
-  const backend = settings.config.backends?.[backendId] ?? (backendId === 'codex' ? {kind:'codex' as const} : undefined)
-  // A previously unknown reading can use a published window only for the exact historical endpoint.
-  return receipt.contextWindows ? publishedContextWindow(backend,receipt.sent.model) : configuredContextWindow(receipt.sent, backend)
+  if (!receipt?.sent || Object.keys(usage.attempts ?? {}).some(key => Number(key) > attempt)) return null
+  let capacity = configuredContextWindow(receipt.sent)
+  if (capacity === null && receipt.revision != null && backendId) {
+    const settings = store.get<SettingsVersion>('settings-history', String(receipt.revision)) ?? store.get<SettingsVersion>('settings','current')
+    if (settings?.revision !== receipt.revision) return null
+    const backend = settings.config.backends?.[backendId] ?? (backendId === 'codex' ? {kind:'codex' as const} : undefined)
+    capacity = configuredContextWindow(receipt.sent, backend)
+  }
+  return receipt.contextWindows && saved !== capacity ? null : capacity
 }
 
 export function contextReading(store: Store, usage: UsageRecord | undefined, callBackend?: string, attempt?: number) {
@@ -39,7 +43,7 @@ export function contextReading(store: Store, usage: UsageRecord | undefined, cal
   return {
     inputTokens: last?.[1].inputTokens ?? last?.[1].requestInputTokens ?? null,
     cachedInputTokens: last?.[1].cachedInputTokens ?? null,
-    capacity: last?.[1].contextWindowTokens ?? (usage && readingAttempt !== undefined
+    capacity: contextWindowSize(last?.[1].contextWindowTokens) ?? (usage && readingAttempt !== undefined
       ? sessionCapacity(store, usage, readingAttempt, usage.backend ?? callBackend) : null),
     reportedAt: last && usage?.latestReading?.key === last[0] ? usage.latestReading.at : null,
   }

@@ -1,4 +1,7 @@
 /** Browser-safe numeric accounting. No provider payloads, prompts or native history. */
+export function contextWindowSize(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
+}
 export type ContextCompaction='running'|'completed'|'unchanged'|'failed'
 export type UsageField='inputTokens'|'cachedInputTokens'|'cacheWriteInputTokens'|'outputTokens'|'reasoningOutputTokens'|'totalTokens'
 export type TokenCounts=Record<UsageField,number|null>

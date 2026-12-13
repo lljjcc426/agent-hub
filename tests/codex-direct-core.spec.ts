@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { runHarness, type ToolContext } from '#roppo-harness'
+import { runHarness, ToolNotExecutedError, type ToolContext } from '#roppo-harness'
 import { HarnessTurnStore } from '../src/backends/harness-turn-store.ts'
 import { CodexModel } from '../plugins/backend-codex/model.ts'
 import { runCodexDirect } from '../src/backends/codex-direct.ts'
@@ -79,6 +79,69 @@ it('interrupts a waiting native transport and closes the SDK run when Direct is 
   cancel.abort()
   await expect(run).rejects.toThrow()
   expect(finalStatus).toBe('cancelled')
+})
+
+it.each([
+  {saved:true, lateExit:false},
+  {saved:false, lateExit:false},
+  {saved:true, lateExit:true},
+])('reconciles an early answer (saved: $saved, late exit: $lateExit)', async ({saved, lateExit}) => {
+  let start!: () => void, release!: () => void, endNative!: () => void
+  const started = new Promise<void>(resolve => { start = resolve })
+  const released = new Promise<void>(resolve => { release = resolve })
+  const nativeEnded = new Promise<void>(resolve => { endNative = resolve })
+  const write = vi.fn(async () => {
+    start()
+    await released
+    if (!saved) throw new ToolNotExecutedError('工作流未保存。样例校验失败。')
+    return {success:true, contentItems:[{type:'inputText' as const,text:'{"id":"workflow-saved","status":"verified"}'}]}
+  })
+  const finalText = saved ? '工作流已保存并验证' : '工作流未保存，样例校验失败'
+  const visible = vi.fn()
+  const transport = vi.fn(async (request: ModelRequest) => {
+    if (!request.threadId) {
+      const receipt = request.onTool!('flow_build', {}, 'workflow-call')
+      await started
+      request.onOutput?.({id:'progress',type:'end',phase:'commentary',text:'仍在构建'})
+      request.onOutput?.({id:'stale',type:'end',phase:'answer',text:'无法确认是否已保存'})
+      endNative()
+      if (lateExit) await receipt
+      return {threadId:'native-thread',turnId:'early-turn',text:'无法确认是否已保存'}
+    }
+    const [call] = JSON.parse(request.input).completedHostCalls
+    expect(call).toMatchObject({name:'flow_build',success:saved})
+    expect(JSON.parse(call.contentItems[0].text)).toMatchObject(saved
+      ? {id:'workflow-saved',status:'verified'}
+      : {executed:false,error:'工作流未保存。样例校验失败。'})
+    return {threadId:request.threadId,turnId:'continued-turn',text:finalText}
+  })
+  const run = runCodexDirect({run:transport}, {
+    cwd:tmpdir(), instructions:'', input:'请构建并保存工作流', schema:{},
+    tools:[{type:'function',name:'flow_build',description:'Build a workflow',inputSchema:{type:'object'}}],
+    onTool:write, onOutput:visible,
+  }, 'codex')
+  await nativeEnded
+  expect(visible.mock.calls.map(([event])=>event.id)).toEqual(['progress'])
+  expect(transport).toHaveBeenCalledTimes(1)
+  release()
+  await expect(run).resolves.toMatchObject({threadId:'native-thread',turnId:'continued-turn',text:finalText})
+  expect(transport).toHaveBeenCalledTimes(2)
+  expect(write).toHaveBeenCalledTimes(1)
+})
+
+it('keeps an uncertain host write inspectable without retrying', async () => {
+  const write = vi.fn(async () => { throw Error('connection lost during save') })
+  const run = runCodexDirect({async run(request) {
+    await request.onTool!('save_record', {}, 'write-once')
+    return {threadId:'native-thread',turnId:'turn',text:'done'}
+  }}, {
+    cwd:tmpdir(), instructions:'', input:'save', schema:{}, onTool:write,
+    tools:[{type:'function',name:'save_record',description:'Save record',inputSchema:{type:'object'}}],
+  }, 'codex')
+  await expect(run).rejects.toMatchObject({tool:'save_record',cause:expect.objectContaining({
+    message:expect.stringContaining('Outcome unknown for write operation'),
+  })})
+  expect(write).toHaveBeenCalledTimes(1)
 })
 
 it('propagates a host-owned session and child task to SDK tools without attaching another session history', async () => {

@@ -30,6 +30,7 @@ import type { SourceConfig } from './config.ts'
 import { AssistantPartialFailure, directHostCommandsAllowed, jobInput, type WorkItem, type WorkOwner } from './work.ts'
 import { assistantReport, dispatchGuidance, needsParent, reportGuidance, reportPreview, savedReportsText, type AssistantReport } from './direct-coordination.ts'
 import { ApiNetworkFailure } from './backends/api-failure.ts'
+import { UnconfirmedToolWrite } from './backends/codex-direct.ts'
 import { assistantActivity, shortAssistantTitle, type AssistantPeerEvent, type AssistantStage } from './assistant-timeline.ts'
 import { ownedCommandReceipt, commandOutputMode, type CommandOutputMode } from './command-receipt.ts'
 import { DirectAssistantSessions, assistantIdentity, intersectTools, teamNode, type AssistantRole } from './direct-assistant-sessions.ts'
@@ -3690,7 +3691,9 @@ export class DirectHarness {
           const prefix=incomplete ? stages!.incomplete(zh,signal.reason?.name==='TimeoutError')+'\n\n' : ''
           this.host.chat.reply(outputJob, id, reports.length
             ? savedReportsText(reports,zh)
-            : prefix + report(error).slice(0,500))
+            : prefix + (zh && error instanceof UnconfirmedToolWrite
+              ? `未能确认 ${error.tool} 的写入结果。请先查看保存记录，再决定是否重试，以免重复写入。`
+              : report(error).slice(0,500)))
         } catch {
           /* The revoked Chat can no longer receive output. */
         }

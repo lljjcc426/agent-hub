@@ -53,6 +53,8 @@ Use **Group chat** to see Router and Workers together. Switch to the **Agents** 
   <img src="docs/images/product/agents.jpg" alt="The Atlas Worker conversation, with Router instructions and a read-only composer" width="100%">
 </picture>
 
+When Codex answers while a host tool is still running, Roppo waits for its receipt and continues in the same thread. If a write cannot be confirmed, check the saved state before retrying.
+
 ### Bring your files. Keep the details readable.
 
 Upload documents, spreadsheets, images, code or archives. Send multiple files together, drag them in, or paste an image. Replies render Markdown, tables, code and LaTeX; original attachments stay available to download.

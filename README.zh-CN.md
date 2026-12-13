@@ -55,6 +55,8 @@
   <img src="docs/images/product/agents.jpg" alt="Atlas 的上下文：Router 的任务指令、Worker 的回复与只读输入框" width="100%">
 </picture>
 
+如果 Codex 在工具执行期间提前给出答复，Roppo 会等工具返回结果，再在原对话中继续。遇到无法确认的写入，请先核对保存记录再重试。
+
 ### 带上文件，把细节讲清楚
 
 上传文档、表格、图片、代码或压缩包；支持多文件选择、拖入文件和粘贴图片。回复支持 Markdown、表格、代码与 LaTeX 公式，原始附件可以继续下载。

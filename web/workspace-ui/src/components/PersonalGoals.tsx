@@ -10,7 +10,7 @@ type Goal = {
   progress: string;
   state: keyof typeof labels;
   wakeAt?: string;
-  watches?: {path:string;include?:string}[];
+  watches?: {path?:string;include?:string;connection?:string;tool?:string}[];
   checkedAt?: number;
   unavailableSince?: number;
   reason?: string;
@@ -62,7 +62,7 @@ export function PersonalGoals({ conversationId, version }: { conversationId: str
         <summary><strong>{g.objective}</strong><span>{g.state==='waiting'&&g.watches?.length?'持续关注':labels[g.state]}</span></summary>
         <div className="personal-goals__body">
           {g.progress && <p>{g.progress}</p>}
-          {g.watches?.map((w,i) => <p key={i}>关注 · {w.path}{w.include ? ' / ' + w.include : ''}</p>)}
+          {g.watches?.map((w,i) => <p key={i}>关注 · {w.path ?? [w.connection,w.tool].join(' / ')}{w.include ? ' / ' + w.include : ''}</p>)}
           {g.unavailableSince ? <p>来源暂时不可用，恢复后会补查。</p> :
             g.checkedAt && <p>上次成功检查 · {new Date(g.checkedAt).toLocaleString('zh-CN', {hour12:false})}</p>}
           {g.reason && <p>需要重新检查来源或授权，再继续执行。</p>}

@@ -1,4 +1,5 @@
-import { capture, diff, ObservationSampler, watchesInput, type Observation, type ObserverAccess } from './roppo-observation.ts'
+import { capture, diff, ObservationSampler, watchesInput, type Observation, type ObserverAccess, type WatchInput } from './roppo-observation.ts'
+import { bindRead } from './roppo-probes.ts'
 import { currentToolName } from './tool-names.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -23,6 +24,7 @@ const change = z.object({
 }).strict()
 const command = z.discriminatedUnion('action',[
   z.object({action:z.literal('list')}).strict(),
+  z.object({action:z.literal('preview'),watches:watchesInput}).strict(),
   z.object({action:z.literal('inspect'),goalId}).strict(),
   change.omit({publicText:true}).extend({action:z.literal('create'),objective:text}),
   change.extend({action:z.literal('update'),goalId,revision,objective:text.optional(),linkIncoming:z.boolean().optional()}),
@@ -31,9 +33,10 @@ export const goalTool = spec('roppo_goal',
   'Persist personal commitments across chats/restarts. list or inspect(goalId). create(objective) for new ongoing work. '+
   'update(goalId,revision) for an existing commitment. Both writes require progress (evidence, changes and next need) and state: waiting for input, scheduled with wakeAt (ISO with time zone), paused, cancelled or completed. '+
   'To follow a file or directory across restarts, use watches:[{path,include?,recursive?,intervalSeconds?}] with waiting or scheduled. Use the owner-provided absolute path or your workspace. Omit watches to keep, [] to stop. Background checks are quiet unless completed or notify=true. '+
+  'Watch a connected app with {connection,tool,arguments,intervalSeconds?} using a fixed read. On files or app reads add select (optional JS body returning the useful part of value). preview(watches) verifies a sample without subscribing. '+
   'When the user changes the objective in a direct chat, update may include the new objective. On a new group handoff that unambiguously continues a private commitment, update the original goal with linkIncoming=true. '+
   'On completion publicText sends ONLY the expressly authorized part to the original group. Set privateOnly=true to withdraw group sharing. Final answer goes privately to the owner.',
-  change.partial().extend({linkIncoming:z.boolean().optional(),action:z.enum(['list','inspect','create','update']),goalId:goalId.optional(),revision:revision.optional(),objective:text.optional()}))
+  change.partial().extend({linkIncoming:z.boolean().optional(),action:z.enum(['list','inspect','preview','create','update']),goalId:goalId.optional(),revision:revision.optional(),objective:text.optional()}))
 export const goalControl = z.object({action:z.enum(['pause','resume','cancel']),revision}).strict()
 export type GoalWake = {goalId:string;revision:number;reason:'handoff'|'manual'|'timer'|'observation';quiet?:true}
 type Status = z.infer<typeof state>
@@ -202,6 +205,12 @@ export class RoppoGoals {
       const visible=this.visible(bot,true).filter(g=>!staged.some(d=>d.id===g.id))
       return [...staged,...visible].map(g=>this.summary(g))
     }
+    if(input.action==='preview'){
+      const requests=run.goalWake?this.get(bot,run.goalWake.goalId).sources.map(s=>this.source(bot,s).text):[this.source(bot,{runId:run.id}).text]
+      const reads=this.bind(bot,input.watches,allowed)
+      const snapshot=await capture(input.watches,{workspace,stateDir:this.host.config.stateDir,allowed,requests,reads})
+      return {entries:Object.keys(snapshot).length,digest:stableDigest(snapshot),registered:false}
+    }
     const g=input.action==='create'?this.init(bot,input.objective):this.get(bot,input.goalId)
     if(terminal(g)||input.action==='update'&&input.revision!==g.revision)throw conflict()
     // Match private work in the private turn only. No private goal ID or title is exposed to the group.
@@ -230,11 +239,12 @@ export class RoppoGoals {
       throw new Error('No authorized group delivery. Complete privately or clarify the audience.')
     if(input.state==='completed'||input.state==='cancelled'||input.watches?.length===0)delete g.observation
     else if(input.watches&&stableDigest(input.watches)!==stableDigest(g.observation?.inputs??[])){
-      const access={workspace,allowed,stateDir:this.host.config.stateDir,requests:g.sources.map(s=>this.source(bot,s).text)}
+      const reads=this.bind(bot,input.watches,allowed)
+      const access={workspace,allowed,reads,stateDir:this.host.config.stateDir,requests:g.sources.map(s=>this.source(bot,s).text)}
       const snapshot=await capture(input.watches,access)
       this.check(bot,g)
       this.validateWake(bot,run)
-      g.observation={workspace,inputs:input.watches,snapshot,checkedAt:Date.now()}
+      g.observation={workspace,inputs:input.watches,bindings:reads.map(r=>r.revision),snapshot,checkedAt:Date.now()}
     }
     if(g.observation)delete g.observation.pending
     g.progress=input.progress
@@ -295,6 +305,7 @@ export class RoppoGoals {
         g.wakeReason='handoff'
         g.wakeAt=Date.now()
       }
+      if(g.observation)this.access(bot,g)
       store.put(goalKind,g.id,g)
       this.sampler.forget(g.id)
       this.chat.changed(bot.id)
@@ -306,6 +317,14 @@ export class RoppoGoals {
     const draft=this.drafts(run).items[0]
     return !!draft&&(draft.goal.state==='completed'||draft.notify===true)
   }
+  private bind(bot:ChatConversation,inputs:WatchInput[],allowed:(name:string)=>boolean){
+    if(inputs.some(i=>i.select)&&!allowed('code_mode'))throw conflict()
+    return inputs.flatMap(i=>{
+      if('path' in i)return []
+      if(!allowed('connector_tool_call'))throw conflict()
+      return [bindRead(this.host,bot.owner,i)]
+    })
+  }
   private access(bot:ChatConversation,g:Goal):ObserverAccess{
     const source=this.host.store.get<ChatRun>('chat-run',g.sources.at(-1)!.runId)!
     const live=this.host.config.execution.direct?.tools
@@ -313,10 +332,13 @@ export class RoppoGoals {
     const allowed=(name:string)=>[live,granted].every(tools=>!tools||tools.some(t=>currentToolName(t)===name))
     const workspace=g.observation!.workspace
     const config=this.host.sources.get(bot.sourceId)?.config
-    if(!this.chat.currentPermissionEpoch(g.owner,source.permissionEpoch)||!allowed(goalTool.name)||!allowed('direct_read')||
+    if(!this.chat.currentPermissionEpoch(g.owner,source.permissionEpoch)||!allowed(goalTool.name)||
+      (g.observation!.inputs.some(i=>'path' in i)&&!allowed('direct_read'))||
       !config?.enabled||!config.allowedActors.includes(bot.actor)||!config.capabilities.events||
       workspace!==(bot.directPrepared?.cwd??bot.directSession?.cwd))throw conflict()
-    return {stateDir:this.host.config.stateDir,workspace,allowed,requests:g.sources.map(s=>this.source(bot,s).text)}
+    const reads=this.bind(bot,g.observation!.inputs,allowed)
+    if(stableDigest(reads.map(r=>r.revision))!==stableDigest(g.observation!.bindings??[]))throw conflict()
+    return {stateDir:this.host.config.stateDir,workspace,allowed,reads,requests:g.sources.map(s=>this.source(bot,s).text)}
   }
   /** No host tick waits on a filesystem read. Re-read the owner and goal after I/O. */
   async observe(now:number){
@@ -336,6 +358,7 @@ export class RoppoGoals {
         this.chat.changed(g.conversationId)
         continue
       }
+      if(!this.sampler.due(g.id,g.revision,g.observation,now))continue
       try{
         const bot=this.chat.roppo(g.owner,g.conversationId)
         this.check(bot,g)
@@ -369,6 +392,7 @@ export class RoppoGoals {
     if(!g.observation)return true
     const snapshot=await capture(g.observation.inputs,this.access(bot,g))
     this.validateWake(bot,run)
+    this.access(bot,g)
     if(!diff(g.observation.snapshot,snapshot,Date.now()))return true
     this.discard(run.id)
     this.host.store.put(goalKind,g.id,{...g,revision:g.revision+1,wakeRunId:undefined,

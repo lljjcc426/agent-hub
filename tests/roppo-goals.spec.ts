@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, realpathSync, mkdirSync, rmSync, writeFileSync, renameSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { seedGithubGrant } from './fixtures/github-oauth.ts'
 import { Runtime } from '../src/runtime.ts'
 import { configSchema } from '../src/config.ts'
 import type { ModelRequest } from '../src/model.ts'
@@ -600,4 +601,125 @@ it('rechecks observed data before completion and never posts the obsolete result
   const messages=f.h.chat.view(f.bot,f.owner).messages.map(m=>m.text)
   expect(messages).not.toContain('obsolete')
   expect(messages.at(-1)).toBe('corrected')
+})
+
+it('uses an agent-authored projection for file changes, with no host or network access, and lets the agent retarget',async()=>{
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    const watches=[{path,select:'return JSON.parse(value).price'}]
+    if(!p){
+      await expect(tool(r,{action:'preview',watches:[{path,select:'return process.cwd()'}]})).rejects.toThrow()
+      await expect(tool(r,{action:'preview',watches:[{path,select:'return fetch(value)'}]})).rejects.toThrow()
+      expect(await tool(r,{action:'preview',watches})).toMatchObject({registered:false,entries:1})
+      await tool(r,{...create,watches})
+    }else await tool(r,update(p.current,{watches:[{path,select:'return JSON.parse(value).stock',intervalSeconds:5}]}))
+    return 'ready'
+  })
+  const path=join(f.cwd,'item.json')
+  const save=(price:number,stock:number)=>writeFileSync(path,JSON.stringify({price,stock}))
+  save(22,1)
+  f.send('watch '+path)
+  await f.settle()
+  save(22,3)
+  await scan(f)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(1)
+  save(20,4)
+  await scan(f,30000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(2)
+  save(18,4)
+  await scan(f,60000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(2)
+  save(18,0)
+  await scan(f,90000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(3)
+})
+
+it('polls a granted app read only, detects a changed PR head and fences replacement credentials',async()=>{
+  const read={connection:'app:github',tool:'pull_get',arguments:{number:42},select:'return value.head.sha',intervalSeconds:5}
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    if(!p){
+      await expect(tool(r,{...create,watches:[{...read,tool:'comment_create'}]})).rejects.toThrow()
+      await expect(tool(r,{...create,watches:[{...read,arguments:{number:'no'}}]})).rejects.toThrow()
+      await tool(r,{...create,watches:[read]})
+    }else{
+      expect(p.current.change.changed).toEqual(['app:github/pull_get#1'])
+      await tool(r,update(p.current,{progress:'examined new head'}))
+    }
+    return 'ok'
+  })
+  f.h.config.work.network=true
+  seedGithubGrant(f.h,'repo-reader','fixture-token')
+  f.h.connectedApps.save(f.owner,'github','fixture/project',0)
+  let hash='a',title='old'
+  const requests=vi.spyOn(f.h.github,'boundRepositoryRead').mockImplementation(async(_a,_b,repo,route)=>{
+    expect(repo).toBe('fixture/project')
+    expect(route).toBe('/pulls/42')
+    return {number:42,title,head:{sha:hash.repeat(40)},base:{sha:'0'.repeat(40)}}
+  })
+  f.send('watch PR #42')
+  await f.settle()
+  title='changed'
+  await scan(f)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(1)
+  hash='b'
+  await scan(f,30000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(2)
+  expect(f.list()[0]?.progress).toBe('examined new head')
+  const n=requests.mock.calls.length
+  f.h.connectedApps.remove(f.owner,read.connection,1)
+  f.h.connectedApps.save(f.owner,'github','fixture/project',2)
+  await scan(f,60000)
+  await f.settle()
+  expect(requests).toHaveBeenCalledTimes(n)
+  expect(f.list()[0]?.state).toBe('paused')
+  expect(f.jobs()).toHaveLength(2)
+})
+
+it('drops an in-flight PR result, ignores late events for an old commit and does not speed up unrelated app reads',async()=>{
+  let head='a',oldChecks='failing',n=0
+  const f=fixture(async r=>{
+    const current=JSON.parse(r.input).personalGoals?.current
+    const read={connection:'app:github',tool:'pull_get',arguments:{number:42},select:'return value.head.sha',intervalSeconds:30}
+    if(!current){
+      await tool(r,{...create,watches:[{path:f.cwd,include:'*.csv',intervalSeconds:2},read]})
+      return 'tracking'
+    }
+    const seen=head
+    await tool(r,update(current,{state:'completed',progress:'verified '+seen}))
+    if(head==='b')head='c'
+    return 'result for '+seen
+  })
+  f.h.config.work.network=true
+  seedGithubGrant(f.h,'repo-reader','fixture-token')
+  f.h.connectedApps.save(f.owner,'github','fixture/project',0)
+  vi.spyOn(f.h.github,'boundRepositoryRead').mockImplementation(async()=>{
+    n++
+    return {number:42,title:oldChecks,head:{sha:head.repeat(40)},base:{sha:'0'.repeat(40)}}
+  })
+  f.send('follow PR and '+f.cwd)
+  await f.settle()
+  await scan(f)
+  const initial=n
+  await scan(f,3000)
+  expect(n).toBe(initial)
+  oldChecks='late success on old commit'
+  await scan(f,40000)
+  expect(f.jobs()).toHaveLength(1)
+  head='b'
+  await scan(f,80000)
+  await f.settle()
+  expect(f.list()[0]?.state).toBe('waiting')
+  await scan(f,120000)
+  await f.settle()
+  expect(f.list()[0]?.state).toBe('completed')
+  const texts=f.h.chat.view(f.bot,f.owner).messages.map(m=>m.text)
+  expect(texts).not.toContain('result for b')
+  expect(texts.at(-1)).toBe('result for c')
 })

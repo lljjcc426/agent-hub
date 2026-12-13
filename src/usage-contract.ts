@@ -15,7 +15,7 @@ export interface TimelineUsage {
   cachePercent: number | null
   partial: boolean
 }
-export type UsagePurpose='direct'|'router'|'worker'|'subagent'|'verification'|'replanning'|'plan_review'|'memory'|'auxiliary'|'watchdog'
+export type UsagePurpose='direct'|'router'|'worker'|'subagent'|'verification'|'replanning'|'plan_review'|'memory'|'auxiliary'|'watchdog'|'workflow'|'workflow_distill'
 export interface UsageGroup {purpose:UsagePurpose;calls:number;reportedCalls:number;unknownCalls:number;partialCalls:number;steps:number;tokens:TokenCounts}
 export interface UsageSummary {since:number|null;calls:number;reportedCalls:number;unknownCalls:number;partialCalls:number;steps:number;tokens:TokenCounts;fieldReported:Record<UsageField,number>;groups:UsageGroup[];legacyUntrackedCalls:number;watchdogUnavailable?:boolean}
 

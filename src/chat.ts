@@ -1,5 +1,7 @@
 import { isWebReadTool } from './connector-read-grants.ts'
 import { localFiles } from './local-files.ts'
+import { latestWorkflowPreviews, workflowOutput, workflowResult, type WorkflowPreview } from './chat-workflow-results.ts'
+import type { FlowRun } from './flow-engine.ts'
 import { restoreWebActivities } from './web-activity.ts'
 import { siteHostname } from './tool-sites.ts'
 import type {WordPreview} from './connected-apps/word-preview.ts'
@@ -150,6 +152,7 @@ interface ChatRun {
   roppoDelivery?:RoppoDelivery
   teamTemplateDigest?: string
   wordPreviews?: Record<string, WordPreview>
+  workflowPreviews?: WorkflowPreview[]
   /** Older persisted turns may carry a narrower ceiling for delegated work. */
   delegationGrant?: {scope:'project'} | {scope:'files';paths:string[]}
   delegationRoot?: string
@@ -1328,7 +1331,7 @@ export class ChatSessions {
   }
   private cardTarget(triggerId:string){
     const {run,c}=this.currentOutputTarget(triggerId)
-    this.host.routerIngress.authority(triggerId,c.discussion)
+    this.authorizeOutput(run,c)
     return {run,c}
   }
   sendImages(context:ExecutionContext,cwd:string,args:unknown,assignmentId?:string):ToolResult{
@@ -1388,6 +1391,22 @@ export class ChatSessions {
       return result({code:error.code,message:error.message},false)
     }
   }
+  directInboxQuestions(owner:string){
+    const rows=this.host.store.db.prepare(`SELECT m.body FROM records m
+      JOIN records c ON c.kind='chat-conversation' AND c.id=json_extract(m.body,'$.conversationId')
+      WHERE m.kind='chat-message' AND json_type(m.body,'$.decision')='object'
+      AND json_extract(m.body,'$.decision.replyRunId') IS NULL
+      AND json_extract(m.body,'$.decision.defaultOption') IS NULL
+      AND json_extract(c.body,'$.owner')=? AND json_extract(c.body,'$.executionMode')='direct'`).all(owner)
+    return rows.flatMap(row=>{
+      const m=JSON.parse(String(row.body)) as Message
+      if(m.decision?.closed||this.host.memory.cleanup.blocked('chat-message',m.id,m))return []
+      try{
+        const {c}=this.cardTarget(m.runId)
+        return c.archived||c.id!==m.conversationId?[]:[{id:m.id,conversationId:c.id,question:m.decision!.question,sourceId:c.sourceId,at:m.createdAt}]
+      }catch{return []}
+    })
+  }
   requestDecision(triggerId:string,value:unknown){
     const {run,c}=this.cardTarget(triggerId)
     const {pendingNotice,...terms}=decisionSchema.parse(value)
@@ -1409,7 +1428,7 @@ export class ChatSessions {
       }
       const run=this.host.store.get<ChatRun>('chat-run',m.runId)
       if(!run||run.cancelled||run.cancelRequested)throw new ChatError('request_closed','This request is no longer active.')
-      if(!run.planningId)this.host.routerIngress.authority(run.triggerId,c.discussion)
+      if(!run.planningId)this.authorizeOutput(run,c)
       return this.send(id,owner,{clientMessageId:randomUUID(),text:answer,locale:locale??run.locale,timeZone:timeZone??run.timeZone,quote:{messageId},planningId:run.planningId})
     })
   }
@@ -1611,6 +1630,21 @@ export class ChatSessions {
     return {role:message.role,text:quote.excerpt??messageText(message.text).slice(0,16000)}
   }
   sharedWordDrained(conversationId: string) { this.changed(conversationId) }
+
+  recordWorkflowPreview(runId:string, preview:WorkflowPreview) {
+    const run=this.host.store.get<ChatRun>('chat-run',runId)
+    if (!run) return
+    this.host.store.put('chat-run',runId,{...run,workflowPreviews:[...(run.workflowPreviews??[]).filter(p=>p.id!==preview.id),preview]})
+    this.changed(run.conversationId)
+  }
+
+  workflowResultFile(conversationId: string, owner: string, runId: string, index: number) {
+    this.get(conversationId, owner)
+    const run = this.host.store.get<FlowRun>('flow-run', runId)
+    const file = run?.options.conversationId === conversationId ? workflowOutput(run).files[index] : undefined
+    if (!file) throw new ChatError('delivery_missing', 'Delivery unavailable.', 404)
+    return {name:file.name, bytes:Buffer.from(file.data, file.encoding)}
+  }
 
   setWordPreview(runId: string, preview: WordPreview) {
     const run = this.host.store.get<ChatRun>('chat-run', runId)
@@ -2466,6 +2500,8 @@ export class ChatSessions {
         ...(attachments.length?{attachments}:{}),...(skill?{skill:{id:skill.id,name:skill.name}}:{})})
       if(c.executionMode==='direct'){
         if(!roppoDelivery&&!input.quote&&!approval&&!skill&&!input.resumeAssistantId)this.roppos.memory.observe(c,{id:'user:'+run.id},text)
+        if(sourceMessage?.decision&&!sourceMessage.decision.replyRunId)
+          this.host.store.put('chat-message',sourceMessage.id,{...sourceMessage,decision:{...sourceMessage.decision,answer:text,replyRunId:run.id}})
         if(!c.sequence&&!c.fork&&!c.roppoDelivery)this.host.store.put('settings','chat-first-direct-model:'+owner,
           {backendId:ready.backend,model:ready.model,...(c.directModel?.options?.effort!==undefined && {options:{effort:c.directModel.options.effort}})})
         this.host.store.enqueue('direct:'+run.id,'direct',{conversationId:id,triggerId:run.id})
@@ -2858,7 +2894,9 @@ export class ChatSessions {
       if(m.planningOnly){
         if(planning?.state!=='question'||planning.messageId!==m.id||planning.turns.at(-1)!==m.runId)continue
       }else{
-        try{this.host.routerIngress.authority(m.runId,c.discussion)}catch{continue}
+        const run=this.host.store.get<ChatRun>('chat-run',m.runId)
+        if(!run)continue
+        try{this.authorizeOutput(run,c)}catch{continue}
       }
       const base={id:m.id,runId:m.runId,createdAt:m.createdAt}
       if(m.decision&&!m.decision.closed)cards.push({...base,kind:'choice',decision:m.decision})
@@ -3079,7 +3117,40 @@ export class ChatSessions {
     const assistantsByRun = this.host.direct.assistantsByRun(assistantRuns)
     const backgroundTasks = backgroundRuns.map(task => ({...task, assistants: assistantsByRun.get(task.id) ?? []}))
     const wordPreviews=this.latestWordPreviews(runs).map(({edits:_edits,...preview})=>preview)
-    const result={backgroundRuns:backgroundTasks,wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
+    const workflowPreviews=Object.fromEntries(runs.flatMap(run=>run.workflowPreviews?.length
+      ? [[run.id,latestWorkflowPreviews(run.workflowPreviews,id=>this.host.store.get<{description:string}>('flow-definition',id)?.description)] as const]
+      : []))
+    for (const message of page) {
+      if (message.role!=='assistant' || message.commentary || workflowPreviews[message.runId]) continue
+      const ids=new Set(message.text.match(/\bworkflow-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi))
+      const previews=[...ids].flatMap(id=>{
+        const flow=this.host.store.get<{name:string}>('flow-definition',id)
+        return flow?[{id,name:flow.name}]:[]
+      })
+      if(previews.length)workflowPreviews[message.runId]=previews
+    }
+    const workflowResults: Record<string, ReturnType<typeof workflowResult>[]> = {}
+    const replyIds = new Map<string, string>()
+    const legacyIds = new Map<string, string>()
+    for (const message of page) {
+      if (message.role !== 'assistant' || message.commentary || message.opening || message.deliveries?.length ||
+          message.speaker?.kind === 'worker' || message.recipient || message.status === 'streaming') continue
+      replyIds.set(message.runId, message.id)
+      for (const runId of message.text.match(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi) ?? [])
+        legacyIds.set(runId, message.id)
+    }
+    if (replyIds.size) {
+      const rows = this.host.store.db.prepare(`SELECT body FROM records WHERE kind='flow-run'
+        AND json_extract(body,'$.options.conversationId')=?
+        AND (json_extract(body,'$.options.triggerId') IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?)))
+        ORDER BY json_extract(body,'$.started'), rowid`).all(id, JSON.stringify([...replyIds.keys()]), JSON.stringify([...legacyIds.keys()]))
+      for (const row of rows) {
+        const run = JSON.parse(String(row.body)) as FlowRun
+        const messageId = run.options.triggerId ? replyIds.get(run.options.triggerId) : legacyIds.get(run.runId)
+        if (messageId) (workflowResults[messageId] ??= []).push(workflowResult(run, id))
+      }
+    }
+    const result={workflowPreviews,workflowResults,backgroundRuns:backgroundTasks,wordPreviews,pausedTasks,handoffs,pendingCards,approvals,plans,publicPlans,sessionRouterPlans,conversation:this.publicConversation(c),messages:page.map(m=>({...m,...(m.role==='user' && assistantsByRun.has(m.runId) ? {assistants:assistantsByRun.get(m.runId)} : {}),text:transcriptText(m.id,m.text),quote:m.quote?this.resolveQuote(c,m.quote):undefined,agentReactions:m.agentReactions?.map(r=>({...r,actor:{...r.actor,label:displaySpeaker(r.actor).label}})),...(m.speaker?{speaker:displaySpeaker(m.speaker)}:{}),...(m.recipient?{recipient:displaySpeaker(m.recipient)}:{})})),hasMore:messages.length>100,hasLater:!!before&&before<=c.sequence,run:last?{id:last.id,state,...directRun,...(pendingWork?{beforeWork:true as const}:{}),...(state==='waiting'&&currentTasks.some(t=>t.state==='waiting')?{waitingOnTask:true as const}:{}),...(heldTargets?.size?{questionTicketIds:runGoals.filter(g=>heldTargets.has(g.id)).flatMap(g=>g.taskIds)}:{}),createdAt:last.createdAt,...(last.recovery?{recovery:last.recovery}:{})}:null,workers,calls,contextActivity,routerId:router.id,participants:agents,readiness:this.readiness(c.executionMode,c.directModel)}
     const captures=this.host.browser.screenshots(id)
     const processImages=captures.flatMap(file=>{
       if(!file.runId||!pageRuns.has(file.runId)||!file.mimeType.startsWith('image/')||

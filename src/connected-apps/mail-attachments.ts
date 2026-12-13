@@ -81,7 +81,7 @@ export function gmailAttachments(api: CommunicationBinding) {
         const part = (await getParts(a.messageId, s)).find((p) => p.partId === a.partId)
         if (!part) throw refuse()
         const body = object(part.body)
-        let data = body.data
+        let data: typeof body.data | undefined = body.data
         if (typeof body.attachmentId === 'string' && body.attachmentId) {
           const r = await api.get(
             'messages/' +

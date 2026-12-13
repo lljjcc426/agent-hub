@@ -27,6 +27,12 @@ const command = args[0]==='--help'||args[0]==='-h'
 async function main() {
   const envFile=process.env.ROPPO_ENV_FILE || process.env.AGENTHUB_ENV_FILE
   if(envFile)try{process.loadEnvFile(envFile)}catch{throw Error('Cannot load ROPPO_ENV_FILE; check its path and access permissions')}
+  if(command==='workflow'){
+    const {workflowCommand}=await import('./flow-cli.ts')
+    const result=await workflowCommand(args)
+    console.log(typeof result==='string'?result:JSON.stringify(result,null,2))
+    return
+  }
   if(command==='webhooks'){if(args[0]!=='upgrade'||!args[1]||!args[2])throw Error('Use webhooks upgrade <config.json> <new backup directory>; stop the host first');console.log(JSON.stringify(await upgradeWebhooks(loadConfig(args[1]),args[2]),null,2));return}
   if(command==='cli-mcp'){
     const [action,kind,profile,server,worker,...tools]=args

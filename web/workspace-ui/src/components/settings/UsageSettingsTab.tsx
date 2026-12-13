@@ -52,6 +52,7 @@ import type { BackendSettings } from './settings-data';
 const purposes: Record<UsagePurpose, string> = {
   direct: '主助理', router: '协调者', worker: '执行助理', subagent: '子助理', verification: '验证',
   replanning: '重新规划', plan_review: '计划审查', memory: '记忆', auxiliary: '辅助任务', watchdog: '后台监测',
+  workflow: '工作流', workflow_distill: '工作流提炼',
 };
 // The calendar and its legend must use the same ordered intensity scale.
 const HEATMAP_FILLS = [

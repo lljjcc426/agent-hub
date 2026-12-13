@@ -452,27 +452,28 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     await request(threadPath(target, '/attachments/' + encodeURIComponent(id)), { method: 'DELETE' });
     if (selection.current === target) setAttachments(list => list.filter(file => file.id !== id));
   }, []);
-  const send = useCallback(async (draft: Draft) => {
+  const send = useCallback(async (draft: Draft, newAssistantId?: string) => {
+    const team = newAssistantId ? undefined : teamDraft;
     if (uploading) throw new Error('附件仍在上传。');
     if (readingTeam) throw new Error('正在读取团队模板。');
-    if (teamDraft && draft.planMode) throw new Error(teamError('team_template_requires_direct'));
+    if (team && draft.planMode) throw new Error(teamError('team_template_requires_direct'));
     if (submitting.current) throw new Error('消息正在提交。');
     submitting.current = true;
     const previous = retry.current;
     retry.current = undefined;
     let id = selection.current;
     try {
-      id = await ensureThread();
+      id = newAssistantId ?? await ensureThread();
       const fields = {
         text: draft.text,
         ...(draft.skill ? { skillId: draft.skill.id } : {}),
-        ...(teamDraft ? { teamTemplate: teamDraft.source } : {}),
+        ...(team ? { teamTemplate: team.source } : {}),
         ...(draft.quote ? { quote: { messageId: draft.quote.messageId } } : {}),
         ...(draft.planMode ? { startPlan: true } : {}),
         attachments: draft.attachments.filter(file => file.conversationId === id).map(file => file.id),
       };
-      const attempt = messageAttempt(id, fields, current?.planning?.state === 'question' ? current.planning.id : undefined, previous);
-      if (teamDraft && !canLoadTeam && attempt !== previous) throw new Error(teamError('team_template_requires_new_chat'));
+      const attempt = messageAttempt(id, fields, !newAssistantId && current?.planning?.state === 'question' ? current.planning.id : undefined, previous);
+      if (team && !canLoadTeam && attempt !== previous) throw new Error(teamError('team_template_requires_new_chat'));
       const { clientMessageId, planningId } = attempt;
       activeSend.current = { id, clientMessageId };
       setSending(id);
@@ -485,7 +486,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
         throw error;
       }
       const savedTeam = restoreTeam(id);
-      if (teamDraft && savedTeam?.source === teamDraft.source && savedTeam.name === teamDraft.name) saveTeam(id, null);
+      if (team && savedTeam?.source === team.source && savedTeam.name === team.name) saveTeam(id, null);
       if (selection.current === id) setAttachments(list => list.filter(file => !draft.attachments.some(sent => sent.id === file.id)));
       await refresh(id).catch(error => fail(report, error));
       return selection.current === id;

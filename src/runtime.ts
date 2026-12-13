@@ -121,6 +121,9 @@ import {GoalArtifacts} from './goal-artifacts.ts'
 import {heldArtifactReads,reconcileArtifactReads} from './artifact-read-recovery.ts'
 import {reconcileBackendReceipts} from './backend-receipt-recovery.ts'
 import {WorkflowActions} from './workflow-actions.ts'
+import {FlowEngine} from './flow-engine.ts'
+import {executeFlowTool,flowSpecs} from './flow-tools.ts'
+import {buildFlowForChat,chatFlowRunGuidance,executeChatWorkflow} from './flow-triggers.ts'
 import {SavedSkills,skillSpecs} from './saved-skills.ts'
 import {turnContext,withTurnContext} from './turn-context.ts'
 import {RouterProactive,proactiveSpecs,type Intervention} from './router-proactive.ts'
@@ -230,6 +233,7 @@ export class Runtime {
   readonly agentMemory:AgentMemory
   readonly artifacts:GoalArtifacts
   readonly workflows:WorkflowActions
+  readonly flows:FlowEngine
   readonly skills:SavedSkills
   readonly proactive:RouterProactive
   readonly knowledge:Knowledge
@@ -320,6 +324,7 @@ export class Runtime {
     this.routerIngress=new RouterIngress(config,this.store,this.sourceRegistry,this.scopes)
     this.artifacts=new GoalArtifacts(this)
     this.workflows=new WorkflowActions(this,options.clock)
+    this.flows=new FlowEngine(this)
     this.skills=new SavedSkills(this)
     this.proactive=new RouterProactive(this,options.clock)
     try{this.knowledge=new Knowledge(this)}catch(error){this.approvals.close();this.store.close();unlinkSync(this.lock);throw error}
@@ -1043,7 +1048,7 @@ export class Runtime {
       this.chatSteering.shellCompleted(item,note.id)
     }
   }
-  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...(this.terminals.sandboxedEnabled?[workspaceTerminalTool]:[]),...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]}
+  routerToolCatalog(){return [chatStatusTool,chatSendImagesTool,...(this.terminals.sandboxedEnabled?[workspaceTerminalTool]:[]),...managementSpecs,routerReadSpec,chatReactionSpec,...chatArtifactSpecs,...(this.config.execution.teamTargets?.length?teamSpecs:[]),...candidateSpecs,...followupSpecs,...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs,...flowSpecs]}
   availableWorkerSpecs({githubConnector=true,network=true,localOutputs=false,workspaceFiles=false,workspaceWrite=false}:{githubConnector?:boolean;network?:boolean;localOutputs?:boolean;workspaceFiles?:boolean;workspaceWrite?:boolean}={}){
     return workerSpecs.filter(s=>(!workspaceFileNames.has(s.name)||workspaceFiles&&(s.name!=='direct_edit'||workspaceWrite&&this.config.work.sandboxDriver!=='disabled'))&&
       (this.config.work.sandboxDriver!=='disabled'||s.name!=='workspace_shell')&&
@@ -1470,6 +1475,8 @@ export class Runtime {
     else if(['router','router-admit','router-followup'].includes(job.kind))await this.coordinate(job)
     else if(job.kind==='router-batch')await this.proactive.evaluate((job.payload as any).batchId)
     else if(job.kind==='workflow-decision')await this.workflows.decideReply((job.payload as any).triggerId)
+    else if(job.kind==='router-flow-run')await this.proactive.runFlow((job.payload as {runId:string}).runId)
+    else if(job.kind==='webhook-flow')await this.webhooks.runFlow((job.payload as {receiptId:string}).receiptId)
     else if(job.kind==='router-skill-run')this.proactive.runSkill((job.payload as any).runId)
     else if(job.kind==='router-scheduled-followup')await this.proactive.followSchedule((job.payload as any).runId)
     else if (job.kind === 'assess') await this.assess(job.payload as Candidate)
@@ -1591,7 +1598,7 @@ export class Runtime {
     const tools=(followups?followupSpecs:[...(candidates?candidateSpecs:[]),...managementSpecs,routerReadSpec,...artifactTools,
       ...(browserRun && browserOwner && this.terminals.sandboxedEnabled && permissionActor() ? [workspaceTerminalTool] : []),
       ...(chatBinding?[chatReactionSpec,decisionTool,chatSendImagesTool]:[]),...(this.config.execution.teamTargets?.length?teamSpecs:[]),
-      ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs]:[])])
+      ...(scoped?[...memoryToolSpecs,...skillSpecs,...proactiveSpecs,...knowledgeSpecs,...journalSpecs,...goalSpecs,...flowSpecs]:browserOwner?flowSpecs:[])])
       .map(fullAccess?withoutPendingNotice:withPendingNotice)
     const allowedTools=new Set(tools.map(tool=>tool.name))
     const backendIdentity=stableDigest([profile??this.config.execution.router,chatBinding,this.config.execution.roles.router??this.config.execution.backend,
@@ -1792,6 +1799,16 @@ export class Runtime {
               return result?.kind==='image'?{success:true,contentItems:[{type:'inputImage',imageUrl:'data:'+result.mimeType+';base64,'+result.data}]}:{success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
             }
             if(name==='router_skill'&&scoped)return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(this.skills.readTool(args,scoped))}]}
+            const workflowTool=flowSpecs.find(spec=>spec.name===name)
+            if((scoped||browserOwner)&&workflowTool){
+              const scopeId=scoped?.route.scopeId??''
+              const author={
+                principal:{source:trigger.source,actor:trigger.actor.id},backendId:request.backendId,model:request.model,useConnectionDefault:request.useConnectionDefault,signal:request.signal
+              }
+              const result=browserOwner?await executeChatWorkflow(this,scopeId,triggerId,author,workflowTool.name,args)
+                :await executeFlowTool(this.flows,{scopeId,build:r=>buildFlowForChat(this,scopeId,r,author,chatBinding?triggerId:undefined)},name,args)
+              return {success:true,contentItems:[{type:'inputText',text:JSON.stringify(result)}]}
+            }
             if(name==='router_goal'&&scoped){
               const action=(args as {action?:string})?.action
               const result=this.store.atomic(()=>{
@@ -1939,6 +1956,7 @@ export class Runtime {
       const request:ModelRequest={role:'router',coordinationTurn:!followups&&!candidates,...chatBinding,contextId:packet?.manifest.id,activity:{sourceId:source.id,triggerId},cwd:source.cwd,threadId,...(profile?{backendId:profile.backend,model:profile.model,useConnectionDefault:undefined,options:agentOptionsSchema.parse(Object.fromEntries(Object.entries(profile).filter(([k])=>k in agentOptionsSchema.shape)))}:{}),signal:handoff?.signal??controller.signal,schema,managed:true,skipContextCompaction:!!followups,privateState:this.config.stateDir,archiveOnComplete:true,sandbox:'read-only',
         instructions:composeExecutionPrompt(this.config,{role:'router',hostRouter:true,environment:{source:source.id,cwd:source.cwd,discussion,agentName:profile?.label??this.config.execution.router?.label??'Router',replyLocale:this.chat.locale(triggerId),...(scoped?{routerId:scoped.route.routerId,scopeId:scoped.route.scopeId}: {})},scoped:!!scoped,project:!!source.workspace?.project}).text+
           (chatBinding?(fullAccess?'':'\n'+permissionInstructions)+'\nGive the Worker the user request, selected skill, relevant file context and the outcome the user needs. For diagnosis, delegate the question and relevant artifact, leaving the Worker free to choose read-only checks. Delegate file creation. To return an existing file, use chat_artifact_find and chat_artifact_deliver with the selected ID. Clarify ambiguous versions. Do not dispatch a Worker or resume a goal for a pickup. Mention a completed explicit file review once when the host supplies fileReviewReceipt. Set requested schedules with router_manage.':'')
+          +(browserOwner?'\n'+chatFlowRunGuidance:'')
           +(scoped&&chatBinding?'\nWhen the user asks to continue earlier work, use router_goal list to find the same goal and resume it. For an ended local goal, start the continuation with continueFrom and its retained task. An empty delivery index does not mean the old workspace lacks the files. Prefer inspecting that workspace to creating a file retrieval task or requesting another upload.':'')
           +(chatBinding?'\nKeep automatic retries, technical errors, receipt IDs and reconciliation states in the host logs. Describe verified user-visible progress. If no work is running, say that progress is saved. Ask only a concrete outstanding question when the user can act.':'')
           +(approvedPlan?'\nThe user approved the exact proposal in approvedPlan. Use their original request and clarification answers and perform that plan within the current permissions. Ask the user before materially changing it.':'')

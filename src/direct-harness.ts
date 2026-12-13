@@ -3,6 +3,11 @@ import { StageLedger, reviewInput, reviewTool, userReviewTool } from './direct-t
 import { teamValidator } from './team-validators.ts'
 import { loggedCommand, loggedShellTool } from './direct-logged-command.ts'
 import type { ReportBinding } from './team-checks.ts'
+import { flowSpecs } from './flow-tools.ts'
+import {buildGeneratedTool,buildToolSpec,generatedConnection,generatedTools,findGeneratedTool} from './generated-tools.ts'
+import { chatFlowRunGuidance, executeChatWorkflow } from './flow-triggers.ts'
+import {readWorkflowAnnotations} from './workflow-annotations.ts'
+import {decisionTool} from './chat-workflow.ts'
 import { withTeamPrompt, type TeamNode, type TeamTemplate } from './direct-team-template.ts'
 import { activateTeamTodos, currentTodos, directTodoCall, directTodoTools, linkDirectTodos, memberTodoPlans, type DirectTodoPlan } from './direct-todos.ts'
 import { todoGuidance } from '#roppo-harness'
@@ -3259,10 +3264,25 @@ export class DirectHarness {
       }
       if (run.directCheckpoint?.retried && await this.recoverAnswer(run,binding.modelCwd??cwd,signal)) return
       for (const file of message.attachments ?? []) active.attachments.add(file.id)
+      const workflowAnnotations=readWorkflowAnnotations(this.host.chat.uploads,message.attachments,id)
       const trigger = store.triggers.get(id)!,
         scoped = roomTurn ? undefined : this.host.scopes.context(trigger, conversation.discussion)
       let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, run.allowSubagents ? assistantJobTool : jobTool]
       if(this.toolAllowed(owner,roppoTool.name))tools.push(roppoTurnTool(roomTurn))
+      if(source.kind==='local' && this.toolAllowed(owner,'tool_build'))tools.push(buildToolSpec)
+      const canRead=(connection:string,tool:string)=>this.toolAllowed(owner,'connector_tool_call')&&this.connections(owner).includes(connection)&&
+        this.host.config.toolConnections[connection]?.readOnlyTools?.includes(tool)===true
+      const visibleCustom=(t:ReturnType<typeof findGeneratedTool>)=>!!t&&(!t.readFrom||canRead(t.readFrom.connection,t.readFrom.tool))
+      const directCustom=new Set<string>()
+      if(this.toolAllowed(owner,'custom_tool_call')){
+        tools.push({type:'function',name:'custom_tool_call',description:'Omit inputs to check whether a custom tool exists. If found is false, use tool_build when the request calls for creating it. Include inputs to invoke a registered tool, including one just created this turn.',inputSchema:{type:'object',properties:{name:{type:'string'},inputs:{type:'object'}},required:['name'],additionalProperties:false}})
+        for(const t of generatedTools(store).filter(visibleCustom)){
+          if(t.name==='custom_tool_call')continue
+          directCustom.add(t.name)
+          tools.push({type:'function',name:t.name,description:t.description,inputSchema:t.inputSchema})
+        }
+      }
+      tools.push(...flowSpecs.filter(tool=>tool.name!=='flow_run'||this.toolAllowed(owner,tool.name)),decisionTool)
       if(this.toolAllowed(owner,chatSendImagesTool.name))tools.push(chatSendImagesTool)
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       const mcpConnections = roomTurn ? [] : this.connections(owner)
@@ -3350,6 +3370,7 @@ export class DirectHarness {
         earlier:roomTurn||invalidated?undefined:memory.shortTerm(this.context(id).conversation,message.text,message.sequence),
         previousPrivateNote:roomTurn||invalidated?undefined:this.host.chat.roppos.previousNote(conversation,message.sequence),
         replyPreferences: roomTurn ? undefined : chatReplyPreferences(store, conversation.owner),
+        workflowAnnotations,
         ...(pendingIntegration && {pendingIntegration:{id:pendingIntegration,action:'recover'}}),
         ...(suggestedRead && {suggestedRead}),
         checkpointContext: binding.threadId||epoch ? undefined : this.host.chat.forkContext(conversation),
@@ -3475,6 +3496,13 @@ export class DirectHarness {
           appAssistantReads
             ? 'Discover app reads with connector_tool_search. To let an assistant supply the arguments, use its connection and tool with arguments="assistant" in connectorReads.'
             : undefined,
+          'When asked to build and save a workflow, use flow_build and report its receipt. If a native tool call yields a running cell, keep waiting for that cell to return its result before writing a final answer. Use commentary for progress while it is running.',
+          chatFlowRunGuidance,
+          workflowAnnotations ? 'For a numbered node edit, use workflowAnnotations in the input to resolve the actual node IDs. Inspect its workflow, then pass edit.annotationNumber, edit.flowId and the marked edit.nodeId. Ask about the target node only if the requested node change is ambiguous.' : undefined,
+          'For equivalent workflow tools, honor the tool explicitly named for this task, otherwise use the effective default (including user-configured global preferences). With no configured preference choose an available suitable tool directly. Pass any named tool or applicable preference in nlDescription. Do not ask the user to rank interchangeable tools. If a mandatory tool or external input cannot be provided, ask one concrete question with chat_request_decision and no default.',
+          'For a reusable custom tool, discover tool_build and submit its implementation and examples. Use custom_tool_call for a fresh invocation after registration. Use tool_search to find existing tools.',
+          'For a workflow change, provide a sample that exercises the change and report the verification status from the tool receipt. Check an interrupted attempt against the saved graph and tool receipts. If the change is missing, continue the requested edit.',
+          'For a requested optional input with fallback, use edit.action=add_condition, edit.optionalInputs mapping each new field to its JSON Schema, edit.when={op:"notEmpty",args:[{$ref:"$.inputs.FIELD"}]}, and edit.override={inputBindings,source} for the custom path. Return the target output shape. The host keeps its existing implementation as the default. Use the current tool schema and correct any pre-save validation errors before reporting.',
           canDelegate && active.adaptive ? dispatchGuidance : undefined,
           canDelegate ? 'Siblings can ask each other directly with assistant_message(scope=peer). Use team_status for progress. If an assistant fails, report completed findings and mark the remaining gaps.' : undefined,
           run.delegationGrant?.scope==='files' ? 'The user granted only these files to assistants: '+JSON.stringify(run.delegationGrant.paths) : undefined,
@@ -3503,12 +3531,54 @@ export class DirectHarness {
             const {taskId:_,...providerArgs}=args
             args=providerArgs
           }
+          const grantReader=async(connection:string,tool:string)=>{
+            if(!canRead(connection,tool))throw Error('Read action is outside the current chat grant: '+tool)
+          }
+          if(name==='tool_build'){
+            if(!this.toolAllowed(owner,name))return response('Tool grant expired',false)
+            try{
+              return response(await buildGeneratedTool(store,args,callSignal,async(connection,tool)=>{
+                await grantReader(connection,tool)
+                return this.host.toolConnections.flowTool(connection,tool,grant,callSignal)
+              }))
+            }catch(error){
+              callSignal.throwIfAborted()
+              return response(report(error),false)
+            }
+          }
+          if(name==='custom_tool_call'||directCustom.has(name)){
+            if(!this.toolAllowed(owner,'custom_tool_call'))return response('Tool grant expired',false)
+            const p=name==='custom_tool_call'?z.strictObject({name:z.string(),inputs:z.record(z.string(),z.json()).optional()}).parse(args):{name,inputs:args as JsonObject}
+            const t=findGeneratedTool(store,p.name)
+            if(!t||!visibleCustom(t))return response({found:false,name:p.name},p.inputs===undefined)
+            if(t.readFrom)await grantReader(t.readFrom.connection,t.readFrom.tool)
+            if(!p.inputs)return response({found:true,name:t.name,inputSchema:t.inputSchema,description:t.description})
+            const action=await this.host.toolConnections.flowTool(generatedConnection,p.name,grant,callSignal,grantReader)
+            return action.call(p.inputs,callId,id)
+          }
           if (this.workspaceFenced(conversationId) && this.needsWorkspaceTool(name,args) && name!=='job_control')return response('Workspace integration is in progress',false)
           if (owner.cwd===this.workspaces.modelDirectory() && this.needsWorkspaceTool(name,args)){
             owner.cwd=await this.prepare(this.context(id).conversation,source,id,callSignal)
             binding.cwd=owner.cwd
           }
           if(['direct_edit','file_patch','file_change','apply_artifact','workspace_shell','workspace_terminal','latex_build'].includes(name))active.dirtyWorkspace=true
+          if (name === decisionTool.name)return response(this.host.chat.requestDecision(id,args))
+          const workflowTool=flowSpecs.find(tool=>tool.name===name)
+          if (workflowTool) {
+            const result=await executeChatWorkflow(this.host,scoped?.route.scopeId??'',id,{
+              principal:{source:source.id,actor:conversation.actor},backendId:binding.backendId,model:binding.model,signal:callSignal,
+            },workflowTool.name,args,(bindings,doc)=>{
+              if(!this.toolAllowed(owner,'flow_run'))throw new ToolNotExecutedError('Workflow run permission has expired')
+              for(const [slot,{connection}] of Object.entries(bindings.toolBindings)){
+                if(connection===generatedConnection){
+                  if(this.toolAllowed(owner,'custom_tool_call')&&doc.requirements.toolSlots[slot]?.tools.every(tool=>visibleCustom(findGeneratedTool(store,tool))))continue
+                }else if(this.toolAllowed(owner,'connector_tool_call')&&this.connections(owner).includes(connection))continue
+                throw new ToolNotExecutedError('Workflow tool connection unavailable in this chat: '+connection)
+              }
+            },workflowAnnotations)
+            grant()
+            return response(result)
+          }
           const result =
             name === 'github__issue_get'
               ? await active.connectors!.issue(args as JsonObject, owner, callId, callSignal)
@@ -3518,6 +3588,7 @@ export class DirectHarness {
         },
         isReadOnlyTool: (name, args) => {
           if(name===roppoTool.name)return this.toolAllowed(owner,name)&&roppoReadOnly(args)
+          if(name==='custom_tool_call')return typeof args==='object'&&args!==null&&!('inputs' in args)
           if (name !== 'connector_tool_call' || !this.toolAllowed(owner,name)) return false
           const input = connectionCallInput.safeParse(args)
           if (!input.success) return false

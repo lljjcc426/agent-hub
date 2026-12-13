@@ -9,14 +9,15 @@ import {makePolicy} from './policy.ts'
 import {stableDigest} from './sources.ts'
 import {taskView} from './task-context.ts'
 
-export type AttentionKind='task_question'|'native_question'|'native_approval'|'workflow_review'|'project_review'|'effect_unknown'|'open_work'
+export type AttentionKind='task_question'|'native_question'|'chat_question'|'native_approval'|'workflow_review'|'project_review'|'effect_unknown'|'open_work'
 export type AttentionState='needs_reply'|'waiting_permission'|'needs_review'|'outcome_unknown'|'expired'|'unavailable'|'stale'|'in_progress'
 export interface OperatorAttentionItem {
  id:string;kind:AttentionKind;state:AttentionState
  taskRef?:{id:string;assignmentId?:string}
  read?:boolean;sourceLabel:string;createdAt:number|null;expiresAt:number|null;observed:string
  /** Navigation descriptors only. These are never permission or mutation tokens. */
- next:{kind:'task'|'records'|'workflow'|'project_review';id:string}
+ next:{kind:'task'|'records'|'workflow'|'project_review'|'conversation';id:string}
+ question?:string
 }
 export interface OperatorAttentionSnapshot {
  schema:1;readOnly:true;observedAt:number;total:number;offset:number;limit:number;more:boolean;unread?:number;items:OperatorAttentionItem[]
@@ -113,6 +114,10 @@ export class OperatorAttention {
     const id=family+':'+stableDigest([family,key]),observed=stableDigest({kind,key,state,facts,revision:host.settings.current().revision,owner,assignment:assignment?.id})
     items.push({id,kind,state,...(ticket?{taskRef:{id:ticket.id,...(assignment?{assignmentId:assignment.id}:{})}}:{}),sourceLabel:sourceLabel(host,sourceId),createdAt:timestamp(createdAt),expiresAt:timestamp(expiresAt),observed,next,
      ...(reader?{read:host.store.get<{observed:string}>('operator-inbox-read',this.stampId(reader,id))?.observed===observed}:{})})
+   }
+   if(reader)for(const q of host.chat.directInboxQuestions(reader)){
+    add('chat_question',q.id,'needs_reply',q.sourceId,q.at,null,q.id,{kind:'conversation',id:q.conversationId})
+    items[items.length-1]!.question=q.question
    }
    for(const ticket of visible.values()){
     const view=taskView(host.store,ticket)

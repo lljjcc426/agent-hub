@@ -4,7 +4,7 @@ const memoryRecords=[
   'settings','management-scope','tenant-epoch','entry-binding','scope-migration','history-plan',
   'source-entry-state','source-member-state','source-identity','source-native-proof','source-invalid-trigger','identity-link',
   'trigger','router-route','router-admission','router-cancelled','router-input-set','router-duty',
-  'router-schedule','router-schedule-run','router-goal','goal-wake','delegation-inbound','delegation-peer','delegation-connection',
+  'router-schedule','router-schedule-run','flow-run','router-goal','goal-wake','delegation-inbound','delegation-peer','delegation-connection',
   'memory-generation','memory-policy','memory-personal','memory-evidence','memory-observation',
   'memory-fact','memory-vector','memory-suppression','memory-topic','memory-reflection','memory-reflection-history',
 ]
@@ -53,10 +53,23 @@ export class RuntimeRevisions {
   constructor(db:DatabaseSync){
     db.exec(`
       CREATE TABLE IF NOT EXISTS runtime_revision(scope TEXT PRIMARY KEY,version INTEGER NOT NULL) WITHOUT ROWID;
-      INSERT OR IGNORE INTO runtime_revision VALUES ('memory',0),('schedule',0),('chat',0);
+      INSERT OR IGNORE INTO runtime_revision VALUES ('memory',0),('schedule',0),('chat',0),('flows',0);
       ${recordTrigger('insert',['NEW'])}
       ${recordTrigger('update',['OLD','NEW'],'WHEN NEW.kind IS NOT OLD.kind OR NEW.id IS NOT OLD.id OR NEW.body IS NOT OLD.body')}
       ${recordTrigger('delete',['OLD'])}
+      CREATE TRIGGER IF NOT EXISTS runtime_revision_flows_insert AFTER INSERT ON records
+      WHEN NEW.kind IN ('flow-definition','flow-binding') BEGIN
+        UPDATE runtime_revision SET version=version+1 WHERE scope='flows';
+      END;
+      CREATE TRIGGER IF NOT EXISTS runtime_revision_flows_update AFTER UPDATE ON records
+      WHEN (NEW.kind IN ('flow-definition','flow-binding') OR OLD.kind IN ('flow-definition','flow-binding'))
+        AND (NEW.kind IS NOT OLD.kind OR NEW.id IS NOT OLD.id OR NEW.body IS NOT OLD.body) BEGIN
+        UPDATE runtime_revision SET version=version+1 WHERE scope='flows';
+      END;
+      CREATE TRIGGER IF NOT EXISTS runtime_revision_flows_delete AFTER DELETE ON records
+      WHEN OLD.kind IN ('flow-definition','flow-binding') BEGIN
+        UPDATE runtime_revision SET version=version+1 WHERE scope='flows';
+      END;
       ${(['jobs','outbox'] as const).map(table=>{
         const changed=table==='jobs'?'NEW.state IS NOT OLD.state OR NEW.payload IS NOT OLD.payload OR NEW.error IS NOT OLD.error OR NEW.kind IS NOT OLD.kind'
           :'NEW.status IS NOT OLD.status OR NEW.body IS NOT OLD.body OR NEW.error IS NOT OLD.error'
@@ -71,7 +84,7 @@ export class RuntimeRevisions {
     this.readChat=db.prepare("SELECT version AS shared, coalesce((SELECT version FROM runtime_revision WHERE scope=?),0) AS local FROM runtime_revision WHERE scope='chat'")
   }
 
-  version(scope:'memory'|'schedule'):number {
+  version(scope:'memory'|'schedule'|'flows'):number {
     return Number(this.read.get(scope)!.version)
   }
 

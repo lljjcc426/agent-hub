@@ -37,6 +37,7 @@ interface ChatStageProps {
   requesting: boolean;
   onStopStreaming: () => void;
   onOpenInspectorTab: (tab: InspectorTabId) => void;
+  onOpenWorkflow: (id: string) => void;
   companionOpen: boolean;
   onToggleCompanion: () => void;
   onCloseCompanion: () => void;
@@ -116,6 +117,7 @@ export const ChatStage: React.FC<ChatStageProps> = ({
   requesting,
   onStopStreaming,
   onOpenInspectorTab,
+  onOpenWorkflow,
   companionOpen,
   onToggleCompanion,
   onCloseCompanion,
@@ -405,6 +407,7 @@ export const ChatStage: React.FC<ChatStageProps> = ({
         live: !!live,
         fileConversationId: live?.selected,
         onOpenInspectorTab,
+        onOpenWorkflow,
         onSelectChoiceOption,
         onResetChoiceOption,
         onResolveApproval,

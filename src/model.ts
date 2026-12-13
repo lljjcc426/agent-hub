@@ -17,6 +17,8 @@ export class ModelOutputLimitError extends Error {
 }
 export interface NativeRequest { id:string; method:string; params:any }
 export interface ToolSpec {
+  effect?: 'read' | 'write'
+  unmeteredInference?: true
   type: 'function'
   name: string
   description: string
@@ -28,6 +30,11 @@ export interface ToolContent {type:'inputText'|'inputImage';text?:string;imageUr
 /** Public assistant output only. Provider reasoning and tool arguments never enter this channel. */
 export interface ModelOutput {id:string;type:'start'|'delta'|'end'|'commit';text?:string;phase:'answer'|'commentary'}
 export interface ModelRequest {
+  /** Ordered workflow prompt, when the provider accepts native chat messages. */
+  promptMessages?:{role:'user'|'assistant';content:string}[]
+
+  /** The caller validates this fresh tool-free response against the supplied schema. */
+  callerValidatesOutput?:boolean
   /** Chat owns this model turn and supplies its entire tool surface. */
   directTurn?:boolean
   /** Host-built instruction segments. Never persist these in a provider thread. */
@@ -119,6 +126,8 @@ export interface ModelRequest {
   privateState?:string
   /** Exact host-owned attachment files, read-only even when nested under privateState. */
   attachments?:string[]
+  inputImageUrls?:string[]
+  workflowCachedSearch?:boolean
   onCapabilities?:(value:{mcpServers:string[];disabledPlugins:string[];managed:boolean;backend?:BackendDescription})=>void
   onActive?: (control:NativeControl)=>void
   onHumanRequest?: (request:NativeRequest)=>Promise<unknown>

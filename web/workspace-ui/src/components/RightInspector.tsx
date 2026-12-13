@@ -53,9 +53,13 @@ export type InspectorTabId =
   | 'checkpoints'
   | 'context'
   | 'commits'
+  | 'workflowLibrary'
+  | 'workflow'
   | 'branches';
 
 interface RightInspectorProps {
+  workflowLibrary: React.ReactNode;
+  workflowCanvas: React.ReactNode;
   open: boolean;
   width: number;
   onWidthChange: (w: number) => void;
@@ -88,6 +92,8 @@ const TAB_META: Record<InspectorTabId, { label: string; Icon: LucideIcon }> = {
   context: { label: '上下文用量', Icon: CircleGauge },
   commits: { label: '提交轨迹', Icon: GitCommitHorizontal },
   branches: { label: '协作时间线', Icon: Workflow },
+  workflowLibrary: { label: '工作流列表', Icon: Workflow },
+  workflow: { label: '工作流画布', Icon: Workflow },
 };
 
 const LAUNCHER_TILES: InspectorTabId[] = [
@@ -98,6 +104,7 @@ const LAUNCHER_TILES: InspectorTabId[] = [
   'checkpoints',
   'context',
   'commits',
+  'workflow',
   'branches',
 ];
 
@@ -105,6 +112,8 @@ const MIN_WIDTH = 300;
 const MAX_WIDTH = 680;
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
+  workflowLibrary,
+  workflowCanvas,
   open,
   width,
   onWidthChange,
@@ -443,10 +452,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               style={{
                 flex: 1,
                 overflowY: 'auto',
-                padding: activeTab === 'home' ? '20px 18px 24px' : '14px 16px 24px',
+                padding: activeTab === 'workflow' ? 0 : activeTab === 'home' ? '20px 18px 24px' : '14px 16px 24px',
               }}
             >
               {/* Initial Page: Branch Search + 8 Tool Cards + Recent Changes (Pure Roppo Style) */}
+              {workflowCanvas && <div hidden={activeTab !== 'workflow'} style={{ height: '100%' }}>
+                {workflowCanvas}
+              </div>}
+              {activeTab === 'workflowLibrary' && <div className="workspace-workflows">
+                {workflowLibrary}
+              </div>}
               {activeTab === 'home' && (
                 <div
                   style={{
@@ -543,7 +558,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                               }}
                               whileTap={{ scale: 0.965 }}
                               transition={ROPPO_SPRING_SNAPPY}
-                              onClick={() => onOpenTab(tileId)}
+                              onClick={() => onOpenTab(tileId === 'workflow' ? 'workflowLibrary' : tileId)}
                               style={{
                                 padding: '13px 11px 12px',
                                 borderRadius: 16,

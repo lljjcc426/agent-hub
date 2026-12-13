@@ -179,7 +179,7 @@ export class EgoWorkspaceBrowser implements BrowserDriver {
  }
  async run(s:DriverSession,[command,arg,value]:string[],signal?:AbortSignal){
   const ego=this.binding(s)
-  let operation=command,args=[arg,value]
+  let operation=command,args: (string | undefined)[]=[arg,value]
   if(command==='tab'){
    if(arg==='list')operation='list'
    else if(arg==='new'||arg==='close'){operation=arg==='new'?'new_tab':'close_tab';args=[value,undefined]}

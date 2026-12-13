@@ -143,9 +143,28 @@ export function transcript(snapshot: Snapshot) {
     } });
   };
   const messages = snapshot.messages.filter(value => !value.commentary && !value.opening);
+  const deliveredNames = new Map<string, Set<string>>();
+  for (const value of messages) {
+    if (!value.deliveries?.length) continue;
+    const names = deliveredNames.get(value.runId) ?? new Set<string>();
+    for (const file of value.deliveries) names.add(file.name);
+    deliveredNames.set(value.runId, names);
+  }
   for (const { key, message: value, shares } of imageReplyGroups(messages)) {
     if (value.role !== 'user') appendActivity(value.runId);
     const item = message(value, snapshot.conversation.id);
+    if (value.role === 'assistant' && value.speaker?.kind !== 'worker' && !value.recipient) {
+      item.workflowPreviews = snapshot.workflowPreviews?.[value.runId];
+      item.workflowResults = snapshot.workflowResults?.[value.id]?.map(result => ({
+        ...result,
+        files: result.files.filter(file => !deliveredNames.get(value.runId)?.has(file.name)),
+      }));
+      if (item.workflowPreviews?.length || item.workflowResults?.length) {
+        item.text = item.text?.replace(/`{3}json\s*[\s\S]*?`{3}/gi, '').trim();
+        if (!item.text && !item.workflowPreviews?.length)
+          item.text = item.workflowResults?.flatMap(result => result.documents).join('\n\n');
+      }
+    }
     const plan = planningCard(snapshot.planning, value);
     if (plan) {
       Object.assign(item, plan);

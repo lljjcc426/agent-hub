@@ -77,21 +77,25 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                 justifyContent: 'space-between',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 <BlobMascot
                   variant={bot.variant}
                   size={24}
                   interactive={false}
                 />
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <div
                     style={{
+                      display: 'flex',
+                      gap: 4,
+                      whiteSpace: 'nowrap',
                       fontSize: 13.5,
                       fontWeight: 600,
                       color: 'var(--workspace-control-ink, #161618)',
                     }}
                   >
-                    {bot.name} 的云端电脑
+                    <span className="roppo-name" title={bot.name}>{bot.name}</span>
+                    <span>的云端电脑</span>
                   </div>
                   <div
                     style={{
@@ -115,7 +119,7 @@ export const ComputerPreviewModal: React.FC<ComputerPreviewModalProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                 <motion.button
                   whileHover={{ scale: 1.04 }}
                   whileTap={{ scale: 0.95 }}

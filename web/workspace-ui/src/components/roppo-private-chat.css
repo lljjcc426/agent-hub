@@ -50,7 +50,7 @@
   gap: 5px;
 }
 
-.roppo-private-person > span:last-child { overflow-wrap: anywhere; }
+.roppo-private-notice__open .roppo-private-person > span:last-child { overflow-wrap: anywhere; }
 
 .roppo-private-notice__open {
   max-width: 100%;
@@ -84,7 +84,6 @@
 }
 
 .roppo-private-title > svg { flex: none; color: var(--text-secondary); }
-.roppo-private-title .roppo-private-person > span:last-child { min-width: 0; }
 .roppo-private-pane__detail .conversation-stage__messages > .roppo-private-time { margin: 1px 0 20px; }
 .roppo-private-pane__detail .assistant-message .message-stack {
   max-width: min(100%, 660px);

@@ -42,9 +42,10 @@ export function PrivateChatTitle({ room, conversationId, bots }: { room?: RoppoR
   const peer = room?.members.find(member => member.id !== conversationId);
   const participant = (member: NonNullable<typeof current>) => {
     const bot = bots.find(item => item.id === member.id);
+    const name = bot?.displayTitle || member.title || member.name;
     return <span className="roppo-private-person">
       <BlobMascot variant={bot?.variant ?? roppoVariantFor(member.appearance ?? 'classic')} size={24} state="idle" animated={false} interactive={false} />
-      <span>{bot?.displayTitle || member.title || member.name}</span>
+      <span className="roppo-name" title={name}>{name}</span>
     </span>;
   };
   return (

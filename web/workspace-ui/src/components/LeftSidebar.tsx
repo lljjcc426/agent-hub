@@ -270,15 +270,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     requesting={requestingConversations.has(coordinator.id)}
                   />
                   <span
+                    className="roppo-name"
                     style={{
                       fontSize: 12.5,
                       fontWeight: isAlexActive ? 600 : 500,
                       color: 'var(--text-primary)',
                       lineHeight: 1.2,
                       maxWidth: '100%',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
                     }}
                     title={coordinator.conversationTitle || coordinator.name}
                   >
@@ -330,6 +328,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           glanceDirection="up-right"
                         />
                         <span
+                          className="roppo-name"
+                          title={coordinator.name}
                           style={{
                             fontSize: 13.5,
                             fontWeight: 600,
@@ -417,7 +417,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       <span className="conversation-row__copy">
                         <span className="conversation-row__title">
                           {bot?.forkedFrom && <GitFork size={11} aria-label="检查点分叉" />}
-                          <span title={item.title}>{item.title}</span>
+                          <span className="roppo-name" title={item.title}>{item.title}</span>
                         </span>
                         <span className="conversation-row__preview" title={item.preview || undefined}>
                           {item.preview || '暂无消息'}
@@ -430,7 +430,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           onClick={() => onRequestRenameConversation(target)}>
                           <Pencil size={12} />
                         </button>
-                        <button type="button" title={`删除${itemLabel} ${target.title}`}
+                        <button type="button" className="conversation-row__delete" title={`删除${itemLabel} ${target.title}`}
                           onClick={() => onRequestDeleteConversation(target)}>
                           <Trash2 size={12} />
                         </button>

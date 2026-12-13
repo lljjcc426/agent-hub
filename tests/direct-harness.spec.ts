@@ -32,6 +32,7 @@ import { permissionCard } from '../src/chat-permissions.ts'
 import { planChatHistory } from '../src/history-cleanup.ts'
 import { historyReferences } from '../src/history-backup.ts'
 import { fileDigest, listPage, listInput, searchFiles, searchInput } from '../src/direct-files.ts'
+import { BackendAdapterError } from '../plugins/backend-sdk.ts'
 import { readWorkbenchFile } from '../src/chat-workbench-files.ts'
 import { parseArgs } from '../src/terminal/main.ts'
 import { AssistantPatches } from '../src/direct-proposals.ts'
@@ -111,6 +112,26 @@ function fixture(
 function projectFixture(perform?: Parameters<typeof fixture>[0], extra?: Parameters<typeof fixture>[1]) {
   return fixture(perform,extra,true)
 }
+it.each([
+  {phase:'before',expected:'本轮尚未调用工具'},
+  {phase:'success',expected:'todo_read 执行成功'},
+  {phase:'failure',expected:'todo_write 执行失败'},
+])('shows the tool stage in a transient connection error ($phase)', async ({phase,expected}) => {
+  const f = fixture(async request => {
+    if (phase === 'success') await request.onTool!('todo_read', {}, 'test-call')
+    if (phase === 'failure') await request.onTool!('todo_write', {
+      items:[{id:'a',title:'Self dependency',after:['a']}],
+    }, 'test-call')
+    throw new BackendAdapterError('transient', {operation:'run',reason:'provider_status',httpStatus:503})
+  })
+  const run = f.h.chat.send(f.c.id,'owner',{text:'读取任务',locale:'zh-CN',clientMessageId:randomUUID()}).runId
+  await f.wait(() => f.state(run)?.state === 'failed')
+  const reply = f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text
+  expect(reply).toContain('HTTP 503')
+  expect(reply).toContain(expected)
+  expect(f.calls).toHaveLength(1)
+})
+
 it('uses the current operator rules and owner reply preferences in ordinary chat', async () => {
   const f = fixture(async () => 'ready')
   changeChatPersonalization(f.h.store, 'owner', {action:'save',revision:0,preferences:{

@@ -129,6 +129,8 @@ From this checkout, run `npm link` to install the terminal command. Use `roppo l
 
 Choose connections per agent. API-only setups do not require Codex. [Model setup →](docs/MODELS.md)
 
+If a native Codex connection fails temporarily, the chat indicates whether a host tool started and reports the latest available receipt. Check completed actions before retrying.
+
 ## Current scope
 
 Roppo is **personal-first and under active development**, with one local personal account per deployment. Organization identity, roles and multi-tenant access are future work. Data and runtime state are stored locally; requests to external models and connected services follow the connections you configure. Integration setup and available tools vary by adapter and provider.

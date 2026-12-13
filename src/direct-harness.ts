@@ -1,4 +1,5 @@
 import type { StageSelection } from './team-confirmation-types.ts'
+import { BackendAdapterError } from '../plugins/backend-sdk.ts'
 import { executionRestriction, experimentMachines, experimentTimeMs, StageQuestion, stagePrompt } from './team-confirmation.ts'
 import { StageLedger, reviewInput, reviewTool, userReviewTool } from './direct-team-stages.ts'
 import { teamValidator } from './team-validators.ts'
@@ -213,6 +214,20 @@ function retainedTurnAnswer(history: unknown, ref: TurnRef): RetainedAnswer {
 }
 
 const report = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+function transientReply(zh: boolean, status: number | undefined, started: number, last?: {name:string; success:boolean}) {
+  const detail = status ? ` (HTTP ${status})` : ''
+  const problem = zh ? `模型连接暂时失败${detail}。` : `Model connection failed${detail}. `
+  if (!started) return problem + (zh
+    ? '本轮尚未调用工具，请稍后重试。'
+    : 'No host tool was called in this turn. Try again later.')
+  if (!last) return problem + (zh
+    ? '工具已经开始执行，尚未收到回执。请先核对执行结果再重试。'
+    : 'A tool started without returning a receipt. Check its result before retrying.')
+  return problem + (zh
+    ? `最近一次回执显示 ${last.name} 执行${last.success ? '成功' : '失败'}。请先查看执行结果，避免重复操作。`
+    : `The latest receipt reports ${last.success ? 'success' : 'failure'} for ${last.name}. Check the result before repeating any action.`)
+}
 type Materials = (Awaited<ReturnType<typeof sourceText>> & {executable?:number})[]
 // A tiny already-granted source can avoid a separate model/tool round trip.
 function assistantFileManifest(files: Materials, inlineSmallFiles: boolean) {
@@ -3176,6 +3191,8 @@ export class DirectHarness {
       job = ticket(id)
     let outputJob = replyJob(id, store.get<ChatRun>('chat-run', id)?.directReplyIndex)
     let delivered = false
+    let toolCallsStarted = 0
+    let lastReceipt: {name:string; success:boolean} | undefined
     try {
       const { run, conversation, source, workspace } = this.context(id)
       const roomTurn=run.roppoDelivery
@@ -3577,6 +3594,13 @@ export class DirectHarness {
         delivered=true
         return
       }
+      const invoke = request.onTool!
+      request.onTool = async (name, args, callId) => {
+        toolCallsStarted++
+        const result = await invoke(name, args, callId)
+        lastReceipt = {name, success:result.success}
+        return result
+      }
       let result = await this.infer(this.teamRequest(request))
       let corrections = 0
       while (active.team.pending(id).length || active.commands.size || stages?.pending()) {
@@ -3682,6 +3706,9 @@ export class DirectHarness {
           const ledger=active.ledgers.get(id)
           const stages=ledger?.publishesReports ? ledger : undefined
           const zh=current.run.locale?.startsWith('zh') ?? current.run.openingLocale==='zh-CN'
+          if (error instanceof BackendAdapterError && error.code === 'transient') {
+            error = new Error(transientReply(zh, error.diagnostic?.httpStatus, toolCallsStarted, lastReceipt), {cause:error})
+          }
           // Retain the original operation warning, but never publish an unapproved
           // draft as a fallback when a staged turn times out or loses the network.
           const incomplete=stages?.pending()

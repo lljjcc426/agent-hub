@@ -70,7 +70,7 @@ const actionInput = z.discriminatedUnion('action', [
 const managementDescription = [
   'Manage persistent Roppos. list returns self, agent IDs, all your user’s groups and your own DMs; use nextOffset as offset.',
   'create takes name, systemPrompt and optional appearance ('+roppoAppearances.map(key=>key+'='+roppoColors[key][1]).join(', ')+'); omit to auto-assign.',
-  'Only on explicit user request (direct @ in groups), use list to find a manageable assistant and pass its id as roppoId. A legacyNamedChat may be a renamed chat. Clarify if unsure. update_roppo changes only supplied name, appearance or systemPrompt (full role replacement). delete_roppo also requires exact current name, closes the personal chat and removes it from groups. Never delete yourself.',
+  'Only on explicit user request (direct @ in groups), use list to find a manageable assistant and pass its id as roppoId. Team templates do not affect eligibility. Check protectedReason if blocked. A legacyNamedChat may be a renamed chat. Clarify ambiguous names. update_roppo changes only supplied name, appearance or systemPrompt (full role replacement). delete_roppo also requires exact current name, closes the personal chat and removes it from groups. Never delete yourself.',
   'create_group takes name and members (agent IDs), adding you unless includeSelf=false.',
   'Any Roppo can manage any group of this user by roomId, even without membership. group_info gets title and roster.',
   'invite or remove_members takes members. set_members replaces the roster with members; pass previous (current IDs in order). Keep 1–32 members. leave_group removes you.',

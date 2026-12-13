@@ -746,15 +746,18 @@ export class ChatSessions {
       !this.host.memory.cleanup.blocked('chat-conversation',c.id,c))return c.id
     return this.listedConversations(owner).find(row=>!row.project&&!row.fork)?.id
   }
-  private canManageRoppo(c:Conversation,coordinatorId:string|undefined){
-    // Before profiles, "New assistant" created a standalone direct chat then
-    // explicitly set its title. Never infer identity from an auto-generated title.
-    return c.id!==coordinatorId&&!c.project&&!c.fork&&!c.team&&!!(c.roppoProfile||c.titleEdited&&c.title)
+  private roppoProtection(c:Conversation,coordinatorId:string|undefined){
+    if(c.id===coordinatorId)return 'primary'
+    if(c.project)return 'project'
+    if(c.fork)return 'checkpoint'
+    // A team template configures a direct chat without changing its identity.
+    // Before profiles, "New assistant" explicitly set the title. Auto-titles don't qualify.
+    if(!c.roppoProfile&&!(c.titleEdited&&c.title))return 'ordinary_chat'
   }
   manageableRoppo(owner:string,id:string){
     const c=this.roppo(owner,id)
-    if(!this.canManageRoppo(c,this.coordinatorId(owner)))
-      throw new ChatError('roppo_protected','Choose a standalone assistant marked manageable in list.',403)
+    const reason=this.roppoProtection(c,this.coordinatorId(owner))
+    if(reason)throw new ChatError('roppo_protected','Protected Roppo ('+reason+'). Choose an assistant marked manageable in list.',403)
     return c
   }
   roppoContacts(owner:string,offset:number,limit:number){
@@ -765,8 +768,10 @@ export class ChatSessions {
       AND json_extract(body,'$.deletedAt') IS NULL ORDER BY rowid DESC LIMIT ? OFFSET ?`).all(owner,limit,offset)
     return rows.map(row=>JSON.parse(String(row.body)) as Conversation).filter(c=>!this.host.memory.cleanup.blocked('chat-conversation',c.id,c))
       .map(c=>{
-        const manageable=this.canManageRoppo(c,coordinator)
-        return {id:c.id,name:roppoName(c),manageable,...(manageable&&!c.roppoProfile&&{legacyNamedChat:true}),
+        const protectedReason=this.roppoProtection(c,coordinator)
+        const manageable=!protectedReason
+        return {id:c.id,name:roppoName(c),manageable,...(protectedReason&&{protectedReason}),
+          ...(manageable&&!c.roppoProfile&&{legacyNamedChat:true}),
           ...(c.roppoProfile&&{appearance:roppoAppearance(c)}),
           ...(manageable&&c.titleEdited&&c.title!==roppoName(c)&&{label:c.title})}
       })

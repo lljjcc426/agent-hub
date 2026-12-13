@@ -2862,6 +2862,46 @@ it('updates individual Roppos in direct and group turns without sharing private 
   expect(JSON.stringify(rooms.directory('owner'))).not.toContain('PRIVATE_ROLE_')
 })
 
+it('keeps Roppo profiles and manually named chats manageable after loading a team template',async()=>{
+  const f=fixture(async()=> 'ok')
+  const {chat,store}=f.h,owner='owner'
+  chat.space(owner)
+  const manager=chat.createNamedRoppo(owner,{name:'Manager',systemPrompt:''}).id
+  const runId=chat.send(manager,owner,{text:'manage assistants',clientMessageId:randomUUID()}).runId
+  await f.settle(runId)
+  const call=(input:object)=>chat.roppos.call(chat.roppo(owner,manager),store.get<any>('chat-run',runId),input,randomUUID())
+  const ai=(call({action:'create',name:'roppo',systemPrompt:'Research'}) as {id:string}).id
+  const manual=chat.createNamedRoppo(owner,{name:'roppo',appearance:'sage',systemPrompt:''}).id
+  const legacy=chat.create(owner,undefined,'direct').id
+  chat.update(legacy,owner,{title:'Old assistant'})
+  const plain=chat.create(owner,undefined,'direct').id
+  const list=()=> (call({action:'list'}) as {agents:ReturnType<typeof chat.roppoContacts>}).agents
+  const before=list().filter(c=>c.manageable).map(c=>c.id).sort()
+  expect(before).toEqual([manager,ai,manual,legacy].sort())
+  for(const id of [ai,manual,legacy,plain]){
+    const run=chat.send(id,owner,{text:'Start research',teamTemplate:researchTeam,clientMessageId:randomUUID()})
+    if(id===manual){
+      expect(()=>call({action:'update_roppo',roppoId:id,name:'Busy'})).toThrow('work in progress')
+      expect(()=>call({action:'delete_roppo',roppoId:id,name:'roppo'})).toThrow()
+    }
+    await f.settle(run.runId)
+    expect(chat.roppo(owner,id).team?.id).toBe('research')
+  }
+  const agents=list()
+  expect(agents.filter(c=>c.manageable).map(c=>c.id).sort()).toEqual(before)
+  expect(agents.find(c=>c.id===legacy)).toMatchObject({manageable:true,legacyNamedChat:true})
+  expect(agents.find(c=>c.id===plain)).toMatchObject({manageable:false,protectedReason:'ordinary_chat'})
+  expect(agents.find(c=>c.id===f.c.id)).toMatchObject({manageable:false,protectedReason:'primary'})
+  expect(()=>call({action:'delete_roppo',roppoId:plain,name:'roppo'})).toThrow('ordinary_chat')
+  expect(call({action:'update_roppo',roppoId:manual,name:'Renamed'})).toMatchObject({id:manual,name:'Renamed'})
+  expect(chat.roppo(owner,manual).team?.id).toBe('research')
+  expect(()=>call({action:'delete_roppo',roppoId:manual,name:'roppo'})).toThrow('Name mismatch')
+  expect(call({action:'delete_roppo',roppoId:manual,name:'Renamed'})).toEqual({deleted:true})
+  expect(call({action:'delete_roppo',roppoId:legacy,name:'Old assistant'})).toEqual({deleted:true})
+  expect(chat.roppo(owner,ai).roppoProfile?.systemPrompt).toBe('Research')
+  expect(list().filter(c=>c.manageable).map(c=>c.id).sort()).toEqual([manager,ai].sort())
+})
+
 it('deletes one Roppo atomically, preserves messages and rejects stale names, protected targets and active deliveries',async()=>{
   const f=fixture(async()=> 'ok')
   const {chat,store}=f.h,rooms=chat.roppos,owner='owner'
@@ -2886,6 +2926,10 @@ it('deletes one Roppo atomically, preserves messages and rejects stale names, pr
   const foreign=chat.createNamedRoppo('other',{name:'Ada',systemPrompt:'other'}).id
   const fork=create('Fork')
   store.put('chat-conversation',fork,{...chat.roppo(owner,fork),fork:{parent:other,point:'checkpoint'}})
+  expect(chat.roppoContacts(owner,0,40)).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:project,manageable:false,protectedReason:'project'}),
+    expect.objectContaining({id:fork,manageable:false,protectedReason:'checkpoint'}),
+  ]))
   for(const roppoId of [f.c.id,plain,project,fork,foreign]){
     expect(()=>call({...edit,roppoId})).toThrow()
     expect(()=>call({...remove,roppoId,name:store.get<any>('chat-conversation',roppoId).title||'Ada'})).toThrow()

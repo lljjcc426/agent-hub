@@ -6,6 +6,7 @@ import { stableDigest } from './sources.ts'
 import { attribute,decide,safe,shareable,topic,untag } from './roppo-learning.ts'
 import { factId,rank,summary,wantsBrowse,type Fact } from './roppo-recall.ts'
 import { putBook,readBook,sharedId,type Entry,type Notebook,type Reference,type Retraction } from './roppo-memory-store.ts'
+import { RoppoExperience } from './roppo-experience.ts'
 import { RoppoExtraction } from './roppo-extraction.ts'
 import { RoppoEncoder } from './roppo-encoder.ts'
 
@@ -25,8 +26,11 @@ const digest=(source:Witness)=>stableDigest([source.text,source.createdAt])
 
 export class RoppoMemory {
   private encoder=new RoppoEncoder()
+  readonly experience:RoppoExperience
   readonly extraction:RoppoExtraction
   constructor(private host:Runtime){
+    this.experience=new RoppoExperience(host,bot=>this.local(bot)&&this.mode(bot)!=='explicit_only'&&this.settings?.workLog!==false,
+      bot=>this.epoch(bot))
     this.extraction=new RoppoExtraction(host,task=>{
       const bot=this.store.get<ChatConversation>('chat-conversation',task.conversationId)
       const run=this.store.get<ChatRun>('chat-run',task.runId)
@@ -222,6 +226,7 @@ export class RoppoMemory {
       // Even when no long-term fact exists the provider may still remember.
       if(!changes.some(c=>c.book===bot.id))changes.push({book:bot.id,keys:[],floor:source.sequence})
       else changes.find(c=>c.book===bot.id)!.floor=source.sequence
+      for(const c of changes)if(c.book===bot.id)c.purgeExperience=true
       this.retract(bot,changes)
       if(d.type==='restrict'){
         const own=readBook(this.store,bot.id)!

@@ -11,7 +11,7 @@ export type Entry = Reference & {
 }
 export type Notebook = {items:Entry[];revision:number;epoch?:number;floor?:number;mode?:'auto'|'adaptive'|'explicit_only'}
 export type Retraction = {
-  book:string; botId?:string; keys:string[]; all?:true; reset?:true
+  book:string; botId?:string; keys:string[]; purgeExperience?:true; all?:true; reset?:true
   // A content-free fence through the last previously accepted turn.
   floor?:number
 }
@@ -36,6 +36,9 @@ export function applyRetractions(store:Store,changes:Retraction[],seq:number){
   for(const change of changes){
     const book=readBook(store,change.book)??{items:[],revision:0}
     if((book.epoch??0)>=seq)continue
+    // Derived suggestions can depend on earlier cases, including a quoted correction.
+    if(change.all||change.purgeExperience)
+      store.db.prepare("DELETE FROM records WHERE kind IN ('roppo-episode','roppo-study') AND json_extract(body,'$.conversationId')=?").run(change.book)
     const keys=new Set(change.keys)
     book.items=book.items.filter(x=>!change.all&&!keys.has(x.key)&&(!change.botId||x.botId!==change.botId))
     if(change.floor!==undefined)book.floor=Math.max(book.floor??0,change.floor)

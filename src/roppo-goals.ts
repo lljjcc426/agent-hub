@@ -401,6 +401,7 @@ export class RoppoGoals {
       this.chat.changed(bot.id)
     }
     this.discard(run.id)
+    return drafts.items.map(d=>d.goal.id)
   }
   // Some APIs return a bare tool-protocol opener as their entire final answer.
   // Scope the fallback to a real staged update. A receipt cannot substitute for

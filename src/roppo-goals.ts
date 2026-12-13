@@ -347,6 +347,19 @@ export class RoppoGoals {
     }
     this.discard(run.id)
   }
+  // Some APIs return a bare tool-protocol opener as their entire final answer.
+  // Scope the fallback to a real staged update. A receipt cannot substitute for
+  // a requested final result, and ordinary examples should pass through intact.
+  replyText(run:ChatRun,text:string){
+    if(run.roppoDelivery||!/^\s*<(?:[\w.-]+:)?function_calls>\s*$/u.test(text))return text
+    const drafts=this.drafts(run).items
+    if(!drafts.length)return text
+    if(run.goalWake||drafts.some(d=>d.goal.state==='completed'))throw new Error('Missing final answer for the personal commitment.')
+    const zh=run.locale?.startsWith('zh')??run.openingLocale==='zh-CN'
+    if(drafts.every(d=>d.goal.alerts==='silent'))
+      return zh?'委托已更新。后续核验只记录进度，不主动发消息。':'Commitment updated. Future checks will record progress silently.'
+    return zh?'委托已更新，可在长期委托中查看。':'Commitment updated. See your personal goals for details.'
+  }
   shouldReply(run:ChatRun){
     if(!run.goalWake?.quiet)return true
     const draft=this.drafts(run).items[0]

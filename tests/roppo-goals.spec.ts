@@ -787,3 +787,20 @@ it('expires paused responsibilities before a restart, with no draft or visible m
   await expect(f.h.chat.personalGoals.control(f.owner,f.bot,g.goalId,{action:'resume',revision:closed.revision})).rejects.toThrow()
   expect(f.jobs()).toHaveLength(1)
 })
+
+it('acknowledges a committed change on a bare tool opener and preserves literal code examples',async()=>{
+  const example='Example: `<atem:function_calls>`'
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    if(!p)await tool(r,{...create,alerts:'silent'})
+    else await tool(r,update(p.goals[0],{alerts:'auto'}))
+    return p?example:'<atem:function_calls>'
+  })
+  f.send('Only update the goal silently')
+  await f.settle()
+  const msgs=()=>f.h.chat.view(f.bot,f.owner).messages
+  expect(msgs().at(-1)?.text).toMatch(/silently|只记录进度/)
+  f.send('Resume alerts and show a code example')
+  await f.settle()
+  expect(msgs().at(-1)?.text).toBe(example)
+})

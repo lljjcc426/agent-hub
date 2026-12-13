@@ -3108,7 +3108,7 @@ export class DirectHarness {
     store.atomic(() => {
       const { directCheckpoint, recovery, backgroundWork, ...settled } = store.get<ChatRun>('chat-run', id)!
       store.put('chat-run', id, settled)
-      if(this.host.chat.personalGoals.shouldReply(settled))this.host.chat.reply(replyJob(id, settled.directReplyIndex), id, text)
+      if(this.host.chat.personalGoals.shouldReply(settled))this.host.chat.reply(replyJob(id, settled.directReplyIndex), id, this.host.chat.personalGoals.replyText(settled,text))
       this.host.chat.personalGoals.settle(settled,'reply:'+replyJob(id,settled.directReplyIndex))
       this.host.chat.roppos.complete(settled,text)
       if(!settled.goalWake?.quiet)this.host.chat.roppos.memory.recordWork(settled)

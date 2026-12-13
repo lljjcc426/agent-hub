@@ -18,6 +18,7 @@ import type { BotProfile } from '../data/bots';
 import { RoppoBotState } from '../engine/roppo-player.js';
 import { BlobMascot, RoppoAvatarGroup, roppoVariantFor } from './BlobMascot';
 import { RoppoRequestAvatar } from './RoppoRequestAvatar';
+import { LEFT_SIDEBAR_MIN_WIDTH as MIN_WIDTH } from '../workspace-layout';
 import { SidebarToggle } from './SidebarToggle';
 import type { ConversationModalTarget, SidebarModalKind } from './WorkspaceModals';
 import type { RoppoRoom } from '../live/contracts';
@@ -44,7 +45,6 @@ interface LeftSidebarProps {
   userName?: string;
 }
 
-const MIN_WIDTH = 196;
 const MAX_WIDTH = 340;
 export const DEFAULT_SIDEBAR_WIDTH = 272;
 

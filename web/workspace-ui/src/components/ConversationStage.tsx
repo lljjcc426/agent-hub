@@ -147,6 +147,19 @@ export function ConversationStage({
     } else if (following.current) element.scrollTop = element.scrollHeight;
   }, [id, messages, isTyping, isEmpty, history?.loading]);
 
+  // Keep the latest controls in view on resize, without moving someone reading history.
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!element || isEmpty) return;
+    // Browser scroll anchoring can otherwise look like a user scroll during reflow.
+    element.style.overflowAnchor = following.current ? 'none' : '';
+    const observer = new ResizeObserver(() => {
+      if (following.current && !historyAnchor.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [id, isEmpty]);
+
   // Only the newest choice card can claim the A / B / C shortcuts.
   const latestUnansweredChoiceId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -168,13 +181,14 @@ export function ConversationStage({
             onScroll={event => {
               const node = event.currentTarget;
               following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 64;
+              node.style.overflowAnchor = following.current ? 'none' : '';
               if (!following.current && node.scrollTop <= 45) loadEarlier();
             }}
             className="conversation-stage__scroll clean-scroll"
           >
             <motion.div className="conversation-stage__messages"
               initial={leading && !reducedMotion ? { opacity: 0, y: 6 } : false}
-              animate={leading ? { opacity: 1, y: 0 } : undefined}
+              animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reducedMotion ? 0 : 0.2, delay: reducedMotion ? 0 : 0.035, ease: 'easeOut' }}>
               {error && <div className="conversation-stage__notice" role="alert">{error}</div>}
               {history?.canLoad && history.showButton && (

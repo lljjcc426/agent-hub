@@ -42,6 +42,7 @@ import {
   RoppoTerminalView,
 } from './RightWorkbenchTools';
 import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
+import { RIGHT_PANEL_MIN_WIDTH as MIN_WIDTH } from '../workspace-layout';
 import { SidebarToggle } from './SidebarToggle';
 
 export type InspectorTabId =
@@ -61,7 +62,7 @@ interface RightInspectorProps {
   onWidthChange: (w: number) => void;
   onResetWidth: () => void;
   maximized: boolean;
-  onToggleMaximize: () => void;
+  onToggleMaximize?: () => void;
   reserveLeftToggle?: boolean;
   tabs: InspectorTabId[];
   activeTab: InspectorTabId;
@@ -101,7 +102,6 @@ const LAUNCHER_TILES: InspectorTabId[] = [
   'branches',
 ];
 
-const MIN_WIDTH = 300;
 const MAX_WIDTH = 680;
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
@@ -410,7 +410,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 </motion.button>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+              {onToggleMaximize && <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                 <motion.button
                   type="button"
                   whileHover={{ backgroundColor: 'var(--workspace-control-hover, #F3F3F5)', color: 'var(--workspace-control-ink, #18181B)' }}
@@ -434,7 +434,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <Maximize2 size={13.5} />
                   )}
                 </motion.button>
-              </div>
+              </div>}
             </div>
 
             {/* Active Tab Body */}

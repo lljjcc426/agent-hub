@@ -462,10 +462,11 @@ interface RoppoInputProps {
   placeholder?: string;
   prefixIcon?: React.ReactNode;
   shortcutHint?: string;
-  type?: 'text' | 'password';
+  type?: 'text' | 'password' | 'number';
+  rows?: number;
   pill?: boolean;
   clearable?: boolean;
-  inputProps?: Pick<React.InputHTMLAttributes<HTMLInputElement>, 'aria-label' | 'autoComplete' | 'disabled' | 'maxLength' | 'required' | 'id' | 'inputMode'>;
+  inputProps?: Pick<React.InputHTMLAttributes<HTMLInputElement>, 'aria-label' | 'autoComplete' | 'disabled' | 'maxLength' | 'required' | 'id' | 'inputMode' | 'min' | 'max' | 'step'>;
 }
 
 export const RoppoInput: React.FC<RoppoInputProps> = ({
@@ -475,6 +476,7 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
   prefixIcon,
   shortcutHint,
   type = 'text',
+  rows,
   pill = false,
   clearable = true,
   inputProps,
@@ -482,7 +484,17 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
 
-  const actualType = type === 'password' ? (revealed ? 'text' : 'password') : 'text';
+  const actualType = type === 'password' ? (revealed ? 'text' : 'password') : type;
+  const multiline = rows && type === 'text';
+  const field = {
+    ...inputProps,
+    value,
+    placeholder,
+    onFocus: () => setFocused(true),
+    onBlur: () => setFocused(false),
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(event.target.value),
+    style: { flex: 1, minWidth: 0, fontSize: 13, color: 'var(--roppo-ink, #18181B)' },
+  };
 
   return (
     <motion.div
@@ -494,7 +506,7 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
       }}
       transition={{ duration: 0.16 }}
       style={{
-        height: 38,
+        height: multiline ? 'auto' : 38,
         borderRadius: pill ? 999 : 13,
         background: 'var(--roppo-surface, #FFFFFF)',
         border: '1px solid var(--roppo-line, #E5E5EA)',
@@ -518,21 +530,11 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
         </span>
       )}
 
-      <input
-        {...inputProps}
-        type={actualType}
-        value={value}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: 13,
-          color: 'var(--roppo-ink, #18181B)',
-        }}
-      />
+      {multiline ? (
+        <textarea {...field} rows={rows} style={{ ...field.style, padding: '9px 0', lineHeight: 1.55, resize: 'vertical' }} />
+      ) : (
+        <input {...field} type={actualType} />
+      )}
 
       {type === 'password' && (
         <motion.button
@@ -1022,15 +1024,14 @@ export const RoppoRadioCards: React.FC<{
   value: string;
   onChange: (val: string) => void;
 }> = ({ options, value, onChange }) => {
+  const name = useId();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
       {options.map((opt) => {
         const selected = opt.value === value;
         return (
-          <motion.button
-            type="button"
+          <motion.label
             key={opt.value}
-            onClick={() => onChange(opt.value)}
             whileHover={{ y: -0.5 }}
             whileTap={{ scale: 0.985 }}
             animate={{
@@ -1048,10 +1049,12 @@ export const RoppoRadioCards: React.FC<{
               justifyContent: 'space-between',
               gap: 10,
               textAlign: 'left',
+              cursor: 'pointer',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
               <motion.span
+                aria-hidden="true"
                 animate={{
                   backgroundColor: selected ? '#248BF5' : 'var(--workspace-border, #EFEFF2)',
                   color: selected ? '#FFFFFF' : 'var(--workspace-subtle, #55555D)',
@@ -1072,26 +1075,35 @@ export const RoppoRadioCards: React.FC<{
               >
                 {opt.keycap}
               </motion.span>
-              <div>
-                <div
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <span
                   style={{
+                    display: 'block',
                     fontSize: 13,
                     fontWeight: selected ? 600 : 500,
                     color: 'var(--workspace-control-ink, #18181B)',
                   }}
                 >
                   {opt.title}
-                </div>
+                </span>
                 {opt.desc && (
-                  <div style={{ fontSize: 11.5, color: 'var(--workspace-subtle, #8E8E96)', marginTop: 1.5 }}>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
                     {opt.desc}
-                  </div>
+                  </span>
                 )}
-              </div>
-            </div>
+              </span>
+            </span>
 
-            <div
+            <input
+              type="radio"
+              name={name}
+              value={opt.value}
+              checked={selected}
+              onChange={() => onChange(opt.value)}
               style={{
+                appearance: 'none',
+                cursor: 'inherit',
+                margin: 0,
                 width: 16,
                 height: 16,
                 borderRadius: 999,
@@ -1100,7 +1112,7 @@ export const RoppoRadioCards: React.FC<{
                 flexShrink: 0,
               }}
             />
-          </motion.button>
+          </motion.label>
         );
       })}
     </div>
@@ -1764,7 +1776,7 @@ export const RoppoBadge: React.FC<{
         display: 'inline-flex',
         alignItems: 'center',
         gap: 5.5,
-        height: 24,
+        minHeight: 24,
         padding: '0 9.5px',
         borderRadius: 999,
         background: styles.bg,

@@ -21,24 +21,22 @@ import { useWorkspaceReminders } from './live/interfacePreferences';
 import { useWorkspace } from './live/useWorkspace';
 import { useRoppoRooms } from './live/useRoppoRooms';
 import { withPrivateChatNotices } from './live/private-chat';
+import { workspaceLayout } from './workspace-layout';
 import { WorkspaceData } from './live/WorkspaceData';
 
 const SettingsDialog = lazy(async () => ({
   default: (await import('./components/settings/SettingsDialog')).SettingsDialog,
 }));
 
-const CHAT_MIN_WIDTH = 460;
-const LEFT_SIDEBAR_MIN_WIDTH = 196;
-const RIGHT_PANEL_MIN_WIDTH = 300;
 const draftBot: BotProfile = {
   id: 'new', name: agentDisplayName, variant: 'alex', isCoordinator: true, preview: '',
   computerStatus: 'sleeping', computerTask: '空闲', routines: [], knowledge: [], messages: [], quickPrompts: [],
 };
 
 export const App: React.FC = () => {
-  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [desktopLeft, setLeftSidebarOpen] = useState(true);
   const [leftWidth, setLeftWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [desktopRight, setInspectorOpen] = useState(true);
   const [rightWidth, setRightWidth] = useState<number>();
   const [rightMaximized, setRightMaximized] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
@@ -48,6 +46,30 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
+  const { compact, leftSidebarOpen, inspectorOpen, chatHidden, effectiveLeftWidth, effectiveRightWidth } =
+    workspaceLayout({ viewportWidth, desktopLeft, desktopRight, rightMaximized, drawer, leftWidth, rightWidth });
+  const center = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!compact) setDrawer(null);
+  }, [compact]);
+  useEffect(() => {
+    if (!compact || !drawer) return;
+    const pane = center.current;
+    if (pane) pane.inert = true;
+    const toggle = document.querySelector<HTMLButtonElement>('.sidebar-edge-toggle[data-side="' + drawer + '"]');
+    toggle?.focus({ preventScroll: true });
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      setDrawer(null);
+      toggle?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', close);
+    return () => {
+      if (pane) pane.inert = false;
+      window.removeEventListener('keydown', close);
+    };
+  }, [compact, drawer]);
   const [inspectorTabs, setInspectorTabs] = useState<InspectorTabId[]>(['home']);
   const [inspectorActiveTab, setInspectorActiveTab] = useState<InspectorTabId>('home');
   const [companionOpen, setCompanionOpen] = useState(false);
@@ -134,6 +156,8 @@ export const App: React.FC = () => {
   const activeRoom = rooms.rooms.find(room => room.id === rooms.roomId) ?? rooms.current?.room;
   const privateRoom = activeRoom?.kind === 'private' ? activeRoom : undefined;
   const separateRoom = !!rooms.roomId && !privateRoom;
+  const selected = workspace.selected;
+  useEffect(() => { setDrawer(null); }, [selected, separateRoom]);
   const privateOrigin = useRef<{ trigger: HTMLButtonElement; scroll: HTMLElement | null; top: number }>();
   const chatReady = workspace.current?.conversation.id === activeBot.id;
   const chatMessages = useMemo(() => chatReady ? withPrivateChatNotices(activeBot.messages, rooms.rooms, activeBot.id, bots)
@@ -156,6 +180,7 @@ export const App: React.FC = () => {
     bot.id === activeBot.id ? currentMascotState : bot.computerStatus === 'running' ? 'working' : 'idle',
   ])) as Record<string, RoppoBotState>, [bots, activeBot.id, currentMascotState]);
   const selectBot = (id: string) => {
+    setDrawer(null);
     privateOrigin.current = undefined;
     rooms.close(id === draftBot.id ? undefined : id);
     if (id !== draftBot.id) workspace.select(id);
@@ -165,6 +190,7 @@ export const App: React.FC = () => {
     setDraft('');
   };
   const selectRoom = (id: string) => {
+    setDrawer(null);
     privateOrigin.current = undefined;
     rooms.open(id);
     setRightMaximized(false);
@@ -192,10 +218,11 @@ export const App: React.FC = () => {
     onRename={name => rooms.rename(rooms.roomId, name)} onError={report} />;
 
   const openInspectorTab = useCallback((tab: InspectorTabId) => {
-    setInspectorOpen(true);
+    if (compact) setDrawer('right');
+    else setInspectorOpen(true);
     setInspectorTabs(prev => prev.includes(tab) ? prev : [...prev, tab]);
     setInspectorActiveTab(tab);
-  }, []);
+  }, [compact]);
   const closeInspectorTab = useCallback((tab: InspectorTabId) => {
     const remaining = inspectorTabs.filter(item => item !== tab);
     const next = remaining.length ? remaining : ['home'] as InspectorTabId[];
@@ -203,7 +230,6 @@ export const App: React.FC = () => {
     setInspectorActiveTab(value => value === tab ? next[next.length - 1] : value);
   }, [inspectorTabs]);
   const loadInspector = workspace.loadInspector;
-  const selected = workspace.selected;
   const runId = workspace.current?.run?.id;
   const assistantIds = useMemo(() => (workspace.current?.assistants ?? []).filter(item => item.state !== 'failed')
     .map(item => item.id), [workspace.current?.assistants]);
@@ -219,10 +245,15 @@ export const App: React.FC = () => {
     const previous = lastAssistant.current;
     if (assistantIds.length && (workspace.isRunning || previous?.conversation === selected) &&
         (previous?.conversation !== selected || previous.run !== runId || assistantIds.some(id => !previous.ids.has(id)))) {
-      openInspectorTab('branches');
+      // Background activity must not cover a pending question on a small screen.
+      if (!compact) openInspectorTab('branches');
+      else if (!drawer) {
+        setInspectorTabs(prev => prev.includes('branches') ? prev : [...prev, 'branches']);
+        setInspectorActiveTab('branches');
+      }
     }
     lastAssistant.current = { conversation: selected, run: runId, ids: new Set(assistantIds) };
-  }, [runId, assistantIds, snapshotReady, selected, workspace.isRunning, openInspectorTab]);
+  }, [runId, assistantIds, snapshotReady, selected, workspace.isRunning, openInspectorTab, compact, drawer]);
 
   const handleSendMessage = (payload: {
     text: string;
@@ -252,7 +283,7 @@ export const App: React.FC = () => {
     }).catch(report);
   };
   const handleForkFromCheckpoint = (point: CheckpointRecord) => {
-    void workspace.fork(point.id).then(() => { setRightMaximized(false); setQuotedMessage(null); }).catch(report);
+    void workspace.fork(point.id).then(() => { setDrawer(null); setRightMaximized(false); setQuotedMessage(null); }).catch(report);
   };
   const handleCompactContext = () => {
     void workspace.loadInspector('context').then(() => showToast('已刷新上下文用量。')).catch(report);
@@ -266,23 +297,15 @@ export const App: React.FC = () => {
     void workspace.answerChoice(id, option).catch(report);
   const handleResetChoiceOption = () => showToast('已提交的回复可在当前会话继续补充。');
 
-  const chatHidden = inspectorOpen && rightMaximized;
-  const leftWidthLimit = Math.max(
-    LEFT_SIDEBAR_MIN_WIDTH,
-    viewportWidth - CHAT_MIN_WIDTH - (inspectorOpen && !chatHidden && !separateRoom ? RIGHT_PANEL_MIN_WIDTH : 0)
-  );
-  const effectiveLeftWidth = Math.min(leftWidth, leftWidthLimit);
-  const chatAreaWidth = Math.max(0, viewportWidth - (leftSidebarOpen ? effectiveLeftWidth : 0));
-  const rightWidthLimit = Math.max(Math.min(RIGHT_PANEL_MIN_WIDTH, chatAreaWidth / 2), chatAreaWidth - CHAT_MIN_WIDTH);
-  const effectiveRightWidth = rightWidth === undefined ? Math.round(chatAreaWidth / 2) : Math.min(rightWidth, rightWidthLimit);
-
   return (
     <WorkspaceData.Provider value={{ ...workspace, openSettings }}>
     <MotionConfig reducedMotion={appearance.motion === 'on' ? 'always' : 'user'}>
       <div
+        className="workspace-shell"
+        data-compact={compact || undefined}
         style={{
-          width: '100vw',
-          height: '100vh',
+          width: '100%',
+          height: '100dvh',
           display: 'flex',
           overflow: 'hidden',
           background: 'var(--bg-canvas)',
@@ -304,12 +327,14 @@ export const App: React.FC = () => {
             }).catch(report);
           }}
         />
-        {/* Left Sidebar: Pure Roppo Resizable & Collapsible Rail */}
+        {compact && drawer && (
+          <button type="button" className="workspace-scrim" aria-label="关闭侧栏" onClick={() => setDrawer(null)} />
+        )}
         <LeftSidebar
           open={leftSidebarOpen}
           width={effectiveLeftWidth}
           onWidthChange={setLeftWidth}
-          onToggle={() => setLeftSidebarOpen(value => !value)}
+          onToggle={() => compact ? setDrawer(leftSidebarOpen ? null : 'left') : setLeftSidebarOpen(value => !value)}
           bots={bots}
           userName={updatedProfileName ?? workspace.user ?? 'Roppo'}
           activeBotId={separateRoom ? '' : activeBot.id}
@@ -326,9 +351,8 @@ export const App: React.FC = () => {
           onOpenSettings={() => openSettings('general')}
         />
 
-        {/* Center Chat Stage (Hidden when Right Panel is maximized to take over Chat!) */}
-        {separateRoom ? roomStage :
-        !(inspectorOpen && rightMaximized) && (
+        <div ref={center} style={{ display: 'contents' }}>
+        {separateRoom ? roomStage : !chatHidden && (
           <RoppoPrivateChatPane detail={privateRoom && { id: privateRoom.id, content: roomStage }}
             onClose={closePrivateChat} onExitComplete={restorePrivateOrigin}>
           <ChatStage
@@ -392,6 +416,7 @@ export const App: React.FC = () => {
           />
           </RoppoPrivateChatPane>
         )}
+        </div>
 
         {/* Right Workbench Panel (Resizable, Maximizable to Full Chat Area, NO 小 Roppo tab!) */}
         {!separateRoom && <RightInspector
@@ -399,15 +424,19 @@ export const App: React.FC = () => {
           width={effectiveRightWidth}
           onWidthChange={setRightWidth}
           onResetWidth={() => setRightWidth(undefined)}
-          maximized={rightMaximized}
-          onToggleMaximize={() => setRightMaximized((v) => !v)}
-          reserveLeftToggle={!leftSidebarOpen && rightMaximized}
+          maximized={chatHidden}
+          onToggleMaximize={compact ? undefined : () => setRightMaximized(v => !v)}
+          reserveLeftToggle={!leftSidebarOpen && chatHidden}
           tabs={inspectorTabs}
           activeTab={inspectorActiveTab}
           onSelectTab={setInspectorActiveTab}
           onOpenTab={openInspectorTab}
           onCloseTab={closeInspectorTab}
           onToggleOpen={() => {
+            if (compact) {
+              setDrawer(inspectorOpen ? null : 'right');
+              return;
+            }
             setRightMaximized(false);
             if (inspectorOpen) setRightWidth(undefined);
             setInspectorOpen(!inspectorOpen);
@@ -420,6 +449,7 @@ export const App: React.FC = () => {
           onInsertReference={(text) => {
             setDraft((prev) => (prev ? `${prev} ${text}` : text));
             setRightMaximized(false);
+            setDrawer(null);
             showToast('已插入引用到输入框');
           }}
         />}

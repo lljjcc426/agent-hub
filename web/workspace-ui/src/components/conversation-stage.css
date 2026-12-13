@@ -38,6 +38,12 @@
   padding: var(--conversation-header-space) var(--conversation-gutter) 18px;
 }
 
+.workspace-shell[data-compact] .conversation-stage__scroll {
+  margin-block-start: calc(var(--conversation-header-space) - 12px);
+  padding-block-start: 12px;
+  mask-image: linear-gradient(transparent, black 12px);
+}
+
 .conversation-stage__messages {
   display: flex;
   flex-direction: column;
@@ -99,7 +105,7 @@
 }
 .conversation-question fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
 .conversation-question legend { font-weight: 600; }
-.conversation-question label { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
+.conversation-question > fieldset > label { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
 .conversation-question small { display: block; margin-top: 2px; color: var(--text-secondary); }
 .conversation-question__answer {
   width: 100%;
@@ -108,6 +114,42 @@
   border: 1px solid var(--border-card);
   border-radius: 9px;
 }
-.conversation-question input:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
-.conversation-question [role="alert"] { color: #b42318; }
-.conversation-question button { justify-self: end; }
+.conversation-question :is(input, button):focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+.conversation-question [role="alert"] { color: var(--workspace-danger, #b42318); }
+.conversation-question > button { justify-self: end; }
+
+.stage-decision {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 1.5;
+}
+.stage-decision > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.stage-decision > header > strong { font-size: 15px; }
+.stage-decision > header > span { max-width: 100%; }
+.stage-decision > p { color: var(--text-secondary); }
+.stage-decision__report { max-height: min(40dvh, 360px); overflow: auto; }
+.stage-decision__body { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.stage-decision__body :is(legend, label[for]) { display: block; margin-bottom: 7px; font-weight: 600; }
+.stage-decision__actions {
+  scroll-margin-block-end: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@container (max-width: 360px) {
+  .stage-decision__actions {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+  }
+  .stage-decision__actions > :nth-child(3) { grid-column: 1 / -1; }
+}
+@container (max-width: 230px) {
+  .stage-decision__actions { grid-template-columns: minmax(0, 1fr); }
+}

@@ -105,3 +105,18 @@
     transition: none;
   }
 }
+
+/* Keep exiting panels out of the flex layout while the viewport changes. */
+.workspace-shell[data-compact] > aside {
+  position: absolute !important;
+  inset-block: 0;
+}
+.workspace-shell[data-compact] > #workspace-left-sidebar { inset-inline-start: 0; }
+.workspace-shell[data-compact] > #workspace-right-inspector { inset-inline-end: 0; }
+.workspace-shell[data-compact] > aside > [role="separator"] { display: none; }
+.workspace-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+}

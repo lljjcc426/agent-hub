@@ -3339,6 +3339,7 @@ export class Runtime {
     await merging
     await Promise.allSettled([...this.runningJobs.values(),...this.polls.values()])
     await this.tickIdle
+    await this.chat.personalGoals.close()
     await this.decision.close()
     this.chat.close()
     this.store.close()

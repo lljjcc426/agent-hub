@@ -10,6 +10,9 @@ type Goal = {
   progress: string;
   state: keyof typeof labels;
   wakeAt?: string;
+  watches?: {path:string;include?:string}[];
+  checkedAt?: number;
+  unavailableSince?: number;
   reason?: string;
   receipt?: { publicMessageId?: string };
 };
@@ -56,9 +59,12 @@ export function PersonalGoals({ conversationId, version }: { conversationId: str
       const done = g.state === 'completed' || g.state === 'cancelled';
       const key = g.goalId + ':' + g.revision;
       return <details key={g.goalId}>
-        <summary><strong>{g.objective}</strong><span>{labels[g.state]}</span></summary>
+        <summary><strong>{g.objective}</strong><span>{g.state==='waiting'&&g.watches?.length?'持续关注':labels[g.state]}</span></summary>
         <div className="personal-goals__body">
           {g.progress && <p>{g.progress}</p>}
+          {g.watches?.map((w,i) => <p key={i}>关注 · {w.path}{w.include ? ' / ' + w.include : ''}</p>)}
+          {g.unavailableSince ? <p>来源暂时不可用，恢复后会补查。</p> :
+            g.checkedAt && <p>上次成功检查 · {new Date(g.checkedAt).toLocaleString('zh-CN', {hour12:false})}</p>}
           {g.reason && <p>需要重新检查来源或授权，再继续执行。</p>}
           {g.wakeAt && <p>下次检查 · {new Date(g.wakeAt).toLocaleString('zh-CN', { hour12: false })}</p>}
           {g.receipt && <p>{g.receipt.publicMessageId ? '已私聊交付，群内摘要已发布' : '已私聊交付'}</p>}

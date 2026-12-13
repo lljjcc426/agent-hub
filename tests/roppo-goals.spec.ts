@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, realpathSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, mkdirSync, rmSync, writeFileSync, renameSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it } from 'vitest'
@@ -50,7 +50,7 @@ function fixture(perform:(request:ModelRequest)=>Promise<string>){
     expect(h.chat.roppos.post(owner,room,input)).toEqual(sent)
     return sent
   }
-  return {get h(){return h},owner,bot,other,room,send,list,messages,post,settle,jobs,
+  return {get h(){return h},owner,bot,other,room,send,list,messages,post,settle,jobs,cwd,
     restart:async()=>{await h.close();h=new Runtime(config,{model})}}
 }
 async function tool(r:ModelRequest,args:object,name='roppo_goal'){
@@ -462,4 +462,142 @@ it('parks work already done in the room until human input, without redoing it pr
   await f.settle()
   expect(f.jobs()).toHaveLength(2)
   expect(f.messages().map(m=>m.text)).toEqual([groupRequest,'alpha done','2'])
+})
+
+async function scan(f:ReturnType<typeof fixture>,offset=0){
+  const now=Date.now()+offset+15000
+  await f.h.chat.personalGoals.observe(now)
+  await f.h.chat.personalGoals.observe(now+2000)
+  f.h.chat.personalGoals.tick(now+2001)
+}
+const watching=(path:string)=>({...create,watches:[{path,include:'*.csv'}]})
+it('coalesces overlapping file saves, skips identical content across restarts and stays silent before delivery',async()=>{
+  let wakes=0
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    if(!p){
+      const draft=await tool(r,watching(f.cwd))
+      expect((await tool(r,{action:'inspect',goalId:draft.goalId})).watches).toEqual(watching(f.cwd).watches)
+      expect((await tool(r,{action:'list'}))[0].goalId).toBe(draft.goalId)
+      expect(f.list()).toEqual([])
+      return 'observing'
+    }
+    expect(p.wake.reason).toBe('observation')
+    expect(p.current.change.changed).toEqual([join(f.cwd,'in.csv')])
+    r.onOutput?.({id:'probe',type:'commit',phase:'answer',text:'partial'})
+    expect((await tool(r,{path:join(f.cwd,'in.csv')},'direct_read')).text).toContain('stable')
+    await tool(r,update(p.current,{state:++wakes===1?'waiting':'completed',progress:'checked'}))
+    return wakes===1?'intermediate':'finished'
+  })
+  f.send('observe '+f.cwd)
+  await f.settle()
+  expect(f.list()[0]?.watches).toEqual(watching(f.cwd).watches)
+  const msgs=()=>f.h.chat.view(f.bot,f.owner).messages.map(m=>m.text)
+  const first=msgs()
+  writeFileSync(join(f.cwd,'tmp.txt'),'ignore')
+  await f.restart()
+  await scan(f)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(1)
+  const path=join(f.cwd,'in.csv')
+  writeFileSync(path,'writing')
+  await f.h.chat.personalGoals.observe(Date.now()+30000)
+  writeFileSync(path,'stable')
+  await f.h.chat.personalGoals.observe(Date.now()+32000)
+  expect(f.list()[0]?.state).toBe('waiting')
+  await f.h.chat.personalGoals.observe(Date.now()+34000)
+  await f.restart()
+  f.h.chat.personalGoals.tick(Date.now()+35000)
+  await f.settle()
+  expect(wakes).toBe(1)
+  expect(msgs()).toEqual(first)
+  renameSync(path,path+'.old')
+  writeFileSync(path,'stable')
+  await scan(f)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(2)
+  writeFileSync(path,'stable again')
+  await scan(f,50000)
+  await f.settle()
+  expect(msgs()).toEqual([...first,'finished'])
+  expect(f.list()[0]?.state).toBe('completed')
+  expect(f.list()[0]?.watches).toBeUndefined()
+  writeFileSync(path,'more')
+  await scan(f,100000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(3)
+})
+it('retains a deadline on an intermediate observation and permits a deliberate private alert',async()=>{
+  const when=new Date(Date.now()+3600000).toISOString()
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    if(!p)await tool(r,{...watching(f.cwd),state:'scheduled',wakeAt:when})
+    else await tool(r,update(p.current,{notify:true}))
+    return p?'useful alert':'ready'
+  })
+  f.send('observe '+f.cwd)
+  await f.settle()
+  writeFileSync(join(f.cwd,'partial.csv'),'partial')
+  await scan(f)
+  await f.settle()
+  expect(f.h.chat.view(f.bot,f.owner).messages.at(-1)?.text).toBe('useful alert')
+  expect(f.list()[0]).toMatchObject({state:'scheduled',wakeAt:when})
+})
+it('treats a missing directory as unavailable, catches up after recovery and respects a paused watch',async()=>{
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    await tool(r,p?update(p.current,{progress:'changed'}):watching(path))
+    return 'ok'
+  })
+  const path=join(f.cwd,'inbox')
+  mkdirSync(path)
+  f.send('observe '+path)
+  await f.settle()
+  renameSync(path,path+'.offline')
+  await scan(f)
+  expect(f.list()[0]?.unavailableSince).toBeTruthy()
+  expect(f.jobs()).toHaveLength(1)
+  renameSync(path+'.offline',path)
+  await scan(f,30000)
+  expect(f.list()[0]?.unavailableSince).toBeUndefined()
+  const g=f.list()[0]!
+  await f.h.chat.personalGoals.control(f.owner,f.bot,g.goalId,{action:'pause',revision:g.revision})
+  writeFileSync(join(path,'blocked.csv'),'next')
+  await scan(f,60000)
+  await f.settle()
+  expect(f.jobs()).toHaveLength(1)
+})
+it('rejects a sibling path, links and private state when configuring an observation',async()=>{
+  const f=fixture(async r=>{
+    for(const path of [f.cwd,join(f.cwd,'link'),f.h.config.stateDir])
+      await expect(tool(r,watching(path))).rejects.toThrow()
+    return 'ok'
+  })
+  symlinkSync(f.cwd,join(f.cwd,'link'))
+  f.send('observe '+f.cwd+'-other or '+join(f.cwd,'link')+' or '+f.h.config.stateDir)
+  await f.settle()
+  expect(f.list()).toEqual([])
+})
+it('rechecks observed data before completion and never posts the obsolete result',async()=>{
+  let wakes=0
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    if(!p)await tool(r,watching(f.cwd))
+    else{
+      await tool(r,update(p.current,{state:'completed'}))
+      if(!wakes++)writeFileSync(join(f.cwd,'next.csv'),'corrected')
+    }
+    return p?wakes===1?'obsolete':'corrected':'ready'
+  })
+  f.send('observe '+f.cwd)
+  await f.settle()
+  writeFileSync(join(f.cwd,'next.csv'),'1')
+  await scan(f)
+  await f.settle()
+  expect(f.list()[0]?.state).toBe('waiting')
+  await scan(f,40000)
+  await f.settle()
+  const messages=f.h.chat.view(f.bot,f.owner).messages.map(m=>m.text)
+  expect(messages).not.toContain('obsolete')
+  expect(messages.at(-1)).toBe('corrected')
 })

@@ -977,7 +977,7 @@ export class ChatSessions {
   }
   enqueueGoal(bot:Conversation,wake:GoalWake,source:ChatRun){
     // Never turn an agent summary into a user instruction. The validated original is in personalGoals.current.
-    const label={handoff:'接续群内交办',timer:'到达约定的检查时间',manual:'用户请求继续执行'}
+    const label={observation:'检查关注的变化',handoff:'接续群内交办',timer:'到达约定的检查时间',manual:'用户请求继续执行'}
     return this.send(bot.id,bot.owner,{text:'【长期委托】'+label[wake.reason],
       clientMessageId:randomUUID(),locale:source.locale,timeZone:source.timeZone},undefined,undefined,undefined,wake)
   }
@@ -2491,7 +2491,7 @@ export class ChatSessions {
       this.host.store.put('chat-run',run.id,run)
       this.uploads.bind(attachments.map(a=>a.id),run.id)
       const visibleText=approval?(input.openingLocale==='zh-CN'||input.locale?.startsWith('zh')?'确认并执行方案':'Confirm and run the plan'):text
-      this.message(c,{id:'user:'+run.id,runId:run.id,role:goalWake?'assistant':'user',text:visibleText,clientMessageId:input.clientMessageId,
+      if(!goalWake?.quiet)this.message(c,{id:'user:'+run.id,runId:run.id,role:goalWake?'assistant':'user',text:visibleText,clientMessageId:input.clientMessageId,
         quote:approval?{messageId:approval.messageId}:input.quote,
         ...(attachments.length?{attachments}:{}),...(skill?{skill:{id:skill.id,name:skill.name}}:{})})
       if(c.executionMode==='direct'){

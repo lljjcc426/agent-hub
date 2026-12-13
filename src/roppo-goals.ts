@@ -1,3 +1,5 @@
+import { capture, diff, ObservationSampler, watchesInput, type Observation, type ObserverAccess } from './roppo-observation.ts'
+import { currentToolName } from './tool-names.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Runtime } from './runtime.ts'
@@ -17,6 +19,7 @@ const state = z.enum(['waiting','scheduled','paused','completed','cancelled'])
 const change = z.object({
   progress:text, state, wakeAt:z.string().datetime({offset:true}).optional(),
   publicText:text.optional(), privateOnly:z.boolean().optional(),
+  watches:watchesInput.optional(), notify:z.boolean().optional(),
 }).strict()
 const command = z.discriminatedUnion('action',[
   z.object({action:z.literal('list')}).strict(),
@@ -27,11 +30,12 @@ const command = z.discriminatedUnion('action',[
 export const goalTool = spec('roppo_goal',
   'Persist personal commitments across chats/restarts. list or inspect(goalId). create(objective) for new ongoing work. '+
   'update(goalId,revision) for an existing commitment. Both writes require progress (evidence, changes and next need) and state: waiting for input, scheduled with wakeAt (ISO with time zone), paused, cancelled or completed. '+
+  'To follow a file or directory across restarts, use watches:[{path,include?,recursive?,intervalSeconds?}] with waiting or scheduled. Use the owner-provided absolute path or your workspace. Omit watches to keep, [] to stop. Background checks are quiet unless completed or notify=true. '+
   'When the user changes the objective in a direct chat, update may include the new objective. On a new group handoff that unambiguously continues a private commitment, update the original goal with linkIncoming=true. '+
   'On completion publicText sends ONLY the expressly authorized part to the original group. Set privateOnly=true to withdraw group sharing. Final answer goes privately to the owner.',
   change.partial().extend({linkIncoming:z.boolean().optional(),action:z.enum(['list','inspect','create','update']),goalId:goalId.optional(),revision:revision.optional(),objective:text.optional()}))
 export const goalControl = z.object({action:z.enum(['pause','resume','cancel']),revision}).strict()
-export type GoalWake = {goalId:string;revision:number;reason:'handoff'|'manual'|'timer'}
+export type GoalWake = {goalId:string;revision:number;reason:'handoff'|'manual'|'timer'|'observation';quiet?:true}
 type Status = z.infer<typeof state>
 type Source = {runId:string;room?:RoppoDelivery}
 type Receipt = {privateMessageId:string;publicMessageId?:string}
@@ -39,9 +43,10 @@ type Goal = {
   id:string;owner:string;conversationId:string;actor:string;sourceId:string
   objective:string;progress:string;state:Status;revision:number;updatedAt:number
   sources:Source[];publicScope?:string;wakeAt?:number;wakeRunId?:string
+  observation?:Observation;afterChange?:number
   receipt?:Receipt;reason?:string;wakeReason?:GoalWake['reason']
 }
-type Draft = {base:number;goal:Goal;publicText?:string;fingerprint:string}
+type Draft = {base:number;goal:Goal;notify?:boolean;publicText?:string;fingerprint:string}
 type Drafts = {conversationId:string;runId:string;items:Draft[]}
 const terminal = (g:Goal)=>g.state==='completed'||g.state==='cancelled'
 const missing = ()=>new ChatError('roppo_goal_missing','No accessible goal with that ID.',404)
@@ -51,8 +56,14 @@ const roomOf = (g:Goal)=>g.sources.find(s=>s.room)?.room
 /** A private commitment belongs to an owner and a Roppo, never to the current model thread.
  * Only source references cross the room boundary. The room cannot inspect private progress. */
 export class RoppoGoals {
+  private sampler=new ObservationSampler()
+  private nextScan=0
+  private scanning?:Promise<void>
+  private closed=false
   constructor(private host:Runtime, private chat:ChatSessions){
     host.store.db.exec(`CREATE INDEX IF NOT EXISTS roppo_goal_bot ON records(json_extract(body,'$.conversationId')) WHERE kind='roppo-goal';
+      CREATE INDEX IF NOT EXISTS roppo_goal_watch ON records(json_extract(body,'$.state'))
+        WHERE kind='roppo-goal' AND json_extract(body,'$.observation') IS NOT NULL;
       CREATE INDEX IF NOT EXISTS roppo_goal_due ON records(json_extract(body,'$.wakeAt')) WHERE kind='roppo-goal' AND json_extract(body,'$.state')='scheduled'`)
   }
   private rows(bot:ChatConversation,includeClosed:boolean){
@@ -98,6 +109,8 @@ export class RoppoGoals {
   private summary(g:Goal){
     return {goalId:g.id,revision:g.revision,objective:g.objective,progress:g.progress,state:g.state,
       wakeAt:g.wakeAt===undefined?undefined:new Date(g.wakeAt).toISOString(),reason:g.reason,
+      ...(g.observation&&{watches:g.observation.inputs,checkedAt:this.sampler.checked(g.id,g.observation),
+        unavailableSince:g.observation.unavailableSince,change:g.observation.pending}),
       publicScope:g.publicScope,receipt:g.receipt,updatedAt:g.updatedAt}
   }
   private detail(bot:ChatConversation,g:Goal){
@@ -144,14 +157,14 @@ export class RoppoGoals {
     return {id:randomUUID(),owner:bot.owner,conversationId:bot.id,sourceId:bot.sourceId,actor:bot.actor,
       objective,progress:'',revision:0,state:'waiting',updatedAt:Date.now(),sources:[]}
   }
-  private stage(run:ChatRun,g:Goal,fingerprint:string,publicText?:string){
+  private stage(run:ChatRun,g:Goal,fingerprint:string,publicText?:string,notify?:boolean){
     const drafts=this.drafts(run)
     const previous=drafts.items.find(x=>x.fingerprint===fingerprint)
     if(previous)return previous.goal
     if((run.goalWake&&drafts.items.length)||drafts.items.some(x=>x.goal.id===g.id))
       throw new Error('This goal already has a pending change in this turn.')
     const goal={...g,revision:g.revision+1,updatedAt:Date.now(),reason:undefined,wakeRunId:undefined}
-    drafts.items.push({base:g.revision,goal,fingerprint,publicText})
+    drafts.items.push({base:g.revision,goal,fingerprint,publicText,notify})
     this.host.store.put(draftKind,run.id,drafts)
     return goal
   }
@@ -179,11 +192,16 @@ export class RoppoGoals {
     const saved=this.stage(run,g,fingerprint)
     return {goalId:saved.id,accepted:true,continuation:wait?'waiting':'private'}
   }
-  call(bot:ChatConversation,run:ChatRun,args:unknown){
+  async call(bot:ChatConversation,run:ChatRun,args:unknown,workspace:string,allowed:(name:string)=>boolean){
     const input=command.parse(args)
     if(run.roppoDelivery||run.feedback||run.resumeAssistantId||run.startPlan||run.conversationId!==bot.id)throw missing()
-    if(input.action==='list')return this.visible(bot,true).map(g=>this.summary(g))
-    if(input.action==='inspect')return this.detail(bot,this.get(bot,input.goalId))
+    if(input.action==='list'||input.action==='inspect'){
+      // Allow the author to verify its own uncommitted changes without exposing them to parallel turns.
+      const staged=this.drafts(run).items.map(d=>this.check(bot,d.goal))
+      if(input.action==='inspect')return this.detail(bot,staged.find(g=>g.id===input.goalId)??this.get(bot,input.goalId))
+      const visible=this.visible(bot,true).filter(g=>!staged.some(d=>d.id===g.id))
+      return [...staged,...visible].map(g=>this.summary(g))
+    }
     const g=input.action==='create'?this.init(bot,input.objective):this.get(bot,input.goalId)
     if(terminal(g)||input.action==='update'&&input.revision!==g.revision)throw conflict()
     // Match private work in the private turn only. No private goal ID or title is exposed to the group.
@@ -210,12 +228,22 @@ export class RoppoGoals {
       throw new Error('A requested group result is missing. Supply the authorized publicText, keep waiting, or set privateOnly if the user withdrew publication.')
     if(publicText&&(!g.publicScope||!roomOf(g)||input.state!=='completed'))
       throw new Error('No authorized group delivery. Complete privately or clarify the audience.')
+    if(input.state==='completed'||input.state==='cancelled'||input.watches?.length===0)delete g.observation
+    else if(input.watches&&stableDigest(input.watches)!==stableDigest(g.observation?.inputs??[])){
+      const access={workspace,allowed,stateDir:this.host.config.stateDir,requests:g.sources.map(s=>this.source(bot,s).text)}
+      const snapshot=await capture(input.watches,access)
+      this.check(bot,g)
+      this.validateWake(bot,run)
+      g.observation={workspace,inputs:input.watches,snapshot,checkedAt:Date.now()}
+    }
+    if(g.observation)delete g.observation.pending
     g.progress=input.progress
-    g.state=input.state
-    g.wakeAt=input.wakeAt?Date.parse(input.wakeAt):undefined
-    g.wakeReason=input.wakeAt?'timer':undefined
-    const saved=this.stage(run,g,stableDigest(input),publicText)
-    return {staged:true,...this.summary(saved),delivery:publicText?'Group excerpt and private answer commit together when this turn succeeds.':'Private answer only.'}
+    const keepDeadline=run.goalWake?.reason==='observation'&&input.state==='waiting'&&g.wakeAt!==undefined
+    g.state=keepDeadline?'scheduled':input.state
+    if(!keepDeadline)g.wakeAt=input.wakeAt?Date.parse(input.wakeAt):undefined
+    g.wakeReason=g.wakeAt?'timer':undefined
+    const saved=this.stage(run,g,stableDigest(input),publicText,input.notify)
+    return {staged:true,...this.summary(saved),delivery:run.goalWake?.quiet&&!this.shouldReply(run)?'Quiet progress saved on turn success.':publicText?'Group excerpt and private answer commit together when this turn succeeds.':'Private answer only.'}
   }
   /** Refuse superseded wakes, including after a crash or a change of ownership. */
   validateWake(bot:ChatConversation,run:ChatRun){
@@ -246,6 +274,7 @@ export class RoppoGoals {
       const g=this.check(bot,draft.goal)
       const current=store.get<Goal>(goalKind,g.id)
       if((current?.revision??0)!==draft.base||current&&terminal(current))throw conflict()
+      if(run.goalWake?.quiet&&this.newerInput(run,g))throw conflict()
       if(!run.roppoDelivery&&g.state==='completed'){
         const answer=store.get<ChatMessage>('chat-message',privateMessageId)
         if(answer?.runId!==run.id||answer.conversationId!==bot.id||answer.status!=='complete'||this.newerInput(run,g))throw conflict()
@@ -267,9 +296,86 @@ export class RoppoGoals {
         g.wakeAt=Date.now()
       }
       store.put(goalKind,g.id,g)
+      this.sampler.forget(g.id)
       this.chat.changed(bot.id)
     }
     this.discard(run.id)
+  }
+  shouldReply(run:ChatRun){
+    if(!run.goalWake?.quiet)return true
+    const draft=this.drafts(run).items[0]
+    return !!draft&&(draft.goal.state==='completed'||draft.notify===true)
+  }
+  private access(bot:ChatConversation,g:Goal):ObserverAccess{
+    const source=this.host.store.get<ChatRun>('chat-run',g.sources.at(-1)!.runId)!
+    const live=this.host.config.execution.direct?.tools
+    const granted=source.router?.options?.tools
+    const allowed=(name:string)=>[live,granted].every(tools=>!tools||tools.some(t=>currentToolName(t)===name))
+    const workspace=g.observation!.workspace
+    const config=this.host.sources.get(bot.sourceId)?.config
+    if(!this.chat.currentPermissionEpoch(g.owner,source.permissionEpoch)||!allowed(goalTool.name)||!allowed('direct_read')||
+      !config?.enabled||!config.allowedActors.includes(bot.actor)||!config.capabilities.events||
+      workspace!==(bot.directPrepared?.cwd??bot.directSession?.cwd))throw conflict()
+    return {stateDir:this.host.config.stateDir,workspace,allowed,requests:g.sources.map(s=>this.source(bot,s).text)}
+  }
+  /** No host tick waits on a filesystem read. Re-read the owner and goal after I/O. */
+  async observe(now:number){
+    const store=this.host.store
+    const rows=store.db.prepare(`SELECT id FROM records WHERE kind='roppo-goal'
+      AND json_extract(body,'$.observation') IS NOT NULL AND json_extract(body,'$.state') IN ('waiting','scheduled')`).all()
+    for(const row of rows){
+      if(this.closed)return
+      const g=store.get<Goal>(goalKind,String(row.id))
+      if(!g?.observation||terminal(g)||g.state==='paused'||g.wakeReason==='observation'||g.wakeReason==='manual'||g.wakeReason==='handoff')continue
+      if(g.wakeRunId){
+        const job=store.db.prepare('SELECT state FROM jobs WHERE id=?').get('direct:'+g.wakeRunId)
+        if(job&&['pending','running','background','paused','blocked'].includes(String(job.state)))continue
+        // No acknowledged update. Keep the evidence available to the owner;
+        // never replay possible external effects on a timer.
+        store.put(goalKind,g.id,{...g,state:'paused',wakeRunId:undefined,reason:'Review interrupted observation.',revision:g.revision+1})
+        this.chat.changed(g.conversationId)
+        continue
+      }
+      try{
+        const bot=this.chat.roppo(g.owner,g.conversationId)
+        this.check(bot,g)
+        const next=await this.sampler.check(g.id,g.revision,g.observation,this.access(bot,g),now)
+        if(this.closed||!next||store.get<Goal>(goalKind,g.id)?.revision!==g.revision)continue
+        this.access(this.chat.roppo(g.owner,g.conversationId),g)
+        g.observation=next
+        if(next.pending){
+          g.afterChange=g.wakeAt
+          g.state='scheduled'
+          g.wakeReason='observation'
+          g.wakeAt=now
+        }
+        store.put(goalKind,g.id,{...g,revision:g.revision+1,updatedAt:now})
+        this.chat.changed(g.conversationId)
+      }catch{
+        if(this.closed||store.get<Goal>(goalKind,g.id)?.revision!==g.revision)continue
+        store.put(goalKind,g.id,{...g,state:'paused',wakeAt:undefined,reason:'Review source and permissions.',revision:g.revision+1})
+        this.chat.changed(g.conversationId)
+      }
+    }
+  }
+  async close(){this.closed=true;await this.scanning}
+
+  // Compare the input snapshot again before delivering a result. Never let
+  // a slow inference publish a result after its evidence has been replaced.
+  async confirmObservation(run:ChatRun){
+    if(!run.goalWake?.quiet)return true
+    const bot=this.chat.roppo(this.owner(run),run.conversationId)
+    const g=this.get(bot,run.goalWake.goalId)
+    if(!g.observation)return true
+    const snapshot=await capture(g.observation.inputs,this.access(bot,g))
+    this.validateWake(bot,run)
+    if(!diff(g.observation.snapshot,snapshot,Date.now()))return true
+    this.discard(run.id)
+    this.host.store.put(goalKind,g.id,{...g,revision:g.revision+1,wakeRunId:undefined,
+      state:g.wakeAt?'scheduled':'waiting',wakeReason:g.wakeAt?'timer':undefined})
+    this.sampler.forget(g.id)
+    this.chat.changed(bot.id)
+    return false
   }
   private owner(run:ChatRun){
     const c=this.host.store.get<ChatConversation>('chat-conversation',run.conversationId)
@@ -293,6 +399,8 @@ export class RoppoGoals {
       g.wakeRunId=undefined
       g.wakeReason=g.state==='scheduled'?'manual':undefined
       g.reason=undefined
+      if(input.action==='cancel')delete g.observation
+      this.sampler.forget(g.id)
       store.put(goalKind,g.id,g)
       if(previous&&store.db.prepare("SELECT 1 FROM jobs WHERE id=? AND state IN ('pending','running','background','paused','blocked')").get('direct:'+previous)
         &&this.chat.requestCancel(id,owner,previous))stop=previous
@@ -306,6 +414,10 @@ export class RoppoGoals {
    * An unacknowledged turn waits for input instead of polling the model in a loop. */
   tick(now:number){
     const store=this.host.store
+    if(!this.closed&&!this.scanning&&this.nextScan<=now){
+      this.nextScan=now+500
+      this.scanning=this.observe(now).catch(()=>{store.audit({type:'roppo.observation.error'})}).finally(()=>{this.scanning=undefined})
+    }
     const due=store.db.prepare(`SELECT id FROM records WHERE kind='roppo-goal'
       AND json_extract(body,'$.state')='scheduled' AND json_extract(body,'$.wakeAt')<=?
       ORDER BY json_extract(body,'$.wakeAt')`).all(now)
@@ -315,6 +427,7 @@ export class RoppoGoals {
       try{
         const bot=this.chat.roppo(g.owner,g.conversationId)
         this.check(bot,g)
+        if(g.observation)this.access(bot,g)
         const source=store.get<ChatRun>('chat-run',g.sources.at(-1)!.runId)!
         if(store.db.prepare(`SELECT 1 FROM jobs WHERE kind='direct' AND state IN ('pending','running','background','paused','blocked','uncertain')
           AND json_extract(payload,'$.conversationId') IN (?,?) LIMIT 1`)
@@ -322,9 +435,10 @@ export class RoppoGoals {
         const allowed=this.host.config.execution.direct?.tools
         if(!this.chat.currentPermissionEpoch(g.owner,source.permissionEpoch)||allowed&&!allowed.includes(goalTool.name))throw conflict()
         store.atomic(()=>{
-          const wake:GoalWake={goalId:g.id,revision:g.revision+1,reason:g.wakeReason??'timer'}
+          const wake:GoalWake={goalId:g.id,revision:g.revision+1,reason:g.wakeReason??'timer',
+            ...(g.observation&&g.wakeReason!=='handoff'&&{quiet:true as const})}
           const {runId}=this.chat.enqueueGoal(bot,wake,source)
-          store.put(goalKind,g.id,{...g,revision:wake.revision,state:'waiting',wakeAt:undefined,wakeReason:undefined,wakeRunId:runId,updatedAt:now})
+          store.put(goalKind,g.id,{...g,revision:wake.revision,state:'waiting',wakeAt:wake.reason==='observation'?g.afterChange:undefined,afterChange:undefined,wakeReason:undefined,wakeRunId:runId,updatedAt:now})
         })
       }catch{
         store.put(goalKind,g.id,{...g,revision:g.revision+1,state:'paused',wakeAt:undefined,updatedAt:now,reason:'Review source and permissions before resuming.'})

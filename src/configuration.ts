@@ -22,7 +22,7 @@ export function configurationSnapshot(runtime:Runtime){
   sourceEditableKeys:['allowedActors','allowedBots','enabled','admission','listenScopes','pollSeconds','memberSync'],
   backendCatalog:Object.entries(definitions).map(([id,definition])=>{const admission=backendAdmission(config,id);return {
    id,kind:definition.kind,nativeTakeover:definition.kind==='codex'||definition.kind==='plugin'&&!!packages.get(definition.plugin)?.manifest.capabilities.nativeTakeover,
-   images:definition.kind==='codex'||(definition.kind==='plugin'?!!packages.get(definition.plugin)?.manifest.capabilities.images:definition.images),
+   images:definition.kind!=='plugin'||!!packages.get(definition.plugin)?.manifest.capabilities.images,
    ...(isApiBackend(definition)?{model:definition.model,endpoint:definition.baseUrl}:definition.kind==='plugin'?{model:definition.model,plugin:definition.plugin,capabilities:packages.get(definition.plugin)?.manifest.capabilities,managedEligible:['managed','tools','resume','history','contextBudget'].every(key=>packages.get(definition.plugin)?.manifest.capabilities[key as keyof import('./backends/plugin-contract.ts').BackendCapabilities]===true),managedMissing:['managed','tools','resume','history','contextBudget'].filter(key=>packages.get(definition.plugin)?.manifest.capabilities[key as keyof import('./backends/plugin-contract.ts').BackendCapabilities]!==true)}:{}),
    admission,managedEligible:admission.managedEligible,managedMissing:admission.managedMissing,remoteVerified:false,
   }}),

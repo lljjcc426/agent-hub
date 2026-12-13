@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {apiModelCatalog,catalogModelWindow, selectableModelIds, subscriptionModelMetadata} from '../src/backends/model-catalog.ts'
+import {apiModelCatalog,catalogModelImages,catalogModelWindow, selectableModelIds, subscriptionModelMetadata} from '../src/backends/model-catalog.ts'
 import {catalogReasoning} from '../src/model-capabilities.ts'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -22,6 +22,18 @@ it('reads a context-only catalog entry for display without fabricating output li
    expect(catalogModelWindow(rows,model)).toBeUndefined()
  }
  for(const model of ['unknown','maximum','invalid','fraction'])expect(catalogModelWindow(rows,model,{allowContextOnly:true})?.context).toBeUndefined()
+})
+
+it('checks image input on the selected model only and treats missing or malformed metadata as unknown',()=>{
+ const rows=[
+  {model:'one',inference_metadata:{request_modality:['Text','Image']}},
+  {id:'two',architecture:{input_modalities:['text'],output_modalities:['image']}},
+  {slug:'three',input_modalities:['IMAGE']},{id:'four',input_modalities:[]},
+  {id:'five',input_modalities:['text',null]},{id:'six',input_modalities:['']},
+ ]
+ for(const id of ['one','three'])expect(catalogModelImages(rows,id)).toBe(true)
+ expect(catalogModelImages(rows,'two')).toBe(false)
+ for(const id of ['four','five','six','unknown'])expect(catalogModelImages(rows,id)).toBeUndefined()
 })
 
 it('reads default windows and image input for each subscription model independently',()=>{

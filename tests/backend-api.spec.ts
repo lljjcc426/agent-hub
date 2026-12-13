@@ -5,6 +5,7 @@ import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {afterEach,it,expect} from 'vitest'
+import {apiResponseError,imageInputRejected} from '../src/backends/api-errors.ts'
 import {ApiModel,type ThreadStore} from '../src/backends/api.ts'
 import {BackendRegistry} from '../src/backends/registry.ts'
 import {backendDefinition,type ApiDefinition} from '../src/backend-config.ts'
@@ -780,6 +781,104 @@ it('reserves the codex backend ID so legacy native conversations cannot be reint
  const config=configSchema.parse({backends:{codex:definition('anthropic','https://example.com')},sources:[{id:'local',kind:'local',cwd:tmpdir(),allowedActors:['operator']}]})
  expect(()=>new BackendRegistry(config,memory())).toThrow('reserved')
 })
+it('only falls back for explicit image rejection and never retains a provider error body',async()=>{
+ for(const [status,detail,expected] of [
+  [400,{code:'unsupported_image_input'},true],
+  [422,{type:'image_not_supported'},true],
+  [400,{message:'Image input is not supported by this model.'},true],
+  [400,{code:'invalid_request_error',message:'Invalid tool schema.'},false],
+  [429,{message:'Image input is not supported.'},false],
+  [403,{message:'Unsupported image'},false],
+ ] as const){
+  const error=await apiResponseError(Response.json({error:{...detail,extra:'private text'}},{status}),[])
+  expect(imageInputRejected(error)).toBe(expected)
+  expect(JSON.stringify(error)).not.toContain('private text')
+ }
+})
+
+it('checks the selected model only when a tool returns images and shares the catalog across models',async()=>{
+ let lookups=0
+ const bodies:any[]=[]
+ const fixture=createServer(async(req,res)=>{
+  res.setHeader('content-type','application/json')
+  if(req.method==='GET'){
+   lookups++
+   res.end(JSON.stringify({data:[{id:'words',input_modalities:['text']},{id:'vision',input_modalities:['text','image']},{id:'unlisted'}]}))
+   return
+  }
+  let wire=''
+  for await(const chunk of req)wire+=chunk
+  const body=JSON.parse(wire)
+  bodies.push(body)
+  const done=body.input.some((item:any)=>item.type==='function_call_output')||body.model==='plain'
+  res.end(JSON.stringify(done?output('openai-responses','{"answer":"OK"}'):
+   output('openai-responses','',[{id:'read',name:'read_marker',args:{path:'picture'}}])))
+ })
+ servers.push(fixture)
+ await new Promise<void>(resolve=>fixture.listen(0,'127.0.0.1',resolve))
+ const port=(fixture.address() as {port:number}).port
+ const config=configSchema.parse({execution:{backend:'api'},sources:[{id:'local',kind:'local',cwd:tmpdir(),allowedActors:['operator']}],
+  backends:{api:{kind:'openai-responses',baseUrl:'http://127.0.0.1:'+port+'/v1',model:'words',images:false}}})
+ const registry=new BackendRegistry(config,memory())
+ await registry.run(request({model:'plain'}))
+ expect(lookups).toBe(0)
+ for(const model of ['words','vision','unlisted']){
+  await registry.run(request({model,directTurn:true,onTool:async()=>({success:true,contentItems:[
+   {type:'inputImage',imageUrl:'data:image/png;base64,dGVzdA=='},{type:'inputText',text:'caption'},
+  ]})}))
+  const text=JSON.stringify(bodies.at(-1))
+  expect(text).toContain('caption')
+  expect(text.includes('dGVzdA==')).toBe(model!=='words')
+  expect(text.includes('could not read this image')).toBe(model==='words')
+ }
+ expect(lookups).toBe(1)
+})
+
+it.each([...kinds,'gemini'] as const)('%s ignores the retired images switch for new and saved connections',kind=>{
+ for(const images of [false,true,undefined]){
+  const parsed=backendDefinition.parse({kind,model:'custom',baseUrl:'http://localhost:9898/v1',images}) as ApiDefinition
+  expect(parsed).not.toHaveProperty('images')
+  expect(new ApiModel('test',parsed,memory(),5000).describe().images).toBe(true)
+ }
+})
+
+it.each(kinds)('%s continues once without an unsupported image and keeps tool evidence on resume',async kind=>{
+ const bodies:any[]=[],store=memory()
+ const fixture=createServer(async(req,res)=>{
+  let body=''
+  for await(const chunk of req)body+=chunk
+  bodies.push(JSON.parse(body))
+  res.setHeader('content-type','application/json')
+  if(bodies.length===2){
+   res.writeHead(400).end(JSON.stringify({error:{code:'invalid_request_error',message:'This endpoint does not support image inputs.'}}))
+   return
+  }
+  res.end(JSON.stringify(bodies.length===1
+   ?output(kind,'',[{id:'photo',name:'read_marker',args:{path:'image'}}])
+   :output(kind,'{"answer":"continued"}')))
+ })
+ servers.push(fixture)
+ await new Promise<void>(resolve=>fixture.listen(0,'127.0.0.1',resolve))
+ const port=(fixture.address() as {port:number}).port
+ const model=new ApiModel('test',definition(kind,'http://127.0.0.1:'+port,{images:false}),store,5000)
+ let invoked=0
+ const input=request({directTurn:true,role:'subagent',onTool:async()=>{
+  invoked++
+  return {success:true,contentItems:[{type:'inputText',text:'kept caption'},{type:'inputImage',imageUrl:'data:image/png;base64,dGVzdA=='}]}
+ }})
+ const result=await model.run(input)
+ await model.run({...input,threadId:result.threadId,input:'Continue with text'})
+ expect(invoked).toBe(1)
+ expect(bodies).toHaveLength(4)
+ expect(JSON.stringify(bodies[1])).toContain('dGVzdA==')
+ for(const wire of bodies.slice(2)){
+  expect(JSON.stringify(wire)).not.toContain('dGVzdA==')
+  expect(JSON.stringify(wire)).toContain('could not read this image')
+  expect(JSON.stringify(wire)).toContain('kept caption')
+ }
+ expect(JSON.stringify(store.get<any>('backend-thread',result.threadId).effects.photo.result)).toContain('dGVzdA==')
+})
+
 it.each(kinds)('%s preserves tool/image ordering and applies prompt refresh and steering at the next step',async kind=>{
  let n=0,control:any
  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+yR5cAAAAASUVORK5CYII='
@@ -791,7 +890,7 @@ it.each(kinds)('%s preserves tool/image ordering and applies prompt refresh and 
   if(kind==='openai-responses')expect(results(kind,b)[0].output[0]).toMatchObject({type:'input_image',image_url:png})
   return output(kind,'{"answer":"image-handled"}')
  })
- await new ApiModel('test',definition(kind,f.url,{images:true}),memory(),10000).run(request({onActive:c=>control=c,onTool:async(_name,args)=>{await control.refresh('updated-instructions');await control.steer('steering-marker');return {success:true,contentItems:(args as any).path==='image'?[{type:'inputImage',imageUrl:png}]:[{type:'inputText',text:'text-marker'}]}}}))
+ await new ApiModel('test',definition(kind,f.url),memory(),10000).run(request({onActive:c=>control=c,onTool:async(_name,args)=>{await control.refresh('updated-instructions');await control.steer('steering-marker');return {success:true,contentItems:(args as any).path==='image'?[{type:'inputImage',imageUrl:png}]:[{type:'inputText',text:'text-marker'}]}}}))
 })
 it.each([{turn:5000,request:3000},{turn:0,request:0}])('cancels an in-flight API request with deadlines $turn/$request and retains an interrupted turn',async deadlines=>{
  let received!:()=>void

@@ -347,6 +347,7 @@ export interface AttachedFileItem {
   sizeBytes: number;
   path?: string;
   file?: File;
+  previewUrl?: string;
   conversationId?: string;
 }
 

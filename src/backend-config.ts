@@ -40,7 +40,10 @@ export const modelWindowSchema=z.object({
 export type ModelWindow=z.infer<typeof modelWindowSchema>
 export const apiBackendDefinition=z.object({
   kind:z.enum(['openai-responses','openai-chat','anthropic','gemini']),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),baseUrl:apiBase,model:z.string().min(1),apiKeyEnv:envName.optional(),
-  images:z.boolean().default(false),maxSteps:z.number().int().min(1).max(modelSteps.max).default(modelSteps.default),
+  // Accept legacy files, but drop the old connection-wide switch. Omission also
+  // keeps saved settings readable by versions with a text-only Gemini adapter.
+  images:z.boolean().optional(),
+  maxSteps:z.number().int().min(1).max(modelSteps.max).default(modelSteps.default),
   maxToolCalls:z.number().int().min(1).max(modelToolCalls.max).default(modelToolCalls.default),
   maxContextBytes:z.number().int().min(4096).max(maxWireBytes).default(32_000_000),
   compaction:z.union([z.literal(false),z.object({models:z.record(z.string().min(1),modelWindowSchema).optional(),discover:z.boolean().optional()}).strict()]).optional(),
@@ -52,7 +55,7 @@ export const apiBackendDefinition=z.object({
   headerEnv:z.record(z.string().regex(/^[A-Za-z0-9-]+$/),envName).optional(),defaults:agentOptionsSchema.optional(),
   subscription:z.object({provider:z.literal('chatgpt'),account:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),owner:z.object({source:z.string().min(1),actor:z.string().min(1)}).strict(),backgroundAuthorized:z.boolean()}).strict().optional(),
   chatTokenField:z.enum(['max_completion_tokens','max_tokens']).default('max_completion_tokens'),
- }).strict().refine(d=>d.kind!=='gemini'||d.requestTimeoutMs>0,{path:['requestTimeoutMs'],message:'Gemini requires a positive request timeout'})
+ }).strict().overwrite(({images:_,...definition})=>definition).refine(d=>d.kind!=='gemini'||d.requestTimeoutMs>0,{path:['requestTimeoutMs'],message:'Gemini requires a positive request timeout'})
 export const backendDefinition=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('plugin'),limits:backendLimitsSchema.optional(),plugin:name,label:z.string().trim().min(1).max(100).optional(),model:z.string().min(1).optional(),config:z.record(z.string(),z.unknown()).prefault({}),env:z.record(envName,envName).prefault({}),readPaths:z.array(z.string().min(1)).default([]),writePaths:z.array(z.string().min(1)).default([]),defaults:agentOptionsSchema.optional()}).strict(),
  z.object({kind:z.literal('codex'),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),command:z.string().min(1).optional(),
@@ -87,7 +90,6 @@ export function validateBackendSelection(c:{execution:z.infer<typeof executionSc
  if(c.backends.codex&&c.backends.codex.kind!=='codex')throw Error('The backend ID codex is reserved for native Codex conversations')
  for(const id of [c.execution.backend,c.execution.direct?.backend,c.execution.router?.backend,...Object.values(c.execution.roles),...(c.execution.workers??[]).map(w=>w.backend),...(c.execution.management?.backends??[])])if(id&&id!=='codex'&&!c.backends[id])throw Error('Unknown execution backend: '+id)
  for(const d of Object.values(c.backends))if(d.kind!=='codex'&&d.kind!=='plugin'&&d.subscription&&(d.kind!=='openai-responses'||d.baseUrl.replace(/\/+$/,'')!=='https://api.openai.com/v1'||d.apiKeyEnv))throw Error('ChatGPT subscription requires the public Responses API and its own OAuth account')
- for(const d of Object.values(c.backends))if(d.kind==='gemini'&&d.images)throw Error('The Gemini connection currently accepts text tool results only; disable image tools.')
  for(const d of Object.values(c.backends))if(isApiBackend(d)&&d.kind!=='openai-chat'&&d.compaction&&Object.values(d.compaction.models??{}).some(window=>window.triggerRatio!==undefined))throw Error('A Direct context trigger requires an OpenAI Chat-compatible token counting endpoint')
  for(const d of Object.values(c.backends))if(d.kind==='plugin'&&d.plugin==='opencode-cli')throw Error('The OpenCode execution backend was retired. Select an API model connection to use the Roppo harness.')
  if(c.execution.workers&&new Set(c.execution.workers.map(w=>w.id)).size!==c.execution.workers.length)throw Error('Duplicate worker id')

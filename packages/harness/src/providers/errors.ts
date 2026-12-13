@@ -17,6 +17,7 @@ export interface ModelErrorDetails {
   requestId?: string
   retryAfterMs?: number
   partialOutput?: boolean
+  imageInputRejected?: boolean
   usage?: ModelUsage
 }
 
@@ -63,6 +64,14 @@ export function responseDetails(headers: Headers): ModelErrorDetails {
     ...(id && /^[\w.:/-]{1,160}$/.test(id) && { requestId: id }),
     ...(delay !== undefined && { retryAfterMs: delay }),
   }
+}
+
+/** Inspect the bounded diagnostic in memory. Never expose the provider's message. */
+export function rejectsImageInput(status: number | undefined, code: unknown, message: unknown) {
+  if (status !== 400 && status !== 415 && status !== 422) return false
+  const detail = [code, message].filter(value => typeof value === 'string')
+    .map(value => value.slice(0, 4096).replace(/[_-]/g, ' ')).join(' ')
+  return /(?:unsupported|does not support|doesn't support|cannot accept|invalid content type)[^.!?\n]{0,60}\b(?:images?|vision|input image|image url)\b|\b(?:images?|vision|input image|image url)\b[^.!?\n]{0,60}(?:not supported|unsupported|not allowed|not enabled|only supported)|\btext only model\b/i.test(detail)
 }
 
 export function providerError(status?: number, body?: unknown, details: ModelErrorDetails = {}) {
@@ -120,7 +129,8 @@ export function providerError(status?: number, body?: unknown, details: ModelErr
     status
       ? 'Model provider returned HTTP ' + status + (providerCode ? ' · ' + providerCode : '')
       : 'Model provider reported ' + category + (providerCode ? ' · ' + providerCode : ''),
-    { ...(status !== undefined && { status }), ...(providerCode && { providerCode }), ...details },
+    { ...(status !== undefined && { status }), ...(providerCode && { providerCode }),
+      ...(category === 'invalid_request' && rejectsImageInput(status, codes, message) && { imageInputRejected: true }), ...details },
   )
 }
 

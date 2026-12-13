@@ -78,7 +78,8 @@ API 连接通过独立 TypeScript Harness 管理回合，由配置的模型端�
 - `parameters` 传递供应商的其他 JSON 参数，例如 `temperature`、`reasoning`、`thinking`。不能覆盖受管理的 model、history、tools、stream、store、输出格式或 token 上限。宿主不保证每个兼容模型支持这些参数。
 - `maxOutputTokens` 默认 8192。Chat 默认使用 `max_completion_tokens`；仅支持旧字段的兼容服务设置 `chatTokenField: "max_tokens"`。Responses 使用 `max_output_tokens`，Anthropic 使用 `max_tokens`。
 - `outputFormat` 默认 `prompt`：提示模型输出 JSON，并用本地 schema 校验；失败最多修正两次。`json-schema` 额外启用供应商结构化输出；`json-object` 启用 OpenAI JSON 模式。Anthropic 的 `json-object` 与 prompt 模式相同，使用本地校验。模板的 json-schema 要求所选模型支持该功能，否则改用 prompt。
-- `images` 默认 false。启用前确认模型支持图片。图片保持协议要求的工具结果顺序；未启用时不向模型发送图片字节。纯文本工具仍可使用。
+- API 连接默认允许读图。旧配置的 `images` 字段仍可解析，原有的 `false` 不再阻止图片传给供应商。上传附件时只把文件存到当前会话，模型通过工具按需读取。工具返回图片时，宿主按当前模型和接口传递图片内容。
+- 模型目录明确只接受文本时，宿主会告诉模型图片不可用。目录未注明输入类型时，宿主会尝试发送图片。如果接口明确拒绝图片输入，宿主保留原附件，把图片替换成文字提示并重试一次。已经执行的工具不会重跑。
 - `maxSteps` 和 `maxToolCalls` 分别限制每轮模型请求和工具调用次数，`maxContextBytes` 限制单次传输大小。每次 HTTP 请求受后端的 `requestTimeoutMs` 限制，整个 turn 受 `turnTimeoutMs` 限制。超限时保留历史和模型绑定。
 
 `models` 资源同时列出后端和角色分配。API 返回 `configuredOnly=true`；它是配置清单，不是远端模型发现或凭据验证。setup 只检查环境变量存在和本地依赖，也会明确返回 `remoteVerified=false`。

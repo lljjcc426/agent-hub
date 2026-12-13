@@ -126,7 +126,7 @@ it.each(['original','preview','text-only'] as const)('reads a ChatGPT subscripti
   {slug:'sol',context_window:500000,input_modalities:mode==='text-only'?['text']:['text','image']},
  ]}))
  try{
-  expect(host.config.backends.plan).toMatchObject({images:false})
+  expect(host.config.backends.plan).not.toHaveProperty('images')
   const {runId}=host.chat.send(chat.id,'owner',{text:'Open the attached image.',attachments:[id],clientMessageId:'fixture-image'})
   await expect.poll(async()=>{
    await host.tick()
@@ -144,7 +144,7 @@ it.each(['original','preview','text-only'] as const)('reads a ChatGPT subscripti
    expect((await sharp(Buffer.from(image.image_url.split(',')[1],'base64')).metadata()).format).toBe('webp')
   }else{
    expect(image).toBeUndefined()
-   expect(output[0].text).toContain('without image support')
+   expect(output[0].text).toContain('could not read this image')
   }
   expect(host.chat.view(chat.id,'owner').messages.at(-1)?.text).toBe('Attachment checked.')
   expect(host.chat.uploads.downloadVersion(chat.id,'owner',id,attachment.reference!.sha256!).content).toEqual(original)

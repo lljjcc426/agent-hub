@@ -18,13 +18,25 @@ export function catalogModelWindow(rows:unknown[],model:string,options?:{allowCo
   if(parsed.success)return parsed.data
 }
 
+function inputModalities(entry:Record<string,unknown>|undefined) {
+  return entry?.input_modalities??catalogRecord(entry?.architecture)?.input_modalities
+    ??catalogRecord(entry?.inference_metadata)?.request_modality
+}
+
+/** Only an explicit input declaration can rule out images. Unknown models may still accept them. */
+export function catalogModelImages(rows:unknown[],model:string):boolean|undefined {
+  const input=inputModalities(catalogRecord(rows.find(item=>catalogIds(item).includes(model))))
+  if(!Array.isArray(input)||!input.length||!input.every(value=>typeof value==='string'&&value.trim()))return
+  return input.some(value=>value.trim().toLowerCase()==='image')
+}
+
 /** The account catalog describes the model exposed by this subscription. */
 export function subscriptionModelMetadata(rows:unknown[],model:string) {
   const row=catalogRecord(rows.find(item=>catalogIds(item).includes(model)))
-  const context=row?.context_window, modalities=row?.input_modalities
+  const context=row?.context_window
   return {
     context:contextWindowSize(context)??undefined,
-    images:Array.isArray(modalities)&&modalities.every(value=>typeof value==='string')?modalities.includes('image'):undefined,
+    images:catalogModelImages(rows,model),
   }
 }
 
@@ -134,7 +146,7 @@ export function selectableModelIds(rows:unknown[],endpoint?:Pick<CatalogEndpoint
     const capabilities=catalogRecord(entry?.capabilities)
     if(expected==='chat_completions'&&capabilities?.completion_chat===false)continue
     const architecture=catalogRecord(entry?.architecture), inference=catalogRecord(entry?.inference_metadata)
-    const input=entry?.input_modalities??architecture?.input_modalities??inference?.request_modality
+    const input=inputModalities(entry)
     const output=entry?.output_modalities??architecture?.output_modalities??inference?.response_modality
     if(excludesText(input)||excludesText(output))continue
     const offered=entry?.supported_endpoints

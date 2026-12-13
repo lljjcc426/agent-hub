@@ -27,7 +27,7 @@ function toolOutput(content: string): Json {
   }
 }
 
-function contents(messages: readonly Message[], historyBinding: string) {
+function contents(messages: readonly Message[], historyBinding: string, toolImages: GeminiOptions['toolImages']) {
   const system: { text: string }[] = []
   const turns: { role: string; parts: Json[] }[] = []
   for (const entry of history(messages)) {
@@ -56,12 +56,14 @@ function contents(messages: readonly Message[], historyBinding: string) {
         role: 'user',
         parts: entry.results.map((reply, index) => {
           const call = emitted[index]!
+          const images = toolImages?.get(reply.callId)
           if (call.name !== entry.assistant.calls[index]!.name) throw new Error('Gemini tool name mismatch')
           return {
             functionResponse: {
               name: text(call.name),
               ...(call.id ? { id: text(call.id) } : {}),
               response: { output: toolOutput(reply.content) },
+              ...(images?.length && { parts: images.map(({ mimeType, data }) => ({ inlineData: { mimeType, data } })) }),
             },
           }
         }),
@@ -92,6 +94,8 @@ function usage(metadata: JsonObject) {
 }
 
 export interface GeminiOptions extends ConnectionOptions {
+  /** Inline bytes for matching tool results in the current request only. */
+  toolImages?: ReadonlyMap<string, readonly { mimeType: string; data: string }[]>
   /** A host may reject the fully encoded request. Mutations to this copy do not reach the provider. */
   beforeRequest?: (wire: JsonObject) => void | Promise<void>
   generationConfig?: JsonObject
@@ -125,7 +129,7 @@ export function createGeminiProvider(
   const provider = wireProvider(
     api,
     ({ messages, tools }) => ({
-      ...contents(messages, historyBinding),
+      ...contents(messages, historyBinding, options.toolImages),
       generationConfig: { ...settings, maxOutputTokens: api.maxOutput, candidateCount: 1 },
       ...(tools.length
         ? {

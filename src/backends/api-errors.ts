@@ -1,4 +1,4 @@
-import {ModelProviderError} from '#roppo-harness'
+import {ModelProviderError,rejectsImageInput} from '#roppo-harness'
 import {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
 import {ModelOutputLimitError,TransientModelError} from '../model.ts'
 
@@ -8,9 +8,13 @@ export class ApiConnectionError extends TransientModelError {
 export class ApiOutputLimitError extends ModelOutputLimitError {}
 export class ApiResponseError extends Error {
  constructor(readonly status:number,readonly code?:string,readonly parameter?:string,
-   readonly retryAfterMs?:number,readonly retryScope:'turn'|'inference'='turn'){
+   readonly retryAfterMs?:number,readonly retryScope:'turn'|'inference'='turn',readonly imageInputRejected=false){
   super(['HTTP '+status,code,parameter].filter(Boolean).join(' · '))
  }
+}
+export function imageInputRejected(error:unknown){
+ return error instanceof ApiResponseError ? error.imageInputRejected
+  : error instanceof ModelProviderError && error.details.imageInputRejected && !error.details.partialOutput && !error.details.usage
 }
 export function providerContextOverflow(error:unknown){
  return error instanceof ApiResponseError&&(error.status===413||
@@ -31,7 +35,8 @@ export async function apiResponseError(response:Response,secrets:string[],signal
  const retry=response.headers.get('retry-after')?.trim()
  const delay=retry && (/^\d+$/.test(retry) ? Number(retry)*1000 : Date.parse(retry)-Date.now())
  return new ApiResponseError(response.status,identifier(value?.error?.code)??identifier(value?.error?.type),
-   identifier(value?.error?.param),typeof delay==='number' && delay>0 ? delay : undefined)
+   identifier(value?.error?.param),typeof delay==='number' && delay>0 ? delay : undefined,'turn',
+   rejectsImageInput(response.status,value?.error?.code??value?.error?.type,value?.error?.message))
 }
 
 export function apiCheckFailure(error:unknown):{code:string;detail?:string}{

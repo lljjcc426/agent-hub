@@ -419,11 +419,18 @@ it('refuses retired OpenCode executor settings before a process can be launched'
 it('uses native Gemini tool calls, resumes retained history and emits a scoped Harness binding', async () => {
   let step = 0,
     effects = 0
+  const imageParts: unknown[] = []
   const server = createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url?.startsWith('/v1beta/models?')) {
+      res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({models:[{name:'models/gemini-test'}]}))
+      return
+    }
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const wire = JSON.parse(Buffer.concat(chunks).toString())
     const turns = JSON.stringify(wire.contents)
+    for (const turn of wire.contents) for (const part of turn.parts)
+      if (part.functionResponse) imageParts.push(part.functionResponse.parts)
     const valid =
       [
         '/v1beta/models/gemini-test:generateContent',
@@ -482,7 +489,10 @@ it('uses native Gemini tool calls, resumes retained history and emits a scoped H
         ],
         onTool: async () => {
           effects++
-          return { success: true, contentItems: [{ type: 'inputText' as const, text: 'granted-value' }] }
+          return { success: true, contentItems: [
+            { type: 'inputText' as const, text: 'granted-value' },
+            { type: 'inputImage' as const, imageUrl: 'data:image/png;base64,dGVzdA==' },
+          ] }
         },
       }
     const first = await host.run(request)
@@ -507,6 +517,7 @@ it('uses native Gemini tool calls, resumes retained history and emits a scoped H
     )
     expect(effects).toBe(1)
     expect(step).toBe(4)
+    expect(imageParts).toEqual(Array(3).fill([{inlineData:{mimeType:'image/png',data:'dGVzdA=='}}]))
   } finally {
     if (saved === undefined) delete process.env.ROPPO_GEMINI_TEST_KEY
     else process.env.ROPPO_GEMINI_TEST_KEY = saved

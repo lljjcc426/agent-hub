@@ -38,6 +38,7 @@ import {
 } from '../data/harness';
 import { useWorkspaceData } from '../live/WorkspaceData';
 import { ChatComposerInput, ChatComposerSend, isComposerSend } from './ChatComposer';
+import { droppedAttachments, fileDrag } from './composer-drop';
 import { ComposerModelPicker } from './ComposerModelPicker';
 import { RoppoTodoList } from './RoppoTodoList';
 import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
@@ -248,6 +249,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
 
   const live = useWorkspaceData();
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const currentRun = live?.current?.run?.id;
   const todo = live?.current?.publicPlans?.find(plan => plan.todo && plan.runId === currentRun && plan.steps.length);
   const teamDraft = live?.teamDraft;
@@ -1076,7 +1078,37 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
         )}
       </AnimatePresence>
 
-      <div className="chat-composer-frame">
+      <div
+        className="chat-composer-frame"
+        data-dragging-files={draggingFiles || undefined}
+        onDragOver={event => {
+          if (!live) return;
+          const files = fileDrag(event.dataTransfer);
+          // An image dragged from another tab may only expose HTML until drop.
+          if (!files && !event.dataTransfer.types.includes('text/html')) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          setDraggingFiles(files);
+        }}
+        onDragLeave={event => {
+          if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+          setDraggingFiles(false);
+        }}
+        onDrop={event => {
+          setDraggingFiles(false);
+          if (!live) return;
+          const files = droppedAttachments(event.dataTransfer);
+          if (!files) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!files.length) {
+            live.report('没有收到图片文件。请复制图片后粘贴，或把图片保存到本地再拖入。');
+            return;
+          }
+          attachFiles(files);
+          textareaRef.current?.focus({ preventScroll: true });
+        }}
+      >
         {todo && <RoppoTodoList key={todo.id} todo={todo} />}
 
         {/* Mounted Draft Modifiers: Quote, Plan, Skill, Attachments */}
@@ -1261,8 +1293,13 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                           maxWidth: '100%',
                         }}
                       >
-                        <FileText size={12} color="var(--workspace-subtle, #6E6E77)" />
+                        {file.previewUrl
+                          ? <img src={file.previewUrl} alt="" width={24} height={20} decoding="async" draggable={false}
+                              style={{ objectFit: 'contain', borderRadius: 4, flexShrink: 0 }}
+                              onError={event => { event.currentTarget.hidden = true; }} />
+                          : <FileText size={12} color="var(--workspace-subtle, #6E6E77)" />}
                         <span
+                          title={file.name}
                           style={{
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -1271,11 +1308,12 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
                         >
                           {file.name}
                         </span>
-                        <span style={{ fontSize: 10.5, color: 'var(--workspace-subtle, #9A9AA3)' }}>
+                        <span style={{ whiteSpace: 'nowrap', fontSize: 10.5, color: 'var(--workspace-subtle, #9A9AA3)' }}>
                           {formatBytes(file.sizeBytes)}
                         </span>
                         <button
                           type="button"
+                          aria-label={`移除附件 ${file.name}`}
                           onClick={() => onRemoveAttachment(file.id)}
                           style={{ display: 'inline-flex', color: 'var(--workspace-subtle, #8E8E95)' }}
                         >

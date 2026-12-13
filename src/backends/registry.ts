@@ -1,4 +1,4 @@
-import {apiModelCatalog,catalogModelWindow,subscriptionModelMetadata} from './model-catalog.ts'
+import {apiModelCatalog,catalogModelImages,catalogModelWindow,subscriptionModelMetadata} from './model-catalog.ts'
 import {stableDigest} from '../sources.ts'
 import {nativeToolFor} from '../cli-native-tools.ts'
 import {boundedBackendOptions} from '../backend-admission.ts'
@@ -11,6 +11,7 @@ import {appendAgentPrompt} from '../managed-instructions.ts'
 import {SubscriptionAccounts} from './subscription.ts'
 import {CodexModel,nativeContextProfile} from '../../plugins/backend-codex/model.ts'
 import type {BackendDescription,Model,ModelRequest,ModelResult} from '../model.ts'
+import type {ImageSupport} from './image-input.ts'
 import {ApiModel,type ThreadStore} from './api.ts'
 interface Binding {
  id:string;kind:string;endpoint?:string;identity?:string
@@ -20,14 +21,7 @@ interface Binding {
 export class BackendRegistry implements Model {
  private readonly writers=new Set<string>()
  private catalogCache=new Map<string,{key:string;expires:number;rows:Promise<unknown[]>}>()
- private async modelMetadata(
-  id:string,d:ApiDefinition,model:string,subject?:string,credential?:()=>Promise<string>,
- ):Promise<{window?:{context:number;output?:number};images?:boolean}>{
-  const compaction=d.compaction||undefined
-  const explicit=compaction?.models
-  const configured=explicit&&Object.hasOwn(explicit,model)?explicit[model]:undefined
-  const discover=compaction&&(compaction.discover??!explicit)
-  if(!d.subscription&&(configured||!discover))return {window:configured}
+ private cachedCatalog(id:string,d:ApiDefinition,subject?:string,credential?:()=>Promise<string>){
   const env=[d.apiKeyEnv,...Object.values(d.headerEnv??{})].map(ref=>ref&&process.env[ref])
   const key=stableDigest([d.kind,d.baseUrl,d.headers,d.headerEnv,d.apiKeyEnv,env,subject])
   let entry=this.catalogCache.get(id)
@@ -40,11 +34,25 @@ export class BackendRegistry implements Model {
    })
    entry=next;this.catalogCache.set(id,next)
   }
-  const rows=await entry.rows
+  return entry.rows
+ }
+ private async modelMetadata(
+  id:string,d:ApiDefinition,model:string,subject?:string,credential?:()=>Promise<string>,
+ ):Promise<{window?:{context:number;output?:number};images?:ImageSupport}>{
+  const compaction=d.compaction||undefined
+  const explicit=compaction?.models
+  const configured=explicit&&Object.hasOwn(explicit,model)?explicit[model]:undefined
+  const discover=compaction&&(compaction.discover??!explicit)
+  const load=()=>this.cachedCatalog(id,d,subject,credential)
+  // Defer a catalog lookup until an image is actually needed. Some providers
+  // publish no modalities at all. In that case the API can still accept images.
+  if(!d.subscription&&(configured||!discover))
+   return {window:configured,images:async()=>catalogModelImages(await load(),model)}
+  const rows=await load()
   const subscription=d.subscription?subscriptionModelMetadata(rows,model):undefined
   const window=configured??(discover?catalogModelWindow(rows,model,{allowContextOnly:true}):undefined)
     ??(subscription?.context!==undefined?{context:subscription.context}:undefined)
-  return {window,images:subscription?.images}
+  return {window,images:subscription?subscription.images:catalogModelImages(rows,model)}
  }
  constructor(private config:Config,private store:ThreadStore){validateBackendSelection(config)}
  selected(role:'router'|'worker'|'subagent'='worker'){return (role==='router'?this.config.execution.router?.backend:undefined)??this.config.execution.roles[role]??this.config.execution.backend}
@@ -117,13 +125,13 @@ export class BackendRegistry implements Model {
    return window?.context
   }catch{return undefined}
  }
- private model(id:string,options:AgentOptions={},credential?:()=>Promise<string>,defaultTimeoutMs=this.config.turnTimeoutMs,images?:boolean):Model{
+ private model(id:string,options:AgentOptions={},credential?:()=>Promise<string>,defaultTimeoutMs=this.config.turnTimeoutMs,images?:ImageSupport):Model{
   const d=this.definition(id)
   if(d.kind==='plugin'){const pkg=backendPackages(this.config).get(d.plugin);if(!pkg)throw Error('Unknown execution backend plugin');return new ProcessBackend(id,d,pkg,this.config,this.store)}
   const turnTimeoutMs=options.timeoutMs??defaultTimeoutMs
   if(d.kind==='codex')return new CodexModel({...this.config,model:d.model??this.config.model,codex:d.command??this.config.codex,turnTimeoutMs},d.args??[],d.env)
-  const definition=apiOptions(images===undefined?d:{...d,images},options)
-  return new ApiModel(id,definition,this.store,turnTimeoutMs,credential??(d.subscription?()=>new SubscriptionAccounts(this.config.stateDir).credential(d.subscription!.account):undefined))
+  const definition=apiOptions(d,options)
+  return new ApiModel(id,definition,this.store,turnTimeoutMs,credential??(d.subscription?()=>new SubscriptionAccounts(this.config.stateDir).credential(d.subscription!.account):undefined),images)
  }
  describe(threadId?:string,role:'router'|'worker'|'subagent'='worker'):BackendDescription{
   if(!threadId){const id=this.selected(role);return {...this.model(id).describe!(),id}}
@@ -254,7 +262,7 @@ export class BackendRegistry implements Model {
               sent: { ...value.sent, contextWindowTokens: window.context },
             }),
         }
-      const executor = this.model(id, effective, authorization?.credential, defaultTimeoutMs, r.directTurn ? images : undefined)
+      const executor = this.model(id, effective, authorization?.credential, defaultTimeoutMs, images)
       const instructions = appendAgentPrompt(r.instructions, options.prompt, options.persona)
       const directPrompt = definition.kind === 'codex' && r.managed && r.directTurn ? stableDigest(instructions) : undefined
       const previousPrompt = r.threadId ? this.store.get<{directPrompt?: string}>('native-context', r.threadId)?.directPrompt : undefined

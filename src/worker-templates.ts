@@ -89,7 +89,7 @@ export class WorkerTemplates {
   const h=this.runtime(),definition=h.config.backends[backend]??(backend==='codex'?{kind:'codex' as const}:undefined)
   let declared:Partial<Record<typeof capabilities[number],boolean>>|undefined
   if(definition?.kind==='plugin')try{declared=backendPackages(h.config).get(definition.plugin)?.manifest.capabilities}catch{/* Missing or changed package bytes are unavailable, never raw path errors. */}
-  const available=!definition?undefined:definition.kind==='codex'?Object.fromEntries(capabilities.map(k=>[k,true])):definition.kind==='plugin'?declared:{managed:true,tools:true,resume:true,history:true,contextBudget:true,images:definition.images,steering:true,promptRefresh:true}
+  const available=!definition?undefined:definition.kind==='codex'?Object.fromEntries(capabilities.map(k=>[k,true])):definition.kind==='plugin'?declared:{managed:true,tools:true,resume:true,history:true,contextBudget:true,images:true,steering:true,promptRefresh:true}
   return {backendState:!definition?'missing' as const:definition.kind==='plugin'&&!declared?'package_unavailable' as const:'available' as const,...evaluateTemplateCompatibility(manifest.requirements,available,h.availableWorkerSpecs().map(t=>t.name))}
  }
  compatibility(value:unknown){

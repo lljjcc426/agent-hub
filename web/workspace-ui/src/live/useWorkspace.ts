@@ -21,6 +21,12 @@ interface Draft {
   quote: QuotedMessageRef | null;
   attachments: AttachedFileItem[];
 }
+function draftAttachment(file: Attachment, conversationId: string): AttachedFileItem {
+  return {
+    id: file.id, name: file.name, sizeBytes: file.bytes, conversationId,
+    previewUrl: file.mimeType?.startsWith('image/') ? file.thumbnailUrl ?? file.previewUrl : undefined,
+  };
+}
 const teamError = (code: string) => teamDraftError(code, (_en, zh) => zh);
 const locale = () => ({ locale: navigator.language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 const validId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -298,7 +304,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     request<{ attachments: Attachment[] }>(threadPath(selected, '/attachments'), { signal: controller.signal }).then(value => {
       if (!controller.signal.aborted) setAttachments(prev => {
         const merged = new Map(prev.map(file => [file.id, file]));
-        for (const file of value.attachments) merged.set(file.id, { id: file.id, name: file.name, sizeBytes: file.bytes, conversationId: selected });
+        for (const file of value.attachments) merged.set(file.id, draftAttachment(file, selected));
         return [...merged.values()];
       });
     }).catch(() => {});
@@ -448,7 +454,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
       if (selection.current === id) {
         setAttachments(list => [...list, ...uploaded.flatMap(item => item.status === 'fulfilled'
           && !list.some(existing => existing.id === item.value.id)
-          ? [{ id: item.value.id, name: item.value.name, sizeBytes: item.value.bytes, conversationId: id }] : [])]);
+          ? [draftAttachment(item.value, id)] : [])]);
       }
       const rejected = uploaded.find(item => item.status === 'rejected');
       if (rejected?.status === 'rejected') throw rejected.reason;

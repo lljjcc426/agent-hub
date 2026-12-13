@@ -1,3 +1,4 @@
+import { hasToolImages, omitToolImages, type ImageSupport } from './image-input.ts'
 import { responsesInstructions } from './direct-instructions.ts'
 import { webEvidenceKind } from '../direct-web-results.ts'
 import { resultIds, type EvidenceEffect } from './web-history.ts'
@@ -21,7 +22,7 @@ import {readResponsesStream,readChatStream,readAnthropicStream,finishResponsesCo
 import {contextProjection,inlineToolBytes,recall,recallSpec} from './context.ts'
 import {directResponsesHistoryBytes} from './responses-window.ts'
 import {providerUsage} from '../model-usage.ts'
-import {ApiOutputLimitError,ApiResponseError,apiResponseError,retryableInferenceStatus} from './api-errors.ts'
+import {ApiOutputLimitError,ApiResponseError,apiResponseError,imageInputRejected,retryableInferenceStatus} from './api-errors.ts'
 import {isParallelRead} from '../tool-dispatch.ts'
 export {readResponsesStream} from './stream.ts'
 
@@ -37,6 +38,7 @@ type Call={id:string;name:string;arguments:string;namespace?:string}
 type ToolResult={contentItems:ToolContent[];success:boolean}
 type Effect=EvidenceEffect & ({call:Call;digest:string;state:'started'|'completed'} | {state:'inherited'})
 interface ApiThread {
+ imageOmittedThrough?:number
  format:1;id:string;backendId:string;kind:string;endpoint:string;model:string;cwd:string;messages:any[];turns:any[];effects:Record<string,Effect>;pending?:Call[];geminiHistoryBinding?:string
 }
 const ajv=new Ajv({strict:false,allErrors:true})
@@ -57,8 +59,8 @@ const errorText=(result:ToolResult)=>result.contentItems.filter(c=>c.type==='inp
 /** Provider-neutral agent loop. Providers propose calls; only the host executes scoped tools. */
 export class ApiModel implements Model {
  private active=new Set<string>()
- constructor(readonly id:string,readonly definition:ApiDefinition,private store:ThreadStore,private turnTimeoutMs:number,private credential?:()=>string|undefined|Promise<string|undefined>){}
- describe():BackendDescription{return {id:this.id,kind:this.definition.kind,model:this.definition.model,nativeTakeover:false,images:this.definition.images,resume:true,tools:true,steering:true,promptRefresh:true}}
+ constructor(readonly id:string,readonly definition:ApiDefinition,private store:ThreadStore,private turnTimeoutMs:number,private credential?:()=>string|undefined|Promise<string|undefined>,private imageSupport?:ImageSupport){}
+ describe():BackendDescription{return {id:this.id,kind:this.definition.kind,model:this.definition.model,nativeTakeover:false,images:this.imageSupport!==false,resume:true,tools:true,steering:true,promptRefresh:true}}
  private endpoint(path:string){return this.definition.baseUrl.replace(/\/+$/,'')+'/'+path}
  private async http(path:string,signal:AbortSignal,body?:string,onOutput?:ModelRequest['onOutput'],onUsage?:(value:any)=>void):Promise<any>{
   const d=this.definition,credential=this.credential?await this.credential():d.apiKeyEnv?process.env[d.apiKeyEnv]:undefined
@@ -130,7 +132,14 @@ export class ApiModel implements Model {
  private appendResults(t:ApiThread,calls:Call[],results:ToolResult[]){
   const kind=this.definition.kind
   if(kind==='gemini'){
-   for(const [i,call] of calls.entries())t.messages.push({role:'tool',callId:call.id,content:(results[i]!.success?'':'Tool error: ')+errorText(results[i]!)})
+   for(const [i,call] of calls.entries()){
+    const result=results[i]!
+    const images=result.contentItems.filter(item=>item.type==='inputImage').map(item=>{
+     const {mime,data}=image(item.imageUrl!)
+     return {mimeType:mime,data}
+    })
+    t.messages.push({role:'tool',callId:call.id,content:(result.success?'':'Tool error: ')+errorText(result),...(images.length&&{images})})
+   }
   }else if(kind==='anthropic')t.messages.push({role:'user',content:calls.map((c,i)=>({type:'tool_result',tool_use_id:c.id,is_error:!results[i]!.success,content:results[i]!.contentItems.map(x=>x.type==='inputText'?{type:'text',text:x.text??''}:{type:'image',source:{type:'base64',media_type:image(x.imageUrl!).mime,data:image(x.imageUrl!).data}})}))})
   else {const imageParts:any[]=[];for(const [i,call] of calls.entries()){
    const result=results[i]!,text=(result.success?'':'Tool error: ')+errorText(result)
@@ -157,6 +166,7 @@ export class ApiModel implements Model {
  private body(t:ApiThread,instructions:string,r:ModelRequest,historyBytes=Infinity,onArchive?:()=>void){
   const d=this.definition,configured=r.tools??[],tools=r.reportOnly ? [] : configured
   const {historyLimit,boundResponsesTurn}=this.historyWindow(r,historyBytes)
+  if(t.imageOmittedThrough)t={...t,messages:omitToolImages(t.messages,t.imageOmittedThrough)}
   const context=configured.some(t=>t.name===recallSpec.name)?contextProjection(t,historyLimit,r.input,r.directTurn ? r.directHistory ?? 'auto' : undefined,boundResponsesTurn):{messages:t.messages,notice:''}
   if(context.notice)onArchive?.()
   t={...t,messages:context.messages}
@@ -305,7 +315,12 @@ export class ApiModel implements Model {
         ...(!free && d.outputFormat !== 'prompt' ? { responseMimeType: 'application/json' } : {}),
         ...(!free && d.outputFormat === 'json-schema' ? { responseJsonSchema: r.schema } : {}),
       } as JsonObject
+      const messages = (body as { messages: (Message & {images?: {mimeType:string;data:string}[]})[] }).messages
+      const toolImages = new Map<string, {mimeType:string;data:string}[]>()
+      for (const message of messages)
+        if (message.role === 'tool' && message.images) toolImages.set(message.callId, message.images)
       const provider = createGeminiProvider({
+        toolImages,
         baseUrl: d.baseUrl,
         model: t.model,
         apiKey: credential,
@@ -331,7 +346,7 @@ export class ApiModel implements Model {
         if (!r.ephemeral) this.store.put('backend-thread', t.id, t)
       }
       const result = await provider.step({
-        messages: (body as { messages: Message[] }).messages,
+        messages,
         tools: (r.reportOnly ? [] : r.tools ?? []).map((tool) => ({ ...tool, inputSchema: tool.inputSchema as JsonObject })),
         signal,
         onText: (delta) => r.onOutput?.({ id: usageId, type: 'delta', phase: 'answer', text: delta }),
@@ -430,8 +445,6 @@ export class ApiModel implements Model {
         (r.role === 'router' && !r.ephemeral))
     )
       throw Error('Supplied text requires a fresh, tool-free activation')
-    if (this.definition.kind === 'gemini' && this.definition.images)
-      throw Error('The Gemini host adapter currently supports text tool results only')
     if (r.workerMcp)
       throw Error('API backends require explicit host tool definitions, not a native MCP bridge')
     if (r.ephemeral && r.threadId) throw Error('Ephemeral backend calls cannot resume retained threads')
@@ -469,6 +482,7 @@ export class ApiModel implements Model {
       t.messages = structuredClone(source.messages)
       t.turns = structuredClone(source.turns)
       t.geminiHistoryBinding = source.geminiHistoryBinding
+      t.imageOmittedThrough = source.imageOmittedThrough
       if (source.pending?.length) {
         this.appendResults(t, source.pending, source.pending.map(call => {
           const effect = source.effects[call.id]
@@ -575,6 +589,7 @@ export class ApiModel implements Model {
       let calls = new Map<string, Call>()
       let step = 0
       let prefixCached = false
+      let imageSupport = this.imageSupport
       const record = (call: Call, result: ToolResult) => {
         const webEvidence = r.directTurn && webEvidenceKind(result)
         t.effects[call.id] = {
@@ -655,10 +670,6 @@ export class ApiModel implements Model {
             r.onProgress?.('backend/tool/' + call.name)
             result = await r.onTool(call.name, args, call.id)
           }
-          if (result.contentItems.some((c) => c.type === 'inputImage') && !this.definition.images)
-            result = failure(
-              'This backend is configured without image support. Image bytes were not sent to the model.',
-            )
           for (const item of result.contentItems) if (item.type === 'inputImage') image(item.imageUrl!)
           record(call, result)
           const reference =
@@ -701,65 +712,90 @@ export class ApiModel implements Model {
             const request = closing ? {...r, reportOnly:true as const} : withQuestionTool(r, offered)
             wireRequest = request
             const guidance = closing ? instructions + '\n' + reportInstruction : instructions
-            // Only the admitted inference counts. Budget previews and candidate projections are not requests.
-            let archived=false
-            const body = this.body(t, guidance, request, Infinity, ()=>{archived=true})
-            // Native Gemini constructs its final wire envelope in the standalone provider.
-            if (this.definition.kind !== 'gemini') {
-              checkBudget(
-                body,
-                { maxBytes: this.definition.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
-                'api-wire',
-                'connection-input',
-              )
-              checkBudget(body, r.contextBudget, 'api-wire', 'request', r.onBudget)
+            // Project at the wire boundary, including on recovery or fork. Tool
+            // receipts and any accompanying text stay intact in local history.
+            if ((typeof imageSupport === 'function' || imageSupport === false)
+                && hasToolImages(t.messages, t.imageOmittedThrough)) {
+              if (typeof imageSupport === 'function') imageSupport = await imageSupport()
+              if (imageSupport === false) t.imageOmittedThrough = t.messages.length
             }
-            let fitting=false
-            let admitted:typeof body, requestInputTokens:number|undefined
-            try {
-              const fit=await this.fitDirectContext(t, request, guidance, body, activeSignal, ()=>{
-                fitting=true
-                r.onContextCompaction?.('running')
-              })
-              admitted=fit.body
-              requestInputTokens=fit.requestInputTokens
-              if (admitted !== body) {
+            const usageId = turn.id + ':' + step++
+            let started = false
+            let sent: ReturnType<ApiModel['body']> | undefined
+            const infer = async () => {
+              // Only the admitted inference counts. Budget previews and candidate projections are not requests.
+              let archived=false
+              const body = this.body(t, guidance, request, Infinity, ()=>{archived=true})
+              sent = body
+              // Native Gemini constructs its final wire envelope in the standalone provider.
+              if (this.definition.kind !== 'gemini') {
                 checkBudget(
-                  admitted,
+                  body,
                   { maxBytes: this.definition.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
                   'api-wire',
                   'connection-input',
                 )
-                checkBudget(admitted, r.contextBudget, 'api-wire', 'request', r.onBudget)
+                checkBudget(body, r.contextBudget, 'api-wire', 'request', r.onBudget)
               }
-            } catch(error) {
-              if (fitting) r.onContextCompaction?.('failed')
-              throw error
+              let fitting=false
+              let admitted:typeof body, requestInputTokens:number|undefined
+              try {
+                const fit=await this.fitDirectContext(t, request, guidance, body, activeSignal, ()=>{
+                  fitting=true
+                  r.onContextCompaction?.('running')
+                })
+                admitted=fit.body
+                requestInputTokens=fit.requestInputTokens
+                if (admitted !== body) {
+                  checkBudget(
+                    admitted,
+                    { maxBytes: this.definition.maxContextBytes, outputReserveBytes: 0, toolReserveBytes: 0 },
+                    'api-wire',
+                    'connection-input',
+                  )
+                  checkBudget(admitted, r.contextBudget, 'api-wire', 'request', r.onBudget)
+                }
+              } catch(error) {
+                if (fitting) r.onContextCompaction?.('failed')
+                throw error
+              }
+              // Byte-based archiving is synchronous. Never invent a pending phase for it.
+              if (archived || admitted !== body) r.onContextCompaction?.('completed')
+              else if (fitting) r.onContextCompaction?.('unchanged')
+              persist()
+              if (!started) for (const item of incoming) item.onRead?.()
+              r.onConfiguration?.({
+                requested: r.options ?? {},
+                sent: {
+                  harness: 'roppo',
+                  ...(r.directTurn && {harnessMode: 'model-api'}),
+                  model: t.model,
+                  parameters: this.parameters(),
+                  ...(!this.definition.subscription && {maxOutputTokens: this.definition.maxOutputTokens}),
+                  maxSteps: this.definition.maxSteps,
+                  maxToolCalls: this.definition.maxToolCalls,
+                  stream: !!(this.definition.subscription || r.onOutput),
+                },
+              })
+              r.onProgress?.('backend/request')
+              if (!started) r.onOutput?.({ id: usageId, type: 'start', phase: 'answer' })
+              started = true
+              r.onUsage?.({ id: usageId, ...(requestInputTokens !== undefined && { requestInputTokens }) })
+              sent = admitted
+              return this.infer(t, request, admitted, activeSignal, usageId)
             }
-            // Byte-based archiving is synchronous. Never invent a pending phase for it.
-            if (archived || admitted !== body) r.onContextCompaction?.('completed')
-            else if (fitting) r.onContextCompaction?.('unchanged')
-            persist()
-            for (const item of incoming) item.onRead?.()
-            r.onConfiguration?.({
-              requested: r.options ?? {},
-              sent: {
-                harness: 'roppo',
-                ...(r.directTurn && {harnessMode: 'model-api'}),
-                model: t.model,
-                parameters: this.parameters(),
-                ...(!this.definition.subscription && {maxOutputTokens: this.definition.maxOutputTokens}),
-                maxSteps: this.definition.maxSteps,
-                maxToolCalls: this.definition.maxToolCalls,
-                stream: !!(this.definition.subscription || r.onOutput),
-              },
+            const accepted = await infer().catch(error => {
+              // Some compatible endpoints publish no modalities. Only an explicit image
+              // rejection can retry the same inference with text, never rerun tools.
+              if (!imageInputRejected(error) || !sent || activeSignal.aborted) throw error
+              const inputs = 'input' in sent ? sent.input : sent.messages
+              if (!Array.isArray(inputs) || !hasToolImages(inputs)) throw error
+              imageSupport = false
+              t.imageOmittedThrough = t.messages.length
+              persist()
+              return infer()
             })
-            r.onProgress?.('backend/request')
-            const usageId = turn.id + ':' + step++
-            r.onOutput?.({ id: usageId, type: 'start', phase: 'answer' })
-            r.onUsage?.({ id: usageId, ...(requestInputTokens !== undefined && { requestInputTokens }) })
-            const accepted = await this.infer(t, request, admitted, activeSignal, usageId),
-              seen = new Set<string>()
+            const seen = new Set<string>()
             const usage = accepted.usage
             prefixCached = !!usage?.inputTokens && (usage.cachedInputTokens ?? 0) >= usage.inputTokens / 2
             if (closing && accepted.calls.length) throw new ObjectiveBudgetExhausted()

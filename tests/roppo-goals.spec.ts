@@ -723,3 +723,67 @@ it('drops an in-flight PR result, ignores late events for an old commit and does
   expect(texts).not.toContain('result for b')
   expect(texts.at(-1)).toBe('result for c')
 })
+
+it('lets the agent revise its focus, honors private feedback across restarts and expires a remit without another turn',async()=>{
+  const end=Date.now()+3600000,standingUntil=new Date(end).toISOString()
+  const feedback='Only keep progress privately'
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input).personalGoals
+    if(!p){
+      await expect(tool(r,{...create,standingUntil,state:'scheduled',wakeAt:standingUntil})).rejects.toThrow()
+      await tool(r,{...watching(f.cwd),standingUntil,focus:'independent sources'})
+    }else if(p.current){
+      const current=p.current
+      await expect(tool(r,update(current,{standingUntil:new Date(end+100000).toISOString()}))).rejects.toThrow()
+      await expect(tool(r,update(current,{feedback:'false attribution'}))).rejects.toThrow()
+      await expect(tool(r,update(current,{alerts:'auto'}))).rejects.toThrow()
+      await tool(r,update(current,{focus:'another question',notify:true,progress:current.feedback?'second finding':'first finding'}))
+      return current.feedback?'hidden':'first finding'
+    }else{
+      await expect(tool(r,update(p.goals[0],{feedback:'unspoken feedback'}))).rejects.toThrow()
+      await tool(r,update(p.goals[0],{feedback,alerts:'silent'}))
+    }
+    return 'ready'
+  })
+  f.send('review '+f.cwd+' until '+standingUntil)
+  await f.settle()
+  writeFileSync(join(f.cwd,'data.csv'),'first')
+  await scan(f)
+  await f.settle()
+  const first=f.h.chat.view(f.bot,f.owner).messages.at(-1)!
+  expect(first.text).toBe('first finding')
+  expect(f.list()[0]).toMatchObject({focus:'another question',standingUntil,state:'waiting',reviews:[{privateMessageId:first.id,changes:1}]})
+  f.send(feedback)
+  await f.settle()
+  await f.restart()
+  const count=f.h.chat.view(f.bot,f.owner).messages.length
+  writeFileSync(join(f.cwd,'data.csv'),'second')
+  await scan(f)
+  await f.settle()
+  expect(f.h.chat.view(f.bot,f.owner).messages).toHaveLength(count)
+  expect(f.list()[0]).toMatchObject({feedback,progress:'second finding',alerts:'silent'})
+  expect(f.list()[0]?.reviews?.[1]?.privateMessageId).toBeUndefined()
+  f.h.chat.personalGoals.tick(end+1)
+  await f.settle()
+  expect(f.list()[0]?.state).toBe('expired')
+  expect(f.list()[0]?.watches).toBeUndefined()
+  expect(f.list()[0]?.receipt).toBeUndefined()
+  expect(f.jobs()).toHaveLength(4)
+})
+it('expires paused responsibilities before a restart, with no draft or visible message even on manual resume',async()=>{
+  const end=Date.now()+60000
+  const f=fixture(async r=>{
+    await tool(r,{...watching(f.cwd),standingUntil:new Date(end).toISOString()})
+    return 'ready'
+  })
+  f.send('observe '+f.cwd)
+  await f.settle()
+  const g=f.list()[0]!
+  await f.h.chat.personalGoals.control(f.owner,f.bot,g.goalId,{action:'pause',revision:g.revision})
+  await f.restart()
+  f.h.chat.personalGoals.tick(end)
+  const closed=f.list()[0]!
+  expect(closed.state).toBe('expired')
+  await expect(f.h.chat.personalGoals.control(f.owner,f.bot,g.goalId,{action:'resume',revision:closed.revision})).rejects.toThrow()
+  expect(f.jobs()).toHaveLength(1)
+})

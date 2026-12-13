@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { command, request, threadPath } from '../live/api';
 import './personal-goals.css';
 
-const labels = { waiting: '等待输入', scheduled: '已安排', running: '执行中', paused: '已暂停', cancelled: '已取消', completed: '已完成' };
+const labels = { waiting: '等待输入', scheduled: '已安排', running: '执行中', paused: '已暂停', cancelled: '已取消', completed: '已完成', expired: '已到期' };
 type Goal = {
   goalId: string;
   revision: number;
@@ -10,6 +10,11 @@ type Goal = {
   progress: string;
   state: keyof typeof labels;
   wakeAt?: string;
+  standingUntil?: string;
+  focus?: string;
+  feedback?: string;
+  alerts?: 'auto' | 'silent';
+  reviews?: {at:number;privateMessageId?:string;progress:string}[];
   watches?: {path?:string;include?:string;connection?:string;tool?:string}[];
   checkedAt?: number;
   unavailableSince?: number;
@@ -56,16 +61,25 @@ export function PersonalGoals({ conversationId, version }: { conversationId: str
     <h3>长期委托</h3>
     {error && <div role="alert">{error}</div>}
     {goals?.map(g => {
-      const done = g.state === 'completed' || g.state === 'cancelled';
+      const done = g.state === 'completed' || g.state === 'cancelled' || g.state === 'expired';
       const key = g.goalId + ':' + g.revision;
       return <details key={g.goalId}>
         <summary><strong>{g.objective}</strong><span>{g.state==='waiting'&&g.watches?.length?'持续关注':labels[g.state]}</span></summary>
         <div className="personal-goals__body">
           {g.progress && <p>{g.progress}</p>}
+          {g.standingUntil && <p>职责截至 · {new Date(g.standingUntil).toLocaleString('zh-CN', { hour12: false })}</p>}
+          {!done && g.focus && <p>正在留意 · {g.focus}</p>}
+          {g.feedback && <p>你的要求 · {g.feedback}</p>}
+          {!done && g.alerts === 'silent' && <p>仅更新进度，不主动发消息</p>}
+          {!!g.reviews?.length && <details>
+            <summary>最近核验记录（{g.reviews.length}）</summary>
+            <div className="personal-goals__body">{[...g.reviews].reverse().map((review, i) =>
+              <p key={i}>{new Date(review.at).toLocaleString('zh-CN', {hour12: false})} · {review.privateMessageId ? '已私聊' : '仅记录'}<br />{review.progress}</p>)}</div>
+          </details>}
           {g.watches?.map((w,i) => <p key={i}>关注 · {w.path ?? [w.connection,w.tool].join(' / ')}{w.include ? ' / ' + w.include : ''}</p>)}
           {g.unavailableSince ? <p>来源暂时不可用，恢复后会补查。</p> :
             g.checkedAt && <p>上次成功检查 · {new Date(g.checkedAt).toLocaleString('zh-CN', {hour12:false})}</p>}
-          {g.reason && <p>需要重新检查来源或授权，再继续执行。</p>}
+          {g.reason && <p>{g.reason === 'Review interrupted observation.' ? '检查中断，请核对已发生的操作后再继续。' : '需要重新检查来源或授权，再继续执行。'}</p>}
           {g.wakeAt && <p>下次检查 · {new Date(g.wakeAt).toLocaleString('zh-CN', { hour12: false })}</p>}
           {g.receipt && <p>{g.receipt.publicMessageId ? '已私聊交付，群内摘要已发布' : '已私聊交付'}</p>}
           {!done && <div className="personal-goals__actions">

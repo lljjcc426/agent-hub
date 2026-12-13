@@ -211,3 +211,55 @@ it('does not confuse a changed answer with objective evidence',async()=>{
   expect((await compare('task',{},'old',solve)).verdict).toBe('without')
   await expect(compare('task',{},'old',async()=>'' )).rejects.toThrow()
 })
+
+const program={action:'create',when:'Input is a sequence of signed quantities',method:'Add magnitudes',exception:'Skip if signs carry meaning',
+  program:'return value.reduce((s,x)=>s+Math.abs(x),0)',input:'[-2,3]',expected:'5'}
+it('creates, tests and forks private tools, retains old versions and validates ancestry after restarts',async()=>{
+  let a='',b=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    const method=(x:object)=>tool(r,x,'roppo_method')
+    if(p.message==='build'){
+      await expect(method({...program,expected:'8'})).rejects.toThrow()
+      a=(await method(program)).id
+      expect((await method(program)).id).toEqual(a)
+      expect((await method({action:'run',id:a,input:'[-2,-4]'})).output).toBe(6)
+    }else if(p.message==='fork'){
+      expect(p.optionalMethods[0].id).toBe(a)
+      b=(await method({action:'fork',id:a,method:'Preserve sign',program:'return value.reduce((s,x)=>s+x,0)',input:'[-2,3]',expected:'1'})).id
+      expect((await method({action:'inspect',id:b})).parent).toBe(a)
+    }else if(p.message==='again'){
+      expect((await method({action:'run',id:a,input:'[-2,-4]'})).output).toBe(6)
+      expect((await method({action:'run',id:b,input:'[-2,-4]'})).output).toBe(-6)
+    }else{
+      expect((await method({action:'list'})).total).toBe(0)
+      await expect(method({action:'run',id:a,input:'[]'})).rejects.toThrow()
+    }
+    return 'ok'
+  })
+  const id=f.send('build');await f.settle();await f.restart()
+  f.send('fork');await f.settle()
+  f.send('again');await f.settle()
+  f.send('different',f.other);await f.settle()
+  f.h.store.db.prepare("DELETE FROM records WHERE kind='chat-message' AND id=?").run('user:'+id)
+  f.send('invalid source');await f.settle()
+})
+it('exposes only JSON data inside the program runtime and refuses a failed self-test',async()=>{
+  const {operate}=await import('../src/roppo-methods.ts')
+  const signal=new AbortController().signal
+  const check=(code:string,expected:string)=>operate([],{...program,program:code,expected},'run',signal)
+  expect((await check('return [typeof process,typeof fetch,typeof require]', '["undefined","undefined","undefined"]')).add?.testHash).toBeTruthy()
+  await expect(check('throw Error("bad sample")','1')).rejects.toThrow()
+  await expect(check('return 1','2')).rejects.toThrow()
+  await expect(check('return await tools.notProvided({})','1')).rejects.toThrow()
+})
+
+it('discards a staged method after a failed foreground turn',async()=>{
+  const f=fixture(async r=>{
+    await tool(r,program,'roppo_method')
+    throw Error('transport interruption after the tool')
+  })
+  f.send('make a reusable method');await f.settle(true)
+  expect(episodes(f)).toEqual([])
+  expect(f.h.store.list('roppo-study')).toEqual([])
+})

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import { spec } from './direct-assistant-tools.ts'
+import { operate, type Method, type MethodRun } from './roppo-methods.ts'
 import { reserve, tryHypothesis, type Trial } from './roppo-trials.ts'
 import { shareable } from './roppo-learning.ts'
 import { stableDigest } from './sources.ts'
@@ -25,7 +26,7 @@ type GoalSource = { id:string; conversationId:string; sources:{runId:string;room
   reviews?:{at:number;progress:string}[] }
 type Source = { messageId:string; hash:string; goalId?:string; reviewAt?:number; replyId?:string }
 type Choice = { id:string; choice:'use'|'reject' }
-type Trace = {conversationId:string; runId:string; epoch:number; offered:string[]; choices:Choice[]; trials?:Trial[]; reflect?:true}
+type Trace = {conversationId:string; runId:string; epoch:number; offered:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
 type Episode = Trace & { scope:string; at:number; source:Source; attempts:number; next?:number; lessons?:Hypothesis[]; previous?:string }
 type Call = { name:string; runId:string; conversationId:string; state:string; kind:string; permission?:unknown }
 type Proof = { request:string; reported?:string; tools:string[]; kind:'work'|'observation' }
@@ -94,7 +95,7 @@ export class RoppoExperience {
     const tools:string[]=[]
     for(const item of this.store.db.prepare("SELECT id FROM records WHERE kind='chat-call' AND json_extract(body,'$.runId')=? ORDER BY rowid DESC LIMIT 24").all(runId)){
       const c=this.read<Call>('chat-call',String(item.id))
-      if(c&&c.conversationId===bot.id&&c.kind==='tool'&&!c.permission&&c.name!==experienceTool.name&&
+      if(c&&c.conversationId===bot.id&&c.kind==='tool'&&!c.permission&&c.name!==experienceTool.name&&c.name!=='roppo_method'&&
         ['completed','failed'].includes(c.state))tools.push(c.name+' '+c.state)
     }
     return {request:request.text.slice(0,2400),reported:reported?.slice(0,1600),tools:tools.reverse(),kind:run.goalWake?'observation':'work'}
@@ -135,9 +136,49 @@ export class RoppoExperience {
   begin(bot:ChatConversation,run:ChatRun){
     if(!this.enabled(bot,run))return
     const items=this.items(bot).slice(0,3).map(({id,when,method,exception,evidence})=>({id,when,method,exception,evidence}))
+    const existing=this.read<Trace>(trace,run.id)
+    if(existing?.conversationId===bot.id&&existing.epoch===this.epoch(bot))return items.length?items:undefined
     const row:Trace={runId:run.id,conversationId:bot.id,epoch:this.epoch(bot),offered:items.map(x=>x.id),choices:[]}
     this.store.put(trace,run.id,row)
     return items.length?items:undefined
+  }
+  private versions(bot:ChatConversation,draft?:Trace){
+    const versions:Method[]=[]
+    const permitted=new Set<string>()
+    for(const row of this.rows(bot).reverse()){
+      if(!row.versions?.length||!this.resolve(bot,row))continue
+      for(const v of row.versions){
+        if(v.parent&&!permitted.has(v.parent))continue
+        permitted.add(v.id)
+        versions.push(v)
+      }
+    }
+    versions.push(...(draft?.versions??[]))
+    return versions.reverse()
+  }
+  methodHints(bot:ChatConversation){
+    return this.versions(bot).slice(0,3).map(({id,when,method,exception,program})=>({id,when,method,exception,executable:!!program}))
+  }
+  async method(bot:ChatConversation,run:ChatRun,input:unknown,signal:AbortSignal){
+    const current=()=>{
+      const draft=this.read<Trace>(trace,run.id)
+      if(!draft||draft.conversationId!==bot.id||!this.enabled(bot,run)||draft.epoch!==this.epoch(bot))throw Error('Method workspace no longer available')
+      return draft
+    }
+    const draft=current()
+    const versions=this.versions(bot,draft)
+    const {add,executed,response}=await operate(versions,input,run.id,signal)
+    signal.throwIfAborted()
+    const fresh=current()
+    const live=this.versions(bot,fresh)
+    if(stableDigest(versions)!==stableDigest(live))throw Error('Methods changed, inspect the current versions')
+    if(add||executed){
+      if(add&&(fresh.versions?.length??0)>=12)throw Error('Method workspace full for this turn')
+      this.store.put(trace,run.id,{...fresh,
+        ...(add&&{versions:[...(fresh.versions??[]),add]}),
+        ...(executed&&{executed:[...(fresh.executed??[]),executed]})})
+    }
+    return response
   }
   async call(bot:ChatConversation,run:ChatRun,input:unknown,signal:AbortSignal){
     const cmd=command.parse(input)
@@ -178,11 +219,14 @@ export class RoppoExperience {
     this.store.put(trace,run.id,{...session,choices})
     return {recorded:cmd.action,id}
   }
+  discard(runId:string){
+    this.store.db.prepare("DELETE FROM records WHERE kind='roppo-study' AND id=?").run(runId)
+  }
   // In the direct reply transaction. No background task can observe a staged or stale answer.
   settle(run:ChatRun,replyId:string,goals:string[]){
     const draft=this.store.get<Trace>(trace,run.id)
     if(!draft)return
-    this.store.db.prepare("DELETE FROM records WHERE kind='roppo-study' AND id=?").run(run.id)
+    this.discard(run.id)
     const bot=this.read<ChatConversation>('chat-conversation',run.conversationId)
     if(!bot||!this.enabled(bot,run)||draft.epoch!==this.epoch(bot)||this.store.get(episode,run.id))return
     const goalId=run.goalWake?.goalId??goals[0]
@@ -195,7 +239,7 @@ export class RoppoExperience {
     const earlier=this.rows(bot)
     const prev=earlier.find(r=>r.scope===scope(bot)&&this.evidence(bot,r))
     const learn=draft.reflect||goalId||proof.tools.length||prev&&prev.epoch===draft.epoch&&Date.now()-prev.at<day&&!!(prev.source.goalId||prev.lessons?.length)
-    if(!learn&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length)return
+    if(!learn&&!draft.versions?.length&&!draft.executed?.length&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length)return
     const at=Date.now()
     const row:Episode={...draft,scope:scope(bot),at,attempts:0,source:{...ref,hash:stableDigest(proof)},
       ...(learn&&{next:at+60000}),...(prev?.epoch===draft.epoch&&{previous:prev.runId})}

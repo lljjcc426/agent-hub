@@ -184,7 +184,7 @@ export function chatToolDetails(name:string,args:unknown,callId?:string):Pick<Ex
   if(!args||typeof args!=='object')return {}
   const value=args as Record<string,unknown>
   if(name==='direct_delegate' && callId)return {trace:{kind:'delegate',creationGroup:stableDigest(callId)}}
-  if (['browser_control','workspace_browser','workspace_terminal','desktop_control','router_memory','router_skill','roppo_manage','roppo_goal','roppo_experience'].includes(name)) {
+  if (['browser_control','workspace_browser','workspace_terminal','desktop_control','router_memory','router_skill','roppo_manage','roppo_goal','roppo_experience','roppo_method'].includes(name)) {
     const action = typeof value.action === 'string' && /^[a-z_]{1,30}$/.test(value.action) ? value.action : undefined
     return { action, trace: toolTrace(name,args) }
   }

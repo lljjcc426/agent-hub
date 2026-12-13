@@ -45,6 +45,7 @@ import type { ToolResult } from './chat-permissions.ts'
 import { ChatError } from './chat-errors.ts'
 import { chatReplyPreferences } from './chat-personalization.ts'
 import { chatScreenshotId, chatSendImagesInput, chatSendImagesTool } from './chat-images.ts'
+import { methodTool } from './roppo-methods.ts'
 import { experienceTool } from './roppo-experience.ts'
 import { goalTool } from './roppo-goals.ts'
 import { roppoReadOnly, roppoTool, roppoTurnTool } from './chat-roppos.ts'
@@ -2661,6 +2662,12 @@ export class DirectHarness {
     try {
       if (this.context(owner.assignmentId).run.startPlan && !planReads.has(name))throw new ToolNotExecutedError('Planning permits read-only investigation only')
       switch (name) {
+        case 'roppo_method': {
+          if(owner.agentId||owner.depth||!this.toolAllowed(owner,name)||!this.toolAllowed(owner,experienceTool.name))
+            throw Error('Only the private main assistant can change methods.')
+          const {conversation,run}=this.context(owner.assignmentId)
+          return response(await this.host.chat.roppos.memory.experience.method(conversation,run,args,signal))
+        }
         case 'roppo_experience': {
           if(owner.agentId||owner.depth||!this.toolAllowed(owner,name))throw Error('Only the private main assistant can review experience.')
           const {conversation,run}=this.context(owner.assignmentId)
@@ -3159,7 +3166,10 @@ export class DirectHarness {
     if (recovery.state === 'retry') return false
     if (recovery.state === 'complete') {
       if(await this.host.chat.personalGoals.confirmObservation(run))this.settle(run.id, recovery.text)
-      else this.host.store.jobState(ticket(run.id),'done')
+      else {
+        this.host.chat.roppos.memory.experience.discard(run.id)
+        this.host.store.jobState(ticket(run.id),'done')
+      }
     }
     else {
       this.host.store.atomic(() => {
@@ -3299,6 +3309,8 @@ export class DirectHarness {
       if(goalEnabled)tools.push(goalTool)
       const canStudy=this.toolAllowed(owner,experienceTool.name)&&memory.experience.enabled(conversation,run)
       if(canStudy)tools.push(experienceTool)
+      const canDevelop=canStudy&&this.toolAllowed(owner,methodTool.name)
+      if(canDevelop)tools.push(methodTool)
       if(this.toolAllowed(owner,chatSendImagesTool.name))tools.push(chatSendImagesTool)
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       const mcpConnections = roomTurn ? [] : this.connections(owner)
@@ -3381,6 +3393,7 @@ export class DirectHarness {
       const pendingIntegration=this.workspaces.manager.get(conversation.id)?.publication?.target
       const payload = {
         message: message.text,
+        optionalMethods:canDevelop?memory.experience.methodHints(conversation):undefined,
         privateExperience:canStudy?memory.experience.begin(conversation,run):undefined,
         personalGoals:goalEnabled?this.host.chat.personalGoals.context(conversation,run):undefined,
         roppoDelivery:roomTurn?this.host.chat.roppos.context(conversation.owner,roomTurn,recalled.facts):undefined,
@@ -3723,11 +3736,17 @@ export class DirectHarness {
       if(await this.host.chat.personalGoals.confirmObservation(run)){
         grant()
         this.settle(id, result.text)
-      }else store.jobState(job,'done')
+      }else{
+        this.host.chat.roppos.memory.experience.discard(id)
+        store.jobState(job,'done')
+      }
       delivered = true
     } catch (error) {
       const run = store.get<ChatRun>('chat-run', id)
-      if(!controller.signal.aborted||run?.cancelRequested)this.host.chat.personalGoals.discard(id)
+      if(!controller.signal.aborted||run?.cancelRequested){
+        this.host.chat.personalGoals.discard(id)
+        this.host.chat.roppos.memory.experience.discard(id)
+      }
       store.jobState(
         job,
         run?.cancelRequested ? 'cancelled' : controller.signal.aborted ? 'uncertain' : 'failed',

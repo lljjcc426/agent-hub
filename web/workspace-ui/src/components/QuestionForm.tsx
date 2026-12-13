@@ -1,20 +1,12 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { questionCommand, type QuestionCard } from '../live/request-cards';
 import { useWorkspaceData } from '../live/WorkspaceData';
-import { StageDecision } from './StageDecision';
+import { QuestionFields, RadioOptions } from './QuestionFields';
 import { ChatMarkdown } from './preserved/ChatMarkdown';
-import { RoppoButton } from './ui/RoppoPrimitives';
+import { RoppoButton, RoppoInput } from './ui/RoppoPrimitives';
 
 export function QuestionForm({ card }: { card: QuestionCard }) {
   const live = useWorkspaceData();
-  if (card.stageReview) return <StageDecision key={card.id} prompt={card.stageReview} disabled={!live}
-    renderReport={text => <ChatMarkdown text={text} />} onAnswer={answer => live!.answerQuestion(card, [answer])} />;
-  return <StandardQuestion card={card} />;
-}
-
-function StandardQuestion({ card }: { card: QuestionCard }) {
-  const live = useWorkspaceData();
-  const prefix = useId();
   const [draft, setDraft] = useState<Record<number, { value: string; typed: boolean }>>({});
   const answers = card.fields.map((_, index) => draft[index]?.value ?? '');
   const [busy, setBusy] = useState(false);
@@ -32,12 +24,12 @@ function StandardQuestion({ card }: { card: QuestionCard }) {
   function update(index: number, value: string, typed: boolean) {
     setDraft(previous => ({ ...previous, [index]: { value, typed } }));
   }
-  async function submit() {
-    if (!ready || !live) return;
+  async function submit(values: string[]) {
+    if (!live || busy || expired || sent || !questionCommand(card, values)) return;
     setBusy(true);
     setError('');
     try {
-      await live.answerQuestion(card, answers);
+      await live.answerQuestion(card, values);
       setDraft({});
       setSent(true);
     } catch (err) {
@@ -47,29 +39,32 @@ function StandardQuestion({ card }: { card: QuestionCard }) {
     }
   }
   if (sent) return <span role="status">答复已提交。</span>;
+  if (card.form) return (
+    <QuestionFields title={card.fields[0]?.question ?? '等待答复'} form={card.form}
+      disabled={busy || expired || !live} error={expired ? '问题已过期。' : error}
+      renderDetails={text => <ChatMarkdown text={text} />} onAnswer={value => submit([value])} />
+  );
   return (
-    <form className="conversation-question" onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <form className="conversation-question" onSubmit={event => { event.preventDefault(); void submit(answers); }}>
       {card.notice && <span>{card.notice}</span>}
       {card.fields.map((field, i) => {
         const typed = !field.options.length || draft[i]?.typed;
         return (
           <fieldset key={field.id} disabled={busy || expired}>
             <legend>{field.question}</legend>
-            {field.options.map((option, j) => option.label && (
-              <label key={j}>
-                <input type="radio" name={prefix + i} checked={!typed && answers[i] === option.label}
-                  onChange={() => update(i, option.label!, false)} />
-                <span>{option.label}{(option.detail || option.description) && <small>{option.detail || option.description}</small>}</span>
-              </label>
-            ))}
-            {field.custom && field.options.length > 0 && (
-              <label><input type="radio" name={prefix + i} checked={!!typed}
-                onChange={() => update(i, '', true)} />自己填写</label>
+            {!!field.options.length && (
+              <RadioOptions options={[
+                ...field.options.flatMap((option, j) => option.label ? [{
+                  id: String(j), label: option.label, detail: option.detail || option.description,
+                }] : []),
+                ...(field.custom ? [{ id: 'custom', label: '自己填写' }] : []),
+              ]} value={typed ? 'custom' : String(field.options.findIndex(o => o.label === answers[i]))}
+              onChange={value => update(i, field.options[Number(value)]?.label ?? '', value === 'custom')} />
             )}
             {field.custom && typed && (
-              <input className="conversation-question__answer" type={field.secret ? 'password' : 'text'}
-                aria-label={field.question} placeholder="输入答复" autoComplete="off" maxLength={8000}
-                value={answers[i] ?? ''} onChange={e => update(i, e.target.value, true)} />
+              <RoppoInput type={field.secret ? 'password' : 'text'} placeholder="输入答复"
+                inputProps={{ 'aria-label': field.question, autoComplete: 'off', maxLength: 8000 }}
+                value={answers[i] ?? ''} onChange={value => update(i, value, true)} />
             )}
           </fieldset>
         );

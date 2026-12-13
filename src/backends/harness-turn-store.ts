@@ -1,3 +1,4 @@
+import { checkQuestionAnswer } from '#roppo-harness'
 import { randomUUID } from 'node:crypto'
 import type { ModelRequest, ToolContent } from '../model.ts'
 import type { ToolDefinition, ApprovalDecision, EventInput, ExecutionJournal, HarnessTaskRef, JsonObject, RunEvent, RunRecord, RunStatus, RunStore, UserQuestionDecision } from '#roppo-harness'
@@ -153,11 +154,7 @@ export class HarnessTurnStore implements RunStore {
     const request = this.journalEntries.get('question/' + decision.id) as JsonObject | undefined
     if (!request) throw Error('No pending question in this run')
     if (Date.now() >= Number(request.expiresAt)) throw Error('Question is no longer pending')
-    if (
-      Array.isArray(request.options) && request.options.length && request.allowCustom === false &&
-      !(request.options as { label?: unknown }[]).some((o) => o.label === decision.answer)
-    )
-      throw Error('Answer is not one of the offered options')
+    checkQuestionAnswer(request, decision.answer)
     this.journalEntries.set('answer/' + decision.id, { ...decision })
     this.snapshotJournal()
     this.commit({ taskId: String(request.taskId), type: 'question.answered',

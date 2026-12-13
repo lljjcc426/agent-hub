@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type { JsonObject, RunOptions } from '../contracts/index.js'
+import { checkQuestionAnswer } from './form.js'
 import type { UserQuestion } from './questions.js'
 import { executionLog, stableId } from './journal.js'
 
@@ -31,7 +32,7 @@ export async function awaitQuestion(
   const prior = log.read(key)
   const expiresAt = prior ? Number(prior.expiresAt) : Date.now() + policy.timeoutMs
   if (!prior) {
-    const details = { ...operation, id, createdAt: Date.now(), question: question.question, options: question.options, allowCustom: question.allowCustom, expiresAt }
+    const details = { ...operation, id, createdAt: Date.now(), ...question, expiresAt }
     log.commit(
       key,
       { ...details },
@@ -43,6 +44,10 @@ export async function awaitQuestion(
     const answer = log.read('answer/' + id) as JsonObject | undefined
     if (answer) {
       const text = String(answer.answer ?? '')
+      if (question.form) {
+        const values = checkQuestionAnswer(question, text)
+        return { answer: JSON.stringify(values), optionId: null, expiresAt }
+      }
       const option = question.options.find((o) => o.label === text)
       return { answer: text, optionId: option?.id ?? null, expiresAt }
     }

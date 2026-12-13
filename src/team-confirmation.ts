@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { reviewInput } from './direct-team-stages.ts'
 import type { ReportBinding } from './team-checks.ts'
-import type { Budget, BudgetLimit, Machine, StagePrompt, StageSelection } from './team-confirmation-types.ts'
+import { formAnswers, validateFields, type FormAnswers, type FormField, type FormView } from '#roppo-harness'
+import type { Budget, BudgetLimit, ExecutionScope, Machine, StagePrompt, StageSelection } from './team-confirmation-types.ts'
 
 // Only unambiguous wall-clock units can be enforced by the local runner.
 export function experimentTimeMs(amount:number,unit:string) {
@@ -28,51 +29,84 @@ export function experimentMachines(local:boolean,remote:readonly {
   return devices
 }
 
-// The model may narrow the eligible machines. Only the host supplies identities,
-// task sets and amounts. An alternative cap always needs a revised plan.
-export function stagePrompt(kind:StagePrompt['kind'],report:string,input:z.infer<typeof reviewInput>,
-  binding:ReportBinding|undefined,machines:Machine[],limit?:BudgetLimit):StagePrompt {
-  const summary=input.summary
-  if (kind==='topic') {
-    if (!input.topics?.length || new Set(input.topics.map(t=>t.label)).size!==input.topics.length)
-      throw Error('Supply distinct topics: [{label,detail}] from the report for the user to choose.')
-    return {kind,report,summary,topics:input.topics.map((t,i)=>({...t,id:String(i+1)}))}
-  }
-  if (!binding) throw Error('Experiment review requires a validated task-plan.')
+type Ask = NonNullable<z.infer<typeof reviewInput>['ask']>
+
+// The agent names the choices and their endpoints. Never accept client-supplied task lists,
+// workspace paths or costs. Prefixes include all dependencies of every selected task.
+function executionOptions(request: NonNullable<Ask['execution']>, binding: ReportBinding | undefined,
+  machines: Machine[], limit?: BudgetLimit) {
+  if (!binding) throw Error('Execution requires a validated task-plan.')
   const {unit,total,plan:{tasks,reserve}}=binding
-  const devices=machines.filter(m=>!input.devices || input.devices.includes(m.id))
-  const notes=[input.blocked]
-  const budgets:Budget[]=[]
-  if (!devices.length) notes.push('没有符合本方案要求且有执行权限的设备。请修改方案或在设置中检查设备权限。')
-  else {
-    if (limit && (unit!==limit.unit || total>limit.amount || binding.budget>limit.amount))
-      throw Error('The user set a budget cap of '+limit.amount+' '+limit.unit+'. Return a revised plan with this unit and cap.')
-    const order=['prepare','smoke','run','verify','package']
-    const phases=tasks.map(t=>order.indexOf(t.phase ?? ''))
-    const end=tasks.findLastIndex(t=>t.phase==='smoke')
-    const pilot=tasks.slice(0,end+1)
-    if (end<0 || phases.some((n,i)=>n<0 || (i>0 && n<phases[i-1]!)))
-      throw Error('Declare phase for every task in order, including a smoke test. For other choices use ask_user.')
-    // A missing log for a later task affects only local execution of that scope.
-    const offer=(scope:typeof tasks,choice:Omit<Budget,'tasks'>)=>{
-      const missing=scope.some(t=>['smoke','run','verify'].includes(t.phase ?? '') && !t.logPath)
-      const eligible=devices.filter(d=>d.id!=='local' || !missing)
-      if (eligible.length!==devices.length) notes.push(choice.label+'缺少本机日志路径。')
-      if (eligible.length) budgets.push({...choice,tasks:scope.map(t=>t.id),
-        ...(eligible.length!==devices.length && {devices:eligible.map(d=>d.id)})})
-    }
-    const amount=Number(pilot.reduce((a,t)=>a+t.cost,0).toPrecision(12))
-    offer(pilot,{id:'smoke',label:'只跑冒烟',amount,
-      detail:'计划用量 '+amount+' '+unit+' · 只用小样验证，完成后停止'})
-    if (tasks.some(t=>t.phase==='run')) offer(tasks,{id:'full',label:'完整实验',amount:total,
-      detail:'计划用量 '+total+' '+unit+(reserve?' · 含预留 '+reserve+' '+unit:'')+' · 冒烟通过后再正式运行'})
+  if (limit && (unit!==limit.unit || total>limit.amount || binding.budget>limit.amount))
+    throw Error('The user set a budget cap of '+limit.amount+' '+limit.unit+'. Return a revised plan with this unit and cap.')
+  const order=['prepare','smoke','run','verify','package']
+  const phases=tasks.map(t=>order.indexOf(t.phase ?? ''))
+  if (!tasks.some(t=>t.phase==='smoke') || phases.some((n,i)=>n<0 || (i>0 && n<phases[i-1]!)))
+    throw Error('Declare phase for every logged task in order, including a smoke check.')
+  const devices=machines.filter(m=>!request.devices || request.devices.includes(m.id))
+  const budgets: Budget[]=[]
+  const notes: string[]=[]
+  const endpoints = new Set<string>()
+  validateFields([{id:'scope', type:'single', label:request.scopeLabel, options:request.choices}])
+  for (const choice of request.choices) {
+    const end=tasks.findIndex(t=>t.id===choice.through)
+    if (end<0 || endpoints.has(choice.through)) throw Error('Use distinct task IDs from the reviewed plan for through.')
+    endpoints.add(choice.through)
+    const scope=tasks.slice(0,end+1)
+    const missing=scope.some(t=>['smoke','run','verify'].includes(t.phase ?? '') && !t.logPath)
+    const eligible=devices.filter(d=>d.id!=='local' || !missing)
+    if (eligible.length!==devices.length) notes.push(choice.label+' 缺少命令日志路径，本机不可用。')
+    if (!eligible.length) continue
+    const complete=scope.length===tasks.length
+    const amount=complete ? total : Number(scope.reduce((a,t)=>a+t.cost,0).toPrecision(12))
+    const cost=amount+' '+unit+(complete && reserve ? '（含预留 '+reserve+' '+unit+'）' : '')
+    budgets.push({id:choice.id,label:choice.label,amount,tasks:scope.map(t=>t.id),
+      detail:[cost,choice.detail].filter(Boolean).join(' · '),devices:eligible.map(d=>d.id)})
   }
-  const blocked=notes.filter(Boolean).join('\n') || undefined
-  return {kind,summary,report,plan:binding.plan_id+' / '+binding.version,unit,devices,budgets,blocked,...(limit && {limit})}
+  const allowed=devices.filter(device=>budgets.some(b=>b.devices?.includes(device.id)))
+  const deviceLabel = (id:string,label:string) => allowed.some(d=>d.id!==id && d.label===label)
+    ? label+' ('+id+')' : label
+  const fields: FormField[]=[
+    {id:'scope',type:'single',label:request.scopeLabel,options:budgets.map(({id,label,detail})=>({id,label,detail}))},
+    {id:'device',type:'single',label:request.deviceLabel,options:allowed.map(({id,label,detail})=>({
+      id,label:deviceLabel(id,label),detail,requires:{field:'scope',values:budgets.filter(b=>b.devices?.includes(id)).map(b=>b.id)},
+    }))},
+  ]
+  if (limit) notes.push('当前上限为 '+limit.amount+' '+limit.unit+'。')
+  return {grant:{unit,devices:allowed,budgets}, fields, notes}
+}
+
+export function stagePrompt(ask:Ask, report:string, binding:ReportBinding|undefined,
+  machines:Machine[],limit?:BudgetLimit):StagePrompt {
+  if (ask.reportLabel && ask.details) throw Error('Choose either details or reportLabel.')
+  const fields: FormField[]=[...(ask.fields ?? [])]
+  const secondary: FormField[]=[]
+  const scope=ask.execution && executionOptions(ask.execution,binding,machines,limit)
+  if (scope) {
+    if (fields.some(f=>f.id==='scope' || f.id==='device')) throw Error('Execution supplies scope and device fields.')
+    if (scope.grant.budgets.length) fields.push(...scope.fields)
+    if (ask.execution?.limitLabel) secondary.push({
+      id:'limit',type:'number',optional:true,min:0,max:1e9,label:ask.execution.limitLabel+'（'+scope.grant.unit+'）',
+    })
+  } else if (!fields.length) throw Error('Provide fields or execution when asking the user.')
+  validateFields(fields)
+  secondary.push({id:'feedback',type:'text',label:'修改意见',optional:secondary.length>0})
+  const description=[ask.description,...(scope?.notes ?? [])].filter(Boolean).join('\n')
+  const details=ask.reportLabel ? {title:ask.reportLabel,text:report} : ask.details
+  const form: FormView={
+    fields,
+    ...(description && {description}),
+    ...(details && {details}),
+    ...(scope && !scope.grant.budgets.length && {unavailable:'没有符合所选范围和权限的设备，可以退回修改。'}),
+    submitLabel:ask.submitLabel ?? (scope ? '确认执行' : '提交选择'),
+    stopLabel:ask.stopLabel ?? '停止',
+    secondary:{label:ask.reviseLabel ?? '退回修改',fields:secondary,submitLabel:'提交修改意见'},
+  }
+  return {question:ask.question,form,...(scope && {grant:scope.grant})}
 }
 
 // A task identifier is host metadata. Never send it to an SSH provider.
-export function executionRestriction(approved:Extract<StageSelection,{kind:'experiment'}>,name:string,
+export function executionRestriction(approved:ExecutionScope,name:string,
   input:Record<string,unknown>|undefined) {
   const {device,budget}=approved
   if (name==='workspace_shell') {
@@ -90,35 +124,44 @@ export function executionRestriction(approved:Extract<StageSelection,{kind:'expe
 
 const answer=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('stop')}),
-  z.strictObject({action:z.literal('revise'),feedback:z.string().trim().max(1800),limit:z.number().min(0).max(1e9).optional()}),
-  z.strictObject({action:z.literal('topic'),topic:z.string()}),
-  z.strictObject({action:z.literal('experiment'),device:z.string(),budget:z.string()}),
+  z.strictObject({action:z.literal('revise'),values:z.record(z.string(),z.unknown())}),
+  z.strictObject({action:z.literal('submit'),values:z.record(z.string(),z.unknown())}),
 ])
 type Outcome = {action:'stop'} | {action:'revise'; feedback:string; limit?:BudgetLimit} | {action:'accept'; selection:StageSelection}
 
+function summarize(fields: FormField[], values: FormAnswers) {
+  return fields.flatMap(field=>{
+    const value=values[field.id]
+    if (value===undefined) return []
+    const labels=(Array.isArray(value)?value:[value]).map(v=>field.options?.find(o=>o.id===v)?.label ?? String(v))
+    return [field.label+'：'+labels.join('、')]
+  }).join('\n')
+}
+
 function resolveAnswer(jobId:string,prompt:StagePrompt,value:string):Outcome {
+  if (value.length>8000) throw Error('Answer too long.')
   const reply=answer.parse(JSON.parse(value))
+  const {form,grant}=prompt
   if (reply.action==='stop') return reply
   if (reply.action==='revise') {
-    if (reply.limit!==undefined && prompt.kind==='experiment') {
-      const unit=prompt.limit?.unit ?? prompt.unit
-      const feedback=['请按新预算上限 '+reply.limit+' '+unit+' 重新制定方案。',reply.feedback].filter(Boolean).join('\n')
-      return {action:'revise',feedback,limit:{amount:reply.limit,unit}}
-    }
-    if (!reply.feedback || reply.limit!==undefined) throw Error('Missing or invalid revision instructions.')
-    return {action:'revise',feedback:reply.feedback}
+    if (!form.secondary) throw Error('This question does not offer revision.')
+    const values=formAnswers(form.secondary.fields,reply.values)
+    const limit=grant && typeof values.limit==='number' ? {amount:values.limit,unit:grant.unit} : undefined
+    const feedback=[limit && '请按新预算上限 '+limit.amount+' '+limit.unit+' 重新制定方案。',values.feedback]
+      .filter(Boolean).join('\n')
+    return {action:'revise',feedback,...(limit && {limit})}
   }
-  if (prompt.kind==='topic' && reply.action==='topic') {
-    const topic=prompt.topics.find(t=>t.id===reply.topic)
-    if (topic) return {action:'accept',selection:{jobId,kind:'topic',topic,summary:'用户选定方向：'+topic.label+'\n'+topic.detail}}
+  if (form.unavailable) throw Error('No execution scope is available.')
+  const answers=formAnswers(form.fields,reply.values)
+  const selection: StageSelection={jobId,answers,summary:summarize(form.fields,answers)}
+  if (grant) {
+    const device=grant.devices.find(d=>d.id===answers.device)
+    const budget=grant.budgets.find(b=>b.id===answers.scope)
+    if (!budget || !device || !budget.devices?.includes(device.id)) throw Error('Unavailable execution grant.')
+    selection.execution={device,budget,unit:grant.unit}
+    selection.summary+='\n上限：'+budget.amount+' '+grant.unit
   }
-  if (prompt.kind==='experiment' && reply.action==='experiment') {
-    const device=prompt.devices.find(d=>d.id===reply.device)
-    const budget=prompt.budgets.find(b=>b.id===reply.budget)
-    if (budget && device && (!budget.devices || budget.devices.includes(device.id))) return {action:'accept',selection:{jobId,kind:'experiment',device,budget,
-      plan:prompt.plan,unit:prompt.unit,summary:'用户确认 '+prompt.plan+' · '+device.label+' · '+budget.label+' · 上限 '+budget.amount+' '+prompt.unit}}
-  }
-  throw Error('Invalid or unavailable stage choice.')
+  return {action:'accept',selection}
 }
 
 // Live, owner-scoped question. It cannot be answered by a model tool, auto-approval,
@@ -129,7 +172,7 @@ export class StageQuestion {
   constructor(readonly jobId:string,readonly prompt:StagePrompt) {}
   card(runId:string) {
     return {kind:'question' as const,id:this.id,runId,answered:false,
-      request:{question:this.prompt.kind==='topic'?'确认研究选题':'确认实验计划',stageReview:this.prompt,allowCustom:false}}
+      request:{question:this.prompt.question,form:this.prompt.form,allowCustom:false}}
   }
   wait(signal:AbortSignal) {
     signal.throwIfAborted()

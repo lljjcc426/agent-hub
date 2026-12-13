@@ -1,3 +1,4 @@
+import { checkQuestionAnswer } from '../runtime/form.js'
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventInput, UserQuestionDecision } from '../contracts/index.js'
 
@@ -24,11 +25,7 @@ export function recordQuestionDecision(
   if (!row || run.status !== 'running') throw new Error('No pending question in this run')
   const request = JSON.parse(String(row.value))
   if (Date.now() >= request.expiresAt) throw new Error('Question is no longer pending')
-  if (
-    Array.isArray(request.options) && request.options.length && request.allowCustom === false &&
-    !request.options.some((o: { label?: unknown }) => o.label === decision.answer)
-  )
-    throw new Error('Answer is not one of the offered options')
+  checkQuestionAnswer(request, decision.answer)
   db.prepare('INSERT INTO checkpoints(run_id,key,value) VALUES(?,?,?)').run(
     runId,
     'answer/' + decision.id,

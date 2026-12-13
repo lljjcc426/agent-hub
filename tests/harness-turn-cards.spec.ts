@@ -1,3 +1,4 @@
+import type { QuestionForm } from '#roppo-harness'
 import { expect, it, onTestFinished } from 'vitest'
 import {
   HarnessTurnStore,
@@ -48,6 +49,30 @@ it('journals a question, lists it as a pending card, and records the answer', ()
   store.decideQuestion('me', run.runId, { id, answer: 'A' })
   expect(() => store.decideQuestion('me', run.runId, { id, answer: 'B' })).toThrow('conflict')
   expect(audits.at(-1)!.journal?.['answer/' + id]).toMatchObject({ answer: 'A' })
+})
+
+it('retains a pending form after invalid input and records only valid typed answers', () => {
+  const { store, audits } = makeStore()
+  const { run } = store.claim('me', 'req-form', 'fp-form')
+  const id = 'e'.repeat(64)
+  const form: QuestionForm = {
+    fields: [
+      { id: 'files', type: 'multi', label: 'Files', options: [{ id: 'pdf', label: 'PDF' }] },
+      { id: 'copies', type: 'number', label: 'Copies' },
+    ],
+  }
+  store.journal('me', run.runId).put('question/' + id, {
+    id, runId: run.runId, taskId: 'task-1', name: 'ask_user', question: 'Delivery?', form,
+    allowCustom: false, expiresAt: Date.now() + 60_000,
+  })
+  const submit = (files: string[], copies: unknown) => JSON.stringify({ action: 'submit', values: { files, copies } })
+  for (const answer of [submit(['web'], 2), submit(['pdf', 'pdf'], 0), submit(['pdf'], '0')])
+    expect(() => store.decideQuestion('me', run.runId, { id, answer })).toThrow()
+  expect(store.pendingCards()[0]?.request.form).toEqual(form)
+  const answer = submit(['pdf'], 0)
+  store.decideQuestion('me', run.runId, { id, answer })
+  expect(store.pendingCards()).toHaveLength(0)
+  expect(audits.at(-1)!.journal?.['answer/' + id]).toMatchObject({ answer })
 })
 
 it('journals an approval, decides it once, and rejects a conflicting decision', () => {

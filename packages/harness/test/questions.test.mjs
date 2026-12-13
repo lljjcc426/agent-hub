@@ -106,3 +106,39 @@ test('decideQuestion rejects unknown, off-option, conflicting and expired answer
   const record = await run
   assert.equal(record.status, 'completed')
 })
+
+test('a generic form accepts only offered values and returns typed answers to the asking agent', async (t) => {
+  const form = {
+    fields: [
+      {id:'format', label:'Files', type:'multi', options:options2},
+      {id:'copies', label:'Copies', type:'number'},
+      {id:'note', label:'Comment', type:'text', optional:true},
+    ],
+    details:{title:'Read brief',text:'Use published copy.'}, submitLabel:'Choose files',
+  }
+  for (const invalid of [
+    {form,allowCustom:true}, {form,options:options2}, {form:{fields:[]}},
+    {form:{fields:[form.fields[0],form.fields[0]]}},
+    {form:{fields:[{id:'a',type:'single',label:'Empty'}]}},
+    {form:{fields:[{id:'a',type:'text',label:'Text',options:options2}]}},
+  ]) assert.throws(()=>parseAskUser({question:'Files?',...invalid}))
+
+  const answers = []
+  const {store,opts,runId} = harness(t, async ({messages})=>{
+    const last = messages.at(-1)
+    if (last.role === 'user') return call('ask_user',{question:'What should we deliver?',form})
+    answers.push(JSON.parse(last.content))
+    return finish
+  })
+  const run = runHarness(opts)
+  const id = await waitQuestion(store,runId())
+  const send = values=>store.decideQuestion('me',runId(),{id,answer:JSON.stringify({action:'submit',values})})
+  for (const bad of [
+    {format:['a']}, {format:['a','a'],copies:0}, {format:['unknown'],copies:1},
+    {format:['b'],copies:'2'}, {format:['b'],copies:1,extra:true},
+  ]) assert.throws(()=>send(bad))
+  send({format:['a','b'],copies:0,note:'  hello  '})
+  assert.equal((await run).status,'completed')
+  assert.equal(answers.length,1)
+  assert.deepEqual(JSON.parse(answers[0].answer),{format:['a','b'],copies:0,note:'hello'})
+})

@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import type { JsonObject } from '#roppo-harness'
+import { formOption, questionForm, type JsonObject } from '#roppo-harness'
 import type { BudgetLimit, StageSelection } from './team-confirmation-types.ts'
 import { planRemovals, type PlanBase, type ReportBinding } from './team-checks.ts'
 import { spec } from './direct-assistant-tools.ts'
@@ -47,29 +48,35 @@ const standardReview = z.strictObject({
   confirmChange: z.strictObject({from:z.string().uuid(), reason:z.string().trim().min(1).max(500)}).optional(),
   summary: z.string().trim().min(1).max(1800),
 })
-const reviewFields = standardReview.extend({
-  ask: z.enum(['topic','experiment']).optional().describe('Only on explicit request, show a choice card with this review. Omit for ordinary acceptance. Use ask_user freely for any question.'),
-  topics: z.array(z.strictObject({label:z.string().trim().min(1).max(120),detail:z.string().trim().min(1).max(400)}))
-    .min(1).max(5).optional().describe('For ask=topic, offer the actual candidate directions from the report.'),
-  devices:z.array(z.string().min(1).max(180)).max(50).optional()
-    .describe('For ask=experiment, optionally restrict devices to compatible IDs, e.g. ["local"] or ["app:ssh:lab"].'),
-  blocked:z.string().trim().min(1).max(500).optional().describe('Describe limitations or missing inputs. This note does not disable any execution options.'),
+const caption = z.string().trim().min(1).max(120)
+const execution = z.strictObject({
+  scopeLabel: caption,
+  deviceLabel: caption,
+  choices: z.array(formOption.extend({
+    through: z.string().min(1).max(80).describe('Last included task ID. The host computes cost for this prefix, adding reserve only for the complete list.'),
+  })).min(1).max(20),
+  devices: z.array(z.string().min(1).max(180)).max(50).optional().describe('Optionally narrow the authorized device IDs.'),
+  limitLabel: caption.optional().describe('Offer a numeric cap when asking for changes.'),
 })
-// Some providers double-encode a list in optional tool arguments. Advertise
-// native arrays and validate a decoded list against exactly the same schema.
-const encodedList = z.string().max(32000).transform((text,ctx):unknown=>{
+const ask = questionForm.extend({
+  question: z.string().trim().min(1).max(500),
+  fields: questionForm.shape.fields.optional(),
+  reportLabel: caption.optional().describe('Include the reviewed report only if requested, under this heading. Omit when supplying details.'),
+  reviseLabel: caption.optional(),
+  stopLabel: caption.optional(),
+  execution: execution.optional().describe('For a validated logged task plan only. Adds verified scope and device selections.'),
+})
+const reviewFields = standardReview.extend({ask: ask.optional()})
+// Providers sometimes encode a nested argument once as JSON. Validate the same object either way.
+const encoded = z.string().max(64000).transform((text,ctx):unknown=>{
   try { return JSON.parse(text) }
-  catch { ctx.addIssue({code:'custom',message:'Expected a JSON array'}); return z.NEVER }
+  catch { ctx.addIssue({code:'custom',message:'Supply an ask object with question and fields or execution'}); return z.NEVER }
 })
-const listInput = <T extends z.ZodArray>(list:T)=>z.union([list,encodedList.pipe(list)]).optional()
-export const reviewInput = reviewFields.extend({
-  topics:listInput(reviewFields.shape.topics.unwrap()),
-  devices:listInput(reviewFields.shape.devices.unwrap()),
-})
+export const reviewInput = standardReview.extend({ask:z.union([ask, encoded.pipe(ask)]).optional()})
 const reviewDescription = 'Review one completed direct stage by its latest job id. Read its report with resource_read first. Give the reason and evidence in summary. If a plan lost required inputs, request a correction. Only explicitly justify intentional changes in confirmChange. For revise, then message that assistant with the correction.'
 export const reviewTool = spec('team_review', reviewDescription, standardReview)
 export const userReviewTool = {
-  ...spec('team_review', reviewDescription+' Accept records your review. Optionally include ask to request a structured choice from the user.', reviewInput),
+  ...spec('team_review', reviewDescription+' Optionally include ask on accept to wait for user input. Write the question and fields yourself, just as for ask_user. Use execution only when requesting a bounded task grant.', reviewInput),
   modelInputSchema: spec('team_review', reviewDescription, reviewFields).inputSchema as JsonObject,
 }
 
@@ -114,8 +121,8 @@ export class StageLedger {
     return {decision:'stop'}
   }
 
-  selection(kind:StageSelection['kind']) {
-    for (const entry of this.jobs.values()) if (entry.selection?.kind===kind) return entry.selection
+  execution() {
+    for (const entry of this.jobs.values()) if (entry.selection?.execution) return entry.selection.execution
   }
 
   get publishesReports() {
@@ -286,24 +293,27 @@ export class StageLedger {
             '. Restore lost inputs, tasks and dependencies. Only for an intentional change, review again with confirmChange: {from:"'+previous.id+'",reason:"..."} .')
       }
     }
-    const required = !entry.review && input.decision==='accept' ? input.ask : undefined
+    if (input.ask && input.decision !== 'accept') throw Error('Use ask only with an acceptance review.')
+    if (input.ask && entry.review && !isDeepStrictEqual(input.ask,entry.review.ask))
+      throw Error('Already reviewed. Use ask_user for a new question or submit a revised report to request a different grant.')
+    const required = !entry.review ? input.ask : undefined
     return {role,entry,required,report:result.report}
   }
 
   confirmation(input:z.infer<typeof reviewInput>,binding?:ReportBinding) {
     const {required,report}=this.checkReview(input,binding)
-    return required && {kind:required,report}
+    return required && {ask:required,report}
   }
 
   review(input: z.infer<typeof reviewInput>, binding?:ReportBinding, selection?:StageSelection) {
     const {role,entry,required}=this.checkReview(input,binding)
-    if (required && (selection?.kind!==required || selection.jobId!==entry.id))
+    if (required && (selection?.jobId !== entry.id || !!required.execution !== !!selection.execution))
       throw Error('Wait for the user to approve this version.')
     if (binding && input.decision==='accept' && !entry.review)
       this.plans.set(role,{id:entry.id,binding})
     if (required && selection) {
       entry.selection=selection
-      if (selection.kind==='experiment') this.scopedExperiment=true
+      if (selection.execution) this.scopedExperiment=true
       input={...input,summary:selection.summary+'\n'+input.summary}
     }
     entry.review ??= input

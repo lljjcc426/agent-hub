@@ -27,126 +27,148 @@ const machines=experimentMachines(true,['check','workspace-read','workspace-writ
   (access,i)=>({connection:'app:ssh:'+i,name:'Lab '+i,access,...(i===3 && {workspace:'ssh:3'})})))
 const binding=taskBinding(plan)
 
-it('accepts one JSON-encoded list from a provider and validates each entry',()=>{
-  const topics=[{label:'Accuracy',detail:'Compare absolute errors'}]
-  const devices=['local']
-  expect(userReviewTool.modelInputSchema.properties).toMatchObject({topics:{type:'array'},devices:{type:'array'}})
-  expect(reviewInput.parse({...input,topics:JSON.stringify(topics),devices:JSON.stringify(devices)}))
-    .toMatchObject({topics,devices})
-  for(const bad of ['{}','null','[','[]','[{"label":"missing detail"}]',JSON.stringify(JSON.stringify(topics))])
-    expect(reviewInput.safeParse({...input,topics:bad}).success).toBe(false)
-  expect(reviewInput.safeParse({...input,devices:'[1]'}).success).toBe(false)
+const brief={
+  question:'请选择交付格式',
+  fields:[{id:'format',label:'交付格式',type:'multi' as const,options:[{id:'pdf',label:'PDF'},{id:'html',label:'网页'}]}],
+}
+const execution={scopeLabel:'工作量',deviceLabel:'目标环境',limitLabel:'用量上限',
+  choices:[{id:'verify',label:'验证读数',through:'b'},{id:'finish',label:'完成对比',through:'c'}]}
+const ask={question:'下一步做什么？',execution}
+const submitted=(values:unknown)=>JSON.stringify({action:'submit',values})
+const promptFor=(request=ask)=>stagePrompt(request,'private report',binding,machines)
+
+it('accepts a generic ask object or one JSON encoding, with no scenario names or implicit questions',()=>{
+  expect(userReviewTool.modelInputSchema.properties).toMatchObject({ask:{type:'object'}})
+  for (const value of [brief,ask])
+    expect(reviewInput.parse({...input,ask:JSON.stringify(value)})).toMatchObject({ask:value})
+  for (const invalid of ['{}','null','[','topic','experiment',JSON.stringify(JSON.stringify(brief)),{question:'ok',topics:[]}])
+    expect(reviewInput.safeParse({...input,ask:invalid}).success).toBe(false)
 })
 
-it('allows ordinary reviews and binds an optional card only to the requested version',()=>{
+it('binds an optional submission to one reviewed version and preserves plain reviews',async()=>{
   const template=readFileSync('examples/teams/research-experiment-team.yaml','utf8')
   expect(()=>parseTeamTemplate(template.replace('validator: task-plan','validator: plan-summary'))).toThrow()
   const stages=parseTeamTemplate(template).root.stages!
-  const ledger=new StageLedger(stages,()=>({state:'completed',result:{report:'draft'}} as WorkItem))
+  const load=()=>({state:'completed',result:{report:'draft'}} as WorkItem)
+  const ledger=new StageLedger(stages,load)
   ledger.start(stages[0]!.role,id)
   ledger.page(id,0,5)
-  const topic={id:'1',label:'First',detail:'Check'}
-  const selection={kind:'topic' as const,jobId:id,summary:'First',topic}
-  expect(()=>reviewInput.parse({...input,userSelection:selection})).toThrow()
-  const request={...input,ask:'topic' as const}
+  const request={...input,ask:brief}
   expect(ledger.confirmation(input)).toBeUndefined()
-  expect(ledger.confirmation(request)).toEqual({kind:'topic',report:'draft'})
+  expect(ledger.confirmation(request)).toEqual({ask:brief,report:'draft'})
   expect(()=>ledger.review(request)).toThrow(/user/)
+  const question=new StageQuestion(id,stagePrompt(brief,'hidden report',undefined,[]))
+  const wait=question.wait(new AbortController().signal)
+  const card=question.card('run')
+  expect(card.request.form.details).toBeUndefined()
+  expect(JSON.stringify(card)).not.toContain('hidden report')
+  question.answer(submitted({format:['pdf','html']}))
+  const outcome=await wait
+  if (outcome.action!=='accept') throw Error('expected accept')
+  const {selection}=outcome
+  expect(selection.summary).toContain('交付格式：PDF、网页')
+  expect(()=>reviewInput.parse({...input,userSelection:selection})).toThrow()
   expect(()=>ledger.review(request,undefined,{...selection,jobId:randomUUID()})).toThrow(/user/)
-  ledger.review(request,undefined,selection)
-  expect(ledger.selection('topic')).toEqual(selection)
+  expect(ledger.review(request,undefined,selection)).toMatchObject({userSelection:{answers:{format:['pdf','html']}}})
+  expect(ledger.confirmation(structuredClone(request))).toBeUndefined()
+  expect(ledger.review(request).userSelection).toEqual(selection)
+  expect(()=>ledger.confirmation({...input,ask:{...brief,question:'Other files?'}})).toThrow(/Already reviewed/)
+  expect(ledger.execution()).toBeUndefined()
   ledger.start(stages[0]!.role,randomUUID())
-  expect(ledger.selection('topic')).toBeUndefined()
   expect(()=>ledger.bind({template:stages[1]!.role})).toThrow(/team_review/)
-  const legacy=new StageLedger([{...stages[0]!,userReview:'topic',append:true}],()=>({state:'completed',result:{report:'draft'}} as WorkItem))
+  const legacy=new StageLedger([{...stages[0]!,userReview:'topic',append:true}],load)
   legacy.start(stages[0]!.role,id)
   legacy.page(id,0,5)
   expect(legacy.publishesReports).toBe(false)
   expect(legacy.confirmation(input)).toBeUndefined()
   expect(legacy.review(input)).not.toHaveProperty('userSelection')
+  expect(()=>legacy.confirmation(request)).toThrow(/Already reviewed/)
 })
 
-it('offers real command grants only and uses planned costs including reserve, not the ceiling',async()=>{
+it('allows agent-specified ranges and exposes only public device metadata and computed costs',async()=>{
   expect(machines.map(m=>m.id)).toEqual(['local','app:ssh:3','app:ssh:4'])
-  const prompt=stagePrompt('experiment','report',input,binding,machines)
-  expect(prompt).toMatchObject({plan:'P / v1',budgets:[{id:'smoke',amount:0.3,tasks:['a','b']},{id:'full',amount:1.6,tasks:['a','b','c']}]})
+  const prompt=promptFor({...ask,execution:{...execution,choices:[
+    {id:'input',label:'只检查输入',through:'a'},...execution.choices]}})
+  expect(prompt.grant?.budgets).toMatchObject([
+    {id:'input',amount:0.1,tasks:['a']},{id:'verify',amount:0.3,tasks:['a','b']},{id:'finish',amount:1.6,tasks:['a','b','c']},
+  ])
   const question=new StageQuestion(id,prompt)
+  const card=question.card('run')
+  expect(JSON.stringify(card.request)).not.toMatch(/private report|workspace|P \/ v1|查看完整方案|只跑冒烟|完整实验/)
   const wait=question.wait(new AbortController().signal)
-  const answer={action:'experiment',device:'app:ssh:3',budget:'smoke'}
-  for (const invalid of [{...answer,budget:'extra'},{...answer,device:'app:ssh:2'},{...answer,cost:42},{action:'topic',topic:'1'}])
-    expect(()=>question.answer(JSON.stringify(invalid))).toThrow()
-  const form=harnessQuestion(question.card('run'))
-  const command=questionCommand(form,[JSON.stringify(answer)])!
-  expect(command).toMatchObject({route:'/harness-cards',body:{id:question.id,kind:'question',runId:'run',answer:JSON.stringify(answer)}})
-  question.answer(JSON.stringify(answer))
+  const values={device:'app:ssh:3',scope:'verify'}
+  for (const invalid of [{...values,scope:'extra'},{...values,device:'app:ssh:2'},{...values,cost:42},{topic:'1'}])
+    expect(()=>question.answer(submitted(invalid))).toThrow()
+  const command=questionCommand(harnessQuestion(card),[submitted(values)])!
+  expect(command).toMatchObject({route:'/harness-cards',body:{id:question.id,kind:'question',runId:'run',answer:submitted(values)}})
+  question.answer(submitted(values))
   const outcome=await wait
-  if (outcome.action!=='accept' || outcome.selection.kind!=='experiment') throw Error('expected selection')
-  const selection=outcome.selection
-  const check=(connection:string,taskId?:string,tool='execute')=>executionRestriction(selection,'connector_tool_call',{connection,tool,taskId})
+  if (outcome.action!=='accept' || !outcome.selection.execution) throw Error('expected grant')
+  const grant=outcome.selection.execution
+  const check=(connection:string,taskId?:string,tool='execute')=>executionRestriction(grant,'connector_tool_call',{connection,tool,taskId})
   expect(check('app:ssh:3',undefined,'ssh_check')).toBeUndefined()
   expect(check('ssh:3','b')).toBeUndefined()
   expect(check('app:ssh:4','b')).toMatch(/device/)
   expect(check('ssh:3')).toMatch(/budget/)
   expect(check('ssh:3','c')).toMatch(/budget/)
-  expect(executionRestriction(selection,'workspace_shell',{taskId:'a'})).toMatch(/device/)
-  expect(()=>question.answer(JSON.stringify(answer))).toThrow()
+  expect(executionRestriction(grant,'workspace_shell',{taskId:'a'})).toMatch(/device/)
+  expect(()=>question.answer(submitted(values))).toThrow()
 })
 
-it('does not grant execution for an unsupported machine or missing decision',async()=>{
-  const prompt=stagePrompt('experiment','report',{...input,devices:['app:ssh:missing']},binding,machines)
-  expect(prompt).toMatchObject({devices:[],budgets:[],blocked:expect.any(String)})
+it('never grants execution for missing or cancelled choices',async()=>{
+  const prompt=stagePrompt({...ask,execution:{...execution,devices:['app:ssh:missing']}},'draft',binding,machines)
+  expect(prompt).toMatchObject({grant:{devices:[],budgets:[]},form:{unavailable:expect.any(String)}})
   const question=new StageQuestion(id,prompt)
   const controller=new AbortController()
   const wait=question.wait(controller.signal)
   expect(()=>question.answer('yes')).toThrow()
-  expect(()=>question.answer(JSON.stringify({action:'experiment',device:'local',budget:'full'}))).toThrow()
+  expect(()=>question.answer(submitted({scope:'finish',device:'local'}))).toThrow()
   controller.abort(Error('cancelled'))
   await expect(wait).rejects.toThrow('cancelled')
   expect(()=>question.answer(JSON.stringify({action:'stop'}))).toThrow()
 })
 
-it('shows limitations without disabling otherwise valid choices and checks device per budget',async()=>{
-  const prompt=stagePrompt('experiment','report',{...input,blocked:'Missing production data'},binding,machines)
-  expect(prompt).toMatchObject({budgets:[{id:'smoke'},{id:'full'}],blocked:'Missing production data'})
-  const question=new StageQuestion(id,prompt)
-  const wait=question.wait(new AbortController().signal)
-  question.answer(JSON.stringify({action:'experiment',device:'local',budget:'smoke'}))
-  expect(await wait).toMatchObject({action:'accept',selection:{budget:{tasks:['a','b']}}})
+it('retains valid choices independently of limitations and checks each combination',async()=>{
   const partial=taskBinding({...plan,tasks:plan.tasks.map(t=>t.phase==='run'?{...t,logPath:undefined}:t)})
-  const local=machines.slice(0,1)
-  expect(stagePrompt('experiment','report',input,partial,local)).toMatchObject({budgets:[{id:'smoke'}]})
-  expect(stagePrompt('experiment','report',input,taskBinding({...plan,tasks:plan.tasks.slice(0,-1)}),local))
-    .toMatchObject({budgets:[{id:'smoke'}]})
-  const mixed=stagePrompt('experiment','report',input,partial,machines)
-  expect(mixed).toMatchObject({budgets:[{id:'smoke'},{id:'full',devices:['app:ssh:3','app:ssh:4']}]})
-  const both=new StageQuestion(id,mixed)
-  const choice=both.wait(new AbortController().signal)
-  expect(()=>both.answer(JSON.stringify({action:'experiment',device:'local',budget:'full'}))).toThrow()
-  both.answer(JSON.stringify({action:'experiment',device:'app:ssh:3',budget:'full'}))
-  expect(await choice).toMatchObject({action:'accept',selection:{budget:{id:'full'}}})
-})
-
-it('requires distinct topics and ordered phases before opening a structured choice',()=>{
-  const one={label:'one',detail:'details'}
-  expect(()=>stagePrompt('topic','report',{...input,topics:[one,one]},undefined,[])).toThrow(/distinct/)
-  expect(()=>stagePrompt('experiment','report',input,undefined,machines)).toThrow(/validated/)
-  for(const tasks of [[...plan.tasks].reverse(),plan.tasks.map(t=>({...t,phase:undefined}))])
-    expect(()=>stagePrompt('experiment','report',input,taskBinding({...plan,tasks}),machines)).toThrow(/phase|logPath/)
-})
-
-it('carries the numeric user limit independently of model text across revisions',async()=>{
-  const prompt=stagePrompt('experiment','report',input,binding,machines)
+  const prompt=stagePrompt({...ask,description:'Missing production data'},'draft',partial,machines)
+  expect(prompt.form.description).toContain('Missing production data')
+  expect(prompt.grant?.budgets).toMatchObject([{id:'verify'},{id:'finish',devices:['app:ssh:3','app:ssh:4']}])
+  expect(stagePrompt(ask,'draft',partial,machines.slice(0,1)).grant?.budgets).toMatchObject([{id:'verify'}])
   const question=new StageQuestion(id,prompt)
   const wait=question.wait(new AbortController().signal)
-  const reply={action:'revise',feedback:'Keep controls',limit:1.7}
-  expect(()=>question.answer(JSON.stringify({...reply,limit:-1}))).toThrow()
-  question.answer(JSON.stringify(reply))
+  expect(()=>question.answer(submitted({scope:'finish',device:'local'}))).toThrow()
+  question.answer(submitted({scope:'verify',device:'local'}))
+  expect(await wait).toMatchObject({action:'accept',selection:{execution:{budget:{tasks:['a','b']}}}})
+})
+
+it('keeps devices with identical names distinct without changing the other labels',()=>{
+  const same=machines.map(m=>m.id==='local'?m:{...m,label:'Lab'})
+  const prompt=stagePrompt(ask,'draft',binding,same)
+  const labels=prompt.form.fields.find(f=>f.id==='device')?.options?.map(o=>o.label)
+  expect(labels).toEqual(['本机 CPU','Lab (app:ssh:3)','Lab (app:ssh:4)'])
+})
+
+it('validates option identities, phase order and task references',()=>{
+  const option={id:'a',label:'A'}
+  expect(()=>stagePrompt({...brief,fields:[{...brief.fields[0]!,options:[option,option]}]},'draft',undefined,[])).toThrow(/distinct/)
+  expect(()=>stagePrompt(ask,'draft',undefined,machines)).toThrow(/validated/)
+  for (const tasks of [[...plan.tasks].reverse(),plan.tasks.map(t=>({...t,phase:undefined}))])
+    expect(()=>stagePrompt(ask,'draft',taskBinding({...plan,tasks}),machines)).toThrow(/phase/)
+  expect(()=>promptFor({...ask,execution:{...execution,choices:[{...option,through:'missing'}]}})).toThrow(/task IDs/)
+  expect(()=>stagePrompt({...ask,fields:[{id:'device',label:'fake',type:'text'}]},'draft',binding,machines)).toThrow(/scope/)
+})
+
+it('carries the numeric limit independently across revisions',async()=>{
+  const question=new StageQuestion(id,promptFor())
+  const wait=question.wait(new AbortController().signal)
+  const revise=(limit:number)=>JSON.stringify({action:'revise',values:{feedback:'Keep controls',limit}})
+  expect(()=>question.answer(revise(-1))).toThrow()
+  question.answer(revise(1.7))
   const outcome=await wait
   if(outcome.action!=='revise')throw Error('expected revision')
   expect(outcome.feedback).toContain('1.7 hours')
   expect(outcome.limit).toEqual({unit:'hours',amount:1.7})
   for (const candidate of [binding,{...binding,budget:1.7,unit:'days'},{...binding,total:2.1,budget:1.7}])
-    expect(()=>stagePrompt('experiment','report',input,candidate,machines,outcome.limit)).toThrow(/budget cap/)
-  expect(stagePrompt('experiment','report',input,taskBinding({...plan,budget:1.7}),machines,outcome.limit))
-    .toMatchObject({limit:outcome.limit,budgets:[{amount:0.3},{amount:1.6}]})
+    expect(()=>stagePrompt(ask,'draft',candidate,machines,outcome.limit)).toThrow(/budget cap/)
+  expect(stagePrompt(ask,'draft',taskBinding({...plan,budget:1.7}),machines,outcome.limit).form.description).toContain('1.7 hours')
 })

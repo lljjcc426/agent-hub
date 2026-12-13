@@ -2655,7 +2655,7 @@ export class ChatSessions {
       if (!run || run.conversationId!==id || run.cancelled || run.cancelRequested)
         throw new ChatError('harness_card_missing','This decision is no longer pending.',404)
       try { stage.answer(input.answer ?? '') }
-      catch { throw new ChatError('stage_choice_invalid','请选择当前版本提供的选项，或退回修改。',400) }
+      catch { throw new ChatError('stage_choice_invalid','请检查当前问题的必填项和可用选项。',400) }
       return {ok:true}
     }
     const matches=liveHarnessTurnStores(input.runId).filter(store=>store.sessionId===id&&store.hasCard(input.kind,input.id))

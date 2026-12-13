@@ -858,10 +858,10 @@ export class DirectHarness {
       if (!actor) throw Error('Chat permission expired')
       return actor
     }
-    const experiment=this.ledger(owner)?.selection('experiment')
+    const experiment=this.ledger(owner)?.execution()
     return this.approvalGate.run(this.host.permissions.action(actor, name, args, facts, async id => {
       actor()
-      if (experiment && this.ledger(owner)?.selection('experiment')!==experiment)
+      if (experiment && this.ledger(owner)?.execution()!==experiment)
         throw new ToolNotExecutedError('The user-confirmed plan changed before execution.')
       if(!owner.agentId && name!=='job_control' && this.needsWorkspaceTool(name,args) &&
           this.workspaceFenced(this.context(owner.assignmentId).conversation.id))throw Error('Workspace publication is in progress')
@@ -939,8 +939,8 @@ export class DirectHarness {
     if (name==='job_control' && ['read','wait','report','workspace','stop'].includes(String(input?.action))) return
     const connection=name==='connector_tool_call' ? String(input?.connection) : undefined
     if (connection==='web-search' && isWebReadTool(String(input?.tool))) return
-    const approved=ledger.selection('experiment')
-    if (approved?.kind==='experiment') return executionRestriction(approved,name,input)
+    const approved=ledger.execution()
+    if (approved) return executionRestriction(approved,name,input)
     if (ledger.scopedExperiment && (name==='workspace_shell' || connection?.startsWith('ssh:') || connection?.startsWith('app:ssh:')))
       return 'The previous selection does not cover this revised plan.'
   }
@@ -992,10 +992,10 @@ export class DirectHarness {
     let selection:StageSelection|undefined
     if (pending) {
       if (owner.agentId || !this.toolAllowed(owner,'ask_user')) throw Error('User questions are unavailable for this review.')
-      if (pending.kind==='experiment' && active.template?.commandLogs!=='task-plan')
-        throw Error('An experiment card needs task-plan command logging.')
+      if (pending.ask.execution && active.template?.commandLogs!=='task-plan')
+        throw Error('An execution grant needs task-plan command logging.')
       if (active.stageQuestion) throw Error('A stage decision is already pending.')
-      const prompt=stagePrompt(pending.kind,pending.report,input,binding,this.experimentMachines(owner),ledger.budgetLimit)
+      const prompt=stagePrompt(pending.ask,pending.report,binding,pending.ask.execution ? this.experimentMachines(owner) : [],ledger.budgetLimit)
       const question=new StageQuestion(job.id,prompt)
       active.stageQuestion=question
       try {
@@ -1009,14 +1009,14 @@ export class DirectHarness {
         this.observeAssistant(owner,job.id)
         if (reply.action==='stop') return response(ledger.stop(job.id))
         if (reply.action==='revise') {
-          const review=ledger.review({...input,decision:'revise',summary:reply.feedback},binding)
-          if (pending.kind==='experiment') ledger.scopedExperiment=true
+          const review=ledger.review({id:input.id,decision:'revise',summary:reply.feedback.slice(0,1800)},binding)
+          if (pending.ask.execution) ledger.scopedExperiment=true
           if (reply.limit) ledger.budgetLimit=reply.limit
           return response({...review,userFeedback:reply.feedback,action:'Revise this stage with assistant_message, then submit the new report for user review.'})
         }
         selection=reply.selection
-        if (selection.kind==='experiment') {
-          const selected=selection.device.id
+        if (selection.execution) {
+          const selected=selection.execution.device.id
           if (!this.experimentMachines(owner).some(d=>d.id===selected)) throw new ToolNotExecutedError('Selected device no longer available. Review again.')
         }
       } finally {
@@ -1029,7 +1029,7 @@ export class DirectHarness {
     // pass its own smoke checks even when the agent used ordinary questions.
     if (!owner.agentId && active.template?.commandLogs==='task-plan' && binding &&
         input.decision==='accept' && active.localExperiment?.planId!==job.id) {
-      const scope=review.userSelection?.kind==='experiment' ? review.userSelection : undefined
+      const scope=review.userSelection?.execution
       active.localExperiment=scope && scope.device.id!=='local' ? undefined : {
         planId:job.id, smokeJobs:new Map(),jobs:new Set(),launching:false,
         budgetMs:experimentTimeMs(scope?.budget.amount ?? binding.budget,binding.unit),

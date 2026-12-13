@@ -55,12 +55,42 @@ root:
 
 `requireApproval` 检查评审成员的报告首行。它不代表用户的决定。主控和各级成员在获得提问工具后都可以随时调用 `ask_user`。问题、选项和提问时机由成员决定。`team_review` 默认只验收报告。旧版 `userReview` 字段仅为兼容旧模板保留，不再触发自动提问。已建立的会话仍有当时的提示词，建议在新会话里使用新版模板。
 
-需要展示报告和结构化选项时，根角色可以主动在 `team_review` 的 `accept` 请求上加 `ask`。普通问答不需要阶段、报告或选项卡。
+### 通用提问与验收
 
-- `ask: "topic"` 时填写 `topics`，每项包含标题 `label` 和取舍 `detail`。用户选定的原项会进入 `userSelection.topic` 和交接摘要。
-- `ask: "experiment"` 需要 `commandLogs: task-plan` 和已校验的任务表。日志与最终答复分开处理，无需设置 `append`。任务 `phase` 依次为 `prepare`、`smoke`、`run`、`verify`、`package`。只有准备和冒烟时可单独申请冒烟。完整实验还需要正式运行任务。缺少个别本机 `logPath` 时仅移除受影响的范围和设备组合。
-- `blocked` 只展示限制，不关闭选项。`devices` 可用 `local` 或本轮授权的 `remoteDevices[].connection` 缩小范围。卡片依据授权、任务和预留生成选项。回答按 `userSelection.device` 和 `userSelection.budget.tasks` 生效。工具审批仍适用。本机命令和获准设备的远程调用在顶层传 `taskId`，连接检查 `ssh_check` 除外。平台在请求远程连接前剥离此字段。
-- 退回时主助手把 `userFeedback` 交给原成员。用户指定的新预算以 `userBudgetLimit` 传给计划员。新版不会继承旧版授权。用户选“停在这里”或“只保留方案”后不再派工或运行，由主助手撰写答复。待答卡绑定到本轮会话和报告版本。
+使用 `ask_user` 提出单个问题时，沿用 `question`、`options` 和 `allowCustom`。多个相关问题可传 `question` 和 `form`，不与顶层 `options` 或 `allowCustom` 混用。字段支持单选、多选、文本和数值。只有设置 `details` 才有折叠说明。答复以字段 ID 为键，单选返回选项 ID，多选返回 ID 列表，数值保留为数字。
+
+```json
+{
+  "question": "这次交付要包含什么？",
+  "form": {
+    "fields": [
+      {"id":"files","type":"multi","label":"交付格式","options":[{"id":"pdf","label":"PDF"},{"id":"source","label":"源文件"}]},
+      {"id":"note","type":"text","label":"备注","optional":true}
+    ],
+    "submitLabel": "确定交付内容"
+  }
+}
+```
+
+根角色要等用户决定再验收时，在 `team_review` 的 `accept` 请求中传入可选的 `ask` 对象。将 `question` 与上例的 `form` 内容放到同一层。通过 `reportLabel` 指定原报告的展开标题，或提供 `details: {title, text}`。两者不要同时使用。没有这些参数时不展示报告。`reviseLabel` 和 `stopLabel` 控制退回与停止的文案。`userSelection.answers` 返回所选值，摘要随验收记录交给后续成员。修改意见通过 `userFeedback` 返回，停止后由主助手自行答复。对同一份报告重试相同的提问会复用原答复。验收完成后要追问，请使用 `ask_user`。如需改变授权范围，先请对应成员提交新版报告。
+
+需要按已核验的任务表圈定执行范围时，可在 `ask` 中附带 `execution`。它适用于 `commandLogs: task-plan`，不需要额外的 `fields`。任务 ID 和选项由成员按实际计划填写。
+
+```json
+{
+  "question":"本轮执行到哪一步？",
+  "execution":{
+    "scopeLabel":"执行范围",
+    "deviceLabel":"运行位置",
+    "limitLabel":"修改用量上限",
+    "choices":[{"id":"sample","label":"检查输入样本","through":"T2"},{"id":"compare","label":"完成对照并复核","through":"T5"}]
+  }
+}
+```
+
+每个 `through` 包含任务表从开头到该项的所有任务。宿主重算用量，完整任务表计入预留。只有可执行的设备才会出现在授权选项中。`devices` 只能缩小设备集合。缺少本机日志路径的范围不提供本机选项，保留其他可用组合。`scope` 和 `device` 是执行授权保留的字段 ID。只有通过验证的选择才会产生 `userSelection.execution`。工具权限和实际调用审批仍然生效。设置 `limitLabel` 后，可在退回时按原单位输入新上限，计划员会收到 `userBudgetLimit`。修改后的计划不继承旧授权。
+
+旧模板中的 `userReview` 不触发自动提问。旧字符串式 `ask` 需要迁移为上述对象。旧请求会被拒绝，不会自动转换为批准。请在新会话加载新版模板。
 
 ## 可选的结构检查
 

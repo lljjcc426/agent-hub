@@ -525,6 +525,8 @@ it('compares the exact staged programs on one quoted example, keeps the evidence
     if(p.message==='old'){
       old=(await tool(r,{...program,scope:'Lake'},'roppo_method')).id
     }else if(p.message==='restore'){
+      const inspected=await tool(r,{action:'inspect',id:next},'roppo_method')
+      expect(inspected.trials).toMatchObject([{basis:'user_example',verdict:'with',against:{id:old}}])
       const revived=await tool(r,{action:'fork',id:old,revises:next,scope:'Lake',effectiveFrom:'week five'},'roppo_method')
       expect(revived.parent).toBe(old)
     }else{
@@ -605,7 +607,8 @@ it('blinds version trials, reviewer and raw-case baseline, keeping both versions
   expect(observations[0].hypothesis.method).toBe('Check status')
   expect(observations[1].hypothesis.method).toBe('Check manifest')
   expect(observations[2].hypothesis).toEqual({originalCase:'Require a signed manifest for this order.'})
-  expect(reviews).toHaveLength(1)
+  expect(reviews).toHaveLength(2)
+  expect(reviews[0].answers).toEqual([...reviews[1].answers].reverse())
   expect(JSON.stringify([observations,reviews])).not.toContain('hidden-key')
   expect(JSON.stringify(reviews)).not.toContain('Check status')
   expect(f.h.chat.roppos.memory.experience.view(f.owner,f.bot)?.items.find(i=>i.id===original)).toMatchObject({choices:['reject'],paused:false})
@@ -631,5 +634,47 @@ it('will not borrow the method grant through experience or compare paused or for
   f.h.config.execution.direct=before
   api.control(f.owner,f.bot,{action:'pause',id,version:api.view(f.owner,f.bot)!.version})
   f.send('paused');await f.settle()
+  expect(episodes(f).flatMap(r=>r.trials??[])).toEqual([])
+})
+
+it('abstains on inconsistent or incomplete blind reviews even when one side matches a proposed answer',async()=>{
+  const {compare}=await import('../src/roppo-trials.ts')
+  const solver=async(input:string)=>JSON.parse(input).hypothesis?'Wait until approved':'Approval pending'
+  for(const review of [
+    async()=> 'FIRST',
+    async([first]:string[])=>{if(first==='Approval pending')throw Error('unavailable');return 'FIRST'},
+    async()=> 'I prefer the first',
+  ]){
+    const result=await compare('test',{},'Wait until approved',solver,{check:'review',review})
+    expect(result).toMatchObject({verdict:'untested',basis:'model_review',different:true})
+  }
+  expect(await compare('test',{},undefined,solver,{check:'review',review:async()=> 'BOTH'}))
+    .toMatchObject({verdict:'both'})
+})
+
+it('revalidates both targets before blind review and drops the result on a grant change',async()=>{
+  let id='',second='',reviews=0
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.answers){reviews++;return 'BOTH'}
+    if(p.question){
+      if(p.hypothesis.method==='Base'){
+        const api=f.h.chat.roppos.memory.experience
+        api.control(f.owner,f.bot,{action:'pause',id,version:api.view(f.owner,f.bot)!.version})
+      }
+      return 'wait'
+    }
+    if(p.message==='prepare'){
+      id=(await tool(r,{action:'create',when:'Bridge',method:'Base',exception:'later rule'},'roppo_method')).id
+      second=(await tool(r,{action:'fork',id,method:'Variant'},'roppo_method')).id
+    }else{
+      await expect(tool(r,{action:'compare',id:second,againstId:id,question:'test',check:'review'})).rejects.toThrow()
+    }
+    return 'ok'
+  })
+  f.send('prepare');await f.settle()
+  f.send('compare with a mid-flight change');await f.settle(true)
+  expect(f.jobs().at(-1)?.state).toBe('failed')
+  expect(reviews).toBe(0)
   expect(episodes(f).flatMap(r=>r.trials??[])).toEqual([])
 })

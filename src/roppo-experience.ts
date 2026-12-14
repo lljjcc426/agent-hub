@@ -34,7 +34,7 @@ export const experienceTool = spec('roppo_experience',
   [
     'Private experience. list(offset) lists suggestions. inspect(id), use(id), reject(id) or reflect for later review.',
     'compare: id is the exact candidate suggestion or roppo_method version. Optional againstId is a different version/suggestion, "case" for the original user case, or omit for no hint.',
-    'For language use question. The two fresh solvers see separate hints and no tools. Optional check=review requests a blind third opinion. Only use check=exact for literal codes or check=json for JSON with an expected string. Prose alone is ungraded.',
+    'For language use question. The two fresh solvers see separate hints and no tools. Optional check=review requests two blind reviews in opposite order. Disagreement is inconclusive. Only use check=exact for literal codes or check=json for JSON with an expected string. Prose alone is ungraded.',
     'For two executable methods supply input and optional expected as JSON strings instead of question. Or quote example verbatim from the current request as a JSON object containing input and expected. This runs both programs in isolation.',
     'with means candidate, without means baseline. A self-test or model opinion is not independent proof. No personal data.',
   ].join(' '),command)
@@ -307,7 +307,16 @@ export class RoppoExperience {
     const fresh=current()
     const live=this.versions(bot,fresh)
     if(stableDigest(versions)!==stableDigest(live))throw Error('Methods changed, inspect the current versions')
-    if(inspected)this.inspected(fresh,inspected)
+    if(inspected){
+      this.inspected(fresh,inspected)
+      // Inspecting an exact method version should also reveal its trial
+      // provenance without exposing test inputs or source messages.
+      const trials=[fresh,...this.rows(bot).filter(row=>row.trials?.length&&this.resolve(bot,row))]
+        .flatMap(row=>row.trials?.filter(t=>t.id===inspected)??[])
+        .sort((a,b)=>b.at-a.at).slice(0,10)
+        .map(({at,against,basis,verdict,mode})=>({at,against,basis,verdict,mode}))
+      if(trials.length)return {...response as Method,trials}
+    }
     if(add||executed){
       this.store.requireExperienceSchema()
       if(add&&(fresh.versions?.length??0)>=12)throw Error('Method workspace full for this turn')
@@ -368,7 +377,8 @@ export class RoppoExperience {
     const sample=cmd.question?undefined:programCase(cmd,request())
     const inputHash=stableDigest(cmd.question??sample!.input)
     const {id,kind}=subject
-    const key=stableDigest([kind,id,against,mode,inputHash,cmd.check,cmd.expected,sample?.expected,sample?.basis])
+    const key=stableDigest([kind,id,against,mode,inputHash,cmd.check,
+      cmd.check==='exact'||cmd.check==='json'?cmd.expected:undefined,sample?.expected,sample?.basis])
     const previous=session.trials?.find(t=>t.key===key)
     if(previous)return {alreadyTested:true,trial:previous}
     if(sample&&(!subject.version||!other?.version))throw Error('Select two executable versions by id')

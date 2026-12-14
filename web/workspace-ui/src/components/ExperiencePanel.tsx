@@ -90,6 +90,9 @@ function ExperienceDetails({ item, resource }: { item: Item; resource: Experienc
   const comparison = baseline?.kind === 'case' ? t('原始案例')
     : baseline ? library?.items.find(v => v.id === baseline.id)?.method ?? t('历史版本')
     : t('未提供经验的回答');
+  const opinion: Record<string, string> = {
+    with: '盲评倾向本条', without: '盲评倾向对照组', both: '盲评认为两组都符合', neither: '盲评认为两组都不符合',
+  };
   const basis = trial?.basis === 'user_example' ? '按你提供的样例运行，仅代表这次结果。'
     : trial?.basis === 'model_review' ? '由独立模型会话盲评，仍可能出错。'
     : trial?.basis === 'unrated' ? '只记录两组输出的差异。' : '参考答案由助理提供，未经独立验证。';
@@ -112,7 +115,7 @@ function ExperienceDetails({ item, resource }: { item: Item; resource: Experienc
           <div key={name}><dt>{t(name)}</dt><dd>{count}</dd></div>)}</dl>
       </WorkField>}
       {latest && <WorkField label={t(trial?.mode === 'program' ? '最近一次运行对照' : '最近一次模拟')}>
-        {t(verdict[latest] ?? '证据不足，暂不判定')}
+        {t((trial?.basis === 'model_review' ? opinion[latest] : verdict[latest]) ?? '证据不足，暂不判定')}
         <p>{t('对照组')} · {comparison}</p><p>{t(basis)}</p>
       </WorkField>}
       {item.revises && item.revises !== item.parent && <WorkField label={t('修订对象')}>
@@ -120,7 +123,7 @@ function ExperienceDetails({ item, resource }: { item: Item; resource: Experienc
       </WorkField>}
       {replaced.map(v => <WorkField key={v.id} label={t('曾提出停用')}>{v.method}</WorkField>)}
       {item.program && <WorkField label={t('程序')}>
-        <p>{t('仅通过助理自测，未经独立验证。')}</p><pre>{item.program}</pre>
+        <p>{t('创建时通过了助理提供的样例。')}</p><pre>{item.program}</pre>
       </WorkField>}
       {changed && parent && <>
         {parent.when !== item.when && <WorkField label={t('原适用条件')}>{parent.when}</WorkField>}

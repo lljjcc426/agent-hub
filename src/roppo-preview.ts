@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import { shareable } from './roppo-learning.ts'
 
-export const previewMode = z.enum(['full', 'catalog', 'question', 'sections'])
-export type PreviewMode = z.infer<typeof previewMode>
+export const previewMode = z.enum(['full', 'catalog', 'question', 'sections', 'inline'])
+// Inline is the existing full payload with an explicit affordance, including for legacy records.
+export type PreviewMode = Exclude<z.infer<typeof previewMode>,'inline'>
+export const inlineReading='These entries include the available rule text. You can answer from the current evidence and the text here. Inspection is optional for additional details.'
 export type PreviewText = { purpose?: string; checkQuestion?: string }
 const short = z.string().trim().min(1).max(120).refine(shareable)
 export const previewFields = { purpose: short.optional(), checkQuestion: short.optional() }

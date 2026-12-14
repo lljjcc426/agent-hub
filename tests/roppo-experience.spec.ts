@@ -13,7 +13,7 @@ import type { ModelRequest } from '../src/model.ts'
 const cleanup:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0))await dispose()})
 
-function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'|'sections'){
+function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'|'sections'|'inline'|'full'){
   const root=realpathSync(mkdtempSync(join(tmpdir(),'roppo-goals-')))
   const cwd=join(root,'project')
   mkdirSync(cwd)
@@ -927,4 +927,42 @@ it('leaves legacy tool schemas closed to partial inspection',async()=>{
   for(const mode of ['full','question','catalog'] as const){
     await expect(operate([],{action:'list',parts:['method']},'r',new AbortController().signal,mode)).rejects.toThrow()
   }
+})
+
+it.each(['full','inline'] as const)('keeps %s rule bodies, evidence and reads independent of the clarification',async mode=>{
+  const seen:string[]=[]
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return JSON.stringify({lessons:[lesson]})
+    const hint='These entries include the available rule text'
+    seen.push(p.message??'')
+    if(p.message===request){
+      expect(r.instructions).not.toContain(hint)
+      await tool(r,{action:'reflect'})
+      await tool(r,program,'roppo_method')
+    }else if(p.message==='known'){
+      expect(r.instructions.includes(hint)).toBe(mode==='inline')
+      expect(r.instructions).not.toContain('optional index')
+      expect(p.privateExperience).toMatchObject([{when:lesson.when,method:lesson.method,exception:lesson.exception,evidence:{excerpt:request}}])
+      expect(p.optionalMethods).toMatchObject([{when:program.when,method:program.method,exception:program.exception}])
+      expect((await tool(r,{action:'inspect',id:p.optionalMethods[0].id},'roppo_method')).program).toBe(program.program)
+    }else{
+      expect(r.instructions).not.toContain(hint)
+      expect(p.privateExperience).toBeUndefined()
+      expect(p.optionalMethods??[]).toHaveLength(0)
+    }
+    return 'done'
+  },mode)
+  f.send(request);await f.settle();await review(f)
+  f.send('known');await f.settle()
+  const row=episodes(f).find(e=>e.offered.length)
+  expect(row.offered).toHaveLength(1)
+  expect(row.preview).toBeUndefined()
+  expect(row.fragments).toBeUndefined()
+  f.send('unrelated bot',f.other);await f.settle()
+  f.post('group');await f.settle()
+  const api=f.h.chat.roppos.memory.experience
+  api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
+  f.send('paused');await f.settle()
+  expect(seen).toContain('known')
 })

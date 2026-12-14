@@ -79,7 +79,11 @@ export class RoppoExperience {
       CREATE INDEX IF NOT EXISTS roppo_episode_bot ON records(json_extract(body,'$.conversationId')) WHERE kind='roppo-episode';
       CREATE INDEX IF NOT EXISTS roppo_episode_due ON records(json_extract(body,'$.next')) WHERE kind='roppo-episode'`)
   }
-  get previewMode(){return this.host.config.roppoMemory?.experiencePreview??'full'}
+  get inlineRules(){return this.host.config.roppoMemory?.experiencePreview==='inline'}
+  get previewMode(){
+    const mode=this.host.config.roppoMemory?.experiencePreview
+    return mode==='inline'?'full':mode??'full'
+  }
   private settings(bot:ChatConversation):ExperienceControls{
     return readBook(this.store,bot.id)?.experience??{learning:true,applying:true,paused:[],locked:[]}
   }

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { shareable } from './roppo-learning.ts'
 
-export const previewMode = z.enum(['full', 'catalog', 'question'])
+export const previewMode = z.enum(['full', 'catalog', 'question', 'sections'])
 export type PreviewMode = z.infer<typeof previewMode>
 export type PreviewText = { purpose?: string; checkQuestion?: string }
 const short = z.string().trim().min(1).max(120).refine(shareable)
@@ -22,4 +22,23 @@ export function preview(entry:Entry, mode:Exclude<PreviewMode,'full'>){
   if(question)return {id:entry.id,checkQuestion:question}
   const purpose=safe(entry.purpose)
   return purpose ? {id:entry.id,purpose} : {id:entry.id}
+}
+
+// An inspect with no parts retains the original, unrestricted read.
+const methodPart=z.enum(['scope','method','exception'])
+export const methodParts=z.array(methodPart).min(1).max(3).optional()
+export const lessonParts=z.array(methodPart.or(z.literal('evidence'))).min(1).max(4).optional()
+export type ReadPart=NonNullable<z.infer<typeof lessonParts>>[number]
+export type Fragment={id:string;parts:ReadPart[]}
+
+type ScopedEntry=Entry & {scope?:string;effectiveFrom?:string;parent?:string;revises?:string}
+export function readParts(entry:ScopedEntry,parts:ReadPart[],evidence?:unknown){
+  const {id,when,scope,effectiveFrom,parent,revises,method,exception}=entry
+  return {
+    id,
+    ...(parts.includes('scope')&&{when,scope,effectiveFrom,parent,revises}),
+    ...(parts.includes('method')&&{method}),
+    ...(parts.includes('exception')&&{exception}),
+    ...(parts.includes('evidence')&&{evidence}),
+  }
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { runToolProgram, type Json } from '#roppo-harness'
 import { spec } from './direct-assistant-tools.ts'
-import { preview, previewFields, previewWriting, type PreviewMode, type PreviewText } from './roppo-preview.ts'
+import { methodParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode, type PreviewText } from './roppo-preview.ts'
 import { shareable } from './roppo-learning.ts'
 import { stableDigest } from './sources.ts'
 
@@ -19,9 +19,13 @@ const previewSchema=schema.extend(previewFields)
 export const methodTool=spec('roppo_method',
   'Your private methods. list(offset), inspect(id), create(when,method,exception), fork(id, optional changes) from any version. For a scoped correction, fork with revises (the version being corrected), scope and effectiveFrom (a date or condition). Versions remain usable for other contexts or historical work. Restore by forking the earlier method and revising the later one. Optionally add program: pure JavaScript body returning a JSON value using variable value. No file, network or host access. New code requires one input and expected, both encoded as JSON strings. Test via run(id,input). New versions are provisional until the host confirms saving after this turn. The host displays a receipt automatically. Describe results without stating storage success, internal states or asking for confirmation. Never changes external automation or permissions.',schema)
 export const indexedMethodTool=spec(methodTool.name,methodTool.description+' '+previewWriting,previewSchema)
+const sectionSchema=previewSchema.extend({parts:methodParts})
+export const sectionMethodTool=spec(methodTool.name,
+  'Private methods can inspect(id) in full or choose parts [scope, method, exception]. '+indexedMethodTool.description+
+  ' For inspect only, optional parts selects scope (including revision and effective date), method, or exception in any combination. Omit for full details including code.',sectionSchema)
 export type Method=PreviewText & {id:string;parent?:string;scope?:string;effectiveFrom?:string;revises?:string;when:string;method:string;exception:string;program?:string;testHash?:string}
 export type MethodRun={id:string;inputHash:string;outputHash:string}
-type Draft={add?:Method;executed?:MethodRun;inspected?:string;listed?:string[];response:unknown}
+type Draft={add?:Method;executed?:MethodRun;inspected?:string;fragment?:Fragment;listed?:string[];response:unknown}
 
 export async function executeMethod(program:string,value:Json,signal:AbortSignal){
   return runToolProgram('const value=await tools.input({});return await(async()=>{\n'+program+'\n})();',{
@@ -42,7 +46,9 @@ function versionId(runId:string,content:Omit<Method,'id'>){
 }
 
 export async function operate(versions:Method[],input:unknown,runId:string,signal:AbortSignal,mode:PreviewMode='full'):Promise<Draft>{
-  const x:z.infer<typeof previewSchema>=(mode==='full'?schema:previewSchema).parse(input)
+  const parser=mode==='sections'?sectionSchema:mode==='full'?schema:previewSchema
+  const x:z.infer<typeof sectionSchema>=parser.parse(input)
+  if(x.parts&&x.action!=='inspect')throw Error('parts is only available for inspect')
   if(x.action==='list'){
     const start=x.offset??0
     const page=versions.slice(start,start+10)
@@ -53,6 +59,9 @@ export async function operate(versions:Method[],input:unknown,runId:string,signa
   }
   const parent=x.id?versions.find(v=>v.id===x.id):undefined
   if(x.action!=='create'&&!parent)throw Error('No such available version in this private workspace')
+  if(x.action==='inspect'&&x.parts)return {
+    response:readParts(parent!,x.parts),fragment:{id:parent!.id,parts:x.parts},
+  }
   if(x.action==='inspect')return {response:parent,inspected:parent!.id}
   if(x.action==='run'){
     if(!parent?.program||x.input===undefined)throw Error('Use an executable version with a JSON input')

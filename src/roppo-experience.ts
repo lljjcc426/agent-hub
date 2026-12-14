@@ -4,7 +4,7 @@ import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import { ChatError } from './chat-errors.ts'
 import { readBook, type ExperienceControls } from './roppo-memory-store.ts'
 import { spec } from './direct-assistant-tools.ts'
-import { preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
+import { lessonParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
 import { operate, type Method, type MethodRun } from './roppo-methods.ts'
 import { comparePrograms, programCase, reserve, trialFields, tryHypothesis, type Trial, type TrialKind } from './roppo-trials.ts'
 import { shareable, topic } from './roppo-learning.ts'
@@ -42,12 +42,17 @@ export const experienceTool = spec('roppo_experience',
     'with means candidate, without means baseline. A self-test or model opinion is not independent proof. No personal data.',
   ].join(' '),command)
 
+const sectionCommand=command.extend({parts:lessonParts})
+export const sectionExperienceTool=spec(experienceTool.name,
+  'Private experience can inspect(id) in full or choose parts [scope, method, exception, evidence]. '+experienceTool.description+
+  ' For inspect only, optional parts selects scope, evidence (source excerpt), method, or exception in any combination. Omit for full details.',sectionCommand)
+
 type GoalSource = { id:string; conversationId:string; sources:{runId:string;room?:unknown}[]; state:string;
   reviews?:{at:number;progress:string}[] }
 type Source = { messageId:string; hash:string; goalId?:string; reviewAt?:number; replyId?:string }
 type Target={kind:TrialKind;id:string;hint:object;source:string;version?:Method}
 type Choice = { id:string; choice:'use'|'reject' }
-type Trace = {conversationId:string; runId:string; epoch:number; preview?:PreviewMode; offered:string[]; listed?:string[]; methodHints?:string[]; inspected?:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
+type Trace = {conversationId:string; runId:string; epoch:number; preview?:PreviewMode; offered:string[]; listed?:string[]; fragments?:Fragment[]; methodHints?:string[]; inspected?:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
 type Episode = Trace & { scope:string; at:number; source:Source; attempts:number; next?:number; lessons?:Hypothesis[]; previous?:string; deferred?:string[] }
 type Call = { name:string; runId:string; conversationId:string; state:string; kind:string; permission?:unknown }
 type Proof = { request:string; reported?:string; tools:string[]; kind:'work'|'observation' }
@@ -226,7 +231,7 @@ export class RoppoExperience {
     const keep:string[]=[],removed=new Set<string>(),unavailable=new Set<string>()
     for(const row of this.rows(bot).reverse()){
       const proof=this.resolve(bot,row)
-      const references=[...row.offered,...(row.listed??[]),...(row.inspected??[]),...row.choices.map(c=>c.id),...(row.trials?.flatMap(t=>[t.id,t.against?.id])??[]),
+      const references=[...row.offered,...(row.listed??[]),...(row.inspected??[]),...(row.fragments??[]).map(f=>f.id),...row.choices.map(c=>c.id),...(row.trials?.flatMap(t=>[t.id,t.against?.id])??[]),
         ...(row.executed?.map(e=>e.id)??[]),...(row.versions?.flatMap(v=>[v.parent,v.revises])??[])]
       const texts=[proof?.request,proof?.reported,...(row.lessons??[]).flatMap(l=>[l.when,l.method,l.exception,l.quote,l.purpose,l.checkQuestion]),
         ...(row.versions??[]).flatMap(v=>[v.when,v.method,v.exception,v.scope,v.effectiveFrom,v.program,v.purpose,v.checkQuestion])]
@@ -305,6 +310,12 @@ export class RoppoExperience {
     if(!draft.preview||!ids.length)return
     this.store.put(trace,draft.runId,{...draft,listed:[...new Set([...(draft.listed??[]),...ids])]})
   }
+  private fragment(draft:Trace,{id,parts}:Fragment){
+    const reads=draft.fragments??[]
+    const prior=reads.find(f=>f.id===id)
+    const merged={id,parts:[...new Set([...(prior?.parts??[]),...parts])]}
+    this.store.put(trace,draft.runId,{...draft,fragments:[...reads.filter(f=>f.id!==id),merged]})
+  }
   private inspected(draft:Trace,id:string){
     if(!draft.inspected?.includes(id))this.store.put(trace,draft.runId,{...draft,inspected:[...(draft.inspected??[]),id]})
   }
@@ -319,12 +330,13 @@ export class RoppoExperience {
     if(!policy.applying||!policy.learning&&['create','fork'].includes((input as {action:string})?.action))
       throw Error('Personal methods paused')
     const versions=this.versions(bot,draft)
-    const {add,executed,inspected,listed,response}=await operate(versions,input,run.id,signal,this.previewMode)
+    const {add,executed,inspected,listed,fragment,response}=await operate(versions,input,run.id,signal,this.previewMode)
     signal.throwIfAborted()
     const fresh=current()
     const live=this.versions(bot,fresh)
     if(stableDigest(versions)!==stableDigest(live))throw Error('Methods changed, inspect the current versions')
     if(listed)this.listed(fresh,listed)
+    if(fragment)this.fragment(fresh,fragment)
     if(inspected){
       this.inspected(fresh,inspected)
       // Inspecting an exact method version should also reveal its trial
@@ -411,7 +423,9 @@ export class RoppoExperience {
     return {id,kind,against,...result,note:'withHint is the candidate. without is the baseline. Evidence applies to this example only.'}
   }
   async call(bot:ChatConversation,run:ChatRun,input:unknown,signal:AbortSignal,allowMethods:()=>boolean=()=>false){
-    const cmd=command.parse(input)
+    const parser=this.previewMode==='sections'?sectionCommand:command
+    const cmd:z.infer<typeof sectionCommand>=parser.parse(input)
+    if(cmd.parts&&cmd.action!=='inspect')throw Error('parts is only available for inspect')
     const session=this.read<Trace>(trace,run.id)
     if(!session||session.conversationId!==bot.id||!this.enabled(bot,run)||session.epoch!==this.epoch(bot))throw Error('Private experience unavailable')
     const policy=this.settings(bot)
@@ -435,6 +449,10 @@ export class RoppoExperience {
     if(cmd.action==='inspect'){
       if(!found)throw Error('Inspect a method version with roppo_method')
       const {row,i}=found
+      if(cmd.parts){
+        this.fragment(session,{id,parts:cmd.parts})
+        return readParts(found,cmd.parts,found.evidence)
+      }
       this.inspected(session,id)
       return {id,at:row.at,hypothesis:row.lessons![i],evidence:this.resolve(bot,row),
         trials:this.rows(bot).filter(e=>e.trials?.length&&this.resolve(bot,e)).flatMap(e=>e.trials!.filter(t=>t.id===id)).slice(0,10)}
@@ -487,7 +505,7 @@ export class RoppoExperience {
     const earlier=this.rows(bot)
     const prev=earlier.find(r=>r.scope===scope(bot)&&this.evidence(bot,r))
     const learn=draft.reflect||goalId||proof.tools.length||draft.trials?.length||draft.choices.some(c=>c.choice==='reject')||prev&&prev.epoch===draft.epoch&&Date.now()-prev.at<day&&!!(prev.source.goalId||prev.lessons?.length)
-    if(!learn&&!draft.versions?.length&&!draft.executed?.length&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length&&!draft.methodHints?.length&&!draft.inspected?.length&&!draft.listed?.length)return
+    if(!learn&&!draft.versions?.length&&!draft.executed?.length&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length&&!draft.methodHints?.length&&!draft.inspected?.length&&!draft.listed?.length&&!draft.fragments?.length)return
     // Don't reintroduce an unopened historical answer through the previous-turn evidence.
     const previous=learn&&prev?.epoch===draft.epoch&&(!draft.preview||
       (!prev.next&&!prev.lessons?.length&&!prev.versions?.length)||

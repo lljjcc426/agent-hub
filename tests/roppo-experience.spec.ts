@@ -13,7 +13,7 @@ import type { ModelRequest } from '../src/model.ts'
 const cleanup:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0))await dispose()})
 
-function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'){
+function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'|'sections'){
   const root=realpathSync(mkdtempSync(join(tmpdir(),'roppo-goals-')))
   const cwd=join(root,'project')
   mkdirSync(cwd)
@@ -848,4 +848,83 @@ it('preserves ordinary correction context under delayed disclosure, and keeps ol
   f.send('find earlier');await f.settle()
   expect(f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!.items.find(i=>i.id===oldest))
     .toMatchObject({offered:1,inspected:1,choices:[]})
+})
+
+it('projects only requested lesson fields, merges reads, and never expands a fragment in review',async()=>{
+  const reviews:any[]=[]
+  let id=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current){
+      reviews.push(p)
+      return JSON.stringify({lessons:reviews.length===1?[{...lesson,...card}]:[]})
+    }
+    if(p.message===request)await tool(r,{action:'reflect'})
+    if(p.message==='read parts'){
+      id=p.privateExperience[0].id
+      expect(p.privateExperience).toEqual([{id,purpose:card.purpose}])
+      expect(r.tools?.find(t=>t.name==='roppo_experience')?.description).toContain('parts')
+      const read=(parts:string[])=>tool(r,{action:'inspect',id,parts})
+      expect(await read(['exception'])).toEqual({id,exception:lesson.exception})
+      expect(await read(['scope','exception'])).toEqual({id,when:lesson.when,exception:lesson.exception})
+      expect(await read(['evidence'])).toEqual({id,evidence:{from:'past_request',excerpt:request}})
+      for(const parts of [[],['program'],['scope','other']])await expect(read(parts)).rejects.toThrow()
+      await expect(tool(r,{action:'reject',id,parts:['scope']})).rejects.toThrow()
+      await tool(r,{action:'reflect'})
+    }
+    if(p.message==='other')await expect(tool(r,{action:'inspect',id,parts:['method']})).rejects.toThrow()
+    if(p.message==='open'){
+      expect(await tool(r,{action:'inspect',id,parts:['method']})).toEqual({id,method:lesson.method})
+      expect((await tool(r,{action:'inspect',id})).hypothesis).toMatchObject(lesson)
+    }
+    return 'ok'
+  },'sections')
+  f.send(request);await f.settle();await review(f)
+  f.send('read parts');await f.settle();await f.restart();await review(f)
+  expect(reviews[1].offered).toEqual([])
+  expect(reviews[1].before).toBeUndefined()
+  const row=episodes(f).find(e=>e.fragments)
+  expect(row.fragments).toEqual([{id,parts:['exception','scope','evidence']}])
+  expect(row.inspected).toBeUndefined()
+  expect(row.choices).toEqual([])
+  f.send('other',f.other);await f.settle()
+  f.send('open');await f.settle()
+  expect(episodes(f).filter(e=>e.inspected?.includes(id))).toHaveLength(1)
+})
+it('reads the selected version scope without copying code, other fields or trials',async()=>{
+  let original='',fork=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return '{"lessons":[]}'
+    const act=(x:object)=>tool(r,x,'roppo_method')
+    if(p.message==='make'){
+      original=(await act({...program,...card})).id
+      fork=(await act({action:'fork',id:original,revises:original,scope:'Night shift',effectiveFrom:'Weekend',method:'Modified'})).id
+    }else if(p.message==='check'){
+      expect(r.tools?.find(t=>t.name==='roppo_method')?.description).toContain('parts')
+      const read=(parts:string[])=>act({action:'inspect',id:fork,parts})
+      expect(await read(['scope'])).toEqual({id:fork,scope:'Night shift',effectiveFrom:'Weekend',parent:original,revises:original,when:program.when})
+      expect(await read(['method','exception'])).toEqual({id:fork,method:'Modified',exception:program.exception})
+      await expect(read(['evidence'])).rejects.toThrow()
+      await expect(act({action:'run',id:original,parts:['method'],input:'[]'})).rejects.toThrow()
+      expect((await act({action:'inspect',id:original})).program).toBe(program.program)
+    }else if(p.message==='paused'){
+      await expect(act({action:'inspect',id:fork,parts:['method']})).rejects.toThrow()
+    }
+    return 'done'
+  },'sections')
+  f.send('make');await f.settle();await f.restart()
+  f.send('check');await f.settle()
+  const row=episodes(f).find(e=>e.fragments)
+  expect(row.fragments).toEqual([{id:fork,parts:['scope','method','exception']}])
+  expect(row.inspected).toEqual([original])
+  const api=f.h.chat.roppos.memory.experience
+  api.control(f.owner,f.bot,{action:'pause',version:api.view(f.owner,f.bot)!.version,id:fork})
+  f.send('paused');await f.settle()
+})
+it('leaves legacy tool schemas closed to partial inspection',async()=>{
+  const {operate}=await import('../src/roppo-methods.ts')
+  for(const mode of ['full','question','catalog'] as const){
+    await expect(operate([],{action:'list',parts:['method']},'r',new AbortController().signal,mode)).rejects.toThrow()
+  }
 })

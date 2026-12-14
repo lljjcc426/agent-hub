@@ -46,8 +46,8 @@ import { ChatError } from './chat-errors.ts'
 import { chatReplyPreferences } from './chat-personalization.ts'
 import { chatScreenshotId, chatSendImagesInput, chatSendImagesTool } from './chat-images.ts'
 import { previewReading } from './roppo-preview.ts'
-import { indexedMethodTool, methodTool } from './roppo-methods.ts'
-import { experienceTool } from './roppo-experience.ts'
+import { indexedMethodTool, methodTool, sectionMethodTool } from './roppo-methods.ts'
+import { experienceTool, sectionExperienceTool } from './roppo-experience.ts'
 import { goalTool } from './roppo-goals.ts'
 import { roppoReadOnly, roppoTool, roppoTurnTool } from './chat-roppos.ts'
 import { terminalFacts, terminalInput, terminalRead, workspaceTerminalTool as terminalDefinition } from './terminal-contract.ts'
@@ -3309,9 +3309,10 @@ export class DirectHarness {
       if(run.goalWake&&!goalEnabled)throw Error('This Roppo can no longer access its personal commitments.')
       if(goalEnabled)tools.push(goalTool)
       const canStudy=this.toolAllowed(owner,experienceTool.name)&&memory.experience.available(conversation,run)
-      if(canStudy)tools.push(experienceTool)
+      const previewMode=memory.experience.previewMode
+      if(canStudy)tools.push(previewMode==='sections'?sectionExperienceTool:experienceTool)
       const canDevelop=canStudy&&memory.experience.methodsAvailable(conversation)&&this.toolAllowed(owner,methodTool.name)
-      if(canDevelop)tools.push(memory.experience.previewMode==='full'?methodTool:indexedMethodTool)
+      if(canDevelop)tools.push(previewMode==='sections'?sectionMethodTool:previewMode==='full'?methodTool:indexedMethodTool)
       if(this.toolAllowed(owner,chatSendImagesTool.name))tools.push(chatSendImagesTool)
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       const mcpConnections = roomTurn ? [] : this.connections(owner)

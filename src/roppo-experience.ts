@@ -4,7 +4,7 @@ import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import { ChatError } from './chat-errors.ts'
 import { readBook, type ExperienceControls } from './roppo-memory-store.ts'
 import { spec } from './direct-assistant-tools.ts'
-import { boundedWindow, ruleWindow, lessonParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
+import { boundedWindow, originalCount, ruleWindow, windowLimit, lessonParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
 import { operate, type Method, type MethodRun } from './roppo-methods.ts'
 import { comparePrograms, programCase, reserve, trialFields, tryHypothesis, type Trial, type TrialKind } from './roppo-trials.ts'
 import { shareable, topic } from './roppo-learning.ts'
@@ -80,7 +80,7 @@ export class RoppoExperience {
       CREATE INDEX IF NOT EXISTS roppo_episode_due ON records(json_extract(body,'$.next')) WHERE kind='roppo-episode'`)
   }
   get presentation(){return this.host.config.roppoMemory?.experiencePreview??'full'}
-  get windowed(){return this.presentation==='window'||this.presentation==='evidence'}
+  private get entryLimit(){return this.presentation==='window'||this.presentation==='evidence'?windowLimit:originalCount}
   get previewMode(){
     const mode=this.presentation
     return mode==='inline'||mode==='window'||mode==='evidence'?'full':mode
@@ -268,8 +268,8 @@ export class RoppoExperience {
   begin(bot:ChatConversation,run:ChatRun,methods?:{id:string}[]){
     if(!this.enabled(bot,run))return
     const mode=this.previewMode
-    const available=(this.settings(bot).applying?this.items(bot):[]).slice(0,this.windowed?12:3)
-    const complete=available.map(({id,when,method,exception,evidence,row})=>({
+    const available=(this.settings(bot).applying?this.items(bot):[]).slice(0,this.entryLimit)
+    const complete=mode!=='full'?[]:available.map(({id,when,method,exception,evidence,row})=>({
       id,evidence,observedAt:new Date(row.at).toISOString(),
       ...(row.deferred?.length&&{supersedes:row.deferred}),when,method,exception,
     }))
@@ -309,7 +309,7 @@ export class RoppoExperience {
   methodHints(bot:ChatConversation){
     if(!this.settings(bot).applying)return []
     const mode=this.previewMode
-    const available=this.versions(bot).slice(0,this.windowed?12:3)
+    const available=this.versions(bot).slice(0,this.entryLimit)
     if(mode!=='full')return available.map(v=>({...preview(v,mode),revises:v.revises,executable:!!v.program}))
     const complete=available.map(({id,when,method,exception,program,scope,effectiveFrom,revises})=>
       ({id,when,method,exception,scope,effectiveFrom,revises,executable:!!program}))

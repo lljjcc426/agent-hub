@@ -1033,7 +1033,7 @@ it.each(['window','evidence'] as const)('keeps older versions reachable outside 
       revision=(await act({action:'fork',id:ids[0],revises:ids[0],scope:'Delta',effectiveFrom:'Week 2',method:'Print R'})).id
     }else if(p.message==='page'){
       expect(p.optionalMethods).toHaveLength(12)
-      expect(r.instructions.includes('Direct user excerpts')).toBe(mode==='evidence')
+      expect(r.instructions.includes('already been read for this turn')).toBe(mode==='evidence')
       expect(p.optionalMethods[0]).toMatchObject({id:revision,scope:'Delta',effectiveFrom:'Week 2',revises:ids[0],method:'Print R'})
       expect(p.optionalMethods.map((x:any)=>x.id)).not.toContain(ids[0])
       expect((await act({action:'list',offset:10})).items.at(-1).id).toBe(ids[0])
@@ -1044,6 +1044,7 @@ it.each(['window','evidence'] as const)('keeps older versions reachable outside 
     }else if(p.message==='off'){
       expect(p.optionalMethods??[]).toHaveLength(0)
       expect(r.instructions).not.toContain('newest-first')
+      expect(r.instructions).not.toContain('already been read for this turn')
     }
     return 'ok'
   },mode)
@@ -1090,4 +1091,15 @@ it('keeps original user words beside a mistaken interpretation beyond the first 
   const api=f.h.chat.roppos.memory.experience
   api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
   f.send('off');await f.settle()
+})
+
+it('accounts for brackets and separators exactly at the evidence window boundary',async()=>{
+  const {boundedWindow}=await import('../src/roppo-preview.ts')
+  const rows=['a','b','c','d'].map(id=>({id,excerpt:'记录🙂'}))
+  rows[3]!.excerpt+='x'.repeat(4608-Buffer.byteLength(JSON.stringify(rows)))
+  expect(boundedWindow(rows)).toEqual(rows)
+  rows[3]!.excerpt+='x'
+  expect(boundedWindow(rows)).toEqual(rows.slice(0,3))
+  rows[0]!.excerpt='文'.repeat(3000)
+  expect(boundedWindow(rows)).toEqual(rows.slice(0,3))
 })

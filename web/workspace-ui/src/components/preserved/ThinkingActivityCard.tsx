@@ -296,6 +296,7 @@ const TOOL_ZH_NAMES: Record<string, string> = {
   browser_capture: '查看截图',
   chat_send_images: '发送图片',
   direct_attachment: '读取附件',
+  view_image: '查看图片',
   chat_skill_load: '加载技能',
   chat_team_template: '加载团队模板',
   tool_search: '查找工具',

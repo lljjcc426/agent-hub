@@ -251,10 +251,10 @@ export class TerminalClient {
     rmSync(this.profile, { force: true })
     this.token = undefined
   }
-  project(cwd: string, trust = false) {
+  project(cwd: string, trust = false, executionMode?: 'direct' | 'team') {
     return this.request<{ cwd: string; registered: boolean; sandbox: string }>(
       '/api/terminal/projects',
-      { cwd, trust }
+      { cwd, trust, executionMode }
     )
   }
   create(cwd: string, executionMode?:'direct'|'team') {

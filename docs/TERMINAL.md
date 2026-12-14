@@ -28,7 +28,7 @@ roppo -r
 roppo -r <conversation-id>
 ```
 
-On first use of a new folder, Roppo shows its resolved project path and requested access. Subdirectories use the nearest Git root or a more specific registered workspace. Git projects with an existing commit use per-task worktrees. Empty repositories and other new directories use read-only access. Existing sources keep their configured workspace and permissions. Registering a new source uses the host's configuration update and requires an idle host. A subscription restricted to a specific source uses that registered source.
+On first use of a new folder, Roppo shows its resolved project path and requested access. Subdirectories use the nearest Git root or a more specific registered workspace. New local projects register with write access, including empty repositories and directories without Git. Direct sessions edit a private checkout seeded from the project, including when an older source is marked read-only. Team jobs retain the source policy and use per-task worktrees for registered Git projects with an existing commit. Registering a new source uses the host's configuration update and requires an idle host. A subscription restricted to a specific source uses that registered source.
 
 Type `/` to browse commands and `@` to search project files. Use ↑ and ↓ to select, Tab to complete and Esc to dismiss. Git projects include tracked files and non-ignored untracked files. File names with spaces are quoted on insertion. Alt+Enter inserts a newline. Pasting several lines in a terminal with bracketed paste keeps them together until you press Enter.
 

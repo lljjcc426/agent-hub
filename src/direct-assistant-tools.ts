@@ -85,7 +85,7 @@ export const teamMessageTool=spec('assistant_message',rootMessage+teamMessage,me
 export const teamPeerTool=spec('assistant_message',peerMessage+teamMessage,messageFields)
 export const boardInput=z.strictObject({since:z.number().int().nonnegative().optional()})
 export const boardTool=spec('team_status','Read team stages, blockers and deliverable references. Pass the last cursor as since for changes only.',boardInput)
-export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','resource_read','direct_delegate','assistant_message','assistant_progress','report_checkpoint','team_status'])
+export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','view_image','resource_read','direct_delegate','assistant_message','assistant_progress','report_checkpoint','team_status'])
 export const reportCheckpointTool=spec('report_checkpoint',checkpointDescription,reportCheckpointInput)
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}

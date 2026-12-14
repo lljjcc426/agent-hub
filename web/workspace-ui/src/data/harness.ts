@@ -130,7 +130,6 @@ export interface DirectProject {
   id: string;
   label: string;
   cwd: string;
-  sandbox: 'read-only' | 'workspace-write';
   branch: string;
 }
 
@@ -139,28 +138,24 @@ export const DIRECT_PROJECTS: DirectProject[] = [
     id: 'roppo',
     label: 'Roppo',
     cwd: '~/workspace/roppo',
-    sandbox: 'workspace-write',
     branch: 'roppo/harness-tools-dev',
   },
   {
     id: 'roppo-ui',
     label: 'roppo-ui',
     cwd: '~/workspace/roppo-ui',
-    sandbox: 'workspace-write',
     branch: 'main',
   },
   {
     id: 'slack-worker',
     label: 'slack-listener-worker',
     cwd: '~/workspace/slack-listener-worker',
-    sandbox: 'workspace-write',
     branch: 'feat/mention-wake',
   },
   {
     id: 'memory-paper',
     label: 'agent-memory-survey',
     cwd: '~/Documents/research/agent-memory-survey',
-    sandbox: 'read-only',
     branch: 'main',
   },
 ];

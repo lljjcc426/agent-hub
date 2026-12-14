@@ -91,7 +91,7 @@ export interface WorkHooks {
  directApprovalMode?(owner:WorkOwner):import('./chat-permissions.ts').ApprovalMode|undefined
  validChildCommandMount?(owner:WorkOwner,tool:ShellTool):boolean
  valid(owner:WorkOwner):boolean
- attachmentPaths?(owner:WorkOwner):string[]
+ directReadPaths?(owner:WorkOwner):string[]
  canReadInput?(input:import('./chat-retained-artifacts.ts').OpenedChatArtifact,owner:WorkOwner):boolean
  capturePatches?(owner:WorkOwner):boolean
  recordPatch?(item:WorkItem,root:string,raw:string):void
@@ -291,6 +291,8 @@ export class WorkManager {
    if(driver==='seatbelt'&&process.platform!=='darwin')throw Error('Seatbelt sandbox requires macOS')
    if(driver==='bubblewrap'&&process.platform!=='linux')throw Error('Bubblewrap sandbox requires Linux')
   }
+  // Authorize transient read grants before reserving a job that would need a runner.
+  const directReadPaths=commandSandbox ? this.hooks.directReadPaths?.(owner)??[] : []
   const {item,fresh}=this.create(owner,'shell',requestId,{command,shellTool,inputMode,...(backgroundSession && {backgroundSession}),...(commandSandbox && {commandSandbox:true})})
   if(fresh){
    const allRoots=[...new Set([...(owner.sandbox==='workspace-write'?[owner.cwd]:[]),...(writablePaths??[])].map(p=>resolve(p)))]
@@ -314,7 +316,8 @@ export class WorkManager {
    const patchRoots=!scopedChild && this.hooks.capturePatches?.(owner)?roots.filter(root=>!item.contendedRoots?.includes(root)):[]
    const spec=join(this.directory,item.id+'.spec.json')
    const gitDirectory=owner.cwd===projectWorkspace(this.config.stateDir,owner.ticketId)?undefined:linkedGitDirectory(owner.cwd)
-   const attachments=scopedChild ? [] : this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path).concat(this.hooks.attachmentPaths?.(owner)??[])
+   const attachments=scopedChild ? [] : this.store.list<any>('asset').filter(a=>a.ticketId===owner.ticketId&&(a.kind!=='chat-artifact-input'||this.hooks.canReadInput?.(a,owner))).map(a=>a.path)
+   attachments.push(...directReadPaths)
    const {commitName,commitEmail}=this.config.delivery
    const gitProfile=hostExecution && shellTool==='workspace_shell' && !latex
     ? {...this.hooks.directGitSource?.(owner),commitName,commitEmail} : undefined

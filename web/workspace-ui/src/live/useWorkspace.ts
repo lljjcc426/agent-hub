@@ -607,7 +607,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     bots, selected, select, selectedRow, current, skills, modelCatalog, loadCapabilities, reloadModels, reloadWorkspace, approvalMode,
     personalization: startup?.personalization, setPersonalization,
     projects: (startup?.projects ?? []).map(item => ({ id: item.id, label: item.label ?? item.cwd.split('/').at(-1) ?? item.id,
-      cwd: item.cwd, sandbox: item.sandbox ?? 'read-only', branch: '' } satisfies DirectProject)),
+      cwd: item.cwd, branch: '' } satisfies DirectProject)),
     connectors: (startup?.tools ?? []).map(item => ({ id: item.id, name: item.label, category: item.transport,
       connected: item.enabled, statusText: item.enabled ? '已启用' : '已停用', latencyMs: 0 })),
     title: title(selectedRow?.title), user: startup?.user?.displayName,

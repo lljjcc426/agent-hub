@@ -578,7 +578,7 @@ export async function main(args: string[]): Promise<number> {
       )
       return print?await printRun(client,conversation,o):await interactive(client, conversation, o)
     }
-    const project = await client.project(o.cwd, o.trust)
+    const project = await client.project(o.cwd, o.trust, o.mode)
     if (!project.registered) {
       if (print)
         throw new CliError(
@@ -599,7 +599,7 @@ export async function main(args: string[]): Promise<number> {
         )
       )
         return 0
-      await client.project(project.cwd, true)
+      await client.project(project.cwd, true, o.mode)
     }
     if (screen && (needsLogin || !project.registered)) process.stdout.write(clearScreen)
     const c = await selectConversation(client, o, project.cwd, tty && !print)

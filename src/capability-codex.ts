@@ -104,21 +104,36 @@ export async function codexInventory(options:{command:string;args?:string[];envi
     const tasks:Record<string,Promise<void>>={
       Plugins:plugins,
       Skills:pluginsSettled.then(()=>readCatalog('skills/list',{cwds:projects.length?projects:[options.cwd]})).then(r=>{
+        // skills/list repeats global skills in each cwd group. Only widen a grant when
+        // the CLI explicitly reports a global scope with no per-project opt-out.
+        const grants=new Map<string,{entry:Omit<Entry,'id'|'source'>;global:boolean;projects:Set<string>}>()
         for(const group of r.data){
           if(group.errors?.length)warnings.push(source+' · Skills')
-          for(const s of group.skills){if(typeof s.path!=='string'||typeof s.name!=='string')continue
+          const project=typeof group.cwd==='string'?group.cwd:undefined
+          for(const skill of group.skills){
+            if(typeof skill.path!=='string'||typeof skill.name!=='string')continue
             let file:string|undefined
-            try{file=realpathSync(s.path)}catch{/* A remote CLI may only advertise metadata. */}
-            const path=file??s.path
-            const prior=entries.get(identifier(source,'skill',path))
-            const project=typeof group.cwd==='string'?group.cwd:undefined
-            const skillProjects=(project||s.scope==='repo')&&(!prior||prior.skillProjects)
-              ?[...new Set([...(prior?.skillProjects??[]),...(s.enabled&&project?[project]:[])])]:undefined
-            add(path,{kind:'skill',name:s.name,status:s.enabled||prior?.status==='cli'?'cli':'disabled',
-              description:typeof s.description==='string'?s.description:undefined,
-              facts:[s.pluginId,s.scope].filter(Boolean),hasContent:true,content:()=>skillText(s.path),skillFile:file,skillProjects})
+            try{file=realpathSync(skill.path)}catch{/* A remote CLI may only advertise metadata. */}
+            const path=file??skill.path
+            let grant=grants.get(path)
+            if(!grant){
+              grant={global:true,projects:new Set(),entry:{
+                kind:'skill',name:skill.name,status:'disabled',skillFile:file,hasContent:true,
+                description:typeof skill.description==='string'?skill.description:undefined,
+                facts:[skill.pluginId,skill.scope].filter(Boolean),content:()=>skillText(path),
+              }}
+              grants.set(path,grant)
+            }
+            const globalScope=['user','system','admin'].includes(skill.scope) || (!project && skill.scope===undefined)
+            grant.global &&= globalScope && skill.enabled===true
+            if(skill.enabled===true){
+              grant.entry.status='cli'
+              if(project)grant.projects.add(project)
+            }
           }
         }
+        for(const [path,{entry,global,projects}] of grants)
+          add(path,{...entry,skillProjects:global?undefined:[...projects]})
       }),
       MCP:pluginsSettled.then(readMcpServers),
       Apps:pages('app/list',a=>{if(a.isEnabled&&a.isAccessible)app(a.id,a.name,a.description??undefined,undefined,a.pluginDisplayNames??[])}),

@@ -154,59 +154,32 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     }}
                   >
                     <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                      }}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8 }}
                     >
-                      <div
-                        style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                      >
-                        <strong
-                          style={{
-                            fontSize: 13.5,
-                            color: 'var(--workspace-control-ink, #18181B)',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {project.label}
-                        </strong>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 3,
-                            fontSize: 11,
-                            color: 'var(--workspace-subtle, #6E6E77)',
-                            background: 'var(--workspace-control-hover, #F2F2F5)',
-                            padding: '1px 7px',
-                            borderRadius: 999,
-                          }}
-                        >
-                          <GitBranch size={10} />
-                          {project.branch}
-                        </span>
-                      </div>
-                      <span
+                      <strong
                         style={{
-                          fontSize: 11,
-                          fontWeight: 500,
-                          padding: '2px 8px',
-                          borderRadius: 999,
-                          background:
-                            project.sandbox === 'workspace-write'
-                              ? 'var(--workspace-success-bg, #ECFDF5)'
-                              : 'var(--workspace-control-hover, #F4F4F6)',
-                          color:
-                            project.sandbox === 'workspace-write'
-                              ? 'var(--workspace-success, #047857)'
-                              : 'var(--workspace-subtle, #6E6E77)',
+                          fontSize: 13.5,
+                          color: 'var(--workspace-control-ink, #18181B)',
+                          fontWeight: 600,
                         }}
                       >
-                        {project.sandbox === 'workspace-write' ? '可写' : '只读'}
-                      </span>
+                        {project.label}
+                      </strong>
+                      {project.branch && <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 3,
+                          fontSize: 11,
+                          color: 'var(--workspace-subtle, #6E6E77)',
+                          background: 'var(--workspace-control-hover, #F2F2F5)',
+                          padding: '1px 7px',
+                          borderRadius: 999,
+                        }}
+                      >
+                        <GitBranch size={10} />
+                        {project.branch}
+                      </span>}
                     </div>
                     <span
                       style={{

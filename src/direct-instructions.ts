@@ -14,6 +14,11 @@ export function directInstructions(tools: ToolSpec[], planning: boolean, skill?:
     offered('latex_build') ? 'For LaTeX PDFs, discover latex_build, compile the assembled entry once and deliver the PDF from its receipt.' : undefined,
     'Use browser_control for web interface interaction and desktop_control for native desktop input. If the required tool is unavailable, report the setup or permission needed.',
     offered('desktop_control') ? 'Use Cua Driver to inspect the target application and window. Click an element when available, or use current window screenshot coordinates. Verify the requested result.' : undefined,
+    offered('workspace_shell') && !planning
+      ? 'Commands use a temporary HOME. Prefer the project environment. If a dependency is missing, check the installed runtime and its package directories under ' +
+        JSON.stringify(homedir()) + ' when authorized. Point only that command at the needed packages and keep caches in the workspace or temporary directory.'
+      : undefined,
+    offered('view_image') ? 'Use view_image directly to inspect visual references and rendered output before assessing their appearance. A file path or rendering log alone cannot show the result.' : undefined,
     offered('chat_send_images')
       ? 'Use chat_send_images to show images in the current chat.' + (offered('browser_control')
         ? ' For a webpage screenshot use the Ego Lite session id returned by open in this task, then pass screenshot.resource to chat_send_images. If the site needs login, ask the user to sign in through the Ego Lite workspace and resume from a fresh page state.'

@@ -174,7 +174,7 @@ it.each(['openai-responses','openai-chat','anthropic'] as const)('takes a beginn
  const config=f.host.runtime.config,env=Object.values(config.backends).find(d=>'apiKeyEnv'in d&&d.apiKeyEnv)?.kind;expect(env).toBe(protocol)
  for(const d of Object.values(config.backends))if('apiKeyEnv'in d&&d.apiKeyEnv)envKeys.push(d.apiKeyEnv)
  expect(f.host.runtime.store.get<any>('run','retained').threadId).toBe('legacy-native-thread')
- expect(config.sources.find(s=>s.id===applied.body.sourceId)).toMatchObject({sandbox:'read-only',allowedActors:['operator'],cwd:applied.body.workspace})
+ expect(config.sources.find(s=>s.id===applied.body.sourceId)).toMatchObject({sandbox:'workspace-write',allowedActors:['operator'],cwd:applied.body.workspace})
  expect(statSync(managedFiles(config.stateDir).secrets).mode&0o777).toBe(0o600)
  const visible=await f.get('/configuration');expect(JSON.stringify(visible.body)).not.toContain('synthetic-onboarding-key');expect(readFileSync(f.host.tokenPath,'utf8').trim()).toBe(f.token)
  const sent=await f.post('/send',{source:applied.body.sourceId,event:{id:'first-request',thread:'welcome',text:'Say hello',addressed:true}});expect(sent.status).toBe(202)

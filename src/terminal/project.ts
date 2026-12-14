@@ -61,7 +61,7 @@ export function projectSource(
       label: basename(project.cwd),
       cwd: project.cwd,
       allowedActors: ['operator'],
-      sandbox: project.committed ? 'workspace-write' : 'read-only',
+      sandbox: 'workspace-write',
       workspace: { mode: project.committed ? 'git-worktree' : 'source' }
     })
   return { project, source, registered: !!existing }

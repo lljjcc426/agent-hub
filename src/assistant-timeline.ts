@@ -17,7 +17,7 @@ export interface AssistantPeerEvent {
 export type AssistantStage = { id: string; at: number } & ({ title: string; blocked?: true } | { activity: AssistantActivity })
 
 const activities = {
-  direct_list: 'list', direct_search: 'search', direct_read: 'read',
+  direct_list: 'list', direct_search: 'search', direct_read: 'read', view_image: 'read',
   file_patch: 'edit', direct_propose: 'edit', workspace_shell: 'command',
   direct_connector_read: 'connector', connector_tool_call: 'connector', web_search: 'search', web_read: 'read',
 } as const

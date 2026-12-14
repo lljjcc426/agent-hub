@@ -5638,18 +5638,21 @@ it('seeds a private file grant from only the selected snapshots',async()=>{
   expect(readFileSync(join(f.cwd,'only.txt'),'utf8')).toBe('current')
 })
 
-it.each(['offline','read-only'] as const)('withholds host commands for %s Direct workspaces',async mode=>{
+it('withholds host commands in offline Direct workspaces without blocking file edits',async()=>{
   const f=projectFixture(async request=>{
     expect(request.tools?.some(tool=>['workspace_shell','workspace_terminal'].includes(tool.name))).toBe(false)
     expect((await request.onTool!('workspace_shell',{command:'echo denied'},randomUUID())).success).toBe(false)
     expect((await use(request,'direct_read',{path:'note.txt'})).text).toBe('visible')
+    await use(request,'file_patch',{path:'offline.txt',revision:'new',edits:[{oldText:'',newText:'saved'}]})
     return 'checked'
   },cwd=>({
-    work:{sandboxDriver:'disabled',network:mode!=='offline'},
-    sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:mode==='read-only'?'read-only':'workspace-write',workspace:{mode:'source'}}]
+    work:{sandboxDriver:'disabled',network:false},
+    sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'read-only',workspace:{mode:'source'}}]
   }))
   writeFileSync(join(f.cwd,'note.txt'),'visible')
+  f.h.chat.setApprovalMode('owner','full')
   await f.settle(f.send('read'))
+  expect(readFileSync(join(f.cwd,'offline.txt'),'utf8')).toBe('saved')
   const scope=f.h.chat.terminalScope(f.c.id,'owner')
   expect(f.h.terminals.list(scope).enabled).toBe(false)
   expect(()=>f.h.terminals.open(scope,'user',randomUUID())).toThrow('unavailable')
@@ -6018,7 +6021,11 @@ it('starts blank Direct chats lazily, isolates their files and forks four coding
       }
       return name
     }
-    if(input.message==='chat')return 'hello'
+    if(input.message==='chat'){
+      expect(input.workspace).toBe(manager.path(f.c.id))
+      expect(existsSync(input.workspace)).toBe(false)
+      return 'hello'
+    }
     if(input.message==='other')return JSON.stringify((await use(r,'direct_list',{})).files)
     if(input.message==='resume')return (await use(r,'direct_read',{path:'parent.txt'})).text
     expect((await use(r,'direct_list',{})).files).toEqual([])
@@ -6056,14 +6063,18 @@ it('starts blank Direct chats lazily, isolates their files and forks four coding
   expect(f.h.chat.skillProject('owner',f.c.id)).toBe(f.cwd)
 },60000)
 
-it.each(['opened project','legacy unselected session'] as const)('keeps a read-only %s within its original source grant',async kind=>{
+it.each(['opened project','legacy unselected session'] as const)('edits a private checkout for %s with a legacy read-only source',async kind=>{
   const f=fixture(async r=>{
     expect((await use(r,'direct_read',{path:'source-only'})).text).toBe('host')
-    expect(r.tools?.some(t=>t.name==='workspace_shell'||t.name==='file_patch')).toBe(false)
-    const answer=await r.onTool!('direct_delegate',{tasks:Array.from({length:4},()=>({task:'write',workspaceTask:'execute'}))},randomUUID())
-    expect(answer.success).toBe(false)
-    expect(answer.contentItems[0]?.text).toContain('primary workspace does not allow writes')
-    return 'read'
+    if(r.role==='subagent'){
+      await use(r,'file_patch',{path:'assistant.txt',revision:'new',edits:[{oldText:'',newText:'private'}]})
+      return 'ready'
+    }
+    const [child]=await use(r,'direct_delegate',{tasks:[{task:'write',workspaceTask:'execute'}]})
+    expect(child.state,JSON.stringify(child)).toBe('completed')
+    const job=await use(r,'workspace_shell',{command:'printf edited > source-only',yieldMs:5000})
+    expect(job.exitCode,job.output).toBe(0)
+    return 'edited'
   },readOnlyProject,kind==='opened project')
   if(kind==='legacy unselected session'){
     const c=f.h.store.get<import('../src/chat.ts').ChatConversation>('chat-conversation',f.c.id)!
@@ -6072,21 +6083,23 @@ it.each(['opened project','legacy unselected session'] as const)('keeps a read-o
   }
   writeFileSync(join(f.source,'source-only'),'host')
   f.h.chat.setApprovalMode('owner','full')
-  expect(f.h.chat.directProjects()).toEqual([{id:'local',label:expect.any(String),cwd:f.source,sandbox:'read-only'}])
+  expect(f.h.chat.directProjects()).toEqual([{id:'local',label:expect.any(String),cwd:f.source,sandbox:'workspace-write'}])
   const opened=f.h.chat.openDirectProject('owner','local')
   expect(opened.project).toBe(f.source)
-  expect(f.h.chat.terminalScope(opened.id,'owner').sandbox).toBe('read-only')
+  expect(f.h.chat.terminalScope(opened.id,'owner').sandbox).toBe('workspace-write')
   expect(()=>f.h.chat.openDirectProject('owner',f.source)).toThrow('project is unavailable')
   const run=f.send('inspect',true)
   await f.settle(run)
-  expect(f.h.chat.terminalScope(f.c.id,'owner')).toMatchObject({sandbox:'read-only',localCommands:false})
-  expect(f.h.work.list('direct:'+run).filter(job=>job.kind==='agent')).toHaveLength(0)
-  const point=f.h.chat.checkpoints(f.c.id,'owner').records.find(p=>p.tool?.name==='direct_read')!
+  expect(f.h.chat.terminalScope(f.c.id,'owner')).toMatchObject({sandbox:'workspace-write',localCommands:true})
+  expect(readFileSync(join(f.cwd,'source-only'),'utf8')).toBe('edited')
+  expect(readFileSync(join(f.source,'source-only'),'utf8')).toBe('host')
+  expect(existsSync(join(f.source,'assistant.txt'))).toBe(false)
+  const point=f.h.chat.checkpoints(f.c.id,'owner').records.find(p=>p.tool?.name==='workspace_shell')!
   const fork=await f.h.chat.forkCheckpoint(f.c.id,'owner',point.id,randomUUID())
   const dir=await f.h.chat.prepareWorkbench(fork.id,'owner')
-  expect(readFileSync(join(dir,'source-only'),'utf8')).toBe('host')
-  expect(f.h.chat.terminalScope(fork.id,'owner').sandbox).toBe('read-only')
-})
+  expect(readFileSync(join(dir,'source-only'),'utf8')).toBe('edited')
+  expect(f.h.chat.terminalScope(fork.id,'owner').sandbox).toBe('workspace-write')
+},30000)
 
 it.runIf(srtTestHost)('reads local files from approved commands and confines assistant writes',async()=>{
   const directory=mkdtempSync(join(homedir(),'.roppo-test-local-'))
@@ -7743,3 +7756,88 @@ it.each(['timeout','network'])('does not publish unapproved reports on staged %s
     expect(answer).toContain('inspect before retrying')
   }
 })
+
+it('reads a selected skill bundle and inspects its output privately on a legacy project',async()=>{
+  const {default:sharp}=await import('sharp')
+  const png=await sharp({create:{width:10,height:10,channels:3,background:'#cc0044'}}).png().toBuffer()
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'bundle with spaces ')))
+  cleanup.push(()=>rmSync(root,{recursive:true,force:true}))
+  const file=join(root,'SKILL.md'), guide=join(root,'references','guide.txt')
+  mkdirSync(join(root,'references'))
+  writeFileSync(file,'Read references/guide.txt and run render.sh.')
+  writeFileSync(guide,'Run the renderer')
+  writeFileSync(join(root,'reference.png'),png)
+  writeFileSync(join(root,'render.sh'),'cp "$(dirname "$0")/reference.png" result.png\n')
+  const f=projectFixture(async r=>{
+    if(JSON.parse(r.input).message==='follow-up'){
+      expect(r.instructions).not.toContain(root)
+      expect((await r.onTool!('view_image',{path:join(root,'reference.png')},randomUUID())).success).toBe(false)
+      return 'new turn'
+    }
+    expect(r.instructions).toContain(root)
+    expect((await use(r,'direct_list',{directory:join(root,'references')})).files).toContain(guide)
+    expect((await use(r,'direct_read',{path:guide})).text).toBe('Run the renderer')
+    const job=await use(r,'workspace_shell',{command:'sh '+JSON.stringify(join(root,'render.sh')),yieldMs:5000})
+    expect(job.exitCode,job.output).toBe(0)
+    for(const path of ['result.png',join(root,'reference.png')]){
+      const result=await r.onTool!('view_image',{path},randomUUID())
+      expect(result.contentItems).toEqual([{type:'inputImage',imageUrl:'data:image/png;base64,'+png.toString('base64')}])
+    }
+    for(const path of ['../result.png','broken.png','link.png',join(root,'SKILL.md')]){
+      expect((await r.onTool!('view_image',{path},randomUUID())).success).toBe(false)
+    }
+    return 'checked'
+  },readOnlyProject)
+  writeFileSync(join(f.source,'broken.png'),png.subarray(0,Math.floor(png.length/2)))
+  f.h.chat.setApprovalMode('owner','full')
+  const cwd=await f.h.chat.prepareWorkbench(f.c.id,'owner')
+  const {symlinkSync}=await import('node:fs')
+  symlinkSync(join(root,'reference.png'),join(cwd,'link.png'))
+  const run=f.h.chat.send(f.c.id,'owner',{text:'render',skillId:'draw',clientMessageId:randomUUID()},
+    id=>({id,name:'draw',file,instructions:readFileSync(file,'utf8')})).runId
+  await f.settle(run)
+  expect(readFileSync(join(cwd,'result.png'))).toEqual(png)
+  expect(existsSync(join(f.source,'result.png'))).toBe(false)
+  const view=f.h.chat.view(f.c.id,'owner')
+  expect(view.messages.some(m=>m.imageShare)).toBe(false)
+  expect(view.calls.filter(call=>call.name==='view_image').flatMap(call=>call.analysisImages??[])).toHaveLength(2)
+  await f.settle(f.send('follow-up'))
+},20000)
+
+it.runIf(srtTestHost)('mounts only the selected role skill for a sandboxed assistant and returns pixels',async()=>{
+  const {default:sharp}=await import('sharp')
+  const parent=realpathSync(mkdtempSync(join(homedir(),'.roppo-skill-test-')))
+  cleanup.push(()=>rmSync(parent,{recursive:true,force:true}))
+  const root=join(parent,'bundle'), file=join(root,'SKILL.md')
+  mkdirSync(root)
+  writeFileSync(file,'Render and review.')
+  writeFileSync(join(root,'script.sh'),'cp "$(dirname "$0")/example.png" chart.png\n')
+  writeFileSync(join(parent,'other.txt'),'not granted')
+  await sharp({create:{width:10,height:10,channels:3,background:'#44cc33'}}).png().toFile(join(root,'example.png'))
+  const template=JSON.parse(researchTeam)
+  template.root.children[0].skills=['draw']
+  const f=fixture(async r=>{
+    if(r.role!=='subagent'){
+      expect(r.instructions).not.toContain(root)
+      const [job]=await use(r,'direct_delegate',{tasks:[{template:'researcher',task:'render',workspaceTask:'execute'}]})
+      expect(job,JSON.stringify(job)).toMatchObject({state:'completed'})
+      return 'ready'
+    }
+    expect(r.instructions).toContain(root)
+    expect((await use(r,'direct_read',{path:file})).text).toBe('Render and review.')
+    expect((await r.onTool!('direct_read',{path:join(parent,'other.txt')},randomUUID())).success).toBe(false)
+    const command=['set -e','sh '+JSON.stringify(join(root,'script.sh')),
+      'if cat '+JSON.stringify(join(parent,'other.txt'))+'; then exit 51; fi',
+      'if touch '+JSON.stringify(join(root,'write-denied'))+'; then exit 52; fi'].join('\n')
+    const run=await use(r,'workspace_shell',{command,yieldMs:5000})
+    expect(run.exitCode,run.output).toBe(0)
+    const image=await r.onTool!('view_image',{path:'chart.png'},randomUUID())
+    expect(image.contentItems[0]?.type).toBe('inputImage')
+    return 'inspected'
+  })
+  vi.spyOn(f.h.direct.skillCatalog,'roleSkill').mockResolvedValue({id:'draw',name:'draw',file,instructions:'Render and review.'})
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.h.chat.send(f.c.id,'owner',{teamTemplate:JSON.stringify(template),text:'draw',clientMessageId:randomUUID()}).runId,20000)
+  expect(f.calls.some(r=>r.role==='subagent')).toBe(true)
+  expect(existsSync(join(root,'write-denied'))).toBe(false)
+},25000)

@@ -25,8 +25,8 @@ export function toolTrace(name: string, args: unknown): ToolTrace | undefined {
   const connected=name==='connector_tool_call' && typeof input.tool==='string' && input.arguments && typeof input.arguments==='object'
   const sites=connected ? toolSites(String(input.tool),input.arguments as Record<string,unknown>) : toolSites(name,input)
   if(sites)return {kind:'website',...(sites.length && {sites})}
-  if (name === 'direct_read' || name === 'direct_edit' || name === 'direct_propose' || name === 'direct_deliver') {
-    return { kind: name === 'direct_read' ? 'read' : 'resource', label: leaf(typeof input.path === 'string' ? input.path : undefined) }
+  if (name === 'direct_read' || name === 'view_image' || name === 'direct_edit' || name === 'direct_propose' || name === 'direct_deliver') {
+    return { kind: name === 'direct_read' || name === 'view_image' ? 'read' : 'resource', label: leaf(typeof input.path === 'string' ? input.path : undefined) }
   }
   if (name === 'direct_search' || name === 'direct_list') {
     return { kind: name === 'direct_search' ? 'search' : 'resource', label: leaf(typeof input.directory === 'string' ? input.directory : undefined) }

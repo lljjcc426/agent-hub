@@ -6,7 +6,7 @@ import { visibleLinearTeams } from './connected-apps/development.ts'
 import { SlackLiveSearch, liveSearchRequest } from './connected-apps/slack-live-search.ts'
 import { accessOptions } from './connected-apps/communications-permissions.ts'
 import {configuredConnections} from './connector-records.ts'
-import {messageCharacters} from './execution-limits.ts'
+import {maxInlineImagePixels,messageCharacters} from './execution-limits.ts'
 import {TerminalPairing,pairingPage} from './terminal/pairing.ts'
 import {projectRoot,projectSource} from './terminal/project.ts'
 import {terminalTask} from './terminal/tasks.ts'
@@ -396,7 +396,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           try{await onboarding.apply(plan.id,rebuild)}finally{changing=false}
         }else if(!registered&&path==='/api/terminal/conversations'){send(res,409,{code:'project_not_registered'});return}
         if(path==='/api/terminal/conversations'){send(res,201,runtime.chat.create(owner,{cwd:project.cwd,sourceId:source.id},executionMode));return}
-        send(res,200,{...project,registered:registered||trust===true,sandbox:source.sandbox});return
+        send(res,200,{...project,registered:registered||trust===true,sandbox:executionMode==='direct'?runtime.direct.workspaces.sandbox:source.sandbox});return
       }
       send(res,404,{code:'not_found'});return
     }
@@ -1109,7 +1109,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         if(thumb){
           try{
             const {default:sharp}=await import('sharp')
-            thumbnail=await sharp(file.path,{limitInputPixels:48_000_000}).autoOrient()
+            thumbnail=await sharp(file.path,{limitInputPixels:maxInlineImagePixels}).autoOrient()
               .resize({width:320,height:240,fit:'inside',withoutEnlargement:true}).webp({quality:76}).toBuffer()
           }catch{send(res,404,{code:'image_thumbnail_unavailable'});return}
         }

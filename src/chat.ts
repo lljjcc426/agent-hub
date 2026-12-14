@@ -648,7 +648,7 @@ export class ChatSessions {
       try{
         const cwd=setupWorkspace(this.host.config,source.cwd)
         if(!statSync(cwd).isDirectory())return []
-        return [{id:source.id,label:source.label??basename(cwd),cwd,sandbox:source.sandbox}]
+        return [{id:source.id,label:source.label??basename(cwd),cwd,sandbox:this.host.direct.workspaces.sandbox}]
       }catch{return []}
     })
   }

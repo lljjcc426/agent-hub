@@ -18,6 +18,9 @@ export interface DirectWorkspaceBinding {
   settings?:SourceConfig['workspace']
 }
 export class DirectWorkspaces {
+  // The registered directory is a seed. Every Direct conversation edits its own
+  // managed checkout, including legacy conversations bound to a read-only source.
+  readonly sandbox: SourceConfig['sandbox'] = 'workspace-write'
   readonly manager:WorkspaceManager
   constructor(private config:Config){
     this.manager=new WorkspaceManager(config.stateDir,(cwd,to,signal)=>{
@@ -27,9 +30,9 @@ export class DirectWorkspaces {
   }
   binding(conversation:ChatConversation,source:SourceConfig):DirectWorkspaceBinding {
     if(conversation.directWorkspaceOrigin==='session' && !conversation.project)
-      return {root:this.manager.path(conversation.id),seed:null,sandbox:'workspace-write'}
+      return {root:this.manager.path(conversation.id),seed:null,sandbox:this.sandbox}
     const root=setupWorkspace(this.config,source.cwd)
-    return {root,seed:root,sandbox:source.sandbox,settings:source.workspace}
+    return {root,seed:root,sandbox:this.sandbox,settings:source.workspace}
   }
   environment(settings:SourceConfig['workspace'],root:string){
     const paths=settings?.runtimeDirectories

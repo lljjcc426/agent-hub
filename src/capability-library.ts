@@ -122,7 +122,10 @@ function hostEntries(host:Runtime,owner:string,bridgeTools:CapabilityTool[]){
   }
   return rows
 }
-interface ExternalCache {ready?:Promise<void>;controller:AbortController;revision:number;started:number;pending:boolean;profile:ReturnType<typeof profileInventory>;native:Map<string,CodexInventory>}
+interface ExternalCache {skillsReady:Promise<void>;controller:AbortController;revision:number;started:number;pending:boolean;profile:ReturnType<typeof profileInventory>;native:Map<string,CodexInventory>}
+function skillsRefreshing(cache:ExternalCache){
+  return cache.pending && cache.profile.native.some(p=>!cache.native.get(p.source)?.complete.includes('skill'))
+}
 function canonicalProject(path:string){
   try{return realpathSync(path)}catch{return path}
 }
@@ -134,14 +137,21 @@ export class CapabilityLibrary {
     if(old&&old.revision===rev&&(old.pending||now-old.started<(refresh?3000:300_000)))return old
     old?.controller.abort()
     const profile=profileInventory(host.config,this.home,endpoint,this.env)
-    const cache:ExternalCache={controller:new AbortController(),revision:rev,started:now,pending:!!profile.native.length,profile,native:new Map()}
+    // Role resolution needs every skill source for name disambiguation, but
+    // unrelated app and MCP listings can continue in the background.
+    let finishSkills!:()=>void
+    const skillsReady=new Promise<void>(resolve=>{finishSkills=resolve})
+    const cache:ExternalCache={skillsReady,controller:new AbortController(),revision:rev,started:now,pending:!!profile.native.length,profile,native:new Map()}
     this.external.set(host,cache)
-    cache.ready=Promise.all(profile.native.map(async p=>{
+    void Promise.all(profile.native.map(async p=>{
       const previous=old?.revision===rev?old.native.get(p.source):undefined
-      const update=(v:CodexInventory)=>cache.native.set(p.source,withPreviousCatalog(v,previous))
+      const update=(v:CodexInventory)=>{
+        cache.native.set(p.source,withPreviousCatalog(v,previous))
+        if(!skillsRefreshing(cache))finishSkills()
+      }
       if(previous)update({entries:[],warnings:[],complete:[]})
       try{update(await codexInventory({...p,signal:cache.controller.signal},update))}catch{update({entries:[],warnings:[p.source],complete:[]})}
-    })).then(()=>{cache.pending=false})
+    })).then(()=>{cache.pending=false;finishSkills()})
     return cache
   }
   close(host:Runtime){this.external.get(host)?.controller.abort();this.external.delete(host)}
@@ -153,8 +163,7 @@ export class CapabilityLibrary {
     const cwd=project&&canonicalProject(project)
     const files=[...rows.values()].filter(e=>e.kind==='skill'&&e.skillFile&&e.status==='cli'&&
       (!e.skillProjects||e.skillProjects.some(p=>canonicalProject(p)===cwd)))
-    const refreshing=external.profile.native.some(p=>!external.native.get(p.source)?.complete.includes('skill'))&&external.pending
-    return {items:[...teamSkillEntries(host.config),...files],refreshing}
+    return {items:[...teamSkillEntries(host.config),...files],refreshing:skillsRefreshing(external)}
   }
   chatSkills(host:Runtime,endpoint:string,project:string|undefined):ChatSkillCatalog {
     const {items,refreshing}=this.runnableSkills(host,endpoint,project)
@@ -177,7 +186,7 @@ export class CapabilityLibrary {
     const content=configured?.content?.()
     if(configured && content?.trim())return {id:configured.id,name:configured.name,instructions:content}
     const cache=this.catalogs(host,endpoint,false)
-    await cache.ready
+    await cache.skillsReady
     const matches=this.chatSkills(host,endpoint,project).items.filter(item=>item.id===key || item.name===key)
     return matches.length===1 ? this.chatSkill(host,endpoint,project,matches[0]!.id) : undefined
   }

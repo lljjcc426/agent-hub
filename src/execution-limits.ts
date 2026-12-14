@@ -12,6 +12,7 @@ export const maxToolArgumentBytes = 8 * 1024 * 1024
 export const scopeContextBytes = {default: 16_000_000, max: maxWireBytes}
 export const maxResourceBytes = 64 * 1024 * 1024
 export const maxInlineImageBytes = 16 * 1024 * 1024
+export const maxInlineImagePixels = 48_000_000
 export const maxMcpResultBytes = 32 * 1024 * 1024
 export const memoryCapacity = {queryCharacters: 2_000, noteCharacters: 64_000}
 export const messageCharacters = 256_000

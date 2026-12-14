@@ -1,3 +1,5 @@
+import { DirectSkillResources } from './direct-skill-resources.ts'
+import { viewImage, viewImageTool } from './direct-images.ts'
 import type { StageSelection } from './team-confirmation-types.ts'
 import { executionRestriction, experimentMachines, experimentTimeMs, StageQuestion, stagePrompt } from './team-confirmation.ts'
 import { StageLedger, reviewInput, reviewTool, userReviewTool } from './direct-team-stages.ts'
@@ -118,6 +120,16 @@ const response = (value: unknown, success = true): ToolResult => ({
   success,
   contentItems: [{ type: 'inputText', text: typeof value === 'string' ? value : JSON.stringify(value) }]
 })
+// A file-only assistant may have a selected skill but no workspace mount.
+// Keep its snapshot reader separate and never fall back to the parent's cwd.
+async function readGrantedResource(
+  name: string, args: unknown, workspace: string | undefined, resources: DirectSkillResources | undefined, signal: AbortSignal,
+) {
+  if (name === viewImageTool.name) return viewImage(args, workspace, resources, signal)
+  const page = await resources?.read(name, args, signal)
+  if (page) return response(page)
+}
+
 const assistantProgressInput = z.object({ title: z.string().trim().min(1).max(80), blocked:z.literal(true).optional() }).strict()
 const assistantProgressTool = spec('assistant_progress', 'Mark the start of a distinct phase of your task with a short user-facing title. Use only when changing phases, and omit for a single-step task.', assistantProgressInput)
 const {
@@ -298,6 +310,7 @@ function assistantResultPage(result: unknown, id: string, full: boolean, offset:
   }
 }
 type Active = {
+  resources?: DirectSkillResources
   template?: TeamTemplate
   ledgers: Map<string, StageLedger>
   sourceChecks: Map<string, ReturnType<typeof teamValidator>>
@@ -372,7 +385,7 @@ export class DirectHarness {
   private readonly sessions: DirectAssistantSessions
   private readonly objectives: DirectObjectives
   skillCatalog = new CapabilityLibrary()
-  private actors = new Map<string,{input:ChildInput; owner:WorkOwner; tools:string[]; reads:PinnedRead[]; instructions:string; threadId?:string; material:(path:string)=>Materials[number]; progress:()=>void; control?:Parameters<NonNullable<ModelRequest['onActive']>>[0]}>()
+  private actors = new Map<string,{resources:DirectSkillResources; input:ChildInput; owner:WorkOwner; tools:string[]; reads:PinnedRead[]; instructions:string; threadId?:string; material:(path:string)=>Materials[number]; progress:()=>void; control?:Parameters<NonNullable<ModelRequest['onActive']>>[0]}>()
   private desktopTurn?:string
   private readonly publishing=new Set<string>()
   private readonly approvalGate = new HostedApprovalGate()
@@ -521,7 +534,7 @@ export class DirectHarness {
       return parsed.success && parsed.data.tasks.some(task=>task.files?.length || task.createFiles?.length ||
         task.workspaceTask || task.commands || task.files===undefined && !task.connectorReads?.length && !task.sharedWord)
     }
-    return ['direct_list','direct_read','direct_search','direct_edit','file_patch','file_change','workspace_shell',
+    return ['direct_list','direct_read','direct_search','view_image','direct_edit','file_patch','file_change','workspace_shell',
       'workspace_terminal','latex_build','direct_deliver','apply_artifact'].includes(name) || name==='job_control' && !!args && typeof args==='object' && 'action' in args && ['integrate','recover','workspace'].includes(String(args.action))
   }
   workspaceFenced(session:string){return this.publishing.has(session) || !!this.workspaces.manager.get(session)?.publication}
@@ -626,11 +639,16 @@ export class DirectHarness {
       ...(owner.network === false || run.startPlan ? [] : devices.flatMap(device => device.workspace ? [device.workspace] : [])),
     ]
   }
-  attachmentPaths(owner: WorkOwner) {
-    if (owner.agentId || !this.valid(owner)) return []
-    return [...this.active.get(owner.assignmentId)!.attachments].map(
-      (id) => this.host.chat.uploads.authorize(id, { chatTriggerId: owner.assignmentId }).path
+  commandReadPaths(owner: WorkOwner) {
+    if (!this.valid(owner)) return []
+    // Private assistants receive only their own selected bundles, never the
+    // parent's attachments or the other roles' directories.
+    if (owner.agentId) return this.actors.get(owner.agentId)?.resources.commandRoots() ?? []
+    const active = this.active.get(owner.assignmentId)!
+    const files = [...active.attachments].map(
+      id => this.host.chat.uploads.authorize(id, { chatTriggerId: owner.assignmentId }).path
     )
+    return files.concat(active.resources?.commandRoots() ?? [])
   }
   private browserAvailable(owner:WorkOwner,granted=!owner.agentId||this.actors.get(owner.agentId)?.input.browser===true) {
     if(!granted||!this.toolAllowed(owner,directBrowserTool.name)||!this.host.config.work.network||!this.host.config.browser.enabled)
@@ -2054,7 +2072,10 @@ export class DirectHarness {
     if (input.sharedWord && !shared) throw new ToolNotExecutedError('The shared Word grant ended')
     const writable=input.workspaceTask==='execute'
     if(writable && workspace.sandbox!=='workspace-write')throw Error('The primary workspace does not allow writes')
-    const workspaceReads = [listTool, readTool, ...(input.materials.length || input.project || writable ? [searchTool] : [])]
+    const resources = new DirectSkillResources(input.template?.loadedSkills ?? [], this.host.config.stateDir)
+    const workspaceReads = [listTool, readTool,
+      ...(input.project || writable || resources.available ? [viewImageTool] : []),
+      ...(input.materials.length || input.project || writable ? [searchTool] : [])]
       .filter(tool => this.toolAllowed(owner,tool.name))
     const officeTools = this.host.config.officeCliPath && (input.project || writable || shared)
       ? mcpSpecs.filter(tool=>this.toolAllowed(owner,tool.name)) : []
@@ -2157,7 +2178,7 @@ export class DirectHarness {
       const webBatch=named.size>0
       const codeMode=(reads.length>1 || !!officeTools.length || webBatch) &&
         (!input.toolLimit || input.toolLimit.includes('code_mode'))
-      const actor={input,owner:processOwner,reads,tools:[...tools.map(tool=>tool.name),...(codeMode?['code_mode']:[])],instructions:'',threadId:undefined as string|undefined,progress,
+      const actor={input,resources,owner:processOwner,reads,tools:[...tools.map(tool=>tool.name),...(codeMode?['code_mode']:[])],instructions:'',threadId:undefined as string|undefined,progress,
         material:(path:string)=>({...get(path),...patches.read(path)}),control:undefined as Parameters<NonNullable<ModelRequest['onActive']>>[0]|undefined}
       this.actors.set(item.id,actor)
       const room=this.active.get(run.id)!.peers, identity=assistantIdentity(item)
@@ -2255,7 +2276,7 @@ export class DirectHarness {
           ' For long reports, lead with a self-contained finding, decisive source references and any remaining gap in the first 400 characters. Use headings for details.' +
           (input.adaptive ? ' ' + reportGuidance : '') +
           (allowedTools.has('report_checkpoint') ? ' Save substantive findings, source locations and open questions with report_checkpoint before further exploration or delegation. Read priorReports or resource_read work/reports as needed. Cover only the outstanding question. Deliver by returning a report as text.' : '') +
-          (input.template?.loadedSkills?.map(skill=>'\n'+skill.name+'\n'+skill.instructions).join('') ?? '') +
+          (input.template?.loadedSkills?.map(skill=>'\n'+skill.name+'\n'+resources.instructions(skill)).join('') ?? '') +
           (!input.forkInstructions && this.host.config.prompts.shared.trim()
             ? '\n\nShared operator rules within the granted task permissions:\n'+this.host.config.prompts.shared.trim() : ''),
         input: previous ? JSON.stringify({followup:input.task,...handoff,workBudget,...(roster.length && {peers:roster}),
@@ -2305,7 +2326,11 @@ export class DirectHarness {
             }
             const activity = assistantActivity(name)
             if(activity)this.host.work.recordAssistantStage(owner,{id,at:Date.now(),activity})
-            if ([listTool,readTool,searchTool].some(tool=>tool.name===name) && !this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
+            if (workspaceReads.some(tool=>tool.name===name)) {
+              if (!this.toolAllowed(owner,name)) throw Error('Workspace tool grant expired')
+              const result = await readGrantedResource(name, args, mount?.cwd, resources, callSignal)
+              if (result) return result
+            }
             if (shared && !mount && officeTools.some(tool=>tool.name===name))
               return await this.call(processOwner,name,args,callSignal,id)
             if (mount && [...processTools,...officeTools].some(tool => tool.name === name)) {
@@ -2661,6 +2686,10 @@ export class DirectHarness {
     this.assert(owner, signal)
     try {
       if (this.context(owner.assignmentId).run.startPlan && !planReads.has(name))throw new ToolNotExecutedError('Planning permits read-only investigation only')
+      if (!owner.agentId && (name === 'direct_read' || name === 'direct_list' || name === viewImageTool.name)) {
+        const result = await readGrantedResource(name, args, owner.cwd, this.active.get(owner.assignmentId)?.resources, signal)
+        if (result) return result
+      }
       switch (name) {
         case 'roppo_manage': {
           if(owner.agentId || owner.depth || !this.toolAllowed(owner,name))throw Error('Roppo management is available to main Roppos.')
@@ -3274,6 +3303,7 @@ export class DirectHarness {
         scoped = roomTurn ? undefined : this.host.scopes.context(trigger, conversation.discussion)
       let tools = [listTool, searchTool, readTool, deliverTool, attachmentTool, receiptTool, run.allowSubagents ? assistantJobTool : jobTool]
       if(this.toolAllowed(owner,roppoTool.name))tools.push(roppoTurnTool(roomTurn))
+      if(this.toolAllowed(owner,viewImageTool.name))tools.push(viewImageTool)
       if(this.toolAllowed(owner,chatSendImagesTool.name))tools.push(chatSendImagesTool)
       if (scoped && this.host.agentMemory.enabled(scoped)) tools.push(...memoryToolSpecs)
       const mcpConnections = roomTurn ? [] : this.connections(owner)
@@ -3298,6 +3328,8 @@ export class DirectHarness {
       tools.push(...todos)
       const templates=run.allowSubagents ? this.sessions.roles() : []
       const teamSkills=roomTurn ? undefined : await this.roleSkills(conversation,active.template?.root.skills)
+      const resources = new DirectSkillResources([...(run.skill ? [run.skill] : []), ...(teamSkills ?? [])], this.host.config.stateDir)
+      active.resources = resources
       const canDelegateReads = canDelegate && !run.startPlan && this.toolAllowed(owner, 'connector_tool_call')
       const assistantReads = canDelegateReads
         ? mcpConnections.flatMap(connection => {
@@ -3378,7 +3410,9 @@ export class DirectHarness {
         planOnly: run.startPlan === true,
         quote,
         attachments: message.attachments?.map(({ id, name, mimeType, bytes }) => ({ id, name, mimeType, bytes })),
-        workspace: cwd
+        // The backend may start in a placeholder before the first file tool.
+        // Only the private session checkout is a valid path for model output.
+        workspace: this.workspaces.manager.path(conversation.id)
       }
       let input = JSON.stringify(roomTurn ? {message:payload.message,roppoDelivery:payload.roppoDelivery} : payload)
       if (scoped) {
@@ -3461,10 +3495,10 @@ export class DirectHarness {
               'Keep your answer here. A reference to an earlier private chat is not a request to switch channels. An answer to a quoted message belongs in this room.',
             !roomTurn.sender && !roomTurn.privateReply && 'Use roppo_manage with action ask_user or ask_form for questions and forms. Answers arrive separately. For a downloadable text file use send_file; use direct_attachment with the current attachment IDs to read files. After delivering a card or file, return [[SILENT]] to avoid duplication. Never collect secrets, logins or approvals here.',
           ] : [
-          directInstructions(canDelegate ? tools : tools.filter(t => t.name!=='direct_delegate'), run.startPlan === true, run.skill?.instructions,
+          directInstructions(canDelegate ? tools : tools.filter(t => t.name!=='direct_delegate'), run.startPlan === true, run.skill && resources.instructions(run.skill),
             appSession?.entries().some(([id]) => isOfficeConnection(id))),
           this.host.config.prompts.shared.trim() && 'Shared operator rules within the granted task permissions:\n'+this.host.config.prompts.shared.trim(),
-          teamSkills?.map(skill=>skill.name+'\n'+skill.instructions).join('\n'),
+          teamSkills?.map(skill=>skill.name+'\n'+resources.instructions(skill)).join('\n'),
           !active.template && todos.some(tool => tool.name==='todo_write')
             ? todoGuidance(canDelegate) + (canDelegate ? ' When assigning a listed item, pass todoId in direct_delegate and update its status yourself.' : '')
             : undefined,

@@ -219,6 +219,14 @@ it('pairs the actual executable, binds projects, waits for its Worker, resumes a
     expect(statSync(profile).mode & 0o777).toBe(0o600)
     const credential = JSON.parse(readFileSync(profile, 'utf8')).token
     const auth = { authorization: 'Roppo-CLI ' + credential }
+    const projectAccess = async (cwd: string, executionMode: 'direct' | 'team') => {
+      const response = await post('/api/terminal/projects', {cwd, executionMode}, auth)
+      expect(response.status).toBe(200)
+      return response.json()
+    }
+    expect(await projectAccess(project, 'direct')).toMatchObject({registered:true, sandbox:'workspace-write'})
+    expect(await projectAccess(project, 'team')).toMatchObject({registered:true, sandbox:'read-only'})
+    expect(await projectAccess(other, 'direct')).toMatchObject({registered:false, sandbox:'workspace-write'})
     expect((await fetch(host.url + '/settings', { headers: auth })).status).toBe(401)
     const forged = cookie.split('=')[0] + '=terminal:' + credential
     expect((await fetch(host.url + '/settings', { headers: { cookie: forged } })).status).toBe(401)

@@ -16,7 +16,7 @@ export function failedRead(tool:string,error:unknown):ToolResult {
 // exclusive path, including externally advertised MCP tools and browser input.
 export const toolDescriptionName = 'tool_describe'
 const independentReads = new Set([
-  toolDescriptionName, 'todo_read', 'tool_search', 'github__issue_get','direct_connector_read','web_search','web_read','tool_read', 'read_artifact', 'direct_list', 'direct_read', 'direct_search', 'direct_attachment', 'router_read', 'router_skill', 'resource_read', 'connector_tool_search', 'knowledge_lookup',
+  toolDescriptionName, 'todo_read', 'tool_search', 'github__issue_get','direct_connector_read','web_search','web_read','tool_read', 'read_artifact', 'direct_list', 'direct_read', 'direct_search', 'direct_attachment', 'view_image', 'router_read', 'router_skill', 'resource_read', 'connector_tool_search', 'knowledge_lookup',
   'goal_evidence', 'review_file', 'review_directory', 'review_revision', 'orchestrator_eval_read', 'orchestrator_followup_read', 'backend_recall', 'github_read', 'chat_artifact_find',
 ])
 

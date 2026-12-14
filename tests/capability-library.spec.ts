@@ -196,3 +196,61 @@ it('passes the selected local skill to only its authorized Chat turn and dedupli
     expect(JSON.stringify(messages)).not.toContain('Use the release evidence checklist.')
   }finally{service.server.closeAllConnections();await new Promise<void>(r=>service.server.close(()=>r()));await service.closeRuntime()}
 })
+
+it('keeps user skills global after native refresh and preserves project and disabled grants', async () => {
+  const {home,write}=setup()
+  const projects=[join(home,'one'), join(home,'two')]
+  const skills=['global','team','unknown','disabled','mixed'].map((name,index)=>({
+    name, path:write(name+'/SKILL.md','# '+name), scope:['user','repo',undefined,'user','user'][index],
+    enabled:name!=='disabled',
+  }))
+  const groups=projects.map((cwd,i)=>({cwd,skills:skills.map(s=>({
+    ...s,enabled:s.enabled && (i===0 || s.name==='global'),
+  }))}))
+  const script=write('cli.cjs',`
+    require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+      const {id,method}=JSON.parse(line)
+      if(!id)return
+      const result=method==='skills/list'?{data:${JSON.stringify(groups)}}:{data:[],marketplaces:[]}
+      console.log(JSON.stringify({id,result}))
+    })
+  `)
+  const inventory=await codexInventory({command:process.execPath,args:[script],cwd:home,projects,source:'Codex'})
+  const get=(name:string)=>inventory.entries.find(e=>e.name===name)!
+  expect(get('global').status).toBe('cli')
+  expect(get('global').skillProjects).toBeUndefined()
+  for(const name of ['team','unknown','mixed'])expect(get(name).skillProjects).toEqual(projects.slice(0,1))
+  expect(get('disabled').status).toBe('disabled')
+})
+
+it('resolves a role from completed skills while an unrelated native catalog is still pending', async () => {
+  const {Runtime}=await import('../src/runtime.ts')
+  const {CapabilityLibrary}=await import('../src/capability-library.ts')
+  const {home,write,source}=setup()
+  const path=write('selected/SKILL.md','Read the guide.')
+  const script=write('slow-catalog.cjs',`
+    require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+      const {id,method}=JSON.parse(line)
+      if(!id||method==='app/list')return
+      const result=method==='skills/list'
+        ? {data:[{cwd:${JSON.stringify(home)},skills:[{name:'selected',path:${JSON.stringify(path)},enabled:true,scope:'user'}]}]}
+        : {data:[],marketplaces:[]}
+      console.log(JSON.stringify({id,result}))
+    })
+  `)
+  const config=configSchema.parse({stateDir:join(home,'state'),port:0,sources:[source],
+    backends:{codex:{kind:'codex',command:process.execPath,args:[script]}},
+    execution:{backend:'codex',workers:[]}})
+  const host=new Runtime(config)
+  const library=new CapabilityLibrary(home,{})
+  const endpoint='http://127.0.0.1:0'
+  try{
+    // The fixture never responds to app/list. Waiting on all catalogs cannot pass.
+    const skill=await library.roleSkill(host,endpoint,undefined,'selected')
+    expect(skill?.instructions).toBe('Read the guide.')
+    expect(library.chatSkills(host,endpoint,undefined).refreshing).toBe(false)
+  }finally{
+    library.close(host)
+    await host.close()
+  }
+},10000)

@@ -117,7 +117,7 @@ export class Onboarding {
   }
   const definition=next.backends[backendId]??{kind:'codex'}
   next.execution={backend:backendId,roles:{}};next.models={}
-  next.sources.push(configSchema.shape.sources.element.parse({id:sourceId,kind:'local',cwd:workspace,allowedActors:['operator'],sandbox:'read-only',workspace:{mode:'source'}}))
+  next.sources.push(configSchema.shape.sources.element.parse({id:sourceId,kind:'local',cwd:workspace,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'source'}}))
   const plan:Plan={id,revision:input.revision,expiresAt:Date.now()+600000,connection:{id:backendId,kind:definition.kind,label:connectionLabel(definition),...('model'in definition?{model:definition.model}:{})},workspace,sourceId,channel:input.channel,next,keyName,key,backend}
   this.plans.set(id,plan);return this.view(plan)
  }

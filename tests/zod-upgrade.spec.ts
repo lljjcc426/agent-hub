@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { z } from 'zod'
+import { isApiBackend } from '../src/backend-config.ts'
 import {decisionConfigSchema} from '../src/decision-config.ts'
 import { configSchema, type Config } from '../src/config.ts'
 import { patchSchema, Settings } from '../src/settings.ts'
@@ -18,7 +19,22 @@ import { Approvals } from '../src/approvals.ts'
 const baseline: { zod: string; cases: { name: string; input: any; expected: Config }[] } =
   JSON.parse(readFileSync(new URL('./fixtures/zod3-config.json', import.meta.url), 'utf8'))
 // Preserve the historical fixture byte-for-byte; account explicitly for the new feature defaults.
-const featureDefaults = (config: Config): Config => ({...config,work:{...config.work,maxAgents:Math.min(config.work.maxAgents,8)},backendPlugins:config.backendPlugins??[],viewPlugins:[],decision:decisionConfigSchema.parse({}),watchdog:Object.assign({enabled:true,reviewIntervalMs:600000,modelTimeoutMs:60000,maxReviewsPerHour:12,maxRecoveries:3},config.watchdog)})
+const featureDefaults = (config: Config): Config => {
+  // API image input no longer has a persisted switch. Normalize only the
+  // expected output so upgrade and restore still exercise the legacy input.
+  const backends = structuredClone(config.backends)
+  for (const backend of Object.values(backends)) {
+    if (isApiBackend(backend)) delete backend.images
+  }
+  return {
+    ...config, backends,
+    work: {...config.work, maxAgents: Math.min(config.work.maxAgents, 8)},
+    backendPlugins: config.backendPlugins ?? [],
+    viewPlugins: [],
+    decision: decisionConfigSchema.parse({}),
+    watchdog: Object.assign({enabled:true,reviewIntervalMs:600000,modelTimeoutMs:60000,maxReviewsPerHour:12,maxRecoveries:3}, config.watchdog),
+  }
+}
 const workDefaults={backgroundTimeoutMs:7_200_000,maxAgents:8,maxDepth:5,maxOutputBytes:8*1024*1024}
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })

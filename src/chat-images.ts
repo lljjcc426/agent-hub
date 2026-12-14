@@ -1,5 +1,5 @@
 import {z} from 'zod'
-import {chatUploadLimits} from './execution-limits.ts'
+import {chatUploadLimits,maxInlineImagePixels} from './execution-limits.ts'
 import type {ToolSpec} from './model.ts'
 import type {ToolResult} from './chat-permissions.ts'
 import {protocolBytes} from './context-budget.ts'
@@ -21,11 +21,19 @@ export async function fitChatAttachmentImage(result:ToolResult,budget:number,sig
   const url=result.contentItems.find(item=>item.type==='inputImage')?.imageUrl
   if(!url)return result
   const limit=Math.min(budget,512*1024)
-  if(!url.startsWith('data:image/gif;')&&protocolBytes(result)<=limit)return result
+  const originalFits=!url.startsWith('data:image/gif;') && protocolBytes(result)<=limit
   try{
-    if(limit>=4096){
+    if(originalFits || limit>=4096){
+      signal?.throwIfAborted()
       const {default:sharp}=await import('sharp')
-      const original=sharp(Buffer.from(url.slice(url.indexOf(',')+1),'base64'),{limitInputPixels:48_000_000})
+      const original=sharp(Buffer.from(url.slice(url.indexOf(',')+1),'base64'),{limitInputPixels:maxInlineImagePixels})
+      if(originalFits){
+        // A valid header can still hide a truncated image or an excessive raster.
+        // Decode a tiny sample without changing the original bytes sent to the model.
+        await original.resize(1,1).raw().toBuffer()
+        signal?.throwIfAborted()
+        return result
+      }
       for(const edge of [1600,1000,600,384]){
         signal?.throwIfAborted()
         const data=await original.clone().autoOrient().resize(edge,edge,{fit:'inside',withoutEnlargement:true}).webp({quality:80}).toBuffer()
@@ -37,7 +45,10 @@ export async function fitChatAttachmentImage(result:ToolResult,budget:number,sig
         if(protocolBytes(preview)<=limit)return preview
       }
     }
-  }catch{signal?.throwIfAborted()}
+  }catch{
+    signal?.throwIfAborted()
+    return {success:false,contentItems:[{type:'inputText',text:'Could not decode this image within the pixel limit. Check the file or provide a smaller image.'}]}
+  }
   return {success:false,contentItems:[{type:'inputText',text:'Could not fit this image into the current tool budget. A smaller image or crop may be readable.'}]}
 }
 

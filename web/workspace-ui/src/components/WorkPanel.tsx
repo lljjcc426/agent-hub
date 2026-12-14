@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotionConfig } from 'framer-motion';
-import { AlertCircle, ChevronLeft, ChevronRight, LoaderCircle, RefreshCw, Search, type LucideIcon } from 'lucide-react';
+import { AlertCircle, ChevronLeft, ChevronRight, LoaderCircle, Search, type LucideIcon } from 'lucide-react';
 import { request } from '../live/api';
 import { useInterfacePreferences } from '../live/interfacePreferences';
 import { useUiText } from '../live/interfaceText';
@@ -20,43 +20,66 @@ export function useWorkDate() {
 }
 
 // Keep the last readable snapshot on screen. A deferred GET must never replace a newer write.
-export function useWorkResource<T>(path: string | undefined, version: string) {
+export function useWorkResource<T>(path: string | undefined, version: string, active = true) {
   const t = useUiText();
   const [data, setData] = useState<T>();
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<'read' | 'write'>();
+  const error = failure === 'read' ? t('暂时无法读取，请重试。')
+    : failure === 'write' ? t('未能确认更改，请核对最新状态后重试。') : '';
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState('');
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision(n => n + 1);
 
+  // Revalidate visible data on return without polling or disturbing the selection.
   useEffect(() => {
-    if (!path || pending) return;
+    if (!active || !path) return;
+    function resume() {
+      if (document.visibilityState === 'visible') setRevision(n => n + 1);
+    }
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('focus', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [active, path]);
+
+  useEffect(() => {
+    if (!path) {
+      setData(undefined);
+      setFailure(undefined);
+      return;
+    }
+    if (pending || !active) return;
     const controller = new AbortController();
     const { signal } = controller;
     setLoading(true);
     request<T>(path, { signal }).then(next => {
-      if (!signal.aborted) setData(next);
+      if (signal.aborted) return;
+      setData(next);
+      setFailure(previous => previous === 'read' ? undefined : previous);
     }).catch(() => {
-      if (!signal.aborted) setError(t('暂时无法读取，请重试。'));
+      if (!signal.aborted) setFailure(previous => previous ?? 'read');
     }).finally(() => {
       if (!signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [path, version, revision, pending, t]);
+  }, [active, path, version, revision, pending]);
 
   async function save(key: string, commit: () => Promise<T>) {
     if (pending || !data) return;
     setPending(key);
-    setError('');
+    setFailure(undefined);
     try {
       setData(await commit());
     } catch {
-      setError(t('未能确认更改，请核对最新状态后重试。'));
+      setFailure('write');
     } finally {
       setPending('');
     }
   }
-  return { data, pending, save, loading, error, retry: () => { setError(''); refresh(); } };
+  return { data, pending, save, loading, error, retry: () => { setFailure(undefined); refresh(); } };
 }
 
 export function WorkNotice({ error, retry }: { error: string; retry?: () => void }) {
@@ -75,13 +98,13 @@ export function WorkEmpty({ icon: Icon, title, children }: { icon: LucideIcon; t
   </div>;
 }
 
-export function WorkSetting({ label, checked, disabled, onChange }: {
-  label: string; checked: boolean; disabled: boolean; onChange: () => void;
+export function WorkSetting({ label, description, checked, disabled, onChange }: {
+  label: string; description: string; checked: boolean; disabled: boolean; onChange: () => void;
 }) {
-  return <div className="work-setting">
-    <span>{label}</span>
+  return <label className="work-setting">
+    <span><strong>{label}</strong><span>{description}</span></span>
     <RoppoSwitch ariaLabel={label} checked={checked} disabled={disabled} onChange={onChange} />
-  </div>;
+  </label>;
 }
 
 export function useModalFocus() {
@@ -128,12 +151,13 @@ type WorkListProps<T> = {
   getMeta: (item: T) => ReactNode;
   getSearch: (item: T) => string;
   resource: Pick<ReturnType<typeof useWorkResource>, 'loading' | 'error' | 'retry' | 'pending' | 'data'>;
-  settings?: ReactNode;
+  paused?: string;
+  openSettings: () => void;
   empty: ReactNode;
   children: (item: T) => ReactNode;
 };
 
-export function WorkList<T>({ title, items, openItem, getId, getTitle, getMeta, getSearch, resource, settings, empty, children }: WorkListProps<T>) {
+export function WorkList<T>({ title, items, openItem, getId, getTitle, getMeta, getSearch, resource, paused, openSettings, empty, children }: WorkListProps<T>) {
   const t = useUiText();
   const reduced = useReducedMotionConfig();
   const [query, setQuery] = useState('');
@@ -142,7 +166,7 @@ export function WorkList<T>({ title, items, openItem, getId, getTitle, getMeta, 
   const list = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLDivElement>(null);
   const id = useId();
-  const { data, error, loading, pending, retry } = resource;
+  const { data, error, loading, retry } = resource;
   const term = query.trim().toLocaleLowerCase();
   const matches = term ? items.filter(item => getSearch(item).toLocaleLowerCase().includes(term)) : items;
   const current = matches.find(item => getId(item) === selected) ?? matches[0];
@@ -177,23 +201,17 @@ export function WorkList<T>({ title, items, openItem, getId, getTitle, getMeta, 
 
   return <div className="work-stack">
     {error && <WorkNotice error={error} retry={retry} />}
+    {paused && <div className="work-paused">
+      <button type="button" onClick={openSettings}>{paused}<ChevronRight size={14} aria-hidden /></button>
+    </div>}
     {!data ? (loading && <div className="work-loading" role="status">
       <LoaderCircle className="work-spin" size={18} aria-hidden />{t('正在加载…')}
     </div>) : !items.length ? (
-      <section className="work-zero clean-scroll">
-        <div>
-          {empty}
-          {settings && <div className="work-settings">{settings}</div>}
-          <RoppoButton variant="ghost" onClick={retry} disabled={!!pending || loading}
-            icon={<RefreshCw size={14} className={loading ? 'work-spin' : ''} />}>{t('刷新')}</RoppoButton>
-        </div>
-      </section>
+      <section className="work-zero clean-scroll">{empty}</section>
     ) : <div className="work-columns" data-detail={readingDetail}>
       <aside className="work-list" aria-label={title}>
         <div className="work-list-head">
           <h3>{title} <span>{matches.length}</span></h3>
-          <RoppoButton variant="ghost" size="icon" title={t('刷新')} disabled={!!pending || loading} onClick={retry}
-            icon={<RefreshCw size={15} className={loading ? 'work-spin' : ''} />} />
         </div>
         {hasSearch && <div className="work-search">
           <RoppoInput prefixIcon={<Search size={15} />} value={query} clearLabel={t('清空输入')} placeholder={t('搜索内容')}
@@ -220,7 +238,6 @@ export function WorkList<T>({ title, items, openItem, getId, getTitle, getMeta, 
           })}
           {!matches.length && <div className="work-list-empty">{t('没有匹配的内容')}</div>}
         </motion.div>
-        {settings && <div className="work-settings">{settings}</div>}
       </aside>
       <section className="work-reader">
         {current ? <>

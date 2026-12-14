@@ -77,9 +77,20 @@ export class RoppoExperience {
     }
     return disabled
   }
+  libraryAvailable(bot:ChatConversation){
+    return !!bot.roppoProfile&&this.allowed(bot)
+  }
+  // The stream compares snapshot hashes. Episodes are immutable apart from retries and
+  // one final review. Only signal additions, removals, completed reviews and retractions.
+  stamp(bot:ChatConversation){
+    if(!this.libraryAvailable(bot))return null
+    const rows=this.store.db.prepare(`SELECT id,json_type(body,'$.lessons') AS reviewed FROM records
+      WHERE kind='roppo-episode' AND json_extract(body,'$.conversationId')=? ORDER BY rowid`).all(bot.id)
+    return stableDigest([readBook(this.store,bot.id)?.epoch??0,rows])
+  }
   view(owner:string,conversationId:string){
     const bot=this.host.chat.roppo(owner,conversationId)
-    if(!bot.roppoProfile||!this.allowed(bot))return
+    if(!this.libraryAvailable(bot))return
     const controls=this.settings(bot),without=this.decisions(bot)
     const history=this.rows(bot).filter(r=>!!this.resolve(bot,r))
     const stats=(id:string)=>({

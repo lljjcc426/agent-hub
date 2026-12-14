@@ -40,14 +40,14 @@ export function usePersonalGoals(scope?: WorkScope) {
   return useWorkResource<GoalsView>(path, scope?.version ?? '');
 }
 
-export function PersonalGoals({ conversationId, resource, openItem }: {
+export function PersonalGoals({ conversationId, resource, openItem, openSettings }: {
+  openSettings: () => void;
   conversationId: string;
   resource: ReturnType<typeof usePersonalGoals>;
   openItem?: { id: string };
 }) {
   const path = threadPath(conversationId, '/goals');
   const { data, pending, save } = resource;
-  const setting = data?.observations;
   const [confirm, setConfirm] = useState('');
   const t = useUiText();
   const date = useWorkDate();
@@ -61,38 +61,20 @@ export function PersonalGoals({ conversationId, resource, openItem }: {
     });
   }
 
-  function toggle() {
-    if (!setting || !data) return;
-    setConfirm('');
-    void save('observation', async () => {
-      const observations = await command<ObservationSetting>(path,
-        { enabled: !setting.enabled, version: setting.version }, 'PATCH');
-      return { ...data, observations };
-    });
-  }
-
   function meta(goal: Goal) {
     const watching = goal.state === 'waiting' && goal.watches?.length;
     const Icon = watching ? Eye : goal.state === 'completed' ? CheckCircle2 : goal.state === 'paused' ? Pause :
       goal.state === 'cancelled' ? X : goal.state === 'scheduled' ? CalendarClock : Clock3;
     return <span><Icon size={14} />{t(watching ? '持续关注' : labels[goal.state])}</span>;
   }
-  const off = 'off-' + setting?.version;
   return <WorkList title={t('长期委托')} openItem={openItem} items={data?.goals ?? []} resource={resource}
     getId={g => g.goalId} getTitle={g => g.objective} getMeta={meta}
     getSearch={g => [g.objective, g.progress, g.focus, g.feedback, t(labels[g.state])].join(' ')}
     empty={<WorkEmpty icon={ListChecks} title={t('还没有长期委托')}>
       {t('在对话里告诉助理要持续跟进什么、何时汇报，就能在这里查看进度。')}
     </WorkEmpty>}
-    settings={setting && <>
-      <WorkSetting label={t('持续关注')} checked={setting.enabled} disabled={!!pending}
-        onChange={() => setting.enabled && data?.goals.some(g => g.watches?.length) ? setConfirm(off) : toggle()} />
-      <p>{t('允许这位助理跟进文件和应用的变化。')}</p>
-      {confirm === off && <WorkConfirm title={t('关闭持续关注？')} action={t('确认关闭关注')}
-        onCancel={() => setConfirm('')} onConfirm={toggle}>
-        {t('现有关注会被移除，重新开启后需要重新设置。已安排的定时检查会保留。')}
-      </WorkConfirm>}
-    </>}>
+    paused={data && !data.observations.enabled ? t('持续关注已关闭') : undefined}
+    openSettings={openSettings}>
     {goal => {
       const done = finished(goal);
       const key = goal.goalId + ':' + goal.revision;
@@ -133,4 +115,36 @@ export function PersonalGoals({ conversationId, resource, openItem }: {
       </WorkDetail>;
     }}
   </WorkList>;
+}
+
+export function ObservationSettingRow({ conversationId, resource }: {
+  conversationId: string;
+  resource: ReturnType<typeof usePersonalGoals>;
+}) {
+  const { data, pending, save } = resource;
+  const path = threadPath(conversationId, '/goals');
+  const [confirm, setConfirm] = useState<number>();
+  const t = useUiText();
+  const setting = data?.observations;
+  if (!setting) return null;
+
+  function toggle() {
+    if (!setting || !data) return;
+    setConfirm(undefined);
+    void save('observation', async () => {
+      const observations = await command<ObservationSetting>(path,
+        { enabled: !setting.enabled, version: setting.version }, 'PATCH');
+      return { ...data, observations };
+    });
+  }
+
+  return <>
+    <WorkSetting label={t('持续关注')} description={t('允许这位助理跟进文件和应用的变化。')}
+      checked={setting.enabled} disabled={!!pending}
+      onChange={() => setting.enabled && data?.goals.some(g => g.watches?.length) ? setConfirm(setting.version) : toggle()} />
+    {confirm === setting.version && <WorkConfirm title={t('关闭持续关注？')} action={t('确认关闭关注')}
+      onCancel={() => setConfirm(undefined)} onConfirm={toggle}>
+      {t('现有关注会被移除，重新开启后需要重新设置。已安排的定时检查会保留。')}
+    </WorkConfirm>}
+  </>;
 }

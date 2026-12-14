@@ -94,7 +94,11 @@ it('keeps private suggestions across restart and short reset, distinguishes expo
   f.send(request);await f.settle()
   expect(episodes(f)).toHaveLength(1)
   await f.restart()
+  const other=f.h.chat.revision(f.other,f.owner)
+  const before=f.h.chat.revision(f.bot,f.owner)
   await review(f)
+  expect(f.h.chat.revision(f.bot,f.owner)).toBeGreaterThan(before)
+  expect(f.h.chat.revision(f.other,f.owner)).toBe(other)
   expect(episodes(f)[0].lessons).toEqual([lesson])
   f.send('reset this conversation');await f.settle()
   f.send('other task');await f.settle()
@@ -134,6 +138,27 @@ it('does not resurrect an erased case on late completion',async()=>{
   await work
   expect(episodes(f)).toEqual([])
 })
+it('shows the experience library only when accessible and keeps both disabled preferences recoverable',()=>{
+  const f=fixture(async()=> 'ok')
+  const api=f.h.chat.roppos.memory.experience
+  const assistant=f.h.chat.roppo(f.owner,f.bot)
+  expect(api.libraryAvailable({...assistant,roppoProfile:undefined})).toBe(false)
+  for(const action of ['learning','applying']){
+    const {version}=api.view(f.owner,f.bot)!
+    const before=f.h.chat.revision(f.bot,f.owner)
+    api.control(f.owner,f.bot,{action,enabled:false,version})
+    expect(f.h.chat.revision(f.bot,f.owner)).toBeGreaterThan(before)
+  }
+  expect(api.libraryAvailable(assistant)).toBe(true)
+  expect(api.view(f.owner,f.bot)).toMatchObject({learning:false,applying:false,items:[]})
+  const initial={enabled:true,writeMode:'adaptive' as const,interestThreshold:2,maxCallsPerDay:3,workLog:true}
+  for(const blocked of [{enabled:false},{workLog:false},{writeMode:'explicit_only' as const}]){
+    f.h.config.roppoMemory={...initial,...blocked}
+    expect(f.h.chat.view(f.bot,f.owner).experienceRevision).toBeNull()
+    expect(api.view(f.owner,f.bot)).toBeUndefined()
+  }
+})
+
 it('suppresses restricted requests, explicitly disabled learning and invalidated sources',async()=>{
   const offered:any[]=[]
   const f=fixture(async r=>{

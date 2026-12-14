@@ -161,6 +161,8 @@ export const App: React.FC = () => {
   useEffect(() => { setDrawer(null); }, [selected, separateRoom]);
   const privateOrigin = useRef<{ trigger: HTMLButtonElement; scroll: HTMLElement | null; top: number }>();
   const chatReady = workspace.current?.conversation.id === activeBot.id;
+  const personalWork = !rooms.roomId && chatReady && workspace.current?.conversation.executionMode === 'direct'
+    && !workspace.current.conversation.archived ? workspace.current : undefined;
   const chatMessages = useMemo(() => chatReady ? withPrivateChatNotices(activeBot.messages, rooms.rooms, activeBot.id, bots)
     : activeBot.messages, [chatReady, activeBot.messages, rooms.rooms, activeBot.id, bots]);
   const selectConversation = workspace.select;
@@ -341,6 +343,7 @@ export const App: React.FC = () => {
           activeBotId={separateRoom ? '' : activeBot.id}
           rooms={rooms.rooms}
           activeRoomId={privateRoom ? '' : rooms.roomId}
+          personalWork={!!personalWork}
           onSelectRoom={selectRoom}
           botStates={botStates}
           requestingConversations={workspace.requestingConversations}
@@ -474,10 +477,14 @@ export const App: React.FC = () => {
           onSelectProject={(project) => setNewAssistantDraft({ project })}
           schedules={schedules}
           scheduleTarget={rooms.roomId ? activeBot.name : undefined}
-          goalChat={!rooms.roomId && chatReady && workspace.current?.conversation.executionMode === 'direct' && !workspace.current.conversation.archived
+          goalChat={personalWork
             ? {
               id: activeBot.id, name: activeBot.name, variant: activeBot.variant,
-              version: [workspace.current.goalRevision, workspace.current.run?.state].join('/'),
+              version: [personalWork.goalRevision, personalWork.run?.state].join('/'),
+              // Older hosts omit the revision. An explicit null means the library is unavailable.
+              experienceRevision: personalWork.experienceRevision === undefined
+                ? (personalWork.conversation.agentName ? personalWork.run?.state ?? '' : null)
+                : personalWork.experienceRevision,
             } : undefined}
           onToggleSchedule={id => workspace.changeSchedule(id, 'toggle')}
           onRunScheduleNow={id => workspace.changeSchedule(id, 'run')}

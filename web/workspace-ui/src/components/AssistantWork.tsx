@@ -1,19 +1,19 @@
 import { useId, useState } from 'react';
 import { motion, useReducedMotionConfig } from 'framer-motion';
-import { ArrowUp, CalendarClock, Check, Clock3, LoaderCircle, Play, X } from 'lucide-react';
+import { ArrowUp, CalendarClock, Check, Clock3, LoaderCircle, Play, SlidersHorizontal, X } from 'lucide-react';
 import type { ScheduledTaskItem } from '../data/harness';
 import { useUiText } from '../live/interfaceText';
 import { BlobMascot, type MascotVariant } from './BlobMascot';
 import { RoppoButton, RoppoInput, RoppoSegmented, RoppoSwitch, ROPPO_SPRING_GLIDE } from './ui/RoppoPrimitives';
 import { useModalFocus, useWorkDate, WorkNotice } from './WorkPanel';
-import { PersonalGoals, usePersonalGoals } from './PersonalGoals';
-import { ExperiencePanel } from './ExperiencePanel';
+import { ObservationSettingRow, PersonalGoals, usePersonalGoals } from './PersonalGoals';
+import { ExperiencePanel, ExperienceSettings, useExperience } from './ExperiencePanel';
 import './assistant-work.css';
 
 export interface AssistantWorkProps {
   schedules: ScheduledTaskItem[];
   scheduleTarget?: string;
-  goalChat?: { id: string; name: string; variant: MascotVariant; version: string };
+  goalChat?: { id: string; name: string; variant: MascotVariant; version: string; experienceRevision: string | null };
   onToggleSchedule: (id: string) => Promise<void>;
   onRunScheduleNow: (id: string) => Promise<void>;
   onAddSchedule: (title: string, timing: string) => Promise<boolean>;
@@ -26,19 +26,25 @@ export function AssistantWork({ onClose, goalChat, ...schedules }: AssistantWork
   const reduced = useReducedMotionConfig();
   const [closing, setClosing] = useState(false);
   const dismiss = () => reduced ? onClose() : setClosing(true);
-  const [tab, setTab] = useState(goalChat ? 'goals' : 'schedules');
-  const [visited, setVisited] = useState([tab]);
+  const [selectedTab, setTab] = useState(goalChat ? 'goals' : 'schedules');
+  const [settings, setSettings] = useState(false);
+  const openSettings = () => setSettings(true);
   const scope = goalChat && { conversationId: goalChat.id, version: goalChat.version };
   const goals = usePersonalGoals(scope);
+  const libraryScope = goalChat && goalChat.experienceRevision !== null
+    ? { conversationId: goalChat.id, version: goalChat.experienceRevision } : undefined;
+  const experience = useExperience(libraryScope, settings || selectedTab === 'experience');
+  const hasExperience = libraryScope && (!experience.data || !!experience.library);
+  const tab = selectedTab === 'experience' && !hasExperience ? 'goals' : selectedTab;
   const [requestedGoal, setRequestedGoal] = useState<{ id: string }>();
   const tabs = [
     { value: 'goals', label: t('长期委托') },
     { value: 'schedules', label: t('定时任务') },
-    { value: 'experience', label: t('工作经验') },
+    ...(hasExperience ? [{ value: 'experience', label: t('工作经验') }] : []),
   ];
 
   return <dialog ref={dialog} className="work-dialog" aria-modal="true" data-reduced={!!reduced}
-    aria-label={t(goalChat ? '长期委托、定时任务与工作经验' : '定时任务')}
+    aria-label={t(goalChat ? '助理工作' : '定时任务')}
     onCancel={event => {
       event.preventDefault();
       if (event.target !== event.currentTarget) return;
@@ -60,12 +66,12 @@ export function AssistantWork({ onClose, goalChat, ...schedules }: AssistantWork
               <span className="roppo-name" title={goalChat.name}>{goalChat.name}</span></>
               : <><CalendarClock size={18} aria-hidden />{t('定时任务')}</>}
           </div>
-          {goalChat && <RoppoSegmented tabs id={id} value={tab} items={tabs} ariaLabel={t('助理工作')}
-            onChange={next => {
-              setTab(next);
-              if (!visited.includes(next)) setVisited([...visited, next]);
-            }} />}
-          <RoppoButton title={t('关闭')} variant="ghost" size="icon" icon={<X size={18} />} onClick={dismiss} />
+          {goalChat && <RoppoSegmented tabs id={id} value={tab} items={tabs} ariaLabel={t('助理工作')} onChange={setTab} />}
+          <div className="work-tools">
+            {goalChat && <RoppoButton title={t('助理设置')} variant="ghost" size="icon"
+              icon={<SlidersHorizontal size={17} />} onClick={openSettings} />}
+            <RoppoButton title={t('关闭')} variant="ghost" size="icon" icon={<X size={18} />} onClick={dismiss} />
+          </div>
         </header>
         {tabs.map(({ value }) => {
           if (!goalChat && value !== 'schedules') return null;
@@ -74,17 +80,46 @@ export function AssistantWork({ onClose, goalChat, ...schedules }: AssistantWork
             id={id + '-panel-' + value} aria-labelledby={goalChat ? id + '-tab-' + value : undefined}
             hidden={!active} initial={false} animate={{ opacity: active ? 1 : .35, y: active ? 0 : 5 }}
             transition={{ duration: reduced || !active ? 0 : .16, ease: 'easeOut' }}>
-            {visited.includes(value) && (
-              value === 'schedules' ? <Schedules {...schedules} goals={goalChat && goals}
-                showGoal={id => { setRequestedGoal({ id }); setTab('goals'); }} /> :
-              scope && (value === 'goals'
-                ? <PersonalGoals conversationId={scope.conversationId} resource={goals} openItem={requestedGoal} />
-                : <ExperiencePanel {...scope} />)
-            )}
+            {value === 'schedules' && <Schedules {...schedules} goals={goalChat && goals}
+              showGoal={id => { setRequestedGoal({ id }); setTab('goals'); }} />}
+            {value === 'goals' && scope && <PersonalGoals conversationId={scope.conversationId}
+              resource={goals} openItem={requestedGoal} openSettings={openSettings} />}
+            {value === 'experience' && <ExperiencePanel resource={experience} openSettings={openSettings} />}
           </motion.div>;
         })}
       </motion.div>
     </motion.div>
+    {settings && scope && <AssistantSettings conversationId={scope.conversationId} goals={goals}
+      experience={hasExperience ? experience : undefined} onClose={() => setSettings(false)} />}
+  </dialog>;
+}
+
+function AssistantSettings({ conversationId, goals, experience, onClose }: {
+  conversationId: string;
+  goals: ReturnType<typeof usePersonalGoals>;
+  experience?: ReturnType<typeof useExperience>;
+  onClose: () => void;
+}) {
+  const ref = useModalFocus();
+  const id = useId();
+  const reduced = useReducedMotionConfig();
+  const t = useUiText();
+  return <dialog className="work-preferences" ref={ref} aria-modal="true" aria-labelledby={id}
+    onCancel={event => { event.preventDefault(); if (event.target === event.currentTarget) onClose(); }}
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <motion.section initial={reduced ? false : { opacity: .5, y: 6 }} animate={{ opacity: 1, y: 0 }}
+      transition={ROPPO_SPRING_GLIDE}>
+      <header>
+        <h2 id={id}>{t('助理设置')}</h2>
+        <RoppoButton title={t('关闭设置')} size="icon" variant="ghost" icon={<X size={17} />} onClick={onClose} />
+      </header>
+      {goals.error && <WorkNotice error={goals.error} retry={goals.retry} />}
+      <ObservationSettingRow conversationId={conversationId} resource={goals} />
+      {experience?.error && <WorkNotice error={experience.error} retry={experience.retry} />}
+      {experience && <ExperienceSettings resource={experience} />}
+      {((!goals.data && goals.loading) || (experience && !experience.data && experience.loading)) &&
+        <p role="status" className="work-loading">{t('正在加载…')}</p>}
+    </motion.section>
   </dialog>;
 }
 

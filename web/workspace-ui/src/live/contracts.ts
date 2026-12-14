@@ -169,6 +169,7 @@ export interface Schedule {
 }
 export interface Snapshot {
   goalRevision?: string;
+  experienceRevision?: string | null;
   conversation: Conversation;
   messages: Message[];
   hasMore: boolean;

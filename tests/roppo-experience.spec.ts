@@ -1103,3 +1103,36 @@ it('accounts for brackets and separators exactly at the evidence window boundary
   rows[0]!.excerpt='文'.repeat(3000)
   expect(boundedWindow(rows)).toEqual(rows.slice(0,3))
 })
+
+it('states when reflection is unavailable without revealing private controls or limiting other turns',async()=>{
+  const status='No experience review can be requested here'
+  const seen:string[]=[]
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return '{"lessons":[]}'
+    const enabled=r.tools?.some(t=>t.name==='roppo_experience')
+    if(p.roppoDelivery){
+      seen.push('room')
+      expect(r.instructions).not.toContain(status)
+      expect(enabled).toBe(false)
+    }else if(p.message.includes('保密稿')){
+      seen.push('private')
+      expect(enabled).toBe(false)
+      expect(p.privateExperience).toBeUndefined()
+      expect(r.instructions).toContain(status)
+    }else{
+      seen.push('open')
+      expect(r.instructions).not.toContain(status)
+      expect(enabled).toBe(true)
+      expect(await tool(r,{action:'reflect'})).toEqual({status:'requested_after_commit'})
+    }
+    return 'ok'
+  },'evidence')
+  f.send('翻译材料若为保密稿只标 X，请请求复盘');await f.settle()
+  expect(episodes(f)).toHaveLength(0)
+  f.send('翻译材料若为校对稿只标 X，请请求复盘');await f.settle()
+  expect(episodes(f).some(r=>r.reflect)).toBe(true)
+  f.post('讨论一般稿件');await f.settle()
+  expect(seen).toContain('room')
+  expect(seen.filter(v=>v!=='room')).toEqual(['private','open'])
+})

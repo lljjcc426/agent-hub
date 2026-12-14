@@ -4,6 +4,7 @@ import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import { ChatError } from './chat-errors.ts'
 import { readBook, type ExperienceControls } from './roppo-memory-store.ts'
 import { spec } from './direct-assistant-tools.ts'
+import { preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
 import { operate, type Method, type MethodRun } from './roppo-methods.ts'
 import { comparePrograms, programCase, reserve, trialFields, tryHypothesis, type Trial, type TrialKind } from './roppo-trials.ts'
 import { shareable, topic } from './roppo-learning.ts'
@@ -20,9 +21,11 @@ export type WorkingSuggestion = {
   revision?:number; supersedes?:string[]
   evidence:{from:'past_request'|'unverified_report'|'verification_record';excerpt:string}
 }
-type Hypothesis = z.infer<typeof hypothesis>
+const indexedHypothesis=hypothesis.extend(previewFields)
+type Hypothesis = z.infer<typeof indexedHypothesis>
 const itemId=z.string().regex(/^[0-9a-f]{24}$/)
-const result = z.strictObject({ lessons:z.array(hypothesis).max(3), defer:z.array(itemId).max(3).optional() })
+const fullResult = z.strictObject({ lessons:z.array(hypothesis).max(3), defer:z.array(itemId).max(3).optional() })
+const indexedResult = fullResult.extend({lessons:z.array(indexedHypothesis).max(3)})
 export const experienceControl=z.strictObject({action:z.enum(['learning','applying','clear','pause','restore','lock','unlock']),
   version:z.string(),id:itemId.optional(),enabled:z.boolean().optional()})
 const command = z.strictObject({
@@ -44,7 +47,7 @@ type GoalSource = { id:string; conversationId:string; sources:{runId:string;room
 type Source = { messageId:string; hash:string; goalId?:string; reviewAt?:number; replyId?:string }
 type Target={kind:TrialKind;id:string;hint:object;source:string;version?:Method}
 type Choice = { id:string; choice:'use'|'reject' }
-type Trace = {conversationId:string; runId:string; epoch:number; offered:string[]; methodHints?:string[]; inspected?:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
+type Trace = {conversationId:string; runId:string; epoch:number; preview?:PreviewMode; offered:string[]; listed?:string[]; methodHints?:string[]; inspected?:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
 type Episode = Trace & { scope:string; at:number; source:Source; attempts:number; next?:number; lessons?:Hypothesis[]; previous?:string; deferred?:string[] }
 type Call = { name:string; runId:string; conversationId:string; state:string; kind:string; permission?:unknown }
 type Proof = { request:string; reported?:string; tools:string[]; kind:'work'|'observation' }
@@ -71,6 +74,7 @@ export class RoppoExperience {
       CREATE INDEX IF NOT EXISTS roppo_episode_bot ON records(json_extract(body,'$.conversationId')) WHERE kind='roppo-episode';
       CREATE INDEX IF NOT EXISTS roppo_episode_due ON records(json_extract(body,'$.next')) WHERE kind='roppo-episode'`)
   }
+  get previewMode(){return this.host.config.roppoMemory?.experiencePreview??'full'}
   private settings(bot:ChatConversation):ExperienceControls{
     return readBook(this.store,bot.id)?.experience??{learning:true,applying:true,paused:[],locked:[]}
   }
@@ -104,7 +108,7 @@ export class RoppoExperience {
       const last=trials.at(-1)
       return {
         paused:without.has(id),locked:controls.locked.includes(id),
-        offered:history.filter(r=>r.offered.includes(id)||r.methodHints?.includes(id)).length,
+        offered:history.filter(r=>r.offered.includes(id)||r.methodHints?.includes(id)||r.listed?.includes(id)).length,
         inspected:history.filter(r=>r.inspected?.includes(id)).length,
         choices:history.flatMap(r=>r.choices.filter(a=>a.id===id).map(a=>a.choice)),
         trials:trials.map(t=>t.verdict),
@@ -222,10 +226,10 @@ export class RoppoExperience {
     const keep:string[]=[],removed=new Set<string>(),unavailable=new Set<string>()
     for(const row of this.rows(bot).reverse()){
       const proof=this.resolve(bot,row)
-      const references=[...row.offered,...(row.inspected??[]),...row.choices.map(c=>c.id),...(row.trials?.flatMap(t=>[t.id,t.against?.id])??[]),
+      const references=[...row.offered,...(row.listed??[]),...(row.inspected??[]),...row.choices.map(c=>c.id),...(row.trials?.flatMap(t=>[t.id,t.against?.id])??[]),
         ...(row.executed?.map(e=>e.id)??[]),...(row.versions?.flatMap(v=>[v.parent,v.revises])??[])]
-      const texts=[proof?.request,proof?.reported,...(row.lessons??[]).flatMap(l=>[l.when,l.method,l.exception,l.quote]),
-        ...(row.versions??[]).flatMap(v=>[v.when,v.method,v.exception,v.scope,v.effectiveFrom,v.program])]
+      const texts=[proof?.request,proof?.reported,...(row.lessons??[]).flatMap(l=>[l.when,l.method,l.exception,l.quote,l.purpose,l.checkQuestion]),
+        ...(row.versions??[]).flatMap(v=>[v.when,v.method,v.exception,v.scope,v.effectiveFrom,v.program,v.purpose,v.checkQuestion])]
       if(!proof||sourceIds.has('user:'+row.source.messageId)||row.previous&&removed.has(row.previous)||
           references.some(id=>id&&unavailable.has(id))||query&&texts.some(t=>t&&topic(t).includes(query))){
         removed.add(row.runId)
@@ -241,25 +245,31 @@ export class RoppoExperience {
       if(!row.lessons?.length)return []
       const proof=this.resolve(bot,row)
       if(!proof)return []
-      return row.lessons.map(({when,method,exception,quote},i)=>{
+      return row.lessons.map(({when,method,exception,quote,purpose,checkQuestion},i)=>{
         // Ground an abstraction in the surrounding decision, not an isolated fragment.
         const user=proof.request.includes(quote)
         const text=user?proof.request:proof.reported??''
         const index=text.indexOf(quote)
         const evidence:WorkingSuggestion['evidence']={from:user?'past_request':'unverified_report',excerpt:text.slice(Math.max(0,index-90),index+quote.length+90)}
-        return {id:identity(row,i),when,method,exception,evidence,row,i}
+        return {id:identity(row,i),when,method,exception,purpose,checkQuestion,evidence,row,i}
       }).filter(v=>!disabled.has(v.id))
     })
   }
   begin(bot:ChatConversation,run:ChatRun,methods?:{id:string}[]){
     if(!this.enabled(bot,run))return
-    const items:WorkingSuggestion[]=(this.settings(bot).applying?this.items(bot):[]).slice(0,3).map(({id,when,method,exception,evidence,row})=>({
+    const mode=this.previewMode
+    const available=(this.settings(bot).applying?this.items(bot):[]).slice(0,3)
+    const items=mode!=='full'?available.map(item=>preview(item,mode)):available.map(({id,when,method,exception,evidence,row})=>({
       id,evidence,observedAt:new Date(row.at).toISOString(),
       ...(row.deferred?.length&&{supersedes:row.deferred}),when,method,exception,
     }))
     const existing=this.read<Trace>(trace,run.id)
     if(existing?.conversationId===bot.id&&existing.epoch===this.epoch(bot))return items.length?items:undefined
-    const row:Trace={runId:run.id,conversationId:bot.id,epoch:this.epoch(bot),offered:items.map(x=>x.id),methodHints:methods?.map(m=>m.id),choices:[]}
+    const ids=items.map(x=>x.id)
+    const row:Trace={runId:run.id,conversationId:bot.id,epoch:this.epoch(bot),
+      // Older readers interpret offered as full disclosure, including on rollback.
+      ...(mode==='full'?{offered:ids}:{preview:mode,offered:[],listed:ids}),
+      methodHints:methods?.map(m=>m.id),choices:[]}
     this.store.put(trace,run.id,row)
     return items.length?items:undefined
   }
@@ -285,8 +295,15 @@ export class RoppoExperience {
   methodsAvailable(bot:ChatConversation){return this.settings(bot).applying}
   methodHints(bot:ChatConversation){
     if(!this.settings(bot).applying)return []
-    return this.versions(bot).slice(0,3).map(({id,when,method,exception,program,scope,effectiveFrom,revises})=>
+    const mode=this.previewMode
+    const available=this.versions(bot).slice(0,3)
+    if(mode!=='full')return available.map(v=>({...preview(v,mode),revises:v.revises,executable:!!v.program}))
+    return available.map(({id,when,method,exception,program,scope,effectiveFrom,revises})=>
       ({id,when,method,exception,scope,effectiveFrom,revises,executable:!!program}))
+  }
+  private listed(draft:Trace,ids:string[]){
+    if(!draft.preview||!ids.length)return
+    this.store.put(trace,draft.runId,{...draft,listed:[...new Set([...(draft.listed??[]),...ids])]})
   }
   private inspected(draft:Trace,id:string){
     if(!draft.inspected?.includes(id))this.store.put(trace,draft.runId,{...draft,inspected:[...(draft.inspected??[]),id]})
@@ -302,11 +319,12 @@ export class RoppoExperience {
     if(!policy.applying||!policy.learning&&['create','fork'].includes((input as {action:string})?.action))
       throw Error('Personal methods paused')
     const versions=this.versions(bot,draft)
-    const {add,executed,inspected,response}=await operate(versions,input,run.id,signal)
+    const {add,executed,inspected,listed,response}=await operate(versions,input,run.id,signal,this.previewMode)
     signal.throwIfAborted()
     const fresh=current()
     const live=this.versions(bot,fresh)
     if(stableDigest(versions)!==stableDigest(live))throw Error('Methods changed, inspect the current versions')
+    if(listed)this.listed(fresh,listed)
     if(inspected){
       this.inspected(fresh,inspected)
       // Inspecting an exact method version should also reveal its trial
@@ -406,7 +424,10 @@ export class RoppoExperience {
     const items=this.items(bot)
     if(cmd.action==='list'){
       const offset=cmd.offset??0
-      return {items:items.slice(offset,offset+8).map(({id,when})=>({id,when})),total:items.length}
+      const mode=this.previewMode
+      const page=items.slice(offset,offset+8)
+      this.listed(session,page.map(x=>x.id))
+      return {items:page.map(x=>mode==='full'?{id:x.id,when:x.when}:preview(x,mode)),total:items.length}
     }
     if(cmd.action==='compare')return this.trial(bot,run,session,cmd,signal,allowMethods)
     const found=items.find(x=>x.id===cmd.id)
@@ -466,10 +487,15 @@ export class RoppoExperience {
     const earlier=this.rows(bot)
     const prev=earlier.find(r=>r.scope===scope(bot)&&this.evidence(bot,r))
     const learn=draft.reflect||goalId||proof.tools.length||draft.trials?.length||draft.choices.some(c=>c.choice==='reject')||prev&&prev.epoch===draft.epoch&&Date.now()-prev.at<day&&!!(prev.source.goalId||prev.lessons?.length)
-    if(!learn&&!draft.versions?.length&&!draft.executed?.length&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length&&!draft.methodHints?.length&&!draft.inspected?.length)return
+    if(!learn&&!draft.versions?.length&&!draft.executed?.length&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length&&!draft.methodHints?.length&&!draft.inspected?.length&&!draft.listed?.length)return
+    // Don't reintroduce an unopened historical answer through the previous-turn evidence.
+    const previous=learn&&prev?.epoch===draft.epoch&&(!draft.preview||
+      (!prev.next&&!prev.lessons?.length&&!prev.versions?.length)||
+      prev.lessons?.some((_,i)=>draft.inspected?.includes(identity(prev,i)))||
+      prev.versions?.some(v=>draft.inspected?.includes(v.id)))?prev.runId:undefined
     const at=Date.now()
     const row:Episode={...draft,scope:scope(bot),at,attempts:0,source:{...ref,hash:stableDigest(proof)},
-      ...(learn&&{next:at+60000}),...(learn&&prev?.epoch===draft.epoch&&{previous:prev.runId})}
+      ...(learn&&{next:at+60000}),...(previous&&{previous})}
     this.store.requireExperienceSchema()
     this.store.put(episode,run.id,row)
     // Ordinary exposures must not evict methods, pins, counterevidence or their evidence.
@@ -497,7 +523,9 @@ export class RoppoExperience {
     const previous=row.previous?this.read<Episode>(episode,row.previous):undefined
     const before=previous&&this.evidence(bot,previous)
     const policy=this.settings(bot)
-    const offered=!policy.applying?[]:this.items(bot).filter(x=>row.offered.includes(x.id))
+    // An index entry alone never exposes the underlying method to the reviewer.
+    const disclosed=new Set(row.preview?row.inspected:row.offered)
+    const offered=!policy.applying?[]:this.items(bot).filter(x=>disclosed.has(x.id))
       .map(({id,when,method,exception})=>({id,when,method,exception,choice:row.choices.find(c=>c.id===id)?.choice,
         simulations:row.trials?.filter(t=>t.id===id).map(t=>({verdict:t.verdict,basis:t.basis,against:t.against?.kind}))}))
     return {bot,run,row,input:{current,before,offered}}
@@ -541,10 +569,12 @@ export class RoppoExperience {
     const signal=AbortSignal.any([cancel,AbortSignal.timeout(90000)])
     let status:'completed'|'failed'|'interrupted'='failed'
     try{
+      const result=this.previewMode==='full'?fullResult:indexedResult
+      const instructions=this.previewMode==='full'?studyInstructions:studyInstructions+' '+previewWriting
       const output=await host.model.run({role:'router',cwd:source.cwd,sandbox:'read-only',managed:true,ephemeral:true,archiveOnComplete:true,
         privateState:host.config.stateDir,allowNativeTools:false,tools:[],signal,
         model:run.router?.model,backendId:run.router?.backendId,options:{tools:[],timeoutMs:90000},
-        principal:{source:bot.sourceId,actor:bot.actor},instructions:studyInstructions,input:JSON.stringify(input),
+        principal:{source:bot.sourceId,actor:bot.actor},instructions,input:JSON.stringify(input),
         schema:z.toJSONSchema(result,{target:'draft-07'}),onUsage:u=>host.usage.record(activity,0,u),
         onBackend:backend=>host.usage.update(activity,{backend}),onModel:model=>host.usage.update(activity,{model}),
         onThread:threadId=>host.store.put('model-session',threadId,{threadId,cwd:source.cwd,triggerId:run.id,triggerIds:[run.id]})})

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { runToolProgram, type Json } from '#roppo-harness'
 import { spec } from './direct-assistant-tools.ts'
+import { preview, previewFields, previewWriting, type PreviewMode, type PreviewText } from './roppo-preview.ts'
 import { shareable } from './roppo-learning.ts'
 import { stableDigest } from './sources.ts'
 
@@ -14,11 +15,13 @@ const schema=z.strictObject({
   program:code.optional(),input:payload.optional(),expected:payload.optional(),
   offset:z.number().int().nonnegative().optional(),
 })
+const previewSchema=schema.extend(previewFields)
 export const methodTool=spec('roppo_method',
   'Your private methods. list(offset), inspect(id), create(when,method,exception), fork(id, optional changes) from any version. For a scoped correction, fork with revises (the version being corrected), scope and effectiveFrom (a date or condition). Versions remain usable for other contexts or historical work. Restore by forking the earlier method and revising the later one. Optionally add program: pure JavaScript body returning a JSON value using variable value. No file, network or host access. New code requires one input and expected, both encoded as JSON strings. Test via run(id,input). New versions are provisional until the host confirms saving after this turn. The host displays a receipt automatically. Describe results without stating storage success, internal states or asking for confirmation. Never changes external automation or permissions.',schema)
-export type Method={id:string;parent?:string;scope?:string;effectiveFrom?:string;revises?:string;when:string;method:string;exception:string;program?:string;testHash?:string}
+export const indexedMethodTool=spec(methodTool.name,methodTool.description+' '+previewWriting,previewSchema)
+export type Method=PreviewText & {id:string;parent?:string;scope?:string;effectiveFrom?:string;revises?:string;when:string;method:string;exception:string;program?:string;testHash?:string}
 export type MethodRun={id:string;inputHash:string;outputHash:string}
-type Draft={add?:Method;executed?:MethodRun;inspected?:string;response:unknown}
+type Draft={add?:Method;executed?:MethodRun;inspected?:string;listed?:string[];response:unknown}
 
 export async function executeMethod(program:string,value:Json,signal:AbortSignal){
   return runToolProgram('const value=await tools.input({});return await(async()=>{\n'+program+'\n})();',{
@@ -38,11 +41,15 @@ function versionId(runId:string,content:Omit<Method,'id'>){
   throw Error('Could not allocate a private method identifier')
 }
 
-export async function operate(versions:Method[],input:unknown,runId:string,signal:AbortSignal):Promise<Draft>{
-  const x=schema.parse(input)
+export async function operate(versions:Method[],input:unknown,runId:string,signal:AbortSignal,mode:PreviewMode='full'):Promise<Draft>{
+  const x:z.infer<typeof previewSchema>=(mode==='full'?schema:previewSchema).parse(input)
   if(x.action==='list'){
     const start=x.offset??0
-    return {response:{items:versions.slice(start,start+10).map(v=>({id:v.id,parent:v.parent,scope:v.scope,effectiveFrom:v.effectiveFrom,revises:v.revises,when:v.when,program:!!v.program})),total:versions.length}}
+    const page=versions.slice(start,start+10)
+    const items=page.map(v=>mode==='full'
+      ? {id:v.id,parent:v.parent,scope:v.scope,effectiveFrom:v.effectiveFrom,revises:v.revises,when:v.when,program:!!v.program}
+      : {...preview(v,mode),parent:v.parent,revises:v.revises,program:!!v.program})
+    return {listed:page.map(v=>v.id),response:{items,total:versions.length}}
   }
   const parent=x.id?versions.find(v=>v.id===x.id):undefined
   if(x.action!=='create'&&!parent)throw Error('No such available version in this private workspace')
@@ -69,7 +76,9 @@ export async function operate(versions:Method[],input:unknown,runId:string,signa
     testHash=stableDigest([sample,expected])
   }
   const scope=x.scope??parent?.scope,effectiveFrom=x.effectiveFrom??parent?.effectiveFrom
-  const content={when,method,exception,program,testHash,parent:parent?.id,scope,effectiveFrom,revises:x.revises}
+  // A scoped fork needs a fresh description. Never reuse the parent's decision cue.
+  const content={when,method,exception,program,testHash,parent:parent?.id,scope,effectiveFrom,revises:x.revises,
+    ...(x.purpose&&{purpose:x.purpose}),...(x.checkQuestion&&{checkQuestion:x.checkQuestion})}
   const id=versionId(runId,content)
   const response={id,parent:parent?.id,status:'staged',evidence:program?'self_test_only':'untested'}
   if(versions.some(v=>v.id===id))return {response}

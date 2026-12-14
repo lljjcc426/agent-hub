@@ -13,11 +13,11 @@ import type { ModelRequest } from '../src/model.ts'
 const cleanup:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0))await dispose()})
 
-function fixture(perform:(request:ModelRequest)=>Promise<string>){
+function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'){
   const root=realpathSync(mkdtempSync(join(tmpdir(),'roppo-goals-')))
   const cwd=join(root,'project')
   mkdirSync(cwd)
-  const config=configSchema.parse({stateDir:join(root,'state'),port:0,execution:{router:{mode:'assessment'},workers:[]},
+  const config=configSchema.parse({stateDir:join(root,'state'),port:0,...(experiencePreview&&{roppoMemory:{experiencePreview}}),execution:{router:{mode:'assessment'},workers:[]},
     work:{sandboxDriver:'disabled',network:false},sources:[{id:'local',kind:'local',cwd,allowedActors:['operator'],sandbox:'workspace-write',workspace:{mode:'source'}}]})
   const model={async run(r:ModelRequest){
     const threadId=r.threadId??randomUUID()
@@ -677,4 +677,175 @@ it('revalidates both targets before blind review and drops the result on a grant
   expect(f.jobs().at(-1)?.state).toBe('failed')
   expect(reviews).toBe(0)
   expect(episodes(f).flatMap(r=>r.trials??[])).toEqual([])
+})
+
+const card={purpose:'Warehouse paperwork',checkQuestion:'Which document governs this delivery?'}
+it.each(['catalog','question'] as const)('keeps %s previews distinct from inspection, choice and learning',async mode=>{
+  const reviews:any[]=[]
+  let id=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current){
+      reviews.push(p)
+      return JSON.stringify(reviews.length===1?{lessons:[{...lesson,...card}]}:{lessons:[],defer:[id]})
+    }
+    if(p.message===request)await tool(r,{action:'reflect'})
+    if(p.message==='browse'||p.message==='read'){
+      id=p.privateExperience[0].id
+      const expected=mode==='catalog'?{id,purpose:card.purpose}:{id,checkQuestion:card.checkQuestion}
+      expect(p.privateExperience).toEqual([expected])
+      expect((await tool(r,{action:'list'})).items).toEqual([expected])
+      expect(r.instructions).toContain('optional index')
+      if(p.message==='read'){
+        const opened=await tool(r,{action:'inspect',id})
+        expect(opened.evidence.request).toBe(request)
+        expect(opened.hypothesis.method).toBe(lesson.method)
+        await tool(r,{action:'use',id})
+      }
+      await tool(r,{action:'reflect'})
+    }
+    return 'ok'
+  },mode)
+  const item=()=>f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!.items[0]
+  f.send(request);await f.settle();await review(f)
+  await f.restart()
+  f.send('browse');await f.settle();await review(f)
+  expect(reviews[1].offered).toEqual([])
+  expect(reviews[1].before).toBeUndefined()
+  expect(item()).toMatchObject({offered:1,inspected:0,choices:[],paused:false})
+  f.send('read');await f.settle();await review(f)
+  expect(reviews[2].offered).toMatchObject([{id,method:lesson.method,choice:'use'}])
+  expect(item()).toMatchObject({offered:2,inspected:1,choices:['use']})
+})
+it('uses only index fields even for executable methods and scoped corrections, and opens exact versions',async()=>{
+  let id='',fork=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return '{"lessons":[]}'
+    const method=(x:object)=>tool(r,x,'roppo_method')
+    if(p.message==='publish'){
+      id=(await method({...program,...card})).id
+    }else if(p.message==='change'){
+      expect(p.optionalMethods).toEqual([{id,checkQuestion:card.checkQuestion,executable:true}])
+      fork=(await method({action:'fork',id,method:'A new rule',revises:id,scope:'local confidential label',effectiveFrom:'after approval'})).id
+    }else if(p.message==='lookup'){
+      const list=await method({action:'list'})
+      expect(list.items[0]).toEqual({id:fork,parent:id,revises:id,program:true})
+      expect(p.optionalMethods[0]).toEqual({id:fork,revises:id,executable:true})
+      for(const text of [program.when,program.method,program.program,'after approval','A new rule','local confidential label']){
+        expect(JSON.stringify([list,p.optionalMethods])).not.toContain(text)
+      }
+      expect((await method({action:'inspect',id:fork})).method).toBe('A new rule')
+      expect((await method({action:'run',id,input:'[-2,3]'})).output).toBe(5)
+    }else if(p.message==='blocked'){
+      expect(p.optionalMethods.map((x:any)=>x.id)).not.toContain(id)
+      await expect(method({action:'inspect',id})).rejects.toThrow()
+    }else if(p.message==='another'){
+      expect(p.optionalMethods).toEqual([])
+      await expect(method({action:'inspect',id})).rejects.toThrow()
+    }
+    return 'done'
+  },'question')
+  f.send('publish');await f.settle()
+  await f.restart()
+  f.send('change');await f.settle()
+  f.send('lookup');await f.settle()
+  const svc=f.h.chat.roppos.memory.experience
+  const view=()=>svc.view(f.owner,f.bot)!
+  expect(view().items.find(x=>x.id===id)).toMatchObject({inspected:0,executions:1})
+  expect(view().items.find(x=>x.id===fork)).toMatchObject({inspected:1,executions:0})
+  svc.control(f.owner,f.bot,{action:'pause',id,version:view().version})
+  f.send('blocked');await f.settle()
+  f.send('another',f.other);await f.settle()
+})
+it('never reconstructs preview text from legacy method bodies or a copied answer',async()=>{
+  const {preview}=await import('../src/roppo-preview.ts')
+  const e={...lesson,id:'abc'}
+  expect(preview(e,'question')).toEqual({id:e.id})
+  expect(preview({...e,purpose:e.when,checkQuestion:'Is '+e.method+' valid?'},'question')).toEqual({id:e.id})
+  expect(preview({...e,purpose:'Warehouse',checkQuestion:'Bearer abcdefghijklmnop'},'question')).toEqual({id:e.id,purpose:'Warehouse'})
+  const {operate}=await import('../src/roppo-methods.ts')
+  const signal=new AbortController().signal
+  const build={action:'create',when:'lab work',method:'Measure the sample',exception:'no sample'}
+  const legacy=await operate([],build,'run',signal)
+  expect((await operate([],build,'run',signal,'catalog')).add).toEqual(legacy.add)
+  expect((await operate([legacy.add!],{action:'list'},'next',signal,'question')).response)
+    .toEqual({items:[{id:legacy.add!.id,program:false}],total:1})
+  await expect(operate([],{...build,purpose:'secret=abcdefghijklmnop'},'run',signal,'question')).rejects.toThrow()
+})
+it('removes preview-only matches after forget and backup replay, keeping other methods',async()=>{
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return '{"lessons":[]}'
+    if(p.message==='first'||p.message==='second')await tool(r,{...program,...card,checkQuestion:p.message==='first'?'Does Quasar apply?':'New document?'},'roppo_method')
+    return 'done'
+  },'question')
+  f.send('first');await f.settle();f.send('second');await f.settle()
+  const current=()=>f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!.items
+  expect(current()).toHaveLength(2)
+  await f.snapshot()
+  f.revoke('forget Quasar')
+  expect(current()).toHaveLength(1)
+  await f.restart(true)
+  expect(current()).toHaveLength(1)
+  expect(JSON.stringify(episodes(f))).not.toContain('Quasar')
+})
+
+it('does not expose compact cards in rooms or on a replayed pending review after switching to full',async()=>{
+  const seen:any[]=[]
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current){seen.push(p);return JSON.stringify({lessons:p.current.request===request?[{...lesson,...card}]:[]})}
+    if(p.roppoDelivery){
+      expect(p.privateExperience).toBeUndefined()
+      expect(p.optionalMethods).toBeUndefined()
+      expect(r.tools?.some(t=>t.name==='roppo_experience'||t.name==='roppo_method')).toBe(false)
+    }else{
+      if(p.message!==request)expect(p.privateExperience[0]).toEqual({id:expect.any(String),checkQuestion:card.checkQuestion})
+      await tool(r,{action:'reflect'})
+    }
+    return 'ok'
+  },'question')
+  f.send(request);await f.settle();await review(f)
+  f.post('ask about warehouse');await f.settle()
+  f.send('another delivery');await f.settle()
+  const row=episodes(f).find(x=>x.next)
+  expect(row.offered).toEqual([])
+  expect(row.listed).toHaveLength(1)
+  expect(row.previous).toBeUndefined()
+  f.h.config.roppoMemory!.experiencePreview='full'
+  await f.restart();await review(f)
+  expect(seen.at(-1).current.request).toBe('another delivery')
+  expect(seen.at(-1).offered).toEqual([])
+  expect(JSON.stringify(seen.at(-1))).not.toContain(lesson.method)
+})
+it('preserves ordinary correction context under delayed disclosure, and keeps older pages reachable',async()=>{
+  const seen:any[]=[]
+  let oldest=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current){seen.push(p);return '{"lessons":[]}'}
+    if(p.message==='first task'||p.message==='clarification')await tool(r,{action:'reflect'})
+    if(p.message==='publish many'){
+      for(let i=0;i<11;i++){
+        const m=await tool(r,{action:'create',when:'lab work',method:'revision '+i,exception:'recheck',purpose:'lab '+i},'roppo_method')
+        if(!i)oldest=m.id
+      }
+    }
+    if(p.message==='find earlier'){
+      expect(p.optionalMethods).toHaveLength(3)
+      expect(p.optionalMethods.some((m:any)=>m.id===oldest)).toBe(false)
+      const page=await tool(r,{action:'list',offset:10},'roppo_method')
+      expect(page.items).toEqual([{id:oldest,purpose:'lab 0',program:false}])
+      expect((await tool(r,{action:'inspect',id:oldest},'roppo_method')).method).toBe('revision 0')
+    }
+    return 'done'
+  },'catalog')
+  f.send('first task');await f.settle();await review(f)
+  f.send('clarification');await f.settle();await review(f)
+  expect(seen.at(-1).before.request).toBe('first task')
+  f.send('publish many');await f.settle()
+  f.send('find earlier');await f.settle()
+  expect(f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!.items.find(i=>i.id===oldest))
+    .toMatchObject({offered:1,inspected:1,choices:[]})
 })

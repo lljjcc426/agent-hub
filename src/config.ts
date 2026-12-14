@@ -1,4 +1,5 @@
 import {defaultStateDirectory} from './product-paths.ts'
+import {previewMode} from './roppo-preview.ts'
 import {memoryPolicySchema} from './memory-policy.ts'
 import {maxSubagents,maxTurnMs,shellOutputBytes} from './execution-limits.ts'
 import {httpDeploymentSchema} from './http-deployment.ts'
@@ -104,6 +105,7 @@ export const configSchema = z.object({
   roppoMemory:memoryPolicySchema.pick({enabled:true,writeMode:true,interestThreshold:true,embedding:true,maxCallsPerDay:true}).extend({
     localModelDirectory:z.string().refine(isAbsolute).optional(),
     workLog:z.boolean().default(true),
+    experiencePreview:previewMode.optional(),
   }).strict().refine(v=>!v.embedding||!v.localModelDirectory,'Select only one embedding provider').optional(),
   model: z.string().optional(),
   models:z.object({router:z.string().optional(),worker:z.string().optional(),subagent:z.string().optional()}).strict().prefault({}),

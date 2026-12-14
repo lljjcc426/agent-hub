@@ -225,7 +225,7 @@ it('runs two fresh tool-free trials, never leaks the proposed answer, rechecks g
     }
     if(p.message===request)await tool(r,{action:'reflect'})
     else{
-      const cmd={action:'compare',question:'Manifest absent. CHECK or SKIP?',id:p.privateExperience[0].id,expected:'CHECK'}
+      const cmd={action:'compare',question:'Manifest absent. CHECK or SKIP?',id:p.privateExperience[0].id,expected:'CHECK',check:'exact'}
       expect(await tool(r,cmd)).toMatchObject({different:true,verdict:'with',without:'SKIP',withHint:'CHECK'})
       expect(await tool(r,cmd)).toMatchObject({alreadyTested:true})
       await expect(tool(r,{...cmd,question:'Another case'})).rejects.toThrow()
@@ -245,7 +245,8 @@ it('does not confuse a changed answer with objective evidence',async()=>{
   const {compare}=await import('../src/roppo-trials.ts')
   const solve=async(s:string)=>JSON.parse(s).hypothesis?'other':'old'
   expect((await compare('task',{},undefined,solve)).verdict).toBe('untested')
-  expect((await compare('task',{},'old',solve)).verdict).toBe('without')
+  expect((await compare('task',{},'old',solve)).verdict).toBe('untested')
+  expect((await compare('task',{},'old',solve,{check:'exact'})).verdict).toBe('without')
   await expect(compare('task',{},'old',async()=>'' )).rejects.toThrow()
 })
 
@@ -513,4 +514,122 @@ it('rolls a successful-looking final reply back if inserting the episode fails',
   expect(f.h.chat.view(f.bot,f.owner).messages.at(-1)).toMatchObject({methodReceipt:{status:'not_saved'}})
   expect(f.h.chat.view(f.bot,f.owner).messages.some(m=>m.text==='Saved.')).toBe(false)
   expect(episodes(f)).toHaveLength(0)
+})
+
+it('compares the exact staged programs on one quoted example, keeps the evidence after restart, and never stores the inputs in the trial',async()=>{
+  const example='{"input":[-32,14],"expected":-18}'
+  let old='',next=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return '{"lessons":[]}'
+    if(p.message==='old'){
+      old=(await tool(r,{...program,scope:'Lake'},'roppo_method')).id
+    }else if(p.message==='restore'){
+      const revived=await tool(r,{action:'fork',id:old,revises:next,scope:'Lake',effectiveFrom:'week five'},'roppo_method')
+      expect(revived.parent).toBe(old)
+    }else{
+      await expect(tool(r,{action:'fork',id:old,revises:old},'roppo_method')).rejects.toThrow()
+      next=(await tool(r,{action:'fork',id:old,scope:'Lake',effectiveFrom:'week three',revises:old,
+        method:'Keep signs',program:'return value.reduce((s,x)=>s+x,0)',input:'[-2,3]',expected:'1'},'roppo_method')).id
+      const test={action:'compare',id:next,againstId:old,example}
+      await expect(tool(r,{...test,example:'{"input":[0],"expected":0}'})).rejects.toThrow()
+      await expect(tool(r,{...test,againstId:next})).rejects.toThrow()
+      await expect(tool(r,{...test,againstId:'missing'})).rejects.toThrow()
+      expect(await tool(r,test)).toMatchObject({id:next,kind:'method',against:{kind:'method',id:old},
+        without:'46',withHint:'-18',verdict:'with',basis:'user_example'})
+      expect(await tool(r,test)).toMatchObject({alreadyTested:true})
+      expect(await tool(r,{action:'compare',id:old,againstId:next,input:'[]',expected:'0'}))
+        .toMatchObject({without:'0',withHint:'0',verdict:'both',basis:'self_test'})
+    }
+    return 'done'
+  })
+  f.send('old');await f.settle()
+  f.send('New rule for Lake. '+example);await f.settle()
+  await f.restart()
+  const trials=episodes(f).flatMap(r=>r.trials??[])
+  expect(trials).toHaveLength(2)
+  expect(trials[0]).toMatchObject({id:next,kind:'method',inputHash:stableDigest([-32,14]),against:{id:old,kind:'method'}})
+  expect(JSON.stringify(trials)).not.toContain('-32')
+  const view=()=>f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!.items
+  expect(view().find(v=>v.id===next)).toMatchObject({scope:'Lake',revises:old,effectiveFrom:'week three',
+    trials:['with'],latestTrial:{basis:'user_example',mode:'program',against:{id:old}}})
+  expect(view().find(v=>v.id===old)).toMatchObject({trials:['both'],paused:false})
+  f.send('restore');await f.settle()
+  expect(view()[0]).toMatchObject({parent:old,revises:next,scope:'Lake',effectiveFrom:'week five'})
+  f.revoke('forget week three')
+  expect(view().map(i=>i.id)).toEqual([old])
+})
+
+it('keeps free text ungraded, checks structured answers and distinguishes absence from zero',async()=>{
+  const {compare,programCase}=await import('../src/roppo-trials.ts')
+  const solve=async(input:string)=>JSON.parse(input).hypothesis?'验收单缺失，无法汇总。':'缺少验收单，不能给出合计。'
+  expect(await compare('test',{},'缺少验收单，不能给出合计。',solve)).toMatchObject({different:true,verdict:'untested',basis:'unrated'})
+  const json=async(input:string)=>JSON.parse(input).hypothesis?'{"total":null,"ready":false}':'{"ready":false,"total":0}'
+  expect(await compare('test',{},'{"ready":false,"total":null}',json,{check:'json'})).toMatchObject({verdict:'with'})
+  const pair=await compare('test',{},undefined,solve,{check:'review',review:async()=> 'UNKNOWN'})
+  expect(pair).toMatchObject({verdict:'untested',basis:'model_review'})
+  expect(()=>programCase({input:'[1e500]'},'')).toThrow()
+  expect(()=>programCase({input:'["123456789012"]'},'')).toThrow()
+})
+
+it('blinds version trials, reviewer and raw-case baseline, keeping both versions available for other contexts',async()=>{
+  const observations:any[]=[],reviews:any[]=[]
+  let original='',revision=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return '{"lessons":[]}'
+    if(p.answers){
+      reviews.push(p)
+      expect(r.tools).toEqual([])
+      return p.answers[0]==='WAIT'?'FIRST':'SECOND'
+    }
+    if(p.question){
+      observations.push(p)
+      return p.hypothesis?.method==='Check manifest'?'WAIT':'ZERO'
+    }
+    if(p.message==='Consider the old private case'){
+      original=(await tool(r,{action:'create',when:'Lake',method:'Check status',exception:'closed'},'roppo_method')).id
+    }else{
+      revision=(await tool(r,{action:'fork',id:original,method:'Check manifest'},'roppo_method')).id
+      const question='No manifest. WAIT or ZERO?'
+      const trial={action:'compare',question,id:revision,againstId:original,check:'review',expected:'hidden-key'}
+      expect(await tool(r,trial)).toMatchObject({verdict:'with',basis:'model_review',withHint:'WAIT',without:'ZERO'})
+      expect(await tool(r,{...trial,againstId:'case',check:'exact',expected:'WAIT'})).toMatchObject({verdict:'with',basis:'self_test'})
+      await tool(r,{action:'reject',id:original})
+    }
+    return 'ok'
+  })
+  f.send('Consider the old private case');await f.settle()
+  f.send('Require a signed manifest for this order.');await f.settle()
+  expect(observations).toHaveLength(4)
+  expect(observations[0].hypothesis.method).toBe('Check status')
+  expect(observations[1].hypothesis.method).toBe('Check manifest')
+  expect(observations[2].hypothesis).toEqual({originalCase:'Require a signed manifest for this order.'})
+  expect(reviews).toHaveLength(1)
+  expect(JSON.stringify([observations,reviews])).not.toContain('hidden-key')
+  expect(JSON.stringify(reviews)).not.toContain('Check status')
+  expect(f.h.chat.roppos.memory.experience.view(f.owner,f.bot)?.items.find(i=>i.id===original)).toMatchObject({choices:['reject'],paused:false})
+})
+
+it('will not borrow the method grant through experience or compare paused or foreign versions',async()=>{
+  let id=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.message==='make')id=(await tool(r,program,'roppo_method')).id
+    else{
+      await expect(tool(r,{action:'compare',question:'test',id})).rejects.toThrow()
+      await expect(tool(r,{action:'use',id})).rejects.toThrow()
+    }
+    return 'done'
+  })
+  f.send('make');await f.settle()
+  f.send('different assistant',f.other);await f.settle()
+  const api=f.h.chat.roppos.memory.experience
+  const before=f.h.config.execution.direct
+  f.h.config.execution.direct={...before,tools:['roppo_experience']}
+  f.send('no method grant');await f.settle()
+  f.h.config.execution.direct=before
+  api.control(f.owner,f.bot,{action:'pause',id,version:api.view(f.owner,f.bot)!.version})
+  f.send('paused');await f.settle()
+  expect(episodes(f).flatMap(r=>r.trials??[])).toEqual([])
 })

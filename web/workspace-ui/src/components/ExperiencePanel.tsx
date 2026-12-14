@@ -8,6 +8,14 @@ import { WorkConfirm, WorkDetail, WorkEmpty, WorkField, WorkList, WorkSetting, u
 type Item = {
   id: string;
   parent?: string;
+  scope?: string;
+  effectiveFrom?: string;
+  revises?: string;
+  latestTrial?: {
+    mode?: 'program' | 'question';
+    basis?: 'user_example' | 'self_test' | 'model_review' | 'unrated';
+    against?: { id: string; kind: 'method' | 'suggestion' | 'case' };
+  };
   when: string;
   method: string;
   exception: string;
@@ -28,8 +36,8 @@ type Library = { version: string; learning: boolean; applying: boolean; items: I
 type Action = 'learning' | 'applying' | 'pause' | 'restore' | 'unlock' | 'lock' | 'clear';
 
 const verdict: Record<string, string> = {
-  untested: '未设参考答案', both: '两边都匹配', neither: '两边都不匹配',
-  with: '只在提供建议时匹配', without: '只在隐藏建议时匹配',
+  untested: '证据不足，暂不判定', both: '两边都匹配', neither: '两边都不匹配',
+  with: '仅本条匹配', without: '仅对照组匹配',
 };
 
 export function useExperience(scope: WorkScope | undefined, active: boolean) {
@@ -77,6 +85,14 @@ function ExperienceDetails({ item, resource }: { item: Item; resource: Experienc
   const parent = library?.items.find(v => v.id === item.parent);
   const replaced = library?.items.filter(v => item.supersedes?.includes(v.id)) ?? [];
   const latest = item.trials.at(-1);
+  const trial = item.latestTrial;
+  const baseline = trial?.against;
+  const comparison = baseline?.kind === 'case' ? t('原始案例')
+    : baseline ? library?.items.find(v => v.id === baseline.id)?.method ?? t('历史版本')
+    : t('未提供经验的回答');
+  const basis = trial?.basis === 'user_example' ? '按你提供的样例运行，仅代表这次结果。'
+    : trial?.basis === 'model_review' ? '由独立模型会话盲评，仍可能出错。'
+    : trial?.basis === 'unrated' ? '只记录两组输出的差异。' : '参考答案由助理提供，未经独立验证。';
   const metrics: [string, number][] = [
     ['提供', item.offered], ['查看', item.inspected], ['主动采用', item.choices.filter(c => c === 'use').length],
     ['拒绝', item.choices.filter(c => c === 'reject').length], ['试验', item.trials.length], ['运行', item.executions],
@@ -95,8 +111,12 @@ function ExperienceDetails({ item, resource }: { item: Item; resource: Experienc
         <dl className="work-metrics">{used.map(([name, count]) =>
           <div key={name}><dt>{t(name)}</dt><dd>{count}</dd></div>)}</dl>
       </WorkField>}
-      {latest && <WorkField label={t('最近一次模拟')}>
-        {t(verdict[latest] ?? '未设参考答案')}<p>{t('参考答案由助理提供，未经独立验证。')}</p>
+      {latest && <WorkField label={t(trial?.mode === 'program' ? '最近一次运行对照' : '最近一次模拟')}>
+        {t(verdict[latest] ?? '证据不足，暂不判定')}
+        <p>{t('对照组')} · {comparison}</p><p>{t(basis)}</p>
+      </WorkField>}
+      {item.revises && item.revises !== item.parent && <WorkField label={t('修订对象')}>
+        {library?.items.find(v => v.id === item.revises)?.method ?? t('历史版本')}
       </WorkField>}
       {replaced.map(v => <WorkField key={v.id} label={t('曾提出停用')}>{v.method}</WorkField>)}
       {item.program && <WorkField label={t('程序')}>
@@ -133,7 +153,7 @@ export function ExperiencePanel({ resource, openSettings }: { resource: Experien
 
   return <WorkList title={t('工作经验')} items={library?.items ?? []} resource={resource}
     getId={item => item.id} getTitle={item => item.method} getMeta={meta}
-    getSearch={item => [item.method, item.when, item.exception, item.evidence.excerpt].join(' ')}
+    getSearch={item => [item.method, item.when, item.exception, item.scope, item.effectiveFrom, item.evidence.excerpt].join(' ')}
     empty={library
       ? <WorkEmpty icon={BookOpen} title={t('还没有工作经验')}>{t('助理在私聊中总结的方法和建议会保存在这里。')}</WorkEmpty>
       : <WorkEmpty icon={BookOpen} title={t('此助理未启用工作经验')}>{t('仅开启个人学习的具名助理可以使用此功能。')}</WorkEmpty>}
@@ -145,6 +165,8 @@ export function ExperiencePanel({ resource, openSettings }: { resource: Experien
         </RoppoButton>
         : <RoppoButton variant="outline" disabled={!!pending} icon={<Pause size={14} />}
           onClick={() => change('pause', item.id)}>{t('停用')}</RoppoButton>}>
+      {item.scope && <WorkField label={t('适用范围')}>{item.scope}</WorkField>}
+      {item.effectiveFrom && <WorkField label={t('生效条件')}>{item.effectiveFrom}</WorkField>}
       <WorkField label={t('适用条件')}>{item.when}</WorkField>
       <WorkField label={t('例外情况')}>{item.exception}</WorkField>
       <blockquote>

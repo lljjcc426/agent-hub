@@ -5,7 +5,7 @@ import { ChatError } from './chat-errors.ts'
 import { readBook, type ExperienceControls } from './roppo-memory-store.ts'
 import { spec } from './direct-assistant-tools.ts'
 import { operate, type Method, type MethodRun } from './roppo-methods.ts'
-import { reserve, tryHypothesis, type Trial } from './roppo-trials.ts'
+import { comparePrograms, programCase, reserve, trialFields, tryHypothesis, type Trial, type TrialKind } from './roppo-trials.ts'
 import { shareable, topic } from './roppo-learning.ts'
 import { stableDigest } from './sources.ts'
 
@@ -27,16 +27,22 @@ export const experienceControl=z.strictObject({action:z.enum(['learning','applyi
   version:z.string(),id:itemId.optional(),enabled:z.boolean().optional()})
 const command = z.strictObject({
   action:z.enum(['list','inspect','reflect','use','reject','compare']), id:z.string().optional(),
-  question:z.string().trim().min(1).max(4000).refine(shareable).optional(),
-  expected:statement.optional(),
+  ...trialFields,
   offset:z.number().int().nonnegative().optional(),
 })
 export const experienceTool = spec('roppo_experience',
-  'Optional private experience. list(offset) or inspect(id) for past evidence. use(id) or reject(id) records your choice, never an instruction. reflect asks for an independent review of this turn once committed. compare(id,question,expected?) tests your self-contained counterexample twice with no tools, with/without one suggestion. expected is an optional exact answer you propose, never an independent verdict. Do not supply personal data.', command)
+  [
+    'Private experience. list(offset) lists suggestions. inspect(id), use(id), reject(id) or reflect for later review.',
+    'compare: id is the exact candidate suggestion or roppo_method version. Optional againstId is a different version/suggestion, "case" for the original user case, or omit for no hint.',
+    'For language use question. The two fresh solvers see separate hints and no tools. Optional check=review requests a blind third opinion. Only use check=exact for literal codes or check=json for JSON with an expected string. Prose alone is ungraded.',
+    'For two executable methods supply input and optional expected as JSON strings instead of question. Or quote example verbatim from the current request as a JSON object containing input and expected. This runs both programs in isolation.',
+    'with means candidate, without means baseline. A self-test or model opinion is not independent proof. No personal data.',
+  ].join(' '),command)
 
 type GoalSource = { id:string; conversationId:string; sources:{runId:string;room?:unknown}[]; state:string;
   reviews?:{at:number;progress:string}[] }
 type Source = { messageId:string; hash:string; goalId?:string; reviewAt?:number; replyId?:string }
+type Target={kind:TrialKind;id:string;hint:object;source:string;version?:Method}
 type Choice = { id:string; choice:'use'|'reject' }
 type Trace = {conversationId:string; runId:string; epoch:number; offered:string[]; methodHints?:string[]; inspected?:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
 type Episode = Trace & { scope:string; at:number; source:Source; attempts:number; next?:number; lessons?:Hypothesis[]; previous?:string; deferred?:string[] }
@@ -93,14 +99,19 @@ export class RoppoExperience {
     if(!this.libraryAvailable(bot))return
     const controls=this.settings(bot),without=this.decisions(bot)
     const history=this.rows(bot).filter(r=>!!this.resolve(bot,r))
-    const stats=(id:string)=>({
-      paused:without.has(id),locked:controls.locked.includes(id),
-      offered:history.filter(r=>r.offered.includes(id)||r.methodHints?.includes(id)).length,
-      inspected:history.filter(r=>r.inspected?.includes(id)).length,
-      choices:history.flatMap(r=>r.choices.filter(a=>a.id===id).map(a=>a.choice)),
-      trials:history.flatMap(r=>r.trials?.filter(t=>t.id===id)??[]).sort((a,b)=>a.at-b.at).map(t=>t.verdict),
-      executions:history.flatMap(r=>r.executed?.filter(e=>e.id===id)??[]).length,
-    })
+    const stats=(id:string)=>{
+      const trials=history.flatMap(r=>r.trials?.filter(t=>t.id===id)??[]).sort((a,b)=>a.at-b.at)
+      const last=trials.at(-1)
+      return {
+        paused:without.has(id),locked:controls.locked.includes(id),
+        offered:history.filter(r=>r.offered.includes(id)||r.methodHints?.includes(id)).length,
+        inspected:history.filter(r=>r.inspected?.includes(id)).length,
+        choices:history.flatMap(r=>r.choices.filter(a=>a.id===id).map(a=>a.choice)),
+        trials:trials.map(t=>t.verdict),
+        latestTrial:last&&{basis:last.basis,against:last.against,mode:last.mode},
+        executions:history.flatMap(r=>r.executed?.filter(e=>e.id===id)??[]).length,
+      }
+    }
     const lessons=this.items(bot,true).map(({id,when,method,exception,evidence,row})=>
       ({id,when,method,exception,evidence,at:row.at,supersedes:row.deferred,...stats(id)}))
     const versions=this.versions(bot,undefined,true).map(v=>{
@@ -211,10 +222,10 @@ export class RoppoExperience {
     const keep:string[]=[],removed=new Set<string>(),unavailable=new Set<string>()
     for(const row of this.rows(bot).reverse()){
       const proof=this.resolve(bot,row)
-      const references=[...row.offered,...(row.inspected??[]),...row.choices.map(c=>c.id),...(row.trials?.map(t=>t.id)??[]),
-        ...(row.executed?.map(e=>e.id)??[]),...(row.versions?.map(v=>v.parent)??[])]
+      const references=[...row.offered,...(row.inspected??[]),...row.choices.map(c=>c.id),...(row.trials?.flatMap(t=>[t.id,t.against?.id])??[]),
+        ...(row.executed?.map(e=>e.id)??[]),...(row.versions?.flatMap(v=>[v.parent,v.revises])??[])]
       const texts=[proof?.request,proof?.reported,...(row.lessons??[]).flatMap(l=>[l.when,l.method,l.exception,l.quote]),
-        ...(row.versions??[]).flatMap(v=>[v.when,v.method,v.exception,v.program])]
+        ...(row.versions??[]).flatMap(v=>[v.when,v.method,v.exception,v.scope,v.effectiveFrom,v.program])]
       if(!proof||sourceIds.has('user:'+row.source.messageId)||row.previous&&removed.has(row.previous)||
           references.some(id=>id&&unavailable.has(id))||query&&texts.some(t=>t&&topic(t).includes(query))){
         removed.add(row.runId)
@@ -258,7 +269,7 @@ export class RoppoExperience {
     for(const row of this.rows(bot).reverse()){
       if(!row.versions?.length||!this.resolve(bot,row))continue
       for(const v of row.versions){
-        if(v.parent&&!permitted.has(v.parent))continue
+        if(v.parent&&!permitted.has(v.parent)||v.revises&&!permitted.has(v.revises))continue
         permitted.add(v.id)
         versions.push(v)
       }
@@ -274,7 +285,8 @@ export class RoppoExperience {
   methodsAvailable(bot:ChatConversation){return this.settings(bot).applying}
   methodHints(bot:ChatConversation){
     if(!this.settings(bot).applying)return []
-    return this.versions(bot).slice(0,3).map(({id,when,method,exception,program})=>({id,when,method,exception,executable:!!program}))
+    return this.versions(bot).slice(0,3).map(({id,when,method,exception,program,scope,effectiveFrom,revises})=>
+      ({id,when,method,exception,scope,effectiveFrom,revises,executable:!!program}))
   }
   private inspected(draft:Trace,id:string){
     if(!draft.inspected?.includes(id))this.store.put(trace,draft.runId,{...draft,inspected:[...(draft.inspected??[]),id]})
@@ -314,7 +326,63 @@ export class RoppoExperience {
     }
     return response
   }
-  async call(bot:ChatConversation,run:ChatRun,input:unknown,signal:AbortSignal){
+  private target(bot:ChatConversation,draft:Trace,id:string|undefined,allowMethods:()=>boolean):Target{
+    const item=this.items(bot).find(x=>x.id===id)
+    if(item){
+      const {when,method,exception}=item
+      return {kind:'suggestion',id:item.id,hint:{when,method,exception},source:this.resolve(bot,item.row)!.request}
+    }
+    const version=allowMethods()&&this.versions(bot,draft).find(v=>v.id===id)
+    if(!version)throw Error('Experience unavailable')
+    const row=this.rows(bot).find(r=>r.versions?.some(v=>v.id===id))
+    const source=row?this.resolve(bot,row)?.request:this.request(bot,draft.runId)?.text
+    const {when,method,exception,scope,effectiveFrom}=version
+    return {kind:'method',id:version.id,hint:{when,method,exception,scope,effectiveFrom},source:source??'',version}
+  }
+  private async trial(bot:ChatConversation,run:ChatRun,session:Trace,cmd:z.infer<typeof command>,
+    signal:AbortSignal,allowMethods:()=>boolean){
+    const subject=this.target(bot,session,cmd.id,allowMethods)
+    const raw=cmd.againstId==='case'
+    const other=cmd.againstId!==undefined&&!raw?this.target(bot,session,cmd.againstId,allowMethods):undefined
+    if(subject.id===other?.id||raw&&!subject.source)throw Error('Choose a distinct available baseline')
+    const against=raw?{kind:'case' as const,id:subject.id}:other&&{kind:other.kind,id:other.id}
+    const current=()=>{
+      signal.throwIfAborted()
+      const live=this.read<Trace>(trace,run.id)
+      const active=this.read<ChatRun>('chat-run',run.id)
+      const policy=this.settings(bot)
+      if(!live||!active||live.conversationId!==bot.id||live.epoch!==this.epoch(bot)||!this.enabled(bot,active)||
+        !policy.learning||!policy.applying)throw Error('Trial no longer authorized')
+      for(const item of [subject,other]){
+        if(item&&stableDigest(this.target(bot,live,item.id,allowMethods))!==stableDigest(item))
+          throw Error('Trial target changed')
+      }
+      return live
+    }
+    const request=()=>{current();return this.request(bot,run.id)?.text??''}
+    const mode=cmd.question?'question':'program'
+    if(cmd.question&&(cmd.input!==undefined||cmd.example!==undefined)||!cmd.question&&cmd.check&&cmd.check!=='json')
+      throw Error('Choose a question or a program test, not both')
+    if(cmd.question&&cmd.check&&cmd.check!=='review'&&cmd.expected===undefined)
+      throw Error('Supply a proposed expected value for this check')
+    const sample=cmd.question?undefined:programCase(cmd,request())
+    const inputHash=stableDigest(cmd.question??sample!.input)
+    const {id,kind}=subject
+    const key=stableDigest([kind,id,against,mode,inputHash,cmd.check,cmd.expected,sample?.expected,sample?.basis])
+    const previous=session.trials?.find(t=>t.key===key)
+    if(previous)return {alreadyTested:true,trial:previous}
+    if(sample&&(!subject.version||!other?.version))throw Error('Select two executable versions by id')
+    const result=sample?await comparePrograms(other!.version!,subject.version!,sample,signal)
+      :await tryHypothesis(this.host,bot,run,cmd.question!,subject.hint,raw?{originalCase:subject.source}:other?.hint,cmd,signal,request)
+    const live=current()
+    if(live.trials?.some(t=>t.key===key))return {alreadyTested:true}
+    const {without,withHint,different,basis,verdict}=result
+    const trial:Trial={id,kind,against,key,at:Date.now(),mode,inputHash,basis,verdict,different,
+      outputs:[stableDigest(without),stableDigest(withHint)]}
+    this.store.put(trace,run.id,{...live,trials:[...(live.trials??[]),trial]})
+    return {id,kind,against,...result,note:'withHint is the candidate. without is the baseline. Evidence applies to this example only.'}
+  }
+  async call(bot:ChatConversation,run:ChatRun,input:unknown,signal:AbortSignal,allowMethods:()=>boolean=()=>false){
     const cmd=command.parse(input)
     const session=this.read<Trace>(trace,run.id)
     if(!session||session.conversationId!==bot.id||!this.enabled(bot,run)||session.epoch!==this.epoch(bot))throw Error('Private experience unavailable')
@@ -330,29 +398,15 @@ export class RoppoExperience {
       const offset=cmd.offset??0
       return {items:items.slice(offset,offset+8).map(({id,when})=>({id,when})),total:items.length}
     }
+    if(cmd.action==='compare')return this.trial(bot,run,session,cmd,signal,allowMethods)
     const found=items.find(x=>x.id===cmd.id)
-    if(!found)throw Error('Experience unavailable')
-    const {row,i,id}=found
+    const id=found?.id??this.target(bot,session,cmd.id,allowMethods).id
     if(cmd.action==='inspect'){
+      if(!found)throw Error('Inspect a method version with roppo_method')
+      const {row,i}=found
       this.inspected(session,id)
       return {id,at:row.at,hypothesis:row.lessons![i],evidence:this.resolve(bot,row),
         trials:this.rows(bot).filter(e=>e.trials?.length&&this.resolve(bot,e)).flatMap(e=>e.trials!.filter(t=>t.id===id)).slice(0,10)}
-    }
-    if(cmd.action==='compare'){
-      if(!cmd.question)throw Error('Supply a self-contained trial question.')
-      const key=stableDigest([id,cmd.question,cmd.expected])
-      const old=session.trials?.find(t=>t.key===key)
-      if(old)return {alreadyTested:true,trial:old}
-      const result=await tryHypothesis(this.host,bot,run,cmd.question,
-        {when:found.when,method:found.method,exception:found.exception,evidence:found.evidence},cmd.expected,signal)
-      signal.throwIfAborted()
-      const current=this.read<Trace>(trace,run.id)
-      if(!current||current.epoch!==this.epoch(bot)||!this.enabled(bot,run)||!this.items(bot).some(x=>x.id===id))
-        throw Error('Trial no longer authorized')
-      if(current.trials?.some(t=>t.key===key))return {alreadyTested:true}
-      const trial={id,key,at:Date.now(),verdict:result.verdict,different:result.different}
-      this.store.put(trace,run.id,{...current,trials:[...(current.trials??[]),trial]})
-      return {...result,note:'Simulation only. Any match uses your proposed answer without independent validation.'}
     }
     const choices=session.choices.filter(c=>c.id!==id)
     choices.push({id,choice:cmd.action})
@@ -388,7 +442,7 @@ export class RoppoExperience {
     if(count){
       const parents=new Set(this.versions(bot).map(v=>v.id))
       for(const v of draft.versions!){
-        if(v.parent&&!parents.has(v.parent))return declined
+        if(v.parent&&!parents.has(v.parent)||v.revises&&!parents.has(v.revises))return declined
         parents.add(v.id)
       }
     }
@@ -435,7 +489,7 @@ export class RoppoExperience {
     const policy=this.settings(bot)
     const offered=!policy.applying?[]:this.items(bot).filter(x=>row.offered.includes(x.id))
       .map(({id,when,method,exception})=>({id,when,method,exception,choice:row.choices.find(c=>c.id===id)?.choice,
-        simulations:row.trials?.filter(t=>t.id===id).map(t=>t.verdict)}))
+        simulations:row.trials?.filter(t=>t.id===id).map(t=>({verdict:t.verdict,basis:t.basis,against:t.against?.kind}))}))
     return {bot,run,row,input:{current,before,offered}}
   }
   tick(now=Date.now()){
@@ -491,7 +545,11 @@ export class RoppoExperience {
         const live=this.load(run.id)
         if(!live||stableDigest(live.input)!==stableDigest(input)||live.row.attempts!==row.attempts+1)return
         const locked=this.settings(bot).locked
-        const deferred=defer?.filter(id=>input.offered.some(x=>x.id===id)&&!locked.includes(id))
+        // A simulation may inspire a new hypothesis. It cannot, by itself,
+      // retire either arm or an unrelated suggestion from the library.
+      const deferred=defer?.filter(id=>input.offered.some(x=>x.id===id)&&!locked.includes(id)&&
+        (!live.row.trials?.length||live.row.choices.some(c=>c.id===id&&c.choice==='reject')&&
+          lessons.some(l=>input.current.request.includes(l.quote))))
         this.store.put(episode,run.id,{...live.row,next:undefined,lessons,deferred})
         this.host.chat.changed(bot.id)
         status='completed'

@@ -12,6 +12,20 @@
 
 .conversation-stage[data-compact-header='true'] { --conversation-header-space: 76px; }
 
+.conversation-stage__method {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 6px 2px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.conversation-stage__method svg { flex-shrink: 0; color: var(--workspace-success, #197653); }
+.conversation-stage__method[data-saved='false'] { color: var(--workspace-danger, #ad3c37); font-weight: 550; }
+.conversation-stage__method[data-saved='false'] svg { color: currentColor; }
+
 .conversation-stage__header {
   position: absolute;
   z-index: 25;

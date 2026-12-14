@@ -299,9 +299,18 @@ export class RoppoExperience {
     if(add||executed){
       this.store.requireExperienceSchema()
       if(add&&(fresh.versions?.length??0)>=12)throw Error('Method workspace full for this turn')
-      this.store.put(trace,run.id,{...fresh,
-        ...(add&&{versions:[...(fresh.versions??[]),add]}),
-        ...(executed&&{executed:[...(fresh.executed??[]),executed]})})
+      this.store.atomic(()=>{
+        // A clear can purge the draft before the final reply. Keep only the
+        // fact that a save was attempted on the run, never its private data.
+        if(add&&!fresh.versions?.length){
+          const active=this.read<ChatRun>('chat-run',run.id)
+          if(!active||!this.enabled(bot,active))throw Error('Method workspace no longer available')
+          this.store.put('chat-run',run.id,{...active,methodsStaged:true})
+        }
+        this.store.put(trace,run.id,{...fresh,
+          ...(add&&{versions:[...(fresh.versions??[]),add]}),
+          ...(executed&&{executed:[...(fresh.executed??[]),executed]})})
+      })
     }
     return response
   }
@@ -356,17 +365,40 @@ export class RoppoExperience {
   // In the direct reply transaction. No background task can observe a staged or stale answer.
   settle(run:ChatRun,replyId:string,goals:string[]){
     const draft=this.store.get<Trace>(trace,run.id)
-    if(!draft)return
+    this.receipt(run,replyId,this.commit(run,replyId,goals,draft))
+  }
+  failed(run:ChatRun,replyId:string){
+    if(run.methodsStaged)this.receipt(run,replyId,{status:'not_saved'})
+  }
+  private receipt(run:ChatRun,replyId:string,receipt:ChatMessage['methodReceipt']){
+    if(!receipt)return
+    const reply=this.read<ChatMessage>('chat-message',replyId)
+    if(reply?.runId===run.id&&reply.conversationId===run.conversationId&&reply.role==='assistant'&&reply.status==='complete'&&!reply.methodReceipt)
+      this.store.put('chat-message',replyId,{...reply,methodReceipt:receipt})
+  }
+  private commit(run:ChatRun,replyId:string,goals:string[],draft?:Trace):ChatMessage['methodReceipt']{
+    if(!draft)return run.methodsStaged?{status:'withdrawn'}:undefined
     this.discard(run.id)
+    const count=draft.versions?.length??0
+    const declined=count?{status:'not_saved' as const}:undefined
     const bot=this.read<ChatConversation>('chat-conversation',run.conversationId)
-    if(!bot||!this.settings(bot).learning||!this.enabled(bot,run)||draft.epoch!==this.epoch(bot)||this.store.get(episode,run.id))return
+    if(!bot||draft.conversationId!==bot.id||!this.settings(bot).learning||!this.enabled(bot,run)||draft.epoch!==this.epoch(bot))
+      return count?{status:'withdrawn'}:undefined
+    if(this.store.get(episode,run.id))return declined
+    if(count){
+      const parents=new Set(this.versions(bot).map(v=>v.id))
+      for(const v of draft.versions!){
+        if(v.parent&&!parents.has(v.parent))return declined
+        parents.add(v.id)
+      }
+    }
     const goalId=run.goalWake?.goalId??goals[0]
     const goal=goalId?this.privateGoal(bot,goalId):undefined
-    if(goalId&&!goal||goals.some(id=>!this.privateGoal(bot,id)))return
+    if(goalId&&!goal||goals.some(id=>!this.privateGoal(bot,id)))return declined
     const ref={messageId:run.goalWake?goal!.sources.at(-1)!.runId:run.id,goalId,
       ...(run.goalWake?.quiet?{reviewAt:goal?.reviews?.at(-1)?.at}:{replyId})}
     const proof=this.proof(bot,run.id,ref)
-    if(!proof)return
+    if(!proof)return declined
     const earlier=this.rows(bot)
     const prev=earlier.find(r=>r.scope===scope(bot)&&this.evidence(bot,r))
     const learn=draft.reflect||goalId||proof.tools.length||draft.trials?.length||draft.choices.some(c=>c.choice==='reject')||prev&&prev.epoch===draft.epoch&&Date.now()-prev.at<day&&!!(prev.source.goalId||prev.lessons?.length)
@@ -389,6 +421,7 @@ export class RoppoExperience {
     for(const old of earlier)if(!keep.has(old.runId))
       this.store.db.prepare("DELETE FROM records WHERE kind='roppo-episode' AND id=?").run(old.runId)
     this.poll=0
+    return count?{status:'saved',count}:undefined
   }
   private load(id:string){
     const row=this.read<Episode>(episode,id)

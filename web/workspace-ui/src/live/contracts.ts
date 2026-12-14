@@ -117,7 +117,10 @@ export interface Attachment {
 export interface Delivery { id: string; name: string; size: number; preview?: string; mime?: string }
 export type Assistant = Omit<TimelineAssistant, 'variant'>;
 
+export type MethodReceipt = { status: 'saved'; count: number } | { status: 'not_saved' | 'withdrawn' };
+
 export interface Message extends PlanMessage {
+  methodReceipt?: MethodReceipt;
   runId: string;
   role: 'user' | 'assistant' | 'bot';
   text: string;

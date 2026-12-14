@@ -33,6 +33,7 @@ export interface ChatMessageAttachment {
 }
 
 export interface ChatMessageItem {
+  methodReceipt?: import('../live/contracts').MethodReceipt;
   id: string;
   renderKey?: string;
   role: 'user' | 'bot';

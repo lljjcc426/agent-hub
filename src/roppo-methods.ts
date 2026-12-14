@@ -14,7 +14,7 @@ const schema=z.strictObject({
   offset:z.number().int().nonnegative().optional(),
 })
 export const methodTool=spec('roppo_method',
-  'Your private methods. list(offset), inspect(id), create(when,method,exception), fork(id, optional changes) from any version. Optionally add program: pure JavaScript body returning a JSON value using variable value. No file, network or host access. New code requires one input and expected, both encoded as JSON strings. Test via run(id,input). Versions commit with this turn, never change external automation or permissions.',schema)
+  'Your private methods. list(offset), inspect(id), create(when,method,exception), fork(id, optional changes) from any version. Optionally add program: pure JavaScript body returning a JSON value using variable value. No file, network or host access. New code requires one input and expected, both encoded as JSON strings. Test via run(id,input). New versions are provisional until the host confirms saving after this turn. Do not claim they were saved in advance. Never changes external automation or permissions.',schema)
 export type Method={id:string;parent?:string;when:string;method:string;exception:string;program?:string;testHash?:string}
 export type MethodRun={id:string;inputHash:string;outputHash:string}
 type Draft={add?:Method;executed?:MethodRun;inspected?:string;response:unknown}
@@ -24,6 +24,17 @@ async function execute(program:string,value:Json,signal:AbortSignal){
     names:['input'],outputBytes:16000,signal:AbortSignal.any([signal,AbortSignal.timeout(2000)]),
     async invoke(){return value},
   })
+}
+
+// Version IDs can appear in an assistant's reply. Keep the original digest when
+// possible and avoid IDs that the existing memory policy considers sensitive.
+// Only new versions pass here. Never change a stored ID or relax reply checks.
+function versionId(runId:string,content:Omit<Method,'id'>){
+  for(let attempt=0;attempt<16;attempt++){
+    const id=stableDigest(attempt?[runId,content,attempt]:[runId,content]).slice(0,24)
+    if(shareable(id))return id
+  }
+  throw Error('Could not allocate a private method identifier')
 }
 
 export async function operate(versions:Method[],input:unknown,runId:string,signal:AbortSignal):Promise<Draft>{
@@ -55,7 +66,7 @@ export async function operate(versions:Method[],input:unknown,runId:string,signa
     testHash=stableDigest([sample,expected])
   }
   const content={when,method,exception,program,testHash,parent:parent?.id}
-  const id=stableDigest([runId,content]).slice(0,24)
+  const id=versionId(runId,content)
   const response={id,parent:parent?.id,status:'staged',evidence:program?'self_test_only':'untested'}
   if(versions.some(v=>v.id===id))return {response}
   return {add:{id,...content},response}

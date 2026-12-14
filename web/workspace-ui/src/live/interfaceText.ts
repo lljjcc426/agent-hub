@@ -2,6 +2,9 @@ import { useInterfacePreferences } from './interfacePreferences';
 
 // Translate static interface labels only. Model IDs, server messages and user data remain verbatim.
 const english: Record<string, string> = {
+  '本次已保存 {n} 个方法版本': 'Method versions saved this turn · {n}',
+  '学习设置或来源已变更，本次方法未保存。': 'Learning settings or sources changed. No methods were saved this turn.',
+  '本次方法未保存，工作经验中没有新增版本。': 'No new method versions were saved this turn.',
   新标签页:'New tab', 文件管理器:'Files', 终端:'Terminal', 文件改动:'Changes', 检查点:'Checkpoints',
   上下文用量:'Context usage', 提交轨迹:'Commits', 协作时间线:'Team timeline', 最近改动:'Recent changes',
   时间线回合:'Timeline turn', 后台运行中:'Running in background', 位子助理:'subagents', 仅主助理:'Lead only',

@@ -3768,9 +3768,12 @@ export class DirectHarness {
             ? await this.savedAssistantReports(active.owner,controller.signal).catch(()=>[])
             : []
           const prefix=incomplete ? stages!.incomplete(zh,signal.reason?.name==='TimeoutError')+'\n\n' : ''
-          this.host.chat.reply(outputJob, id, reports.length
-            ? savedReportsText(reports,zh)
-            : prefix + report(error).slice(0,500))
+          store.atomic(()=>{
+            this.host.chat.reply(outputJob, id, reports.length
+              ? savedReportsText(reports,zh)
+              : prefix + report(error).slice(0,500))
+            this.host.chat.roppos.memory.experience.failed(current.run,'reply:'+outputJob)
+          })
         } catch {
           /* The revoked Chat can no longer receive output. */
         }

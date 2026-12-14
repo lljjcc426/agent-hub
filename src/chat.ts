@@ -109,6 +109,7 @@ interface Conversation {
 interface Speaker {id:string;label:string;kind:'router'|'worker'}
 export interface FileReview {fileId:string;resolvedAt?:number;notice?:string;state:'pending'|'approved'|'denied'|'superseded'|'cancelled'}
 interface Message {
+  methodReceipt?:{status:'saved';count:number}|{status:'not_saved'|'withdrawn'}
   checkpointAt?: number
   timelineAt?: number
   commentary?:true
@@ -149,6 +150,7 @@ type PendingCard =
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
 interface ChatRun {
+  methodsStaged?:true
   goalWake?:GoalWake
   roppoDelivery?:RoppoDelivery
   teamTemplateDigest?: string
@@ -1087,14 +1089,14 @@ export class ChatSessions {
       AND (json_extract(m.body,'$.role')='user' OR (m.id LIKE 'reply:%'
         AND json_extract(m.body,'$.status')='complete' AND json_extract(m.body,'$.commentary') IS NULL))
       ORDER BY json_extract(m.body,'$.sequence') DESC LIMIT 16`).all(conversation.id,conversation.modelHistoryStart??0,user.sequence)
-    const messages:{role:Message['role'];text:string}[]=[]
+    const messages:Pick<Message,'role'|'text'|'methodReceipt'>[]=[]
     let remaining=6000
     for(const row of recent){
       const message=JSON.parse(String(row.body)) as Message
       if(!message.text.trim()||this.host.memory.cleanup.blocked('chat-message',message.id,message))continue
       const limit=Math.min(1800,remaining)
       const text=message.text.length>limit?message.text.slice(0,limit-1)+'…':message.text
-      messages.push({role:message.role,text})
+      messages.push({role:message.role,text,...(message.methodReceipt&&{methodReceipt:message.methodReceipt})})
       remaining-=text.length
       if(remaining<=0)break
     }

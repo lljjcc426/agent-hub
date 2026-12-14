@@ -1,3 +1,5 @@
+import { shareable } from '../src/roppo-learning.ts'
+import { stableDigest } from '../src/sources.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, realpathSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -436,4 +438,79 @@ it('can keep learning privately with suggestions and existing tools switched off
   api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
   f.send(request);await f.settle();await review(f)
   expect(api.view(f.owner,f.bot)?.items).toHaveLength(2)
+})
+
+// Same private method and receipt policy. Only change whether the test answer prints the generated identifier.
+for (const showId of [true,false]) {
+  it('stores both committed versions '+(showId?'with the generated id in the response':'with the id omitted'), async()=>{
+    let runId='',parent='',child=''
+    const f=fixture(async r=>{
+      const use=(args:object)=>tool(r,args,'roppo_method')
+      const when='Finished rehearsals',exception='Exclude cancellations'
+      parent=(await use({action:'create',when,method:'Sum durations',exception})).id
+      // Deterministically find an ordinary 24-hex version id with a long digit run.
+      let method='',original=''
+      for(let n=0;n<10000;n++){
+        method='Round each entry first, variant '+n
+        const candidate=stableDigest([runId,{when,method,exception,parent}]).slice(0,24)
+        if(/\d{11}/.test(candidate)){original=candidate;break}
+      }
+      if(!original)throw Error('Could not construct a numeric identifier fixture')
+      child=(await use({action:'fork',id:parent,method})).id
+      return 'Two versions saved.'+(showId?' Branch '+child:'')
+    })
+    runId=f.send('Make two private rehearsal methods.')
+    await f.settle()
+    const view=f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!
+    expect(view.items.map(x=>x.id).sort()).toEqual([parent,child].sort())
+    if(showId)expect(shareable(child)).toBe(true)
+    const receipt=()=>f.h.chat.view(f.bot,f.owner).messages.at(-1)?.methodReceipt
+    expect(receipt()).toEqual({status:'saved',count:2})
+    await f.restart()
+    expect(receipt()).toEqual({status:'saved',count:2})
+  })
+}
+
+it('still discards a method if the reply contains an unrelated long number',async()=>{
+  const f=fixture(async r=>{
+    await tool(r,{action:'create',when:'Rehearsal',method:'Sum minutes',exception:'Skip cancellations'},'roppo_method')
+    return 'Attendance reference 123456789012'
+  })
+  f.send('Make a rehearsal method.');await f.settle()
+  expect(f.h.chat.view(f.bot,f.owner).messages.at(-1)?.methodReceipt).toEqual({status:'not_saved'})
+  expect(f.h.chat.roppos.memory.experience.view(f.owner,f.bot)!.items).toHaveLength(0)
+})
+
+for(const action of ['learning','clear'] as const){
+  it('reports a withdrawn save when '+action+' changes mid-turn, without reviving its draft',async()=>{
+    const f=fixture(async r=>{
+      expect(await tool(r,program,'roppo_method')).toMatchObject({status:'staged'})
+      const api=f.h.chat.roppos.memory.experience
+      api.control(f.owner,f.bot,{action,enabled:false,version:api.view(f.owner,f.bot)!.version})
+      return 'Saved.'
+    })
+    f.send('save a method');await f.settle(true)
+    expect(f.jobs()).toMatchObject([{state:'failed',error:'Memory changed. Retry this turn.'}])
+    expect(f.h.chat.view(f.bot,f.owner).messages.at(-1)).toMatchObject({methodReceipt:{status:'not_saved'}})
+    expect(f.h.chat.view(f.bot,f.owner).messages.some(m=>m.text==='Saved.')).toBe(false)
+    expect(episodes(f)).toHaveLength(0)
+    await f.restart()
+    expect(f.h.chat.roppos.memory.experience.view(f.owner,f.bot)?.items).toHaveLength(0)
+  })
+}
+
+it('does not report a save for a normal reply or self-reflection',async()=>{
+  const f=fixture(async r=>{await tool(r,{action:'reflect'});return 'Done'})
+  f.send('think about this');await f.settle()
+  expect(f.h.chat.view(f.bot,f.owner).messages.at(-1)?.methodReceipt).toBeUndefined()
+})
+
+it('rolls a successful-looking final reply back if inserting the episode fails',async()=>{
+  const f=fixture(async r=>{await tool(r,program,'roppo_method');return 'Saved.'})
+  f.h.store.db.exec("CREATE TRIGGER fail_episode BEFORE INSERT ON records WHEN new.kind='roppo-episode' BEGIN SELECT RAISE(ABORT,'write interrupted');END")
+  f.send('test transactional receipt');await f.settle(true)
+  expect(f.jobs()[0]?.state).toBe('failed')
+  expect(f.h.chat.view(f.bot,f.owner).messages.at(-1)).toMatchObject({methodReceipt:{status:'not_saved'}})
+  expect(f.h.chat.view(f.bot,f.owner).messages.some(m=>m.text==='Saved.')).toBe(false)
+  expect(episodes(f)).toHaveLength(0)
 })

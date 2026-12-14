@@ -4,7 +4,7 @@ import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import { ChatError } from './chat-errors.ts'
 import { readBook, type ExperienceControls } from './roppo-memory-store.ts'
 import { spec } from './direct-assistant-tools.ts'
-import { lessonParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
+import { ruleWindow, lessonParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
 import { operate, type Method, type MethodRun } from './roppo-methods.ts'
 import { comparePrograms, programCase, reserve, trialFields, tryHypothesis, type Trial, type TrialKind } from './roppo-trials.ts'
 import { shareable, topic } from './roppo-learning.ts'
@@ -52,7 +52,7 @@ type GoalSource = { id:string; conversationId:string; sources:{runId:string;room
 type Source = { messageId:string; hash:string; goalId?:string; reviewAt?:number; replyId?:string }
 type Target={kind:TrialKind;id:string;hint:object;source:string;version?:Method}
 type Choice = { id:string; choice:'use'|'reject' }
-type Trace = {conversationId:string; runId:string; epoch:number; preview?:PreviewMode; offered:string[]; listed?:string[]; fragments?:Fragment[]; methodHints?:string[]; inspected?:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
+type Trace = {conversationId:string; runId:string; epoch:number; preview?:PreviewMode; windowed?:true; offered:string[]; listed?:string[]; fragments?:Fragment[]; methodHints?:string[]; inspected?:string[]; choices:Choice[]; trials?:Trial[]; versions?:Method[]; executed?:MethodRun[]; reflect?:true}
 type Episode = Trace & { scope:string; at:number; source:Source; attempts:number; next?:number; lessons?:Hypothesis[]; previous?:string; deferred?:string[] }
 type Call = { name:string; runId:string; conversationId:string; state:string; kind:string; permission?:unknown }
 type Proof = { request:string; reported?:string; tools:string[]; kind:'work'|'observation' }
@@ -79,10 +79,11 @@ export class RoppoExperience {
       CREATE INDEX IF NOT EXISTS roppo_episode_bot ON records(json_extract(body,'$.conversationId')) WHERE kind='roppo-episode';
       CREATE INDEX IF NOT EXISTS roppo_episode_due ON records(json_extract(body,'$.next')) WHERE kind='roppo-episode'`)
   }
+  get windowed(){return this.host.config.roppoMemory?.experiencePreview==='window'}
   get inlineRules(){return this.host.config.roppoMemory?.experiencePreview==='inline'}
   get previewMode(){
     const mode=this.host.config.roppoMemory?.experiencePreview
-    return mode==='inline'?'full':mode??'full'
+    return mode==='inline'||mode==='window'?'full':mode??'full'
   }
   private settings(bot:ChatConversation):ExperienceControls{
     return readBook(this.store,bot.id)?.experience??{learning:true,applying:true,paused:[],locked:[]}
@@ -267,18 +268,19 @@ export class RoppoExperience {
   begin(bot:ChatConversation,run:ChatRun,methods?:{id:string}[]){
     if(!this.enabled(bot,run))return
     const mode=this.previewMode
-    const available=(this.settings(bot).applying?this.items(bot):[]).slice(0,3)
-    const items=mode!=='full'?available.map(item=>preview(item,mode)):available.map(({id,when,method,exception,evidence,row})=>({
+    const available=(this.settings(bot).applying?this.items(bot):[]).slice(0,this.windowed?12:3)
+    const complete=available.map(({id,when,method,exception,evidence,row})=>({
       id,evidence,observedAt:new Date(row.at).toISOString(),
       ...(row.deferred?.length&&{supersedes:row.deferred}),when,method,exception,
     }))
+    const items=mode!=='full'?available.map(item=>preview(item,mode)):this.windowed?ruleWindow(complete):complete
     const existing=this.read<Trace>(trace,run.id)
     if(existing?.conversationId===bot.id&&existing.epoch===this.epoch(bot))return items.length?items:undefined
     const ids=items.map(x=>x.id)
     const row:Trace={runId:run.id,conversationId:bot.id,epoch:this.epoch(bot),
       // Older readers interpret offered as full disclosure, including on rollback.
       ...(mode==='full'?{offered:ids}:{preview:mode,offered:[],listed:ids}),
-      methodHints:methods?.map(m=>m.id),choices:[]}
+      ...(this.windowed&&{windowed:true}),methodHints:methods?.map(m=>m.id),choices:[]}
     this.store.put(trace,run.id,row)
     return items.length?items:undefined
   }
@@ -305,10 +307,11 @@ export class RoppoExperience {
   methodHints(bot:ChatConversation){
     if(!this.settings(bot).applying)return []
     const mode=this.previewMode
-    const available=this.versions(bot).slice(0,3)
+    const available=this.versions(bot).slice(0,this.windowed?12:3)
     if(mode!=='full')return available.map(v=>({...preview(v,mode),revises:v.revises,executable:!!v.program}))
-    return available.map(({id,when,method,exception,program,scope,effectiveFrom,revises})=>
+    const complete=available.map(({id,when,method,exception,program,scope,effectiveFrom,revises})=>
       ({id,when,method,exception,scope,effectiveFrom,revises,executable:!!program}))
+    return this.windowed?ruleWindow(complete):complete
   }
   private listed(draft:Trace,ids:string[]){
     if(!draft.preview||!ids.length)return
@@ -511,7 +514,7 @@ export class RoppoExperience {
     const learn=draft.reflect||goalId||proof.tools.length||draft.trials?.length||draft.choices.some(c=>c.choice==='reject')||prev&&prev.epoch===draft.epoch&&Date.now()-prev.at<day&&!!(prev.source.goalId||prev.lessons?.length)
     if(!learn&&!draft.versions?.length&&!draft.executed?.length&&!draft.trials?.length&&!draft.choices.length&&!draft.offered.length&&!draft.methodHints?.length&&!draft.inspected?.length&&!draft.listed?.length&&!draft.fragments?.length)return
     // Don't reintroduce an unopened historical answer through the previous-turn evidence.
-    const previous=learn&&prev?.epoch===draft.epoch&&(!draft.preview||
+    const previous=learn&&prev?.epoch===draft.epoch&&(!draft.preview&&!draft.windowed||
       (!prev.next&&!prev.lessons?.length&&!prev.versions?.length)||
       prev.lessons?.some((_,i)=>draft.inspected?.includes(identity(prev,i)))||
       prev.versions?.some(v=>draft.inspected?.includes(v.id)))?prev.runId:undefined

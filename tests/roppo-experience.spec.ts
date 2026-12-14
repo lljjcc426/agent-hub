@@ -13,7 +13,7 @@ import type { ModelRequest } from '../src/model.ts'
 const cleanup:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0))await dispose()})
 
-function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'|'sections'|'inline'|'full'){
+function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'|'sections'|'inline'|'full'|'window'){
   const root=realpathSync(mkdtempSync(join(tmpdir(),'roppo-goals-')))
   const cwd=join(root,'project')
   mkdirSync(cwd)
@@ -965,4 +965,91 @@ it.each(['full','inline'] as const)('keeps %s rule bodies, evidence and reads in
   api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
   f.send('paused');await f.settle()
   expect(seen).toContain('known')
+})
+
+it('bounds the chronological window at whole UTF-8 records while preserving the original three',async()=>{
+  const {ruleWindow}=await import('../src/roppo-preview.ts')
+  const entries=Array.from({length:16},(_,i)=>({id:String(i),when:'Monthly close',method:'Count batches',exception:'No invoice',program:'do not send'}))
+  const out=ruleWindow(entries)
+  expect(out.map(x=>x.id)).toEqual(entries.slice(0,12).map(x=>x.id))
+  expect(JSON.stringify(out)).not.toContain('do not send')
+  const long=entries.map(v=>({...v,method:'木'.repeat(430)}))
+  const w=ruleWindow(long)
+  expect(w).toHaveLength(3)
+  expect(w[2]!.method).toBe(long[2]!.method)
+  expect(Buffer.byteLength(JSON.stringify(w))).toBeLessThanOrEqual(4608)
+  expect(ruleWindow(long.map(v=>({...v,exception:'长'.repeat(500)})))).toHaveLength(3)
+  expect(ruleWindow([])).toEqual([])
+})
+it('keeps full rule semantics in a window without supplying the private evidence until inspection',async()=>{
+  let id=''
+  const reviews:any[]=[]
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current){
+      reviews.push(p)
+      return JSON.stringify({lessons:p.current.request===request?[lesson]:[]})
+    }
+    if(p.message===request||p.message==='summary')await tool(r,{action:'reflect'})
+    if(p.message==='summary'){
+      expect(r.instructions).toContain('newest-first')
+      expect(r.instructions).not.toContain('optional index')
+      const x=p.privateExperience[0]
+      id=x.id
+      expect(x).toMatchObject({when:lesson.when,method:lesson.method,exception:lesson.exception,source:'past_request'})
+      expect(x.observedAt).toBeTruthy()
+      expect(x.evidence).toBeUndefined()
+      expect(x.quote).toBeUndefined()
+    }
+    if(p.message==='source')expect((await tool(r,{action:'inspect',id})).evidence.request).toBe(request)
+    if(p.roppoDelivery||p.message==='other bot'){
+      expect(r.instructions).not.toContain('newest-first')
+      expect(p.privateExperience).toBeUndefined()
+    }
+    return 'ok'
+  },'window')
+  f.send(request);await f.settle();await review(f)
+  f.send('summary');await f.settle();await f.restart();await review(f)
+  expect(reviews[1].before).toBeUndefined()
+  expect(reviews[1].offered).toMatchObject([{id,method:lesson.method}])
+  expect(episodes(f).find(x=>x.offered.length).inspected).toBeUndefined()
+  f.send('source');await f.settle()
+  f.post('public');await f.settle()
+  f.send('other bot',f.other);await f.settle()
+})
+it('keeps earlier versions reachable outside the window and honors applying controls and pauses',async()=>{
+  const ids:string[]=[]
+  let revision=''
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return '{"lessons":[]}'
+    const act=(x:object)=>tool(r,x,'roppo_method')
+    if(p.message==='seed'){
+      for(let i=0;i<12;i++)ids.push((await act({action:'create',when:'Depot '+i,method:'Print '+i,exception:'closed'})).id)
+    }else if(p.message==='update'){
+      revision=(await act({action:'fork',id:ids[0],revises:ids[0],scope:'Delta',effectiveFrom:'Week 2',method:'Print R'})).id
+    }else if(p.message==='page'){
+      expect(p.optionalMethods).toHaveLength(12)
+      expect(p.optionalMethods[0]).toMatchObject({id:revision,scope:'Delta',effectiveFrom:'Week 2',revises:ids[0],method:'Print R'})
+      expect(p.optionalMethods.map((x:any)=>x.id)).not.toContain(ids[0])
+      expect((await act({action:'list',offset:10})).items.at(-1).id).toBe(ids[0])
+      expect((await act({action:'inspect',id:ids[0]})).method).toBe('Print 0')
+    }else if(p.message==='pause'){
+      expect(p.optionalMethods.map((x:any)=>x.id)).not.toContain(revision)
+      await expect(act({action:'inspect',id:revision})).rejects.toThrow()
+    }else if(p.message==='off'){
+      expect(p.optionalMethods??[]).toHaveLength(0)
+      expect(r.instructions).not.toContain('newest-first')
+    }
+    return 'ok'
+  },'window')
+  f.send('seed');await f.settle();await f.restart()
+  f.send('update');await f.settle()
+  f.send('page');await f.settle()
+  expect(episodes(f).find(e=>e.methodHints?.length===12&&e.inspected?.includes(ids[0]))).toBeDefined()
+  const api=f.h.chat.roppos.memory.experience
+  api.control(f.owner,f.bot,{action:'pause',version:api.view(f.owner,f.bot)!.version,id:revision})
+  f.send('pause');await f.settle()
+  api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
+  f.send('off');await f.settle()
 })

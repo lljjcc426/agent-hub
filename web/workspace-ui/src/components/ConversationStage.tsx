@@ -1,6 +1,8 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ClipboardList, FileDiff, Quote, X } from 'lucide-react';
+import { BookCheck, CircleAlert, ClipboardList, FileDiff, Quote, X } from 'lucide-react';
+import { useUiText } from '../live/interfaceText';
+import type { MethodReceipt } from '../live/contracts';
 import type { ChatMessageAttachment, ChatMessageItem, ChoiceOption } from '../data/bots';
 import type { QuotedMessageRef } from '../data/harness';
 import { useWorkspaceFile } from '../live/workbench';
@@ -18,6 +20,21 @@ import { PrivateChatNotice } from './RoppoPrivateChat';
 import type { InspectorTabId } from './RightInspector';
 import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
 import './conversation-stage.css';
+
+function MethodSaveStatus({ receipt }: { receipt: MethodReceipt }) {
+  const t = useUiText();
+  const reduced = useReducedMotion();
+  const saved = receipt.status === 'saved';
+  const Icon = saved ? BookCheck : CircleAlert;
+  const label = saved ? t('本次已保存 {n} 个方法版本').replace('{n}', String(receipt.count))
+    : receipt.status === 'withdrawn' ? t('学习设置或来源已变更，本次方法未保存。')
+      : t('本次方法未保存，工作经验中没有新增版本。');
+  return <motion.div role="status" className="conversation-stage__method" data-saved={saved}
+    initial={reduced ? false : { opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }}
+    transition={ROPPO_SPRING_SNAPPY}>
+    <Icon aria-hidden size={15} /><span>{label}</span>
+  </motion.div>;
+}
 
 interface ConversationStageProps {
   id: string;
@@ -306,7 +323,9 @@ export function ConversationStage({
                               {msg.imageShares?.map(share => (
                                 <MessageAttachments key={share.id} files={share.files} openImage={setImagePreview} />
                               ))}
+                              {msg.methodReceipt && msg.methodReceipt.status !== 'saved' && <MethodSaveStatus receipt={msg.methodReceipt} />}
                               {text && <ChatMarkdown text={text} files={msg.attachments} openReference={actions ? setPreviewRef : undefined} />}
+                              {msg.methodReceipt?.status === 'saved' && <MethodSaveStatus receipt={msg.methodReceipt} />}
                             </div>
                           </div>
 

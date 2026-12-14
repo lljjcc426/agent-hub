@@ -1335,6 +1335,7 @@ export class Runtime {
         this.heartbeat.tick()
         flushDueFeishuGroupMessages(this,this.clock())
         this.proactive.tick()
+        this.chat.personalGoals.tick(this.clock())
       }
       await this.watchdog.advance()
       if(!this.paused){this.webhooks.dispatch();this.webhooks.reconcile();this.github.enqueueReadbacks();await this.goals.advance();this.goals.tick();this.webhooks.flush()}
@@ -1429,6 +1430,7 @@ export class Runtime {
         this.direct.resumeBackgroundTurns()
         this.agentMemory.tick()
         this.chat.roppos.memory.extraction.tick()
+        this.chat.roppos.memory.experience.tick()
       }
       await this.flush()
       if(!this.paused)await this.reviews.tick()
@@ -3333,11 +3335,13 @@ export class Runtime {
     const merging=this.merger.close()
     await Promise.allSettled([...this.sources.values()].map(source=>source.close?.()))
     await this.chat.roppos.memory.extraction.stop()
+    await this.chat.roppos.memory.experience.stop()
     await this.agentMemory.close()
     await this.work.close()
     await merging
     await Promise.allSettled([...this.runningJobs.values(),...this.polls.values()])
     await this.tickIdle
+    await this.chat.personalGoals.close()
     await this.decision.close()
     this.chat.close()
     this.store.close()

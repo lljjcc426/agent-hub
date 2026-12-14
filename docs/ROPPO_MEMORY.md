@@ -44,6 +44,8 @@ Optional top-level `roppoMemory` settings use the following shape.
 
 Omit `localModelDirectory` for lexical retrieval without Python. The optional local encoder uses `python3`, PyTorch and Transformers with an existing local CLS embedding model. It downloads nothing and listens on no port. The host preloads local weights on startup and when users subscribe to chats. The worker exits after three idle minutes. A query during loading can fall back to lexical retrieval after 1.8 seconds. Its cache is process-local. Alternatively supply an explicit `embedding` object with `url`, `model` and optional `apiKeyEnv` for an OpenAI-style batch embedding endpoint. This sends eligible queries and public facts to that endpoint. Only configure a trusted destination. Never configure both providers. An error or timeout falls back to authorized lexical results. Disable cross-session retrieval with `enabled: false`. A previously used provider conversation can still have ordinary chat history.
 
+See [Private working methods and evidence (Chinese)](ROPPO_EXPERIENCE.zh-CN.md) for the separate learning and application controls, trial limits, and schema 29 restore requirements.
+
 ## Upgrades and verification
 
 Creating or retracting a durable notebook fences older hosts with SQLite schema 28. Before upgrading, back up the database and `memory-revocations.jsonl` together. Never lower the schema manually. To roll back functionality use the switches on a compatible release. A restored host reconciles the latest ledger before serving. Historical backups cannot recreate later grants or private content. The existing room/session restore checks still apply.

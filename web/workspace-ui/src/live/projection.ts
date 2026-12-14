@@ -78,6 +78,7 @@ function message(value: Message, id: string): ChatMessageItem {
   return {
     id: value.id, role: value.role === 'user' ? 'user' : 'bot',
     text: value.text, createdAt: value.createdAt,
+    ...(value.methodReceipt && { methodReceipt: value.methodReceipt }),
     senderName: value.speaker?.kind === 'worker' ? value.speaker.label : undefined,
     quote: value.quote && {
       speaker: value.quote.speakerId === 'direct' ? agentDisplayName : value.quote.label || value.quote.speaker

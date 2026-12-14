@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, MotionStyle, motion } from 'framer-motion';
+import { AnimatePresence, MotionStyle, motion, useReducedMotionConfig } from 'framer-motion';
 import {
   Check,
   ChevronDown,
@@ -466,6 +466,7 @@ interface RoppoInputProps {
   rows?: number;
   pill?: boolean;
   clearable?: boolean;
+  clearLabel?: string;
   inputProps?: Pick<React.InputHTMLAttributes<HTMLInputElement>, 'aria-label' | 'autoComplete' | 'disabled' | 'maxLength' | 'required' | 'id' | 'inputMode' | 'min' | 'max' | 'step'>;
 }
 
@@ -479,6 +480,7 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
   rows,
   pill = false,
   clearable = true,
+  clearLabel = '清空输入',
   inputProps,
 }) => {
   const [focused, setFocused] = useState(false);
@@ -564,7 +566,7 @@ export const RoppoInput: React.FC<RoppoInputProps> = ({
             whileHover={{ backgroundColor: 'var(--workspace-border, #E5E5EA)' }}
             whileTap={{ scale: 0.86 }}
             transition={ROPPO_SPRING_SNAPPY}
-            aria-label="清空输入"
+            aria-label={clearLabel}
             onClick={() => onChange('')}
             style={{
               width: 18,
@@ -1264,10 +1266,13 @@ export const RoppoSegmented: React.FC<{
   variant?: 'track' | 'floating' | 'underline';
   ariaLabel?: string;
   disabled?: boolean;
-}> = ({ id, items, value, onChange, variant = 'track', ariaLabel, disabled }) => {
+  /** Associate each tab with the panel named `id-panel-value`. */
+  tabs?: boolean;
+}> = ({ id, items, value, onChange, variant = 'track', ariaLabel, disabled, tabs }) => {
+  const reduced = useReducedMotionConfig();
   return (
     <div
-      role={ariaLabel ? 'group' : undefined}
+      role={tabs ? 'tablist' : ariaLabel ? 'group' : undefined}
       aria-label={ariaLabel}
       style={{
         display: 'inline-flex',
@@ -1280,20 +1285,34 @@ export const RoppoSegmented: React.FC<{
           variant === 'underline' ? '1px solid var(--workspace-border, #ECECEF)' : undefined,
       }}
     >
-      {items.map((item) => {
+      {items.map((item, index) => {
         const active = item.value === value;
         return (
           <motion.button
             type="button"
             key={item.value}
-            aria-pressed={active}
+            role={tabs ? 'tab' : undefined}
+            id={tabs ? id + '-tab-' + item.value : undefined}
+            aria-selected={tabs ? active : undefined}
+            aria-controls={tabs ? id + '-panel-' + item.value : undefined}
+            tabIndex={tabs && !active ? -1 : undefined}
+            aria-pressed={tabs ? undefined : active}
+            onKeyDown={tabs ? event => {
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                : event.key === 'ArrowRight' ? (index + 1) % items.length
+                : event.key === 'ArrowLeft' ? (index + items.length - 1) % items.length : undefined;
+              if (next === undefined) return;
+              event.preventDefault();
+              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
+              onChange(items[next].value);
+            } : undefined}
             disabled={disabled}
             onClick={() => { if (!active) onChange(item.value); }}
             whileTap={disabled ? undefined : { scale: 0.96 }}
             style={{
               position: 'relative',
               padding:
-                variant === 'underline' ? '7px 2px 9px' : '5.5px 13px',
+                variant === 'underline' ? '7px 2px 9px' : tabs ? '5px var(--roppo-tab-padding, 15px)' : '5.5px 13px',
               borderRadius: variant === 'underline' ? 0 : 999,
               fontSize: 12.5,
               fontWeight: active ? 600 : 500,
@@ -1306,7 +1325,7 @@ export const RoppoSegmented: React.FC<{
           >
             {active && variant !== 'underline' && (
               <motion.span
-                layoutId={`seg-pill-${id}`}
+                layoutId={reduced ? undefined : `seg-pill-${id}`}
                 transition={ROPPO_SPRING_GLIDE}
                 style={{
                   position: 'absolute',
@@ -1324,7 +1343,7 @@ export const RoppoSegmented: React.FC<{
 
             {active && variant === 'underline' && (
               <motion.span
-                layoutId={`seg-line-${id}`}
+                layoutId={reduced ? undefined : `seg-line-${id}`}
                 transition={ROPPO_SPRING_GLIDE}
                 style={{
                   position: 'absolute',
@@ -1637,9 +1656,16 @@ export interface AccordionEntry {
   additionalAction?: React.ReactNode;
 }
 
-export const RoppoAccordion: React.FC<{ items: AccordionEntry[]; initialOpen?: boolean; inset?: boolean }> = ({
-  items, initialOpen = true, inset = false,
+export const RoppoAccordion: React.FC<{
+  items: AccordionEntry[];
+  initialOpen?: boolean;
+  inset?: boolean;
+  revealOnOpen?: boolean;
+}> = ({
+  items, initialOpen = true, inset = false, revealOnOpen = false,
 }) => {
+  const reduced = useReducedMotionConfig();
+  const reveal = useRef<HTMLButtonElement | null>(null);
   const [openId, setOpenId] = useState<string | null>(initialOpen ? items[0]?.id ?? null : null);
   const id = useId();
 
@@ -1657,6 +1683,7 @@ export const RoppoAccordion: React.FC<{ items: AccordionEntry[]; initialOpen?: b
         return (
           <div
             key={item.id}
+            data-accordion-entry=""
             style={{
               borderTop: idx > 0 ? '1px solid var(--roppo-line, #F1F1F4)' : undefined,
             }}
@@ -1667,7 +1694,10 @@ export const RoppoAccordion: React.FC<{ items: AccordionEntry[]; initialOpen?: b
                 aria-label={item.actionLabel ? item.actionLabel + ' ' + item.title : undefined}
                 aria-expanded={isOpen}
                 aria-controls={id + item.id}
-                onClick={() => setOpenId(isOpen ? null : item.id)}
+                onClick={event => {
+                  if (revealOnOpen) reveal.current = isOpen ? null : event.currentTarget;
+                  setOpenId(isOpen ? null : item.id);
+                }}
                 whileTap={{ backgroundColor: 'var(--workspace-control-hover, #F7F7FA)' }}
                 style={{
                   width: '100%',
@@ -1725,10 +1755,17 @@ export const RoppoAccordion: React.FC<{ items: AccordionEntry[]; initialOpen?: b
               {isOpen && (
                 <motion.div
                   id={id + item.id}
+                  onAnimationComplete={() => {
+                    const trigger = reveal.current;
+                    if (!trigger || trigger.getAttribute('aria-controls') !== id + item.id ||
+                      trigger.getAttribute('aria-expanded') !== 'true') return;
+                    reveal.current = null;
+                    trigger.closest('[data-accordion-entry]')?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'instant' : 'smooth' });
+                  }}
                   initial={{ height: 0, opacity: 0, overflow: 'hidden' }}
                   animate={{ height: 'auto', opacity: 1, transitionEnd: { overflow: inset ? 'visible' : 'hidden' } }}
                   exit={{ height: 0, opacity: 0, overflow: 'hidden' }}
-                  transition={{
+                  transition={reduced ? { duration: 0 } : {
                     height: { type: 'spring', stiffness: 440, damping: 35 },
                     opacity: { duration: 0.16 },
                   }}

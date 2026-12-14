@@ -104,6 +104,8 @@ export const configSchema = z.object({
   roppoMemory:memoryPolicySchema.pick({enabled:true,writeMode:true,interestThreshold:true,embedding:true,maxCallsPerDay:true}).extend({
     localModelDirectory:z.string().refine(isAbsolute).optional(),
     workLog:z.boolean().default(true),
+    // Internal fallback for deployments that need the original three entries.
+    experiencePreview:z.enum(['full','evidence']).optional(),
   }).strict().refine(v=>!v.embedding||!v.localModelDirectory,'Select only one embedding provider').optional(),
   model: z.string().optional(),
   models:z.object({router:z.string().optional(),worker:z.string().optional(),subagent:z.string().optional()}).strict().prefault({}),

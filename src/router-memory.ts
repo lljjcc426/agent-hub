@@ -18,6 +18,7 @@ import {assertNoMemorySecret,memoryLearningSchema,type MemoryLearning} from './m
 import {HistoryCleanup,planHistory,planChatHistory,type CleanupReceipt,type HistoryPlan} from './history-cleanup.ts'
 import {detectExplicitMemory,renderMemory,type MemoryKind} from './vendor/weknora/primitives.ts'
 
+import type {WorkingSuggestion} from './roppo-experience.ts'
 import {applyRetractions,type Retraction} from './roppo-memory-store.ts'
 const id=z.string().min(1).max(300)
 export const memoryCategories=['preference','fact','project_decision','method'] as const
@@ -531,6 +532,18 @@ export class RouterMemory {
    if(Buffer.byteLength(next)>max){truncated=true;continue}
    rendered=next;quoted.push(quote)
    if(!originals.some(r=>r.id===quote.id))originals.push({id:quote.id,version:quote.version})
+  }
+  // Project only already budgeted facts. Keep the original retrieval order,
+  // evidence versions and permission checks, even when the extra view won't fit.
+  const suggestions:WorkingSuggestion[]=facts.filter(f=>f.origin==='experience'&&f.state==='active'&&f.entryId===c.route.entryId&&
+    !!f.learning?.quote&&f.freshness.status!=='unavailable'&&f.freshness.status!=='stale').slice(0,3)
+    .map(f=>({id:f.id,revision:f.revision,observedAt:new Date(f.createdAt).toISOString(),
+      when:f.learning!.condition||'This entry',method:f.content,evidence:{from:'verification_record',excerpt:f.learning!.quote!}}))
+  if(suggestions.length){
+   const envelope=JSON.parse(rendered)
+   envelope.memory.optionalExperience=suggestions
+   const extended=JSON.stringify(envelope)
+   if(Buffer.byteLength(extended)<=max)rendered=extended
   }
   if(Buffer.byteLength(rendered)>max)throw Error('Context budget is insufficient for the request envelope')
   const manifest:ContextManifest={id:'context-'+randomUUID(),triggerId:c.trigger.id,actor:c.actor,tenantId:c.route.tenantId,scopeId:s.id,entryId:c.route.entryId,routerId:s.routerId,epoch:c.route.epoch,generation:this.generation(s.id),facts:facts.map(f=>({id:f.id,revision:f.revision})),evidence:facts.flatMap(f=>f.sources.map(e=>({id:e.id,version:e.version}))),taskOwners:c.route.taskId?[{id:c.route.taskId,epoch:c.route.ownerEpoch!,dataRevision:this.scopes.ownership(c.route.taskId)?.dataRevision??1}]:[],bytes:Buffer.byteLength(rendered),truncated,retrieval:{status:retrieval.status,...(retrieval.reason?{reason:retrieval.reason}:{})},at:Date.now(),backend,sessionKey:stableDigest([s.routerId,c.route.entryId,c.route.discussion,c.route.epoch,backend])}

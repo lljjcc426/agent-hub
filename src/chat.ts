@@ -71,6 +71,7 @@ import {projectWorkspace} from './project-code.ts'
 import {openWorkbenchFile,unavailableFile,withinWorkspace} from './chat-workbench-files.ts'
 import {directHostCommandsAllowed,isDirectWork,type WorkItem} from './work.ts'
 import {splitWorkerPatch,type WorkerFilePatch} from './worker-patch.ts'
+import { RoppoGoals, type GoalWake } from './roppo-goals.ts'
 export type {WorkerFilePatch} from './worker-patch.ts'
 import {commitRepository,localCommitHistory,type ChatCommitHistory} from './chat-commit-trail.ts'
 import type {ChatSkillRef,SelectedChatSkill} from './chat-skills.ts'
@@ -108,6 +109,7 @@ interface Conversation {
 interface Speaker {id:string;label:string;kind:'router'|'worker'}
 export interface FileReview {fileId:string;resolvedAt?:number;notice?:string;state:'pending'|'approved'|'denied'|'superseded'|'cancelled'}
 interface Message {
+  methodReceipt?:{status:'saved';count:number}|{status:'not_saved'|'withdrawn'}
   checkpointAt?: number
   timelineAt?: number
   commentary?:true
@@ -148,6 +150,8 @@ type PendingCard =
   | {kind:'question';id:string;messageId:string;createdAt:number;question:ReturnType<ChatSessions['businessDecisions']>[number]}
 type ChatRouterBinding=Pick<ModelRequest,'backendId'|'model'|'options'|'useConnectionDefault'>
 interface ChatRun {
+  methodsStaged?:true
+  goalWake?:GoalWake
   roppoDelivery?:RoppoDelivery
   teamTemplateDigest?: string
   wordPreviews?: Record<string, WordPreview>
@@ -182,7 +186,7 @@ export function chatToolDetails(name:string,args:unknown,callId?:string):Pick<Ex
   if(!args||typeof args!=='object')return {}
   const value=args as Record<string,unknown>
   if(name==='direct_delegate' && callId)return {trace:{kind:'delegate',creationGroup:stableDigest(callId)}}
-  if (['browser_control','workspace_browser','workspace_terminal','desktop_control','router_memory','router_skill','roppo_manage'].includes(name)) {
+  if (['browser_control','workspace_browser','workspace_terminal','desktop_control','router_memory','router_skill','roppo_manage','roppo_goal','roppo_experience','roppo_method'].includes(name)) {
     const action = typeof value.action === 'string' && /^[a-z_]{1,30}$/.test(value.action) ? value.action : undefined
     return { action, trace: toolTrace(name,args) }
   }
@@ -201,6 +205,7 @@ export class ChatSessions {
   readonly uploads:ChatAttachments
   readonly toolImages:ChatToolImages
   readonly roppos:ChatRoppos
+  readonly personalGoals:RoppoGoals
   private readonly deliveries:ChatDeliveries
   readonly retained:ChatRetainedArtifacts
   private listeners=new Map<string,Set<()=>void>>()
@@ -212,6 +217,7 @@ export class ChatSessions {
   constructor(private host:Runtime){
     ensureCheckpointIndex(host)
     this.roppos=new ChatRoppos(host,this)
+    this.personalGoals=new RoppoGoals(host,this)
     this.deliveries=new ChatDeliveries(host)
     this.retained=new ChatRetainedArtifacts(host)
     this.uploads=new ChatAttachments(host,(id,owner)=>this.get(id,owner))
@@ -241,7 +247,7 @@ export class ChatSessions {
     this.listeners.set(id,set)
     return()=>{set.delete(listener);if(!set.size)this.listeners.delete(id)}
   }
-  private changed(id:string){if(this.notifications.has(id))return;this.notifications.add(id);queueMicrotask(()=>{this.notifications.delete(id);this.revisions.delete(id);for(const listener of this.listeners.get(id)??[])listener()})}
+  changed(id:string){if(this.notifications.has(id))return;this.notifications.add(id);queueMicrotask(()=>{this.notifications.delete(id);this.revisions.delete(id);for(const listener of this.listeners.get(id)??[])listener()})}
   hasContext(context:ExecutionContext){
     const assignment=context.ticketId?this.host.store.get<Delegation>('worker-assignment',context.ticketId):undefined
     const triggerId=assignment?.parentTrigger??context.triggerId
@@ -971,6 +977,12 @@ export class ChatSessions {
     this.message(bot,{id,runId:id,role:'assistant',speaker:{id:'direct',label:roppoName(bot),kind:'router'},text,status:'complete'})
     this.changed(bot.id)
   }
+  enqueueGoal(bot:Conversation,wake:GoalWake,source:ChatRun){
+    // Never turn an agent summary into a user instruction. The validated original is in personalGoals.current.
+    const label={observation:'检查关注的变化',handoff:'接续群内交办',timer:'到达约定的检查时间',manual:'用户请求继续执行'}
+    return this.send(bot.id,bot.owner,{text:'【长期委托】'+label[wake.reason],
+      clientMessageId:randomUUID(),locale:source.locale,timeZone:source.timeZone},undefined,undefined,undefined,wake)
+  }
   enqueueRoppoDelivery(recipient:Conversation,existing:string|undefined,delivery:RoppoDelivery,text:string){
     const {owner,sourceId,actor,directModel,roppoProfile}=recipient
     const roomBinding={roomId:delivery.roomId,recipientId:recipient.id}
@@ -1077,14 +1089,14 @@ export class ChatSessions {
       AND (json_extract(m.body,'$.role')='user' OR (m.id LIKE 'reply:%'
         AND json_extract(m.body,'$.status')='complete' AND json_extract(m.body,'$.commentary') IS NULL))
       ORDER BY json_extract(m.body,'$.sequence') DESC LIMIT 16`).all(conversation.id,conversation.modelHistoryStart??0,user.sequence)
-    const messages:{role:Message['role'];text:string}[]=[]
+    const messages:Pick<Message,'role'|'text'|'methodReceipt'>[]=[]
     let remaining=6000
     for(const row of recent){
       const message=JSON.parse(String(row.body)) as Message
       if(!message.text.trim()||this.host.memory.cleanup.blocked('chat-message',message.id,message))continue
       const limit=Math.min(1800,remaining)
       const text=message.text.length>limit?message.text.slice(0,limit-1)+'…':message.text
-      messages.push({role:message.role,text})
+      messages.push({role:message.role,text,...(message.methodReceipt&&{methodReceipt:message.methodReceipt})})
       remaining-=text.length
       if(remaining<=0)break
     }
@@ -2415,7 +2427,7 @@ export class ChatSessions {
     this.changed(id)
     return {state:action==='pause'?'paused':current==='running'?'running':'queued'}
   }
-  send(id:string,owner:string,input:ChatSendInput,resolveSkill?:ResolveChatSkill,approval?:PlanApproval,roppoDelivery?:RoppoDelivery){
+  send(id:string,owner:string,input:ChatSendInput,resolveSkill?:ResolveChatSkill,approval?:PlanApproval,roppoDelivery?:RoppoDelivery,goalWake?:GoalWake){
     return this.host.store.atomic(()=>{
       const command=!approval&&!roppoDelivery&&/^\/plan(?:\s+([\s\S]*))?$/iu.exec(input.text.trim())
       if(command)input={...input,text:command[1]?.trim()??'',startPlan:true}
@@ -2501,17 +2513,17 @@ export class ChatSessions {
       const ordinary=c.executionMode!=='direct'&&!approval&&!fileRequest&&!hostCommand
       const direct=c.executionMode==='direct'?{executionMode:c.executionMode,...(roppoDelivery?{roppoDelivery}:{allowSubagents:true as const}),startPlan:input.startPlan,...(input.resumeAssistantId && {resumeAssistantId:input.resumeAssistantId})}:{}
       const permission=this.permissionSetting(owner)
-      const run:ChatRun={...direct,...(teamTemplateDigest && {teamTemplateDigest}),...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:permission.epoch,
+      const run:ChatRun={...direct,...(goalWake&&{goalWake}),...(teamTemplateDigest && {teamTemplateDigest}),...(ordinary?{beforeWork:true as const}:{}),permissionEpoch:permission.epoch,
         ...(c.executionMode==='direct' && {directApprovalMode:permission.mode,...(input.localUi&&!roppoDelivery&&{localUi:true as const})}),id:received.triggerId,triggerId:received.triggerId,conversationId:id,clientMessageId:input.clientMessageId,locale:input.locale,timeZone:input.timeZone,openingLocale:input.openingLocale,createdAt:Date.now(),router:c.executionMode==='direct'?{backendId:ready.backend,model:ready.model,options:this.directOptions(c.directModel)}:this.routerBinding(ready),...(skill?{skill}:{}),...(approval?{planApproval:approval}:{})}
       this.host.store.put('chat-run',run.id,run)
       this.uploads.bind(attachments.map(a=>a.id),run.id)
       const visibleText=approval?(input.openingLocale==='zh-CN'||input.locale?.startsWith('zh')?'确认并执行方案':'Confirm and run the plan'):text
-      this.message(c,{id:'user:'+run.id,runId:run.id,role:'user',text:visibleText,clientMessageId:input.clientMessageId,
+      if(!goalWake?.quiet)this.message(c,{id:'user:'+run.id,runId:run.id,role:goalWake?'assistant':'user',text:visibleText,clientMessageId:input.clientMessageId,
         quote:approval?{messageId:approval.messageId}:input.quote,
         ...(attachments.length?{attachments}:{}),...(skill?{skill:{id:skill.id,name:skill.name}}:{})})
       if(c.executionMode==='direct'){
-        if(!roppoDelivery&&!input.quote&&!approval&&!skill&&!input.resumeAssistantId)this.roppos.memory.observe(c,{id:'user:'+run.id},text)
-        if(!c.sequence&&!c.fork&&!c.roppoDelivery)this.host.store.put('settings','chat-first-direct-model:'+owner,
+        if(!goalWake&&!roppoDelivery&&!input.quote&&!approval&&!skill&&!input.resumeAssistantId)this.roppos.memory.observe(c,{id:'user:'+run.id},text)
+        if(!goalWake&&!c.sequence&&!c.fork&&!c.roppoDelivery)this.host.store.put('settings','chat-first-direct-model:'+owner,
           {backendId:ready.backend,model:ready.model,...(c.directModel?.options?.effort!==undefined && {options:{effort:c.directModel.options.effort}})})
         this.host.store.enqueue('direct:'+run.id,'direct',{conversationId:id,triggerId:run.id})
         this.changed(id)
@@ -3164,7 +3176,10 @@ export class ChatSessions {
     }
     const decisions = this.businessDecisions(id,owner,{runIds,workerId:participant===router.id?undefined:participant})
     const harnessCards = this.harnessCards(id,owner)
-    return {...result,processImages,assistants:last ? assistantsByRun.get(last.id) ?? [] : [],planning,decisions,harnessCards,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled()||canBootstrapPersonalChat(this.host),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
+    const personal=c.executionMode==='direct'&&!c.roppoDelivery
+    const goalRevision=personal?this.personalGoals.stamp(id):undefined
+    const experienceRevision=personal?this.roppos.memory.experience.stamp(c):undefined
+    return {...result,...(goalRevision&&{goalRevision}),...(personal&&{experienceRevision}),processImages,assistants:last ? assistantsByRun.get(last.id) ?? [] : [],planning,decisions,harnessCards,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled()||canBootstrapPersonalChat(this.host),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
   }
   private handoffs(id:string){
     const rows=this.host.store.db.prepare(`SELECT body FROM records WHERE kind='chat-message'

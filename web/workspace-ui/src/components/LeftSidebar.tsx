@@ -33,6 +33,7 @@ interface LeftSidebarProps {
   activeBotId: string;
   rooms: RoppoRoom[];
   activeRoomId: string;
+  personalWork: boolean;
   onSelectRoom: (id: string) => void;
   botStates: Record<string, RoppoBotState>;
   requestingConversations: ReadonlySet<string>;
@@ -57,6 +58,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   activeBotId,
   rooms,
   activeRoomId,
+  personalWork,
   onSelectRoom,
   botStates,
   requestingConversations,
@@ -445,11 +447,11 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <div className="conversation-sidebar__dock">
               {([
                 { id: 'projects', title: '打开已有项目', Icon: FolderOpen },
-                { id: 'schedules', title: '定时任务', Icon: CalendarClock },
+                { id: 'schedules', title: personalWork ? '助理工作' : '定时任务', Icon: CalendarClock },
                 { id: 'skills', title: '技能与模板', Icon: Sparkles },
                 { id: 'connectors', title: '连接与工具', Icon: Plug },
               ] as const).map(({ id, title, Icon }) => (
-                <button key={id} type="button" onClick={() => onOpenModal(id)} title={title}>
+                <button key={id} type="button" onClick={() => onOpenModal(id)} title={t(title)} aria-haspopup="dialog">
                   <Icon size={15} aria-hidden="true" />
                 </button>
               ))}

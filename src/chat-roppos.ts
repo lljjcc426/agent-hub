@@ -60,6 +60,7 @@ const actionInput = z.discriminatedUnion('action', [
   z.object({action:z.literal('delete_group'),roomId:id,name:name.optional()}).strict(),
   z.object({action:z.literal('send_group'),roomId:id,text,mentions:members.optional()}).strict(),
   z.object({action:z.literal('send_private'),recipientId:id,text,attachments:fileIds.optional()}).strict(),
+  z.object({action:z.literal('take_goal'),goalId:id.optional(),publicScope:text.optional(),waitForInput:text.optional(),text:text.optional()}).strict(),
   z.object({action:z.literal('remember'),text:text.max(400)}).strict(),
   z.object({action:z.literal('send_user'),text}).strict(),
   z.object({action:z.literal('ask_user'),text,options:options.optional()}).strict(),
@@ -82,13 +83,14 @@ const directParameters=parameters.omit({fields:true,options:true,filename:true,c
 export const roppoTool = spec('roppo_manage',
   managementDescription+' '+rememberDescription+' recall lists your saved facts (optional text search and offset) in a direct user chat. Never share private results.',
   directParameters.extend({action:z.enum([...coreActions,'recall'])}))
+const takeGoal={goalId:wireId.optional(),publicScope:text.optional(),waitForInput:text.optional()}
 const groupTool=spec('roppo_manage',
-  managementDescription+' In this group use ask_user (text and optional options), ask_form (text and fields with label, optional options and required), send_file (filename ending in .txt/.md/.csv/.tsv/.json/.ics/.log and UTF-8 content). For send_private, attachments may contain current upload IDs the user requested to forward to another member. '+rememberDescription,
-  parameters.extend({action:z.enum(actions.filter(a=>a!=='send_user'))}))
+  managementDescription+' ask_user(text,options?), ask_form(text,fields), send_file(filename,content). send_private: forward requested current attachments only. '+rememberDescription,
+  parameters.extend({...takeGoal,action:z.enum([...actions.filter(a=>a!=='send_user'),'take_goal'])}))
 const peerTool=spec('roppo_manage','Correspondence only. list contacts and your rooms, history for this room, send_group with roomId, text and mentions, or send_private with recipientId and text.',
   directParameters.pick({roomId:true,recipientId:true,mentions:true,text:true,offset:true,before:true}).extend({action:z.enum(peerActions)}))
 const privateReplyTool=spec('roppo_manage','Send a private reply to the requesting user. No recipient ID is needed.',
-  z.object({action:z.literal('send_user'),text}).strict())
+  z.object({action:z.enum(['send_user','take_goal']),text:text.optional(),...takeGoal}).strict())
 export function roppoTurnTool(turn?:RoppoDelivery){
   if(turn?.sender)return peerTool
   if(turn?.kind!=='group')return roppoTool
@@ -136,6 +138,7 @@ export type RoppoDelivery = RoppoChannel & {
   kind:'group'|'private'
   messageId:string
   origin:string
+  privateOnly?:true
   mode?:'auto'|'direct'|'everyone'|'reply'|'handoff'
   files?:string[]
   privateReply?:true
@@ -449,6 +452,24 @@ export class ChatRoppos {
     return this.uploads.roomRead(room.id,owner,parent.id,id,offset)
   }
 
+  goalSource(bot:ChatConversation,run:ChatRun){
+    const d=run.roppoDelivery
+    if(!d||d.kind!=='group'||d.sender||d.recipientId!==bot.id||d.mode!=='direct'&&d.mode!=='reply')
+      throw new ChatError('goal_user_required','Only a user addressing one member may hand off work.',403)
+    const room=this.get(bot.owner,d.roomId,bot.id)
+    const parent=this.source(room,d.messageId)
+    if(room.kind!=='group'||room.threads[bot.id]!==run.conversationId||parent.sender||parent.runs.length!==1||
+      parent.runs[0]?.runId!==run.id||parent.runs[0].recipientId!==bot.id||!parent.receivedBy.includes(bot.id)||
+      parent.replyTo&&this.source(room,parent.replyTo).card)
+      throw new ChatError('goal_source_invalid','Group request no longer belongs to this assistant.',403)
+    return parent
+  }
+  publishGoal(bot:ChatConversation,origin:RoppoDelivery,text:string){
+    const room=this.get(bot.owner,origin.roomId,bot.id)
+    return this.publish(room,text,[],[],origin.origin,{id:bot.id,name:roppoName(bot)},'handoff',
+      {replyTo:origin.messageId}).messageId
+  }
+
   context(owner:string,delivery:RoppoDelivery,prepared?:Fact[]){
     const room=this.get(owner,delivery.roomId,delivery.recipientId)
     const bot=this.chat.roppo(owner,delivery.recipientId)
@@ -460,6 +481,7 @@ export class ChatRoppos {
     const earlier=history.length===10&&history[0]!.sequence>1&&room.kind==='group'&&!parent.sender
       ?this.messages(room,history[0]!.sequence,60,bot.id,true).messages.filter(m=>m.id!==quote?.id&&shareable(m.text)):[]
     return {
+      commitments:this.chat.personalGoals.roomContext(bot,delivery),
       kind:room.kind,roomId:room.id,messageId:parent.id,from:parent.sender??{name:'User'},recipientId:bot.id,
       mode:delivery.mode??'direct',name:roppoName(bot),members:this.roomInfo(room).members.map(({id,name})=>({id,name})),
       history:history.filter(msg=>msg.id!==quote?.id).map(preview),
@@ -520,7 +542,7 @@ export class ChatRoppos {
         }
         if(!text&&!files.length)throw new ChatError('message_empty','请添加消息或文件。',400)
         const result=this.publish(room,text||files.map(f=>f.name).join('\n'),mentions,recipients,'room:'+key,undefined,mode,
-          {...(quote&&{replyTo:quote.id}),...(files.length&&{attachments:files}),...(privateReply&&{privateReply:true})},!!input.answers)
+          {...(quote&&{replyTo:quote.id}),...(files.length&&{attachments:files}),...(privateReply&&{privateReply:true})},!!input.answers,!!input.privateReply)
         if(quote?.card&&input.answers){
           quote.card.answeredBy=result.messageId
           this.host.store.put('chat-roppo-message',quote.id,quote)
@@ -535,10 +557,17 @@ export class ChatRoppos {
     const owner=conversation.owner
     const active=run.roppoDelivery
     const agent=this.chat.roppo(owner,active?.recipientId??conversation.id)
+    if(input.action==='take_goal'){
+      // Some providers fill the shared tool's text field. Only accept the actual human request.
+      if(!active)throw new ChatError('roppo_goal_room','Use roppo_goal in private.',400)
+      return this.chat.personalGoals.take(agent,run,input)
+    }
     if(active?.privateReply&&input.action!=='send_user')
       throw new ChatError('roppo_private_reply','Return a private text answer to the requesting user only.',403)
     if(active?.sender&&!peerActions.some(action=>action===input.action))
       throw new ChatError('roppo_user_turn_required','Manage Roppo membership or profiles from a direct user request.',403)
+    if(input.action==='send_group'&&run.goalWake)
+      throw new ChatError('goal_delivery_scope','Put the authorized excerpt in roppo_goal.publicText so it can be committed with the result.',403)
     if(input.action==='group_info')return this.roomInfo(this.group(owner,input.roomId))
     if(input.action==='recall'){
       if(active||run.feedback||run.resumeAssistantId||run.planApproval)
@@ -708,7 +737,7 @@ export class ChatRoppos {
   private save(room:Room) { this.host.store.put('chat-roppo-room',room.id,{...room,updatedAt:Date.now()}) }
 
   private publish(room:Room,text:string,mentions:string[],recipients:string[],origin:string,sender?:RoomMessage['sender'],
-      mode:RoppoDelivery['mode']='handoff',extra:Pick<RoomMessage,'replyTo'|'attachments'|'card'|'forwarded'|'privateReply'>={},answer=false) {
+      mode:RoppoDelivery['mode']='handoff',extra:Pick<RoomMessage,'replyTo'|'attachments'|'card'|'forwarded'|'privateReply'>={},answer=false,privateOnly=false) {
     const targets=this.validateMembers(room.owner,recipients)
     const store=this.host.store
     if(sender&&recipients.length){
@@ -721,7 +750,7 @@ export class ChatRoppos {
     const runs=targets.map(target=>{
       const delivery=this.chat.enqueueRoppoDelivery(target,room.threads[target.id],{
         roomId:room.id,kind:room.kind,messageId,recipientId:target.id,origin,sender,mode,files:extra.attachments?.map(f=>f.id),
-        privateReply:extra.privateReply,
+        privateReply:extra.privateReply,...(privateOnly&&{privateOnly:true as const}),
       },text)
       room.threads[target.id]=delivery.conversationId
       return {recipientId:target.id,runId:delivery.runId}

@@ -328,8 +328,9 @@ const actionTitles: Record<string, Record<string, string>> = {
   router_memory: { query: '检索记忆', inspect: '读取记忆', propose: '提出记忆条目' },
   router_skill: { list: '查找技能', read: '读取技能' },
   job_control: { report: '读取助手报告', integrate: '合并助手工作', workspace: '查看助手工作区', stop: '停止任务' },
+  roppo_goal: { create: '登记长期委托', inspect: '核对委托', list: '查看长期委托', update: '更新委托进度' },
   roppo_manage: {
-    create: '新建助理', update_roppo: '修改助理', delete_roppo: '删除助理',
+    take_goal: '接下群内委托', create: '新建助理', update_roppo: '修改助理', delete_roppo: '删除助理',
     create_group: '创建群聊', group_info: '查看群成员', invite: '邀请成员',
     remove_members: '移除成员', set_members: '更新群成员', leave_group: '退出群聊',
     rename_group: '修改群名', delete_group: '删除群聊', send_group: '发送群消息',

@@ -156,10 +156,13 @@ export const App: React.FC = () => {
   const activeRoom = rooms.rooms.find(room => room.id === rooms.roomId) ?? rooms.current?.room;
   const privateRoom = activeRoom?.kind === 'private' ? activeRoom : undefined;
   const separateRoom = !!rooms.roomId && !privateRoom;
+  useEffect(() => { setOpenModal(value => value === 'schedules' ? null : value); }, [rooms.roomId, workspace.selected]);
   const selected = workspace.selected;
   useEffect(() => { setDrawer(null); }, [selected, separateRoom]);
   const privateOrigin = useRef<{ trigger: HTMLButtonElement; scroll: HTMLElement | null; top: number }>();
   const chatReady = workspace.current?.conversation.id === activeBot.id;
+  const personalWork = !rooms.roomId && chatReady && workspace.current?.conversation.executionMode === 'direct'
+    && !workspace.current.conversation.archived ? workspace.current : undefined;
   const chatMessages = useMemo(() => chatReady ? withPrivateChatNotices(activeBot.messages, rooms.rooms, activeBot.id, bots)
     : activeBot.messages, [chatReady, activeBot.messages, rooms.rooms, activeBot.id, bots]);
   const selectConversation = workspace.select;
@@ -340,6 +343,7 @@ export const App: React.FC = () => {
           activeBotId={separateRoom ? '' : activeBot.id}
           rooms={rooms.rooms}
           activeRoomId={privateRoom ? '' : rooms.roomId}
+          personalWork={!!personalWork}
           onSelectRoom={selectRoom}
           botStates={botStates}
           requestingConversations={workspace.requestingConversations}
@@ -472,9 +476,21 @@ export const App: React.FC = () => {
           onClose={() => setOpenModal(null)}
           onSelectProject={(project) => setNewAssistantDraft({ project })}
           schedules={schedules}
-          onToggleSchedule={id => void workspace.changeSchedule(id, 'toggle').catch(report)}
-          onRunScheduleNow={id => void workspace.changeSchedule(id, 'run').catch(report)}
-          onAddSchedule={(title, timing) => handleSendMessage({ text: '请创建定时任务「' + title + '」，时间为' + timing + '。', attachments: [], skill: null, planMode: false, quote: null })}
+          scheduleTarget={rooms.roomId ? activeBot.name : undefined}
+          goalChat={personalWork
+            ? {
+              id: activeBot.id, name: activeBot.name, variant: activeBot.variant,
+              version: [personalWork.goalRevision, personalWork.run?.state].join('/'),
+              // Older hosts omit the revision. An explicit null means the library is unavailable.
+              experienceRevision: personalWork.experienceRevision === undefined
+                ? (personalWork.conversation.agentName ? personalWork.run?.state ?? '' : null)
+                : personalWork.experienceRevision,
+            } : undefined}
+          onToggleSchedule={id => workspace.changeSchedule(id, 'toggle')}
+          onRunScheduleNow={id => workspace.changeSchedule(id, 'run')}
+          onAddSchedule={(title, timing) => workspace.send({
+            text: '请创建定时任务「' + title + '」，时间为' + timing + '。', attachments: [], skill: null, planMode: false, quote: null,
+          })}
           onChooseTeamTemplate={openTeamPicker}
           activeSkill={activeSkill}
           onActivateSkill={(skill) => {

@@ -11,7 +11,7 @@ const memoryRecords=[
 const scheduleRecords=[
   'router-schedule-run','router-goal','worker-assignment','task-routing','ticket','router-reply-owner','router-inbox','router-read',
 ]
-const conversationRecords=['chat-call','chat-delivery','chat-message','chat-plan','chat-run','chat-pending-reactions']
+const conversationRecords=['chat-call','chat-delivery','chat-message','chat-plan','chat-run','chat-pending-reactions','roppo-goal','roppo-episode','roppo-study']
 const localChatRecords=['chat-conversation',...conversationRecords]
 const chatExcluded=['health','clock','chat-revision','execution-call','model-usage',...localChatRecords]
 const sqlList=(values:readonly string[])=>values.map(value=>"'"+value+"'").join(',')

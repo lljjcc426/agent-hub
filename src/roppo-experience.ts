@@ -4,7 +4,7 @@ import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
 import { ChatError } from './chat-errors.ts'
 import { readBook, type ExperienceControls } from './roppo-memory-store.ts'
 import { spec } from './direct-assistant-tools.ts'
-import { ruleWindow, lessonParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
+import { boundedWindow, ruleWindow, lessonParts, readParts, type Fragment, preview, previewFields, previewWriting, type PreviewMode } from './roppo-preview.ts'
 import { operate, type Method, type MethodRun } from './roppo-methods.ts'
 import { comparePrograms, programCase, reserve, trialFields, tryHypothesis, type Trial, type TrialKind } from './roppo-trials.ts'
 import { shareable, topic } from './roppo-learning.ts'
@@ -79,11 +79,11 @@ export class RoppoExperience {
       CREATE INDEX IF NOT EXISTS roppo_episode_bot ON records(json_extract(body,'$.conversationId')) WHERE kind='roppo-episode';
       CREATE INDEX IF NOT EXISTS roppo_episode_due ON records(json_extract(body,'$.next')) WHERE kind='roppo-episode'`)
   }
-  get windowed(){return this.host.config.roppoMemory?.experiencePreview==='window'}
-  get inlineRules(){return this.host.config.roppoMemory?.experiencePreview==='inline'}
+  get presentation(){return this.host.config.roppoMemory?.experiencePreview??'full'}
+  get windowed(){return this.presentation==='window'||this.presentation==='evidence'}
   get previewMode(){
-    const mode=this.host.config.roppoMemory?.experiencePreview
-    return mode==='inline'||mode==='window'?'full':mode??'full'
+    const mode=this.presentation
+    return mode==='inline'||mode==='window'||mode==='evidence'?'full':mode
   }
   private settings(bot:ChatConversation):ExperienceControls{
     return readBook(this.store,bot.id)?.experience??{learning:true,applying:true,paused:[],locked:[]}
@@ -273,14 +273,16 @@ export class RoppoExperience {
       id,evidence,observedAt:new Date(row.at).toISOString(),
       ...(row.deferred?.length&&{supersedes:row.deferred}),when,method,exception,
     }))
-    const items=mode!=='full'?available.map(item=>preview(item,mode)):this.windowed?ruleWindow(complete):complete
+    const items=mode!=='full'?available.map(item=>preview(item,mode)):
+      this.presentation==='evidence'?boundedWindow(complete):
+      this.presentation==='window'?ruleWindow(complete):complete
     const existing=this.read<Trace>(trace,run.id)
     if(existing?.conversationId===bot.id&&existing.epoch===this.epoch(bot))return items.length?items:undefined
     const ids=items.map(x=>x.id)
     const row:Trace={runId:run.id,conversationId:bot.id,epoch:this.epoch(bot),
       // Older readers interpret offered as full disclosure, including on rollback.
       ...(mode==='full'?{offered:ids}:{preview:mode,offered:[],listed:ids}),
-      ...(this.windowed&&{windowed:true}),methodHints:methods?.map(m=>m.id),choices:[]}
+      ...(this.presentation==='window'&&{windowed:true}),methodHints:methods?.map(m=>m.id),choices:[]}
     this.store.put(trace,run.id,row)
     return items.length?items:undefined
   }
@@ -311,7 +313,8 @@ export class RoppoExperience {
     if(mode!=='full')return available.map(v=>({...preview(v,mode),revises:v.revises,executable:!!v.program}))
     const complete=available.map(({id,when,method,exception,program,scope,effectiveFrom,revises})=>
       ({id,when,method,exception,scope,effectiveFrom,revises,executable:!!program}))
-    return this.windowed?ruleWindow(complete):complete
+    if(this.presentation==='evidence')return boundedWindow(complete)
+    return this.presentation==='window'?ruleWindow(complete):complete
   }
   private listed(draft:Trace,ids:string[]){
     if(!draft.preview||!ids.length)return

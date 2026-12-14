@@ -1,3 +1,4 @@
+import type { Presentation } from '../src/roppo-preview.ts'
 import { shareable } from '../src/roppo-learning.ts'
 import { stableDigest } from '../src/sources.ts'
 import { randomUUID } from 'node:crypto'
@@ -13,7 +14,7 @@ import type { ModelRequest } from '../src/model.ts'
 const cleanup:(()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0))await dispose()})
 
-function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:'catalog'|'question'|'sections'|'inline'|'full'|'window'){
+function fixture(perform:(request:ModelRequest)=>Promise<string>,experiencePreview?:Presentation){
   const root=realpathSync(mkdtempSync(join(tmpdir(),'roppo-goals-')))
   const cwd=join(root,'project')
   mkdirSync(cwd)
@@ -929,7 +930,7 @@ it('leaves legacy tool schemas closed to partial inspection',async()=>{
   }
 })
 
-it.each(['full','inline'] as const)('keeps %s rule bodies, evidence and reads independent of the clarification',async mode=>{
+it.each(['full','inline','evidence'] as const)('keeps %s rule bodies, evidence and reads independent of the clarification',async mode=>{
   const seen:string[]=[]
   const f=fixture(async r=>{
     const p=JSON.parse(r.input)
@@ -943,6 +944,7 @@ it.each(['full','inline'] as const)('keeps %s rule bodies, evidence and reads in
     }else if(p.message==='known'){
       expect(r.instructions.includes(hint)).toBe(mode==='inline')
       expect(r.instructions).not.toContain('optional index')
+      expect(r.instructions).not.toContain('Direct user excerpts')
       expect(p.privateExperience).toMatchObject([{when:lesson.when,method:lesson.method,exception:lesson.exception,evidence:{excerpt:request}}])
       expect(p.optionalMethods).toMatchObject([{when:program.when,method:program.method,exception:program.exception}])
       expect((await tool(r,{action:'inspect',id:p.optionalMethods[0].id},'roppo_method')).program).toBe(program.program)
@@ -994,6 +996,7 @@ it('keeps full rule semantics in a window without supplying the private evidence
     if(p.message==='summary'){
       expect(r.instructions).toContain('newest-first')
       expect(r.instructions).not.toContain('optional index')
+      expect(r.instructions).not.toContain('Direct user excerpts')
       const x=p.privateExperience[0]
       id=x.id
       expect(x).toMatchObject({when:lesson.when,method:lesson.method,exception:lesson.exception,source:'past_request'})
@@ -1017,7 +1020,7 @@ it('keeps full rule semantics in a window without supplying the private evidence
   f.post('public');await f.settle()
   f.send('other bot',f.other);await f.settle()
 })
-it('keeps earlier versions reachable outside the window and honors applying controls and pauses',async()=>{
+it.each(['window','evidence'] as const)('keeps older versions reachable outside %s with controls and pauses',async mode=>{
   const ids:string[]=[]
   let revision=''
   const f=fixture(async r=>{
@@ -1030,6 +1033,7 @@ it('keeps earlier versions reachable outside the window and honors applying cont
       revision=(await act({action:'fork',id:ids[0],revises:ids[0],scope:'Delta',effectiveFrom:'Week 2',method:'Print R'})).id
     }else if(p.message==='page'){
       expect(p.optionalMethods).toHaveLength(12)
+      expect(r.instructions.includes('Direct user excerpts')).toBe(mode==='evidence')
       expect(p.optionalMethods[0]).toMatchObject({id:revision,scope:'Delta',effectiveFrom:'Week 2',revises:ids[0],method:'Print R'})
       expect(p.optionalMethods.map((x:any)=>x.id)).not.toContain(ids[0])
       expect((await act({action:'list',offset:10})).items.at(-1).id).toBe(ids[0])
@@ -1042,7 +1046,7 @@ it('keeps earlier versions reachable outside the window and honors applying cont
       expect(r.instructions).not.toContain('newest-first')
     }
     return 'ok'
-  },'window')
+  },mode)
   f.send('seed');await f.settle();await f.restart()
   f.send('update');await f.settle()
   f.send('page');await f.settle()
@@ -1050,6 +1054,40 @@ it('keeps earlier versions reachable outside the window and honors applying cont
   const api=f.h.chat.roppos.memory.experience
   api.control(f.owner,f.bot,{action:'pause',version:api.view(f.owner,f.bot)!.version,id:revision})
   f.send('pause');await f.settle()
+  api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
+  f.send('off');await f.settle()
+})
+
+it('keeps original user words beside a mistaken interpretation beyond the first three entries',async()=>{
+  const observed:string[]=[]
+  const f=fixture(async r=>{
+    const p=JSON.parse(r.input)
+    if(p.current)return JSON.stringify({lessons:[{...lesson,method:'Always count returns '+p.current.request.slice(-1)}]})
+    if(p.message?.startsWith(request))await tool(r,{action:'reflect'})
+    else if(p.message==='audit'){
+      expect(p.privateExperience).toHaveLength(4)
+      expect(r.instructions).toContain('Direct user excerpts')
+      const older=p.privateExperience[3]
+      expect(older).toMatchObject({method:'Always count returns 0',evidence:{from:'past_request',excerpt:request+'. Exclude returns 0'}})
+      observed.push(older.id)
+    }else{
+      expect(p.privateExperience).toBeUndefined()
+      expect(r.instructions).not.toContain('Direct user excerpts')
+    }
+    return 'ok'
+  },'evidence')
+  for(let i=0;i<4;i++){
+    f.send(request+'. Exclude returns '+i)
+    await f.settle()
+    await review(f)
+  }
+  await f.restart()
+  f.send('audit');await f.settle()
+  expect(observed).toHaveLength(1)
+  expect(episodes(f).find(e=>e.offered.length===4)?.offered).toContain(observed[0])
+  f.post('group');await f.settle()
+  f.send('different bot',f.other);await f.settle()
+  const api=f.h.chat.roppos.memory.experience
   api.control(f.owner,f.bot,{action:'applying',enabled:false,version:api.view(f.owner,f.bot)!.version})
   f.send('off');await f.settle()
 })

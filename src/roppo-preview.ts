@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { shareable } from './roppo-learning.ts'
 
-export const previewMode = z.enum(['full', 'catalog', 'question', 'sections', 'inline', 'window'])
+export const previewMode = z.enum(['full', 'catalog', 'question', 'sections', 'inline', 'window', 'evidence'])
 // Inline is the existing full payload with an explicit affordance, including for legacy records.
-export type PreviewMode = Exclude<z.infer<typeof previewMode>,'inline'|'window'>
+export type Presentation = z.infer<typeof previewMode>
+export type PreviewMode = Exclude<Presentation,'inline'|'window'|'evidence'>
 export const inlineReading='These entries include the available rule text. You can answer from the current evidence and the text here. Inspection is optional for additional details.'
 export type PreviewText = { purpose?: string; checkQuestion?: string }
 const short = z.string().trim().min(1).max(120).refine(shareable)
@@ -46,26 +47,39 @@ export function readParts(entry:ScopedEntry,parts:ReadPart[],evidence?:unknown){
 }
 
 export const windowReading='Available from the private library in newest-first order. For every entry shown, the full stored condition, rule, and exception are here. Source type or executability is marked. The model can use these fields directly. Inspect adds original context or code and trial details if useful. List can find older entries. These notes are fallible. Current facts and requested changes prevail.'
+export const evidenceReading='The private library shows the stored conditions, suggestions and exceptions. Direct user excerpts are source evidence, separate from the fallible interpretation. You may use the fields already shown or inspect additional context, code and trials. New instructions and current facts prevail. List can find older entries.'
+
 type WindowRow=ScopedEntry & {
   observedAt?:string; supersedes?:string[]
   evidence?:{from:string}; executable?:boolean
 }
 // Budget each private channel independently, in the original order. Keep the
 // first three intact, then stop at a complete entry. list/inspect remain available.
-export function ruleWindow(entries:WindowRow[]){
-  const items=[]
+export function boundedWindow<T extends {id:string}>(entries:T[]){
+  const items:T[]=[]
   let bytes=2
-  for(const e of entries){
+  for(const item of entries){
     if(items.length>=12)break
-    const item={
-      id:e.id,scope:e.scope,effectiveFrom:e.effectiveFrom,revises:e.revises,
-      when:e.when,method:e.method,exception:e.exception,source:e.evidence?.from,
-      executable:e.executable,observedAt:e.observedAt,supersedes:e.supersedes,
-    }
     const next=Buffer.byteLength(JSON.stringify(item),'utf8')+(items.length?1:0)
     if(items.length>=3&&bytes+next>4608)break
     bytes+=next
     items.push(item)
   }
   return items
+}
+
+// Project an explicit allow-list. Method programs and trial payloads stay behind inspect.
+export function ruleWindow(entries:WindowRow[]){
+  return boundedWindow(entries.slice(0,12).map(e=>({
+    id:e.id,scope:e.scope,effectiveFrom:e.effectiveFrom,revises:e.revises,
+    when:e.when,method:e.method,exception:e.exception,source:e.evidence?.from,
+    executable:e.executable,observedAt:e.observedAt,supersedes:e.supersedes,
+  })))
+}
+
+export function ruleGuidance(mode:Presentation,lessons=0,methods=0){
+  if(!lessons&&!methods)return
+  if(mode==='inline')return inlineReading
+  if(mode==='window')return windowReading
+  if(mode==='evidence'&&(lessons>3||methods>3))return evidenceReading
 }

@@ -70,6 +70,9 @@ export class Store implements Repositories {
       CREATE INDEX IF NOT EXISTS office_chat_messages ON records(json_extract(body,'$.source'),json_extract(body,'$.meta.chat')) WHERE kind='trigger';
       CREATE INDEX IF NOT EXISTS chat_native_approval_page ON records(json_extract(body,'$.chat.conversationId'),json_extract(body,'$.createdAt') DESC,id DESC) WHERE kind='approval';
       CREATE INDEX IF NOT EXISTS chat_model_receipt_activity ON records(json_extract(body,'$.activity')) WHERE kind='model-tool-receipt';
+      CREATE INDEX IF NOT EXISTS direct_web_handoff ON records(
+        json_extract(body,'$.ticketId'),json_extract(body,'$.agentId'),json_extract(body,'$.tool'))
+        WHERE kind='tool-receipt' AND json_extract(body,'$.connection')='web-search' AND json_extract(body,'$.state')='complete';
       CREATE INDEX IF NOT EXISTS direct_assistant_page_tickets ON records(kind,json_extract(body,'$.ticketId')) WHERE kind='work' AND json_extract(body,'$.kind')='agent';
       CREATE INDEX IF NOT EXISTS chat_managed_approval_page ON records(json_extract(body,'$.actor.conversationId'),json_extract(body,'$.createdAt') DESC,id DESC) WHERE kind='chat-permission';
       CREATE INDEX IF NOT EXISTS chat_file_approval_page ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.createdAt') DESC,id DESC) WHERE kind='chat-message' AND json_type(body,'$.fileReview')='object';

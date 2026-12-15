@@ -25,7 +25,7 @@ function compact(data: Row, kind: Kind): Row | undefined {
     return { ...data, candidates }
   }
   if (kind === 'read' && rows(data.pages)) {
-    return { ...data, pages: data.pages.map(({ cache, elapsed_ms, reader, ...page }) => page) }
+    return { ...data, pages: data.pages.map(({ cache, elapsed_ms, reader, ...page }) => cache === 'stale' ? {...page,cache} : page) }
   }
 }
 
@@ -57,7 +57,7 @@ export function webPreview(result: ToolResult, budget: number, view?: View) {
         resource,
         reader,
         omitted:
-          kind === 'search' ? 'engines and snippet tails beyond 120 UTF-16 units' : 'reader, cache, elapsed_ms',
+          kind === 'search' ? 'engines and snippet tails beyond 120 UTF-16 units' : 'reader, non-stale cache, elapsed_ms',
       }
       const text = JSON.stringify({ ...fields, roppoOriginal })
       const reduced: ToolResult = { success: true, contentItems: [{ type: 'inputText', text }] }
@@ -92,6 +92,7 @@ export function webIndex(result: ToolResult, kind: Kind, callId: string) {
   } else if (kind === 'read' && rows(data.pages)) {
     entries = data.pages.map(({ paragraphs, cache, elapsed_ms, reader, ...entry }) => ({
       ...entry,
+      ...(cache === 'stale' && {cache}),
       ...(rows(paragraphs)
         ? {
             paragraphs: paragraphs.map(({ text, ...anchor }) => ({

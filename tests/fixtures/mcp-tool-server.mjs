@@ -5,7 +5,8 @@ import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotoco
 
 const server=new Server({name:'connector-contract-fixture',version:'1'},{capabilities:{tools:{}}})
 const schema={type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}
-const typed=process.argv[3]==='web-typed'
+const evidence=process.argv[3]==='web-evidence'
+const typed=evidence || process.argv[3]==='web-typed'
 const tools=typed || ['web-activity','web-plain'].includes(process.argv[3]) ? ['web_search','web_read'] : ['echo','write','crash','hang','fail','image','hidden','constrained','slow_read']
 server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:tools.map(name=>({name,description:'Tool '+name,icons:[{src:'data:image/png;base64,'+'a'.repeat(10000)}],inputSchema:typed ? {type:'object',properties:name==='web_search'
   ? {queries:{type:'array',items:{type:'string'},minItems:1},limit:{type:'integer',minimum:1}}
@@ -19,8 +20,8 @@ server.setRequestHandler(CallToolRequestSchema,async(request,extra)=>{
   if(typed){
     const url='https://papers.example/research'
     const result=request.params.name==='web_search'
-      ? {queries:request.params.arguments.queries.map(query=>({query})),candidates:[{url,title:'Source'}]}
-      : {pages:[{url,title:'Source',paragraphs:[{p:1,text:'Verified passage'}]}]}
+      ? {queries:request.params.arguments.queries.map(query=>({query,...(evidence&&{status:'partial',unavailable_engines:['crossref']})})),candidates:[{url,title:'Source'}]}
+      : {pages:[{url,title:'Source',...(evidence&&{snapshot:'s_'+'b'.repeat(32),content_scope:'abstract'}),paragraphs:[{p:1,text:'Verified passage'}]}]}
     return {content:[{type:'text',text:JSON.stringify(result)}]}
   }
   if(process.argv[3]==='web-plain')return {content:[{type:'text',text:request.params.arguments.text}]}

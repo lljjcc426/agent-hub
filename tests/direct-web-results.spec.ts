@@ -5,7 +5,7 @@ import { responsesInstructions } from '../src/backends/direct-instructions.ts'
 import { directAssistantInstructions } from '../src/direct-instructions.ts'
 import { withTeamPrompt, type TeamNode } from '../src/direct-team-template.ts'
 import { withDirectToolSurface } from '../src/direct-tool-surface.ts'
-import { webEvidenceKind } from '../src/direct-web-results.ts'
+import { webEvidenceKind, webIndex } from '../src/direct-web-results.ts'
 import { messageInput } from '../src/direct-assistant-tools.ts'
 import { recordWebActivity } from '../src/web-activity.ts'
 import type { ModelRequest } from '../src/model.ts'
@@ -107,6 +107,16 @@ describe('Direct web observations', () => {
         { p: 22, cite: 'east#p22', text: '东馆2025年度到馆人数终审为6732人，原初报6784人作废，终审均不含线上。' },
       ],
     }],
+  })
+  it('retains stale status and literal checks through compact and indexed projections', async () => {
+    const check = { p: 1, method: 'literal_only', missing_numbers: ['123ms'] }
+    const pages = bigPages().pages.map(page => ({ ...page, cache: 'stale', check, reader: 'x'.repeat(512) }))
+    const f = fixture(wrap({ pages }), 'web_read', 'web-search', 65536, 'web_read')
+    const r = await f.call({ webView: 'compact' })
+    expect(value(r).pages[0]).toMatchObject({ cache: 'stale', check })
+    expect(value(r).pages[0].reader).toBeUndefined()
+    const index = JSON.parse(webIndex(r, 'read', 'c1')!)
+    expect(index.entries[0]).toMatchObject({ cache: 'stale', check })
   })
   it('returns a pointer instead of refetching an identical web read in one activation', async () => {
     const f = fixture(wrap(bigPages()), 'web_read', 'web-search', 65536, 'web_read')

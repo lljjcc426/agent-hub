@@ -47,8 +47,13 @@ export function scopedWebTool(name: WebReadTool, inputSchema: Record<string, unk
     throw new ToolNotExecutedError('The web tool cannot be advertised with a compatible schema.', {
       status:'tool_schema_unsupported', tool:name, retryable:false,
     })
+  const properties = parameters.properties as Record<string,unknown> | undefined
+  const hint = name==='web_read' && properties?.quote && properties.claim
+    ? ' With one snapshot and start, quote checks literal text and claim checks numbers. Verify context yourself.'
+    : name==='web_search' && properties?.scope
+      ? ' Use scope academic for papers. Partial results may omit unavailable sources.' : ''
   return {
-    type:'function', name, description:webDescriptions[name],
+    type:'function', name, description:webDescriptions[name]+hint,
     inputSchema:{...parameters,additionalProperties:false},
   }
 }

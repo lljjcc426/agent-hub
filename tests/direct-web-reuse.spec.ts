@@ -198,6 +198,7 @@ it('does not keep malformed, partial, or empty page envelopes', async () => {
     { pages: [{}] },
     { pages: [null] },
     { pages: [[]] },
+    { pages: [{ ...page('old'), cache: 'stale' }] },
     { pages: [page('partial'), { url, error: 'busy' }] },
     { status: 'failed', pages: [page('failed')] },
   ]) {

@@ -8053,3 +8053,41 @@ it.runIf(srtTestHost)('mounts only the selected role skill for a sandboxed assis
   expect(f.calls.some(r=>r.role==='subagent')).toBe(true)
   expect(existsSync(join(root,'write-denied'))).toBe(false)
 },25000)
+
+it('hands off a compact web index only to an authorized successor, who can reopen a snapshot', async()=>{
+  const f=fixture(async r=>{
+    const {task,priorReports}=JSON.parse(r.input)
+    if(task==='first reader'){
+      const hits=await use(r,'web_search',{queries:['evidence question']})
+      await use(r,'web_read',{sources:[hits.candidates[0].url]})
+      return 'Source located, verify its coverage'
+    }
+    if(task==='verify'){
+      const evidence=priorReports[0].evidence
+      expect(evidence).toEqual({
+        searched:[{query:'evidence question',status:'partial',unavailable:['crossref']}],
+        read:[{snapshot:'s_'+'b'.repeat(32),title:'Source',scope:'abstract',p:[1]}],
+      })
+      expect(r.input).not.toContain('Verified passage')
+      const reports=await use(r,'resource_read',{resource:'work/reports'})
+      expect(reports.reports[0].evidence).toEqual(evidence)
+      return (await use(r,'web_read',{sources:[evidence.read[0].snapshot]})).pages[0].paragraphs[0].text
+    }
+    if(task==='independent'){
+      expect(priorReports).toBeUndefined()
+      expect((await use(r,'resource_read',{resource:'work/reports'})).reports).toEqual([])
+      return 'No inherited records'
+    }
+    const [first]=await use(r,'direct_delegate',{tasks:[{task:'first reader',files:[],workKey:'evidence',stepBudget:30}]})
+    const [next]=await use(r,'direct_delegate',{tasks:[{task:'verify',files:[],continueFrom:first.id}]})
+    expect(next.state,next.error).toBe('completed')
+    const [other]=await use(r,'direct_delegate',{tasks:[{task:'independent',files:[]}]})
+    expect(other.state,other.error).toBe('completed')
+    return next.result.report
+  },cwd=>webGrantFixture(cwd,undefined,'web-evidence'))
+  await f.settle(f.send('Authorized web handoff',true))
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('Verified passage')
+  const calls=readFileSync(join(f.source,'web-calls'),'utf8').trim().split('\n').map(s=>JSON.parse(s))
+  expect(calls.map(c=>c.name)).toEqual(['web_search','web_read','web_read'])
+  expect(calls.at(-1).arguments.sources).toEqual(['s_'+'b'.repeat(32)])
+})

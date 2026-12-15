@@ -63,7 +63,7 @@ function reusableEvidence(result: ToolResult) {
     !rows.length ||
     rows.some(
       row =>
-        !complete(row) || (kind === 'read' ? !Array.isArray(row.paragraphs) : typeof row.query !== 'string'),
+        !complete(row) || (kind === 'read' ? row.cache === 'stale' || !Array.isArray(row.paragraphs) : typeof row.query !== 'string'),
     )
   )
     return

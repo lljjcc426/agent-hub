@@ -6,7 +6,7 @@ import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotoco
 const server=new Server({name:'connector-contract-fixture',version:'1'},{capabilities:{tools:{}}})
 const schema={type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false}
 const evidence=process.argv[3]==='web-evidence'
-const typed=evidence || process.argv[3]==='web-typed'
+const typed=evidence || ['web-typed','web-crash'].includes(process.argv[3])
 const tools=typed || ['web-activity','web-plain'].includes(process.argv[3]) ? ['web_search','web_read'] : ['echo','write','crash','hang','fail','image','hidden','constrained','slow_read']
 server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:tools.map(name=>({name,description:'Tool '+name,icons:[{src:'data:image/png;base64,'+'a'.repeat(10000)}],inputSchema:typed ? {type:'object',properties:name==='web_search'
   ? {queries:{type:'array',items:{type:'string'},minItems:1},limit:{type:'integer',minimum:1}}
@@ -17,6 +17,7 @@ server.setRequestHandler(CallToolRequestSchema,async(request,extra)=>{
   if(request.params.name==='slow_read'){
     while(!existsSync(process.argv[2]+'.release')&&!extra.signal.aborted)await new Promise(resolve=>setTimeout(resolve,10))
   }
+  if(process.argv[3]==='web-crash' && request.params.name==='web_read')process.exit(0)
   if(typed){
     const url='https://papers.example/research'
     const result=request.params.name==='web_search'

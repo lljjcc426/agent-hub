@@ -79,7 +79,7 @@ export const messageInput=messageFields.transform((args,ctx)=>{
 })
 const standardMessage=messageFields.omit({parentTodoId:true}).extend({id:z.string().uuid().optional()})
 const rootMessage='Continue a previous child by id and message, or list your children with list=true.'
-const peerMessage='Message a teammate with scope=peer, id and message. Add question=true for an answer or replyTo for the answer to a question. list=true with scope=peer lists teammates. Omit scope to contact your own child.'
+const peerMessage='Message a teammate with scope=peer, id and message. Add question=true for an answer or replyTo for the answer to a question. list=true with scope=peer lists teammates. Omit scope for your child. A plain message to an exact active sibling ID also routes to that peer.'
 const teamMessage=' A direct role ID wakes its standby member. Use an instance ID for a specific child.'
 const rootOnly={scope:true,replyTo:true,question:true} as const
 export const messageTool=spec('assistant_message',rootMessage,standardMessage.omit(rootOnly))

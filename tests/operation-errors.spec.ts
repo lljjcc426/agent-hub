@@ -130,3 +130,39 @@ it('keeps dispatched disconnect uncertain and deduplicates the original request 
  expect(await t.connection.call(t.owner,call)).toEqual(first);expect(methods.filter(x=>x==='tools/call')).toHaveLength(1)
  expect(JSON.stringify([...t.records])).not.toContain(sentinel)
 })
+
+it.each([
+  [{type:'error',code:'server_error',message:sentinel},'transient'],
+  [{type:'response.failed',response:{error:{code:'rate_limit_exceeded',message:sentinel}}},'rate_limited'],
+  [{type:'error',error:{type:'overloaded_error',message:sentinel}},'transient'],
+  [{type:'error',code:'insufficient_quota',message:sentinel},'quota_exhausted'],
+] as const)('normalizes safe stream failure identifiers %j',async (event,code)=>{
+  const error=await rejected(readResponsesStream(stream(event).body!.getReader(),10000,new AbortController().signal))
+  safe(error)
+  expect((error as OperationError).code).toBe(code)
+})
+
+it.each(['empty','partial','usage','unknown','rejected'])('limits Direct stream retries after %s output',async mode=>{
+  const values=new Map<string,unknown>(),requests:string[]=[]
+  const store:ThreadStore={get:<T>(k:string,id:string)=>values.get(k+':'+id) as T|undefined,put:(k,id,v)=>{values.set(k+':'+id,structuredClone(v))}}
+  vi.stubGlobal('fetch',async (_url:unknown,init:RequestInit)=>{
+    requests.push(String(init.body))
+    if(requests.length>1)return stream({type:'response.completed',response:{status:'completed',
+      output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'ok'}]}]}})
+    const prefix=mode==='partial'?frame({type:'response.output_text.delta',delta:'hello'}):''
+    const event=mode==='usage'?{type:'response.failed',response:{usage:{input_tokens:10,output_tokens:2},error:{code:'server_error'}}}
+      :{type:'error',code:mode==='unknown'?sentinel:mode==='rejected'?'invalid_request_error':'server_error',message:sentinel}
+    return new Response(prefix+frame(event),{headers:{'content-type':'text/event-stream'}})
+  })
+  const d=backendDefinition.parse({kind:'openai-responses',baseUrl:'http://127.0.0.1:1/never-contacted',model:'fixture'}) as ApiDefinition
+  const pending=new ApiModel('fixture',d,store,5000).run({directTurn:true,cwd:process.cwd(),instructions:'Local',input:'test',schema:{},onOutput:()=>{}})
+  if(mode==='empty'){
+    expect((await pending).text).toBe('ok')
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toBe(requests[0])
+  }else{
+    safe(await rejected(pending))
+    expect(requests).toHaveLength(1)
+  }
+  expect(JSON.stringify([...values])).not.toContain(sentinel)
+})

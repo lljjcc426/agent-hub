@@ -1,3 +1,4 @@
+import { OperationError } from '../operation-errors.ts'
 import { hasToolImages, omitToolImages, type ImageSupport } from './image-input.ts'
 import { responsesInstructions } from './direct-instructions.ts'
 import { webEvidenceKind } from '../direct-web-results.ts'
@@ -273,12 +274,15 @@ export class ApiModel implements Model {
         // A rejected request following a tool receipt can be resent byte-for-byte.
         // Never re-enter the tool loop or restart the whole turn on exhaustion.
         const http = error instanceof ApiResponseError && hasToolReceipts && retryableInferenceStatus(error.status)
-        if (!(error instanceof ApiNetworkFailure) && !http) throw error
-        if (error.retryScope === 'inference') throw error
+        const stream = error instanceof OperationError && error.operation === 'backend_stream'
+          && (error.code === 'transient' || error.code === 'rate_limited')
+        if (!(error instanceof ApiNetworkFailure) && !http && !stream) throw error
+        if (!(error instanceof OperationError) && error.retryScope === 'inference') throw error
         signal.throwIfAborted()
-        const backoff = (http ? inferenceRetryDelaysMs : delays)[attempt]
+        const backoff = (stream || http ? inferenceRetryDelaysMs : delays)[attempt]
         const retryAfter = http ? error.retryAfterMs ?? 0 : 0
         if (reported || backoff === undefined || retryAfter > 10_000) {
+          if (error instanceof OperationError) throw error
           if (error instanceof ApiNetworkFailure) throw new ApiNetworkFailure(error.code, 'inference')
           throw new ApiResponseError(error.status,error.code,error.parameter,error.retryAfterMs,'inference')
         }

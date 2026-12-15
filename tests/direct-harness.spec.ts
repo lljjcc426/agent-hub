@@ -1014,7 +1014,7 @@ it('restores an unread informational message from disk only for the explicitly r
   const f=fixture(async req=>{
     const body=JSON.parse(req.input)
     if(req.role==='subagent'){
-      if(body.task==='inform')await use(req,'assistant_message',{scope:'peer',id:target,message:'handoff K92'})
+      if(body.task==='inform')await use(req,'assistant_message',{id:target,message:'handoff K92'})
       return 'ok'
     }
     target=(await use(req,'direct_delegate',{tasks:[{task:'ready',files:[],title:'Reader'}]}))[0].id
@@ -4089,6 +4089,25 @@ it('preserves connector request ID conflicts and replays when reusing web eviden
   expect(readFileSync(join(f.source, 'web-calls'), 'utf8').trim().split('\n')).toHaveLength(2)
 })
 
+it('allows a delegated researcher to continue after a dropped web read inside Code Mode', async () => {
+  const f=fixture(async request=>{
+    if(request.role==='subagent'){
+      const result=await request.onTool!('web_read',{sources:['https://papers.example/a']},randomUUID())
+      expect(result.success).toBe(false)
+      expect(result).not.toMatchObject({permission:'uncertain'})
+      await use(request,'todo_read',{})
+      return 'continued'
+    }
+    const result=await use(request,'code_mode',{source:'return await tools.direct_delegate({tasks:[{task:"verify",files:[]}]});'})
+    const [job]=JSON.parse(result.contentItems[0].text)
+    expect(job.result?.report,job.error).toBe('continued')
+    return 'recovered'
+  },cwd=>webGrantFixture(cwd,undefined,'web-crash'))
+  await f.settle(f.send('verify in code mode',true))
+  expect(f.h.store.list('tool-receipt')).toMatchObject([{tool:'web_read',state:'complete',result:{isError:true}}])
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('recovered')
+})
+
 it('rechecks the live binding before reusing a delegated web read', async () => {
   const f = fixture(async r => {
     if (r.role === 'subagent') {
@@ -4879,6 +4898,24 @@ it('reuses the pre-migration write identity across upgrades and withholds a hist
   expect(f.h.store.get('tool-receipt',durableId)).toMatchObject({state:'complete',revision:expect.any(String)})
   const logged=readFileSync(join(f.source,'connector-log'),'utf8').trim().split('\n').map(line=>JSON.parse(line))
   expect(logged).toMatchObject([{name:'write',arguments:{text:'new'}}])
+})
+
+it('keeps a Code Mode program usable after a trusted MCP read loses its connection', async () => {
+  const f=fixture(async request=>{
+    const source=[
+      "try { await tools.connector_tool_call({connection:'docs',tool:'crash',arguments:{text:'read'},requestId:'one'}) } catch {}",
+      "return await tools.todo_read({});",
+    ].join('\n')
+    const result=await request.onTool!('code_mode',{source},'program')
+    expect(result.success, result.contentItems[0]?.text).toBe(true)
+    return 'recovered'
+  },cwd=>mcpSettings(cwd,['crash']))
+  disableWorkerToolPath(f.h)
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('read and continue'))
+  expect(f.h.store.list('tool-receipt')).toMatchObject([{state:'complete',tool:'crash',
+    result:{isError:true,content:[{text:expect.stringContaining('read_failed')}]}}])
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('recovered')
 })
 
 it('stops queued program writes when the first MCP write loses its acknowledgement', async () => {

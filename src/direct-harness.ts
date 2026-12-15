@@ -1537,9 +1537,13 @@ export class DirectHarness {
     const {run,conversation}=this.context(owner.assignmentId)
     if(!run.allowSubagents || !this.toolAllowed(owner,'assistant_message'))throw Error('Messaging is unavailable on this turn')
     const parent=owner.agentId && this.host.store.get<WorkItem>('work',owner.agentId)
-    if(input.scope==='peer'){
+    // Only infer a plain send to an exact sibling ID. Listing and child resumes stay explicit.
+    const peers=this.active.get(run.id)!.peers
+    const sender=parent ? peers.member(assistantIdentity(parent)) : undefined
+    const candidate=sender && !input.list && !input.history && !input.parentTodoId ? peers.member(input.id) : undefined
+    if(input.scope==='peer' || (sender && candidate && candidate.id!==sender.id && candidate.parent===sender.parent)){
       if(!parent)throw Error('Select a teammate from inside a delegated task')
-      const room=this.active.get(run.id)!.peers,from=assistantIdentity(parent)
+      const room=peers,from=assistantIdentity(parent)
       if(input.list){
         const all=room.roster(from)
         return response({peers:all.slice(input.offset,input.offset+8),...(all.length>input.offset+8 && {nextOffset:input.offset+8})})

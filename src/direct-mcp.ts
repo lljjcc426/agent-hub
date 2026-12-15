@@ -42,6 +42,13 @@ function connectionEnvironment(config: DirectConnectorConfig) {
   return environmentRevision(config)
 }
 
+// Only the host's pinned read classification can rule out a lost write.
+function readFailure(tool: string, reason: string): Json {
+  const text = JSON.stringify({ status: 'read_failed', tool, reason,
+    message: 'No result. Try another authorized source or a narrower read with a new request ID.' })
+  return { isError: true, content: [{ type: 'text', text }] }
+}
+
 function present(row: DirectReceipt): ToolResult {
   const result = row.result as CallToolResult | undefined
   if (row.state !== 'complete' || !result || result.withheld)
@@ -201,7 +208,7 @@ export class DirectMcp {
     if (!this.host.direct.valid(owner)) throw new ToolNotExecutedError('Direct task authorization ended')
     if (Buffer.byteLength(JSON.stringify(input.arguments)) > 100_000)
       throw new ToolNotExecutedError('Tool arguments exceed 100 KB')
-    const { config, env, session, revision } = await this.prepare(input.connection, input.tool, ctx.signal)
+    const { config, env, session, revision, readOnly } = await this.prepare(input.connection, input.tool, ctx.signal)
     if (revision !== expected)
       throw new ToolNotExecutedError('The MCP tool changed during approval or delegation')
     if (!session.actions.get(input.tool)!.accepts(input.arguments))
@@ -227,10 +234,19 @@ export class DirectMcp {
     }
     const receipt = await this.receipts.run(row, async () => {
       if (!this.host.direct.valid(owner)) throw new ToolNotExecutedError('Direct task authorization ended')
-      const data = await action.execute(input.arguments, ctx)
-      if (Buffer.byteLength(JSON.stringify(data)) > maxMcpResultBytes)
-        throw Error('Result exceeds the durable receipt limit')
-      return data as Json
+      try {
+        const data = await action.execute(input.arguments, ctx)
+        if (Buffer.byteLength(JSON.stringify(data)) > maxMcpResultBytes) {
+          if (readOnly) return readFailure(input.tool, 'result_too_large')
+          throw Error('Result exceeds the durable receipt limit')
+        }
+        return data as Json
+      } catch (error) {
+        if (!readOnly || error instanceof ToolNotExecutedError) throw error
+        const reason = ctx.signal.aborted ? 'cancelled'
+          : error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'connection_or_provider_failure'
+        return readFailure(input.tool, reason)
+      }
     })
     if (receipt.revision && receipt.revision !== revision)
       throw new ToolNotExecutedError('Recorded MCP tool binding changed')
@@ -250,6 +266,10 @@ export class DirectMcp {
           },
         ],
       }
+    if (receipt.state === 'uncertain' && readOnly && receipt.revision === revision) {
+      this.configuration(input.connection)
+      return present({ ...receipt, state: 'complete', result: readFailure(input.tool, 'unconfirmed_read') })
+    }
     if (receipt.state === 'uncertain') {
       // No provider content to disclose. A disconnected transport must still report the lost acknowledgement.
       this.configuration(input.connection)

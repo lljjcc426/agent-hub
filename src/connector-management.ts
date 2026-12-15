@@ -3,6 +3,7 @@ import {managedConnections} from './managed-config.ts'
 import {configuredConnections} from './connector-records.ts'
 import {directConnectionEnabled,sourceDeployment} from './connector-config.ts'
 import {ProcessSource} from './plugin-process.ts'
+import {TencentChatSource} from './connectors/tencent-chat.ts'
 import {FeishuSource} from '../plugins/feishu/feishu.ts'
 import {randomUUID,randomBytes,createHmac} from 'node:crypto'
 import {connectorDeliveryEvidence} from './delivery-evidence.ts'
@@ -77,7 +78,8 @@ export class ConnectorManagement {
   }
   // Only supported adapters prove which material an identity call consumes.
   // Arbitrary native adapters may cache credentials and cannot be inferred safe.
-  let known=(!!definition.setup||'pluginId'in definition)&&(adapter instanceof ProcessSource||adapter instanceof FeishuSource&&!config.feishu?.cli||this.options.evidenceMode==='fixture'),missing=false
+  const chatBot=adapter instanceof TencentChatSource
+  let known=chatBot || (!!definition.setup||'pluginId'in definition)&&(adapter instanceof ProcessSource||adapter instanceof FeishuSource&&!config.feishu?.cli||this.options.evidenceMode==='fixture'),missing=false
   const material=Object.entries(definition.credentials).sort(([a],[b])=>a.localeCompare(b)).map(([slot,path])=>{
    const name=pointer(config,path)
    if(name===undefined)return [slot,'not_declared']
@@ -86,7 +88,8 @@ export class ConnectorManagement {
    if(!value)missing=true
    return [slot,name,value??null]
   })
-  return {lifecycle,adapter:identity,credentials:this.sealed(material),known,missing,restart:adapter instanceof ProcessSource&&!adapter.diagnosticCredentialsCurrent(config)}
+  const restart=chatBot ? !adapter.diagnosticCredentialsCurrent() : adapter instanceof ProcessSource&&!adapter.diagnosticCredentialsCurrent(config)
+  return {lifecycle,adapter:identity,credentials:this.sealed(material),known,missing,restart}
  }
  private invalidation(record:SavedDiagnostic):string|undefined {
   try{
@@ -358,7 +361,15 @@ export class ConnectorManagement {
      else{await (this.options.fetch??fetch)(definition.setup.serviceUrl,{method:'HEAD',redirect:'error',signal:controller.signal});guard();code='service_reachable'}
     }else if(input.level==='authentication'){
      if(!adapter?.identity){status='unsupported';code='identity_probe_unavailable'}
-     else{const identity=await adapter.identity();guard();if(identity?.verified!==true){status='unknown';code='identity_unverified'}else code='identity_verified'}
+     else{
+      const identity=await adapter.identity()
+      guard()
+      if(identity?.verified===true)code='identity_verified'
+      else{
+       status='unknown'
+       code=adapter instanceof TencentChatSource && 'status' in identity ? 'chat_'+identity.status : 'identity_unverified'
+      }
+     }
     }else{
      const scopes=host.sourceRegistry.scopes(source)??(definition.scopesPath?pointer(source,definition.scopesPath):[])
      const allowed=Array.isArray(scopes)?scopes.filter((scope):scope is string=>typeof scope==='string'&&(!source.listenScopes||source.listenScopes.includes(scope))):[]

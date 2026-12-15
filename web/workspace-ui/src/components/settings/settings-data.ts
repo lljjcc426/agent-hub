@@ -33,7 +33,7 @@ export interface BackendSettings {
   kind: string;
   label?: string;
   model?: string;
-  subscription?: { account: string };
+  subscription?: { account: string; owner: {source: string; actor: string}; backgroundAuthorized: boolean };
 }
 export interface DecisionSettings {
   mode: 'off' | 'shadow' | 'advisory';
@@ -59,11 +59,12 @@ export interface LiveConfiguration {
   decision: DecisionSettings;
   prompts: { shared: string };
   backends: Record<string, BackendSettings>;
-  models: {subagent?:string};
-  execution: { roles: {subagent?:string}; direct?: { assistantMaxDepth?: number; assistantIdleTimeoutMs?: number; browser?: { enabled?: boolean }; toolConnections?: string[] } };
+  model?: string;
+  models: {router?:string; subagent?:string};
+  execution: { backend: string; router?: {backend?:string; model?:string}; roles: {router?:string; subagent?:string}; direct?: { assistantMaxDepth?: number; assistantIdleTimeoutMs?: number; browser?: { enabled?: boolean }; toolConnections?: string[] } };
   browser: { enabled: boolean };
   toolConnections: Record<string, ConnectionSettings>;
-  sources: Array<{id: string; label?: string; allowedActors: string[]; listenScopes?: string[]; resourceAccess?: {history?: boolean; files?: boolean}}>;
+  sources: Array<{id: string; label?: string; allowedActors: string[]; listenScopes?: string[]; replyModel?: {backend: string; model?: string}; resourceAccess?: {history?: boolean; files?: boolean}}>;
 }
 
 export interface ConfigurationRevision {
@@ -80,7 +81,7 @@ export interface ModelConnectionCheck {
 export interface ConfigurationView {
   current: ConfigurationRevision;
   editableKeys: string[];
-  backendCatalog: Array<{ id: string; kind: string; model?: string }>;
+  backendCatalog: Array<{ id: string; kind: string; model?: string; managedEligible: boolean }>;
   connectionChecks: Record<string, ModelConnectionCheck>;
   subscriptionOwners: { defaultOwner?: { source: string; actor: string }; choices: Array<{source: string; actor: string; label: string}> };
   toolConnections: Array<{

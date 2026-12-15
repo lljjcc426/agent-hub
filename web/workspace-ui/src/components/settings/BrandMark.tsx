@@ -15,6 +15,8 @@ import openaiIcon from '../../assets/brands/openai.png';
 import opencodeIcon from '../../assets/brands/opencode.png';
 import slackIcon from '../../assets/brands/slack.png';
 import wecomIcon from '../../assets/brands/wecom.ico';
+import wechatIcon from '../../assets/brands/wechat.png';
+import qqIcon from '../../assets/brands/qq.ico';
 
 export type BrandKey =
   | 'github'
@@ -26,6 +28,8 @@ export type BrandKey =
   | 'docker'
   | 'dingtalk'
   | 'wecom'
+  | 'wechat'
+  | 'qq'
   | 'openai'
   | 'codex'
   | 'anthropic'
@@ -46,6 +50,8 @@ const BRAND_IMAGE_MAP: Partial<Record<BrandKey, string>> = {
   docker: dockerIcon,
   dingtalk: dingtalkIcon,
   wecom: wecomIcon,
+  wechat: wechatIcon,
+  qq: qqIcon,
   openai: openaiIcon,
   codex: codexIcon,
   anthropic: anthropicIcon,
@@ -65,6 +71,7 @@ export function resolveBrandKey(id: string): BrandKey {
   if (key.includes('docker')) return 'docker';
   if (key.includes('dingtalk')) return 'dingtalk';
   if (key.includes('wecom')) return 'wecom';
+  if (key === 'wechat' || key === 'qq') return key;
   if (key.includes('codex')) return 'codex';
   if (key.includes('openai') || key.includes('chatgpt')) return 'openai';
   if (key.includes('anthropic') || key.includes('claude')) return 'anthropic';

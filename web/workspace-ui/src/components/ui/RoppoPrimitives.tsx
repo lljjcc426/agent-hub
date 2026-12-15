@@ -467,7 +467,7 @@ interface RoppoInputProps {
   pill?: boolean;
   clearable?: boolean;
   clearLabel?: string;
-  inputProps?: Pick<React.InputHTMLAttributes<HTMLInputElement>, 'aria-label' | 'autoComplete' | 'disabled' | 'maxLength' | 'required' | 'id' | 'inputMode' | 'min' | 'max' | 'step'>;
+  inputProps?: Pick<React.InputHTMLAttributes<HTMLInputElement>, 'aria-label' | 'autoComplete' | 'disabled' | 'maxLength' | 'required' | 'id' | 'list' | 'inputMode' | 'min' | 'max' | 'step'>;
 }
 
 export const RoppoInput: React.FC<RoppoInputProps> = ({

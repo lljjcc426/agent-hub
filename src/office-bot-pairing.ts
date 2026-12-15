@@ -9,6 +9,7 @@ import { OnboardingError, setupWorkspace, type Onboarding } from './onboarding.t
 import { atomicPrivateFile } from './managed-config.ts'
 import type { Runtime } from './runtime.ts'
 import { DingtalkStream, dingtalkMessage } from './connectors/dingtalk-stream.ts'
+import { chatScope, startChat } from './connectors/tencent-chat.ts'
 import { botCredentials, startOfficeRegistration, type BotCredentials, type OfficeBotKind } from './office-bot-registration.ts'
 import { groupChallenge, observeOfficeGroup, type GroupChallenge, type OfficeGroup } from './office-groups.ts'
 
@@ -20,15 +21,18 @@ export type OfficePairingView =
   | { stage: 'idle' }
   | { stage: 'preparing' | 'starting' | 'applying'; id: string }
   | { stage: 'scan'; id: string; qrUrl: string; pageUrl: string; expiresAt: number }
+  | { stage: 'pin'; id: string }
   | { stage: 'groups'; id: string; code: string; groups: Group[]; selected: string[] }
   | { stage: 'failed'; id: string; code: string }
   | { stage: 'connected'; id: string; sourceId: string; groupCount: number }
 type Attempt = {
   id: string; sourceId?: string; controller: AbortController; view: OfficePairingView;
   pending?: Pending; challenge?: GroupChallenge; ready?: boolean; selection?: string[]; disconnect?: () => void;
+  pin?: string
+  cursor?: string
 }
 
-const labels = { dingtalk: 'DingTalk', wecom: 'WeCom' }
+const labels = { dingtalk: 'DingTalk', wecom: 'WeCom', wechat: '微信', qq: 'QQ' }
 const failure = (code: string, status = 400) => new OnboardingError(code, code, status)
 const sourceKey = (kind: OfficeBotKind, id: string) => kind + '-' + id.slice(0, 12)
 const pick = ({ id, label }: OfficeGroup): Group => ({ id, label })
@@ -91,6 +95,13 @@ export class OfficeBotPairing {
     return this.status(kind)
   }
 
+  verify(id: string, pin: string) {
+    const attempt = this.attempts.get('wechat')
+    if (attempt?.id !== id || attempt.view.stage !== 'pin') throw failure('office_pairing_missing', 409)
+    attempt.pin = pin
+    return attempt.view = { stage: 'starting', id }
+  }
+
   private stop(attempt: Attempt) {
     attempt.controller.abort()
     attempt.disconnect?.()
@@ -108,11 +119,17 @@ export class OfficeBotPairing {
         while (Date.now() < expiresAt) {
           await delay(registration.interval, undefined, { signal, ref: false })
           if (Date.now() >= expiresAt) break
-          const result = await registration.poll(signal).catch(error => {
+          if (attempt.view.stage === 'pin') continue
+          const result = await registration.poll(signal, attempt.pin).catch(error => {
             if (error instanceof z.ZodError) throw failure('office_scan_unavailable')
             return 'waiting' as const
           })
           signal.throwIfAborted()
+          attempt.pin = undefined
+          if (result === 'pin') {
+            attempt.view = { stage: 'pin', id: attempt.id }
+            continue
+          }
           if (result === 'waiting') continue
           if (result === 'denied') throw failure('office_scan_denied')
           if (result === 'expired') break
@@ -140,7 +157,23 @@ export class OfficeBotPairing {
     const observe = (group: OfficeGroup, text: string) => {
       if (!signal.aborted && attempt.ready) observeOfficeGroup(challenge, group, text)
     }
-    if (kind === 'dingtalk') {
+    if (kind === 'wechat' || kind === 'qq') {
+      const stream = new AbortController()
+      attempt.disconnect = () => stream.abort()
+      // iLink can hold its first poll until the user sends the pairing code.
+      attempt.ready = kind === 'wechat'
+      startChat(kind, credentials, {
+        status: status => {
+          attempt.ready = status === 'ready'
+          if (status === 'auth_required') {
+            this.stop(attempt)
+            attempt.view = { stage: 'failed', id: attempt.id, code: 'office_bot_unavailable' }
+          }
+        },
+        message: event => observe(chatScope(event), event.text),
+        saveCursor: cursor => { attempt.cursor = cursor },
+      }, stream.signal)
+    } else if (kind === 'dingtalk') {
       const stream = new DingtalkStream(credentials, status => { attempt.ready = status === 'ready' }, body => {
         const event = dingtalkMessage(body, credentials.id)
         if (event?.addressed) observe({ id: event.chat, label: event.title, actor: event.actor }, event.text)
@@ -209,6 +242,9 @@ export class OfficeBotPairing {
         id: sourceId, kind, label: labels[kind], tokenEnv: env + '_EVENTS',
         options: {
           officePairing: true, officeBotPrincipal: pending.credentials.id,
+          ...((kind === 'wechat' || kind === 'qq') && {
+            chatBot: { appIdEnv: env + '_BOT', appSecretEnv: env + '_SECRET', baseUrl: pending.credentials.baseUrl },
+          }),
           ...(kind === 'dingtalk' ? { dingtalk: { appIdEnv: env + '_BOT', appSecretEnv: env + '_SECRET' } } : {}),
         },
         cwd: setupWorkspace(host.config, join(host.config.stateDir, 'workspace', sourceId)),
@@ -225,6 +261,7 @@ export class OfficeBotPairing {
           attempt.disconnect?.()
           attempt.disconnect = undefined
           attempt.ready = false
+          if (attempt.cursor) host.store.put('wechat-cursor', sourceId, { cursor: attempt.cursor })
           await rebuild(config)
         }, authorize)
       } catch (error) {

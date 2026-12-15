@@ -33,6 +33,8 @@
     "@ffmpeg-installer/ffmpeg": "1.1.0",
     "@larksuiteoapi/node-sdk": "1.76.0",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@tencent-connect/qqbot-connector": "1.2.0",
+    "@tencent-connect/qqbot-nodejs": "1.1.0",
     "@vscode/ripgrep": "1.18.0",
     "@wecom/aibot-node-sdk": "1.0.7",
     "@xterm/addon-fit": "0.11.0",

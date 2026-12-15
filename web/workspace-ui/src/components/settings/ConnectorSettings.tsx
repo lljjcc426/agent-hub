@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { RoppoInput } from '../ui/RoppoPrimitives';
+import { Activity, ChevronDown, MessagesSquare, QrCode } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BrandMark, resolveBrandKey } from './BrandMark';
-import { ConnectorPairing } from './ConnectorPairing';
+import { ConnectorPairing, type PairingKind } from './ConnectorPairing';
 import { command, request } from '../../live/api';
 import { SettingsButton, SettingsDisclosure, SettingsField, SettingsInput, SettingsNotice, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from './SettingsControls';
 import { type ConfigurationResource, type LiveConfiguration, saveConfiguration, useConfiguration, useSettingsAction, useSettingsResource } from './settings-data';
@@ -26,17 +28,27 @@ interface ConnectorDefinition {
 }
 interface ConfiguredSource { id: string; kind: string; label: string; enabled: boolean; configured: boolean; resourceAccessControls?: boolean; officeManaged?: boolean }
 interface Inventories { revision: number; instances: ConfiguredSource[]; github?: GithubState; officeApps?: OfficeApp[]; definitions: ConnectorDefinition[] }
+interface SendAccess {
+  version: number; network: boolean;
+  apps: Array<{ kind: string;
+    bindings: Array<{ id: string; resource: string; current: boolean }> }>;
+}
+type SendSettings = ReturnType<typeof useSettingsResource<SendAccess>>;
 
 export function ConnectorSettings({ openMcp }: { openMcp: (addSearch: boolean) => void }) {
   const connectors = useSettingsResource<Inventories>('/api/connectors');
+  const sendSettings = useSettingsResource<SendAccess>('/api/connected-apps');
   const config = useConfiguration();
   const action = useSettingsAction();
-  const [pairing, setPairing] = useState<{kind: 'feishu' | 'dingtalk' | 'wecom'; id?: string}>();
+  const [pairing, setPairing] = useState<{kind: PairingKind; id?: string}>();
   const found = connectors.value;
   const current = config.value?.current;
+  const pairingKinds = ['feishu', 'dingtalk', 'wecom', 'wechat', 'qq'] as const;
+  const pairingTitles = { feishu: '飞书 / Lark', dingtalk: '钉钉', wecom: '企业微信', wechat: '微信', qq: 'QQ' };
   const finishPairing = () => {
     setPairing(undefined);
     connectors.reload();
+    sendSettings.reload();
     config.reload();
   };
   const web = current?.config.toolConnections['web-search'];
@@ -88,25 +100,49 @@ export function ConnectorSettings({ openMcp }: { openMcp: (addSearch: boolean) =
                   <NewConnector inventory={{...found, definitions: [definition]}} reload={finishPairing} />
                 </ConnectorRow> : null;
           })}
-          {(['feishu', 'dingtalk', 'wecom'] as const).map((kind, n) =>
-            <ConnectorRow key={kind} kind={kind} title={['飞书 / Lark', '钉钉', '企业微信'][n]}
-              subtitle={found.instances.some(item => item.kind === kind && item.enabled) ? '已启用' : '未连接'}
-              onPair={() => setPairing({ kind })} />)}
+          {pairingKinds.map(kind => {
+            const instances = found.instances.filter(item => item.kind === kind);
+            const personal = kind === 'wechat' || kind === 'qq';
+            const status = instances.some(item => item.enabled) ? '已启用' : '已停用';
+            return <div key={kind}>
+              <ConnectorRow kind={kind} title={pairingTitles[kind]}
+                subtitle={instances.length ? status : pairing?.kind === kind ? '连接中' : '未连接'}
+                onPair={instances.length ? undefined : () => setPairing({ kind })}>
+                {personal ? instances.map((item, index) => {
+                  const source = current?.config.sources.find(entry => entry.id === item.id);
+                  return <SourceEditor key={JSON.stringify([item.id, item.label, source?.allowedActors, source?.listenScopes, source?.replyModel])}
+                    item={item} source={source} config={config} revision={found.revision} sendSettings={sendSettings}
+                    reload={() => { connectors.reload(); sendSettings.reload(); }}
+                    onSelect={() => setPairing({ kind, id: item.id })}
+                    onAdd={index === instances.length - 1 ? () => setPairing({ kind }) : undefined} />;
+                }) : <>
+                {instances.map(item => <div key={item.id}>
+                  {(instances.length > 1 || item.label !== pairingTitles[kind]) &&
+                    <strong>{item.label} · {item.enabled ? '已启用' : '已停用'}</strong>}
+                  <SourceEditor item={item} source={current?.config.sources.find(entry => entry.id === item.id)}
+                    config={config} revision={found.revision} reload={connectors.reload} />
+                  {item.officeManaged && item.enabled &&
+                    <SettingsButton onClick={() => setPairing({ kind, id: item.id })}>
+                      选择群聊
+                    </SettingsButton>}
+                </div>)}
+                <SettingsButton onClick={() => setPairing({ kind })}>扫码添加其他账号</SettingsButton>
+                </>}
+              </ConnectorRow>
+              {pairing?.kind === kind && <div className="settings-drawer">
+                <ConnectorPairing key={pairing.kind + pairing.id} kind={kind} sourceId={pairing.id}
+                  onClose={() => setPairing(undefined)} onConnected={finishPairing} />
+              </div>}
+            </div>;
+          })}
           {found.officeApps?.map(app => <ConnectorRow key={app.kind} kind={app.kind} title={app.label} subtitle={labelFor(app.status)}>
             <OfficeConnector app={app} reload={connectors.reload} />
           </ConnectorRow>)}
-          {pairing && <div className="settings-drawer">
-            <ConnectorPairing key={pairing.kind + pairing.id} kind={pairing.kind} sourceId={pairing.id}
-              onClose={() => setPairing(undefined)} onConnected={finishPairing} />
-          </div>}
-          {found.instances.map(item => {
+          {found.instances.filter(item => !pairingKinds.some(kind => kind === item.kind)).map(item => {
             const source = current?.config.sources.find(entry => entry.id === item.id);
             return <ConnectorRow key={item.id} kind={item.kind} title={item.label}
               subtitle={item.enabled ? '已启用' : '已停用'}>
               <SourceEditor item={item} source={source} config={config} revision={found.revision} reload={connectors.reload} />
-              {item.officeManaged && (item.kind === 'dingtalk' || item.kind === 'wecom') && (
-                <SettingsButton onClick={() => setPairing({ kind: item.kind as 'dingtalk' | 'wecom', id: item.id })}>选择群聊</SettingsButton>
-              )}
             </ConnectorRow>;
           })}
           {!!found.definitions.some(def => def.setup?.fields.length) && <SettingsDisclosure title="添加连接器">
@@ -119,6 +155,7 @@ export function ConnectorSettings({ openMcp }: { openMcp: (addSearch: boolean) =
 }
 
 const categories: Record<string, string> = {
+  wechat: '微信 ClawBot 私聊', qq: 'QQ 机器人私聊与群聊 @',
   github: '代码与 Issue', gitlab: '代码与 MR', feishu: '文档与审批', slack: '消息协作',
   notion: '知识库与文档', linear: '项目与任务', dingtalk: '消息与群聊', wecom: '消息与群聊',
 };
@@ -133,11 +170,11 @@ function ConnectorRow({ kind, title, subtitle, children, onPair }: {
       <BrandMark brand={resolveBrandKey(kind)} size={17} />
       <div className="settings-row-copy">
         <div className="settings-provider-name"><strong>{title}</strong><span className="settings-badge" data-active={active}>{subtitle}</span></div>
-        <div className="settings-row-description">{categories[kind] ?? kind} · {subtitle}</div>
+        <div className="settings-row-description">{categories[kind] ?? kind}{kind !== 'wechat' && kind !== 'qq' && ' · ' + subtitle}</div>
       </div>
       <SettingsButton variant={active || expanded ? 'outline' : 'primary'} aria-expanded={onPair ? undefined : expanded}
         onClick={onPair ?? (() => setExpanded(value => !value))}>
-        {onPair ? '扫码连接' : expanded ? '收起' : active ? '配置' : '授权连接'}
+        {onPair ? '扫码连接' : expanded ? '收起' : active || subtitle === '已停用' ? '配置' : '授权连接'}
       </SettingsButton>
     </div>
     <AnimatePresence initial={false}>
@@ -256,46 +293,172 @@ function OfficeConnector({ app, reload }: { app: OfficeApp; reload: () => void }
   </div>;
 }
 
-function SourceEditor({ item, source, config, revision, reload }: {
+function ReplyModelSelect({ backend, model, defaultModel, disabled, onChange }: {
+  backend: string; model: string; defaultModel?: string; disabled: boolean; onChange: (model: string) => void;
+}) {
+  const listId = useId();
+  const catalog = useSettingsResource<{ models: string[] }>(
+    '/model-connections/capabilities?' + new URLSearchParams({ backend }));
+  const ids = new Set(catalog.value?.models);
+  if (defaultModel) ids.add(defaultModel);
+  return <div>
+    <RoppoInput value={model} onChange={onChange} clearLabel="使用连接默认模型"
+      inputProps={{ 'aria-label': '回复模型 ID', list: listId, autoComplete: 'off', disabled, maxLength: 300 }}
+      placeholder={defaultModel ? '默认 · ' + defaultModel : '搜索或输入模型 ID，留空使用默认值'} />
+    <datalist id={listId}>{[...ids].map(id => <option key={id} value={id} />)}</datalist>
+  </div>;
+}
+
+function SendAccessSwitch({ item, settings }: { item: ConfiguredSource; settings: SendSettings }) {
+  const action = useSettingsAction();
+  const data = settings.value;
+  const app = data?.apps.find(entry => entry.kind === item.kind);
+  if (!data || !app) return <SettingsNotice loading={!data} error={settings.error} reload={settings.reload} />;
+  const resource = item.id + '/send';
+  const grant = app.bindings.find(b => b.resource === resource);
+  const toggle = (enabled: boolean) => void action.run(async () => {
+    await command('/api/connected-apps/' + item.kind + (enabled ? '/bind' : '/remove'),
+      { version: data.version, ...(enabled ? { resource } : { id: grant?.id }) });
+    settings.reload();
+  }, settings.reload);
+  return <>
+    <div className="chat-connector-line">
+      <div className="chat-send-access">
+        <span>主动发送</span>
+        <span className="settings-row-description">{!data.network ? '请先启用网络访问' :
+          grant && !grant.current ? '授权已失效，请重新开启' :
+          item.kind === 'wechat' ? '允许助理向微信接口支持的用户 ID 发送文本' :
+          '允许助理发送私聊、群聊、频道消息和频道私信，受 QQ 权限和额度限制'}</span>
+      </div>
+      <SettingsSwitch label={'允许 ' + item.label + ' 主动发送'} checked={!!grant?.current}
+        disabled={settings.refreshing || action.busy || (!grant?.current && (!item.enabled || !data.network))}
+        onChange={toggle} />
+    </div>
+    <SettingsNotice error={action.error} />
+  </>;
+}
+
+function SourceEditor({ item, source, config, revision, reload, onSelect, onAdd, sendSettings }: {
   item: ConfiguredSource; source?: LiveConfiguration['sources'][number]; config: ConfigurationResource; revision: number; reload: () => void;
+  sendSettings?: SendSettings;
+  onSelect?: () => void; onAdd?: () => void;
 }) {
   const [name, setName] = useState(item.label);
   const [actors, setActors] = useState(source?.allowedActors.join(', ') ?? '');
   const [scope, setScope] = useState(source?.listenScopes?.join(', ') ?? '');
+  const [backend, setBackend] = useState(source?.replyModel?.backend ?? '');
+  const [model, setModel] = useState(source?.replyModel?.model ?? '');
   const [diagnostic, setDiagnostic] = useState<string>();
+  const [advanced, setAdvanced] = useState(false);
   const action = useSettingsAction();
   const refresh = () => { reload(); config.reload(); };
   const operation = (path: string, values: object) => command('/api/connectors/' + path, {
     revision, sourceId: item.id, requestId: crypto.randomUUID(), ...values,
   });
-  return <div className="settings-form">
-    <div className="settings-form-footer">
-      <SettingsButton disabled={action.busy || !item.enabled} onClick={() => void action.run(async () => {
+  const toggle = () => void action.run(async () => {
+    await operation('control', { enabled: !item.enabled });
+    refresh();
+  }, refresh);
+  const test = <SettingsButton disabled={action.busy || !item.enabled} icon={onSelect && <Activity size={14} />}
+      onClick={() => void action.run(async () => {
         const value = await command<{ status: string; code: string }>('/api/connectors/probe',
-          { sourceId: item.id, revision, requestId: crypto.randomUUID(), level: 'reachable' });
-        setDiagnostic(value.status === 'passed' ? '服务可达' : value.status === 'unsupported' ? '该连接器不提供可达性测试' : value.code);
-      }, refresh)}>测试连接</SettingsButton>
-      <SettingsButton disabled={action.busy} onClick={() => void action.run(async () => {
-        await operation('control', { enabled: !item.enabled });
-        refresh();
-      }, refresh)}>{item.enabled ? '停用' : '启用'}</SettingsButton>
-    </div>
-    {diagnostic && <p role="status">{diagnostic}</p>}
-    {source && <form className="settings-form" onSubmit={event => {
-      event.preventDefault();
+          { sourceId: item.id, revision, requestId: crypto.randomUUID(), level: onSelect ? 'authentication' : 'reachable' });
+        if (onSelect) {
+          const messages: Record<string, string> = {
+            identity_verified: '消息通道在线 · 未测试模型或主动发送',
+            chat_starting: '正在连接，稍后再试',
+            chat_reconnecting: '连接中断，正在自动重连',
+            chat_auth_required: '授权已失效，请重新扫码',
+            chat_closed: '消息通道已关闭',
+            credential_missing: '缺少连接凭据，请重新扫码',
+            adapter_restart_required: '连接凭据已变更，请重启服务',
+            configuration_changed: '配置已更新，请重新测试',
+          };
+          setDiagnostic(messages[value.code] ?? '暂时无法确认连接状态');
+        }
+        else setDiagnostic(value.status === 'passed' ? '服务可达' : value.status === 'unsupported' ? '该连接器不提供可达性测试' : value.code);
+      }, refresh)}>测试连接</SettingsButton>;
+  const save = () => {
       const current = config.value?.current;
       if (!current || !name.trim()) return;
       const listenScopes = list(scope);
       void action.run(async () => {
         await saveConfiguration(current.revision, { sources: current.config.sources.map(entry =>
           entry.id === item.id ? { ...entry, label: name.trim(), allowedActors: list(actors),
+            ...(onSelect && { replyModel: backend ? { backend, model: model.trim() || undefined } : undefined }),
             listenScopes: listenScopes.length ? listenScopes : undefined } : entry) });
         refresh();
       }, refresh);
-    }}>
-      <SettingsField label="连接名称"><SettingsInput label="连接器名称" value={name} onChange={setName} maxLength={100} /></SettingsField>
+  };
+  const nameInput = <SettingsInput label="连接器名称" value={name} onChange={setName} maxLength={100} />;
+  const accessFields = <>
       <SettingsField label="允许触发的身份"><SettingsInput label="连接器授权身份" placeholder="用逗号分隔身份 ID" value={actors} onChange={setActors} /></SettingsField>
       <SettingsField label="监听范围"><SettingsInput label="连接器监听范围" placeholder="留空时沿用连接授权范围" value={scope} onChange={setScope} /></SettingsField>
+  </>;
+  if (onSelect) {
+    const scopes = source?.listenScopes ?? [];
+    const groups = scopes.filter(id => id.startsWith('group:')).length;
+    const dirty = name !== item.label || actors !== source?.allowedActors.join(', ') || scope !== scopes.join(', ') ||
+      backend !== (source?.replyModel?.backend ?? '') || model !== (source?.replyModel?.model ?? '');
+    const current = config.value?.current.config;
+    const router = current?.execution.router;
+    const globalBackend = router?.backend ?? current?.execution.roles.router ?? current?.execution.backend;
+    const globalModel = router?.model ?? current?.models.router ?? (globalBackend && current?.backends[globalBackend]?.model) ?? current?.model;
+    const connections = (config.value?.backendCatalog ?? []).filter(entry => {
+      const subscription = current?.backends[entry.id]?.subscription;
+      return entry.managedEligible && (!subscription || (subscription.backgroundAuthorized &&
+        subscription.owner.source === item.id && source?.allowedActors.includes(subscription.owner.actor)));
+    });
+    return <form className="settings-form chat-connector" onSubmit={event => { event.preventDefault(); if (dirty) save(); }}>
+      <div className="chat-connector-line">
+        <div className="chat-connector-name"><span>连接名称</span>{source ? nameInput : item.label}</div>
+        <div className="chat-connector-actions">
+          {test}
+          <SettingsSwitch label={'启用 ' + item.label} disabled={action.busy} checked={item.enabled} onChange={toggle} />
+        </div>
+      </div>
+      {item.enabled && diagnostic && <span className="settings-row-description" role="status">{diagnostic}</span>}
+      {current && source && <div className="chat-connector-model">
+        <span>回复模型</span>
+        <div className="chat-connector-pickers">
+          <SettingsSelect ariaLabel="模型连接" value={backend} disabled={action.busy}
+            options={[{ value: '', label: globalModel ? '跟随全局 · ' + globalModel : '跟随全局' },
+              ...connections.map(({ id, kind }) => ({
+                value: id, label: current.backends[id]?.label || (id === 'codex' ? 'Codex' : id), hint: kind,
+              }))]} onChange={id => { if (id !== backend) { setBackend(id); setModel(''); } }} />
+          {backend && <ReplyModelSelect backend={backend} model={model} onChange={setModel}
+            defaultModel={current.backends[backend]?.model} disabled={action.busy} />}
+        </div>
+      </div>}
+      <div className="chat-connector-line">
+        <div className="chat-connector-scope">
+          <MessagesSquare size={15} /><span>监听会话</span>
+          <span className="chat-connector-count">{scopes.length - groups} 个私聊{groups > 0 && ' · ' + groups + ' 个群聊'}</span>
+        </div>
+        {item.officeManaged && <SettingsButton disabled={!item.enabled || action.busy} onClick={onSelect}>选择会话</SettingsButton>}
+      </div>
+      {sendSettings && <SendAccessSwitch item={item} settings={sendSettings} />}
+      <div className="chat-connector-line chat-connector-tools">
+        <SettingsButton variant="ghost" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}
+          icon={<ChevronDown size={14} style={{ transform: advanced ? 'rotate(180deg)' : undefined }} />}>高级设置</SettingsButton>
+        {onAdd && <SettingsButton variant="ghost" icon={<QrCode size={14} />} onClick={onAdd}>扫码添加账号</SettingsButton>}
+      </div>
+      {advanced && source && accessFields}
+      {dirty && source && <div className="chat-connector-actions">
+        <SettingsButton variant="primary" type="submit" disabled={action.busy || !name.trim()}>保存连接配置</SettingsButton>
+      </div>}
+      <SettingsNotice error={action.error} />
+    </form>;
+  }
+  return <div className="settings-form">
+    <div className="settings-form-footer">
+      {test}
+      <SettingsButton disabled={action.busy} onClick={toggle}>{item.enabled ? '停用' : '启用'}</SettingsButton>
+    </div>
+    {diagnostic && <p role="status">{diagnostic}</p>}
+    {source && <form className="settings-form" onSubmit={event => { event.preventDefault(); save(); }}>
+      <SettingsField label="连接名称">{nameInput}</SettingsField>
+      {accessFields}
       <div className="settings-form-footer">
         <SettingsButton type="submit" disabled={action.busy || !name.trim()}>保存连接配置</SettingsButton>
       </div>

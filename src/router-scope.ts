@@ -6,7 +6,7 @@ import type {Store,Run} from './store.ts'
 import type {Trigger} from './vendor/dsh-core/index.ts'
 import {stableDigest} from './sources.ts'
 import {executionSchema} from './backend-config.ts'
-import {dingtalkBotSettings} from './connector-config.ts'
+import {chatBotSettings,dingtalkBotSettings} from './connector-config.ts'
 import {builtinSources,type SourceRegistry} from './source-plugins.ts'
 import {feishuDirectThread} from './connectors/feishu.ts'
 import {pairedOfficeBot} from './office-groups.ts'
@@ -97,7 +97,9 @@ export class RouterScopes {
   const principal=source.options.officeBotPrincipal,chat=this.nativeId(trigger)
   if(!pairedOfficeBot(source)||!source.enabled||!source.capabilities.events||typeof principal!=='string'||!principal||
     !source.listenScopes?.includes(chat)||!this.registry.allowsScope(source,chat)||!this.enabled()||this.entry(trigger))return
-  const principalEnv=source.kind==='dingtalk'?dingtalkBotSettings.parse(source.options.dingtalk).appIdEnv:source.wecom?.botIdEnv
+  const principalEnv=source.kind==='wechat'||source.kind==='qq'
+    ?chatBotSettings.parse(source.options.chatBot).appIdEnv
+    :source.kind==='dingtalk'?dingtalkBotSettings.parse(source.options.dingtalk).appIdEnv:source.wecom?.botIdEnv
   if(!principalEnv||process.env[principalEnv]!==principal)return
   const namespace=source.kind+':bot:'+principal
   const identity=this.store.get<{namespace:string}>('source-identity',source.id)
@@ -113,7 +115,9 @@ export class RouterScopes {
     backendIds:Object.keys(configuredWorkerBackends(this.config)),
    }})
   }
-  this.command({action:'entry.bind',operationId:'office-group-entry:'+key,expectedRevision:0,scopeId,sourceId:source.id,accountNamespace:namespace,nativeId:chat,history:'group'})
+  const direct=(source.kind==='wechat'||source.kind==='qq')&&chat.startsWith('direct:')
+  this.command({action:'entry.bind',operationId:'office-group-entry:'+key,expectedRevision:0,scopeId,sourceId:source.id,accountNamespace:namespace,nativeId:chat,
+   history:direct?'unknown':'group',...(direct?{privateActor:this.actor(trigger)}:{})})
  }
  triggerRestriction(t:Trigger):'input_changed'|'entry_unavailable'|'member_unavailable'|undefined {
   if(this.store.get('source-invalid-trigger',t.id))return 'input_changed'

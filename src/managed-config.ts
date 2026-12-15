@@ -17,7 +17,7 @@ function normalize(value:any):any{return Array.isArray(value)?value.map(normaliz
 const deployment=sourceDeployment
 const sourceSchema=configSchema.shape.sources.element
 const officeBotStorage=z.object({
- format:z.literal(1),kind:z.enum(['dingtalk','wecom']),wecom:sourceSchema.shape.wecom,
+ format:z.literal(1),kind:z.enum(['dingtalk','wecom','wechat','qq']),wecom:sourceSchema.shape.wecom,replyModel:sourceSchema.shape.replyModel,
  tokenEnv:sourceSchema.shape.tokenEnv,replyUrl:sourceSchema.shape.replyUrl,options:sourceSchema.shape.options,capabilities:sourceSchema.shape.capabilities,
 }).strict()
 const inactiveCapabilities={events:false,replies:false,resources:false}
@@ -26,9 +26,9 @@ const inactiveCapabilities={events:false,replies:false,resources:false}
 // no credentials, endpoints or capabilities, while common settings survive.
 function encodeSource(source:SourceConfig):SourceConfig{
  if(source.kind!=='dingtalk'&&!pairedOfficeBot(source))return source
- const {kind,wecom,tokenEnv,replyUrl,options,capabilities,...common}=source
+ const {kind,wecom,tokenEnv,replyUrl,options,capabilities,replyModel,...common}=source
  return {...common,kind:'webhook',capabilities:inactiveCapabilities,options:{
-  managedOfficeBot:{format:1,kind,wecom,tokenEnv,replyUrl,options,capabilities},
+  managedOfficeBot:{format:1,kind,wecom,tokenEnv,replyUrl,options,capabilities,replyModel},
  }}
 }
 function decodeSource(source:SourceConfig):SourceConfig{

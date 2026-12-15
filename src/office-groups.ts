@@ -6,7 +6,7 @@ export type OfficeGroup = { id: string; label?: string; actor: string }
 export type GroupChallenge = { id: string; code: string; expiresAt: number; groups: OfficeGroup[] }
 
 export function pairedOfficeBot(source: SourceConfig) {
-  return (source.kind === 'dingtalk' || source.kind === 'wecom') && source.options.officePairing === true
+  return ['dingtalk', 'wecom', 'wechat', 'qq'].includes(source.kind) && source.options.officePairing === true
 }
 
 type Activation = { sourceId: string; groups: Record<string, number> }

@@ -65,6 +65,7 @@ export class Settings {
         const previous=saved.config.sources.find(s=>s.id===source.id)
         if(!previous)return source
         const keys=['allowedActors','allowedBots','enabled','admission','listenScopes','pollSeconds','memberSync']
+        if(previous.kind===source.kind && (source.kind==='wechat'||source.kind==='qq'))keys.push('replyModel')
         // A changed deployment cannot inherit an operator's previous allow.
         // Keep explicit revocations fail-closed until the new source is reviewed.
         const resourceAccess=JSON.stringify(sourceDeployment(source))===JSON.stringify(sourceDeployment(previous))

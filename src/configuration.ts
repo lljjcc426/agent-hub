@@ -19,7 +19,7 @@ export function configurationSnapshot(runtime:Runtime){
   retiredWorkerIds:runtime.store.list<{profile:{id:string}}>('retired-worker').map(w=>w.profile.id),
   restartRequiredKeys:['stateDir','port','codex','turnTimeoutMs','sources.deployment','sourcePlugins','backendPlugins','backends.pluginDeployment','toolConnections'],
   adapterCatalog:runtime.sourceRegistry.catalog(),toolConnections:configuredConnections(runtime.config.toolConnections),
-  sourceEditableKeys:['allowedActors','allowedBots','enabled','admission','listenScopes','pollSeconds','memberSync'],
+  sourceEditableKeys:['allowedActors','allowedBots','enabled','admission','listenScopes','pollSeconds','memberSync','replyModel'],
   backendCatalog:Object.entries(definitions).map(([id,definition])=>{const admission=backendAdmission(config,id);return {
    id,kind:definition.kind,nativeTakeover:definition.kind==='codex'||definition.kind==='plugin'&&!!packages.get(definition.plugin)?.manifest.capabilities.nativeTakeover,
    images:definition.kind!=='plugin'||!!packages.get(definition.plugin)?.manifest.capabilities.images,

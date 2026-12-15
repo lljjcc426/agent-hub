@@ -231,7 +231,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       settingsAuthorizationPage(res,ok)
       return
     }
-    const officeConnector=/^\/api\/connectors\/(dingtalk|wecom|linear|notion)\/(setup(?:\/(?:start|apply))?|disconnect|callback)$/.exec(path)
+    const officeConnector=/^\/api\/connectors\/(dingtalk|wecom|wechat|qq|linear|notion)\/(setup(?:\/(?:start|apply|verify))?|disconnect|callback)$/.exec(path)
     const callbackApp=officeConnector?.[2]==='callback'&&officeAppKinds.find(kind=>kind===officeConnector[1])
     if(callbackApp&&req.method==='GET'){
       const params=new URL(req.url!,requestOrigin).searchParams
@@ -601,6 +601,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       if(bot&&action==='setup/start'){
         const {sourceId,reset}=z.object({sourceId:z.string().regex(/^[a-z][a-z0-9_-]*$/).max(100).optional(),reset:z.boolean().default(false)}).strict().parse(input)
         send(res,200,officePairing.start(bot,sourceId,reset,authorize));return
+      }
+      if(bot==='wechat'&&action==='setup/verify'){
+        const {id,pin}=z.object({id:z.string().uuid(),pin:z.string().regex(/^\d{1,12}$/)}).strict().parse(input)
+        send(res,200,officePairing.verify(id,pin));return
       }
       if(bot&&action==='setup/apply'){
         const {id,groups}=z.object({id:z.string().uuid(),groups:z.array(z.string().min(1).max(200)).min(1).max(50)}).strict().parse(input)

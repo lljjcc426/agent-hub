@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,12 +7,35 @@ import { configSchema, type Config } from '../src/config.ts'
 import { Runtime } from '../src/runtime.ts'
 import { serve } from '../src/server.ts'
 import { chinaBindingId, chinaConnection } from '../src/connected-apps/china.ts'
+import { AppSession } from '../src/connected-apps/session.ts'
+import { connectorJournal } from '../src/connector-records.ts'
 import { OfficeMcp } from '../src/office-mcp.ts'
 import { managedSecrets } from '../src/managed-config.ts'
 import type { Trigger } from '../src/vendor/dsh-core/index.ts'
 import type { WorkOwner } from '../src/work.ts'
 
 const wire = vi.hoisted(() => ({ ding: [] as any[], wecom: [] as any[], replies: [] as { chat: string; text: string }[] }))
+const qq = vi.hoisted(() => ({ message: vi.fn(), sendText: vi.fn(), channel: vi.fn(), dm: vi.fn() }))
+vi.mock('@tencent-connect/qqbot-connector', () => ({
+  startQrConnect(callbacks: any) {
+    callbacks.onQrDisplayed('https://q.qq.com/fixture')
+    callbacks.onSuccess([{ appId: 'qq-id', appSecret: 'qq-secret' }])
+    return () => {}
+  },
+}))
+vi.mock('@tencent-connect/qqbot-nodejs', () => ({
+  ApiError: class extends Error { httpStatus = 403 },
+  QQBot: class {
+    on(name: string, handler: any) {
+      if (name === 'connection') handler('connected')
+      if (name === 'message') qq.message.mockImplementation(handler)
+    }
+    async start() {}
+    sendText = qq.sendText
+    sendChannelMessage = qq.channel
+    sendDmMessage = qq.dm
+  },
+}))
 vi.mock('ws', async importOriginal => {
   const ws = await importOriginal<typeof import('ws')>()
   const { EventEmitter } = await import('node:events')
@@ -146,6 +169,148 @@ function wecom(socket: any, id: string, chat: string, text: string) {
     aibotid: 'wecom-fixture', msgid: id, chatid: chat, chattype: 'group', msgtype: 'text', from: { userid: 'user-a' }, text: { content: text },
   } })
 }
+
+function enableScopes(runtime: Runtime) {
+  runtime.scopes.command({ action: 'scope.put', operationId: 'local-test', expectedRevision: 0,
+    scope: { id: 'local', tenantId: 'local', name: 'Local', managers: ['@operator'], sourceIds: ['local'], workerIds: [], backendIds: ['codex'] } })
+}
+
+async function messagingTools(runtime: Runtime, request: Awaited<ReturnType<typeof fixture>>['request'], kind: string, source: string) {
+  const principal = 'local-operator'
+  const owner: WorkOwner = { ticketId: 'fixture', assignmentId: 'run', cwd: runtime.config.stateDir, sandbox: 'read-only', depth: 0 }
+  const signal = new AbortController().signal
+  vi.spyOn(runtime.direct, 'valid').mockReturnValue(true)
+  vi.spyOn(runtime.direct, 'toolAllowed').mockReturnValue(true)
+  const result = await request('/api/connected-apps/' + kind + '/bind', { version: 0, resource: source + '/send' })
+  expect(result.status).toBe(200)
+  const session = new AppSession(runtime, owner, principal, connectorJournal(runtime.store), signal)
+  const connection = 'app:' + kind
+  expect(session.entries()).toContainEqual([connection, ['message_targets', 'message_send']])
+  const call = (tool: string, args: Record<string, string>, requestId = randomUUID()) => {
+    const { revision } = session.prepare(connection, tool)
+    return session.call(owner, { connection, tool, arguments: args, requestId }, revision,
+      { principal, taskId: 'run', runId: 'run', operationId: requestId, signal })
+  }
+  return { session, call }
+}
+
+it('separates QQ proactive sends from replies and enforces revocation', async () => {
+  const { host, request } = await fixture({ network: true })
+  const path = '/api/connectors/qq/setup'
+  const { id } = (await request(path + '/start', {})).body
+  await vi.waitFor(async () => expect((await request(path)).body.stage).toBe('groups'), { timeout: 3000 })
+  const { code } = (await request(path)).body
+  const receive = (kind: string, targetId: string, content: string, messageId: string) =>
+    qq.message({}, { kind, replyTarget: { targetId }, content, author: { id: 'alice' }, messageId,
+      rawEventType: kind === 'group' ? 'GROUP_AT_MESSAGE_CREATE' : 'C2C_MESSAGE_CREATE' })
+  receive('group', 'team', code, 'a')
+  receive('c2c', 'alice', code, 'b')
+  const applied = (await request(path + '/apply', { id, groups: ['group:team', 'direct:alice'] })).body
+  expect(applied.stage).toBe('connected')
+  await host.runtime.pollSources()
+  enableScopes(host.runtime)
+  const probe = () => request('/api/connectors/probe', { sourceId: applied.sourceId,
+    revision: host.runtime.settings.current().revision, level: 'authentication', requestId: randomUUID() })
+  expect((await probe()).body).toMatchObject({ status: 'passed', code: 'identity_verified' })
+  const bot = host.runtime.sources.get(applied.sourceId)!.config.options.chatBot as { appSecretEnv: string }
+  const secret = process.env[bot.appSecretEnv]
+  process.env[bot.appSecretEnv] = 'changed'
+  expect((await probe()).body.code).toBe('adapter_restart_required')
+  process.env[bot.appSecretEnv] = secret
+  receive('group', 'other', 'ignore', 'c')
+  receive('group', 'team', 'hello', 'd')
+  receive('group', 'team', 'hello', 'd')
+  receive('c2c', 'alice', 'private', 'e')
+  const triggers = host.runtime.store.list<Trigger>('trigger').filter(t => t.source === applied.sourceId)
+  expect(triggers.map(t => t.text)).toEqual(['hello', 'private'])
+  for (const trigger of triggers) {
+    expect(host.runtime.scopes.entry(trigger)).toBeDefined()
+    await host.runtime.sources.get(applied.sourceId)!.deliver({ id: 'reply', channel: trigger.channel!, text: 'ok' } as any)
+  }
+  expect(qq.sendText.mock.calls).toEqual([
+    [{ scope: 'group', targetId: 'team', msgId: 'd' }, 'ok'],
+    [{ scope: 'c2c', targetId: 'alice', msgId: 'e' }, 'ok'],
+  ])
+  const { call, session } = await messagingTools(host.runtime, request, 'qq', applied.sourceId)
+  const targets = await call('message_targets', {})
+  expect(JSON.parse(targets.contentItems[0]!.text!).targets.sort()).toEqual(['direct:alice', 'group:team'])
+  const requestId = randomUUID()
+  for (let n = 0; n < 2; n++)
+    expect((await call('message_send', { target: 'direct:alice', text: 'hi' }, requestId)).success).toBe(true)
+  for (const target of ['group:other', 'channel:123', 'dm:456'])
+    expect((await call('message_send', { target, text: 'hello' })).success).toBe(true)
+  expect(qq.sendText.mock.calls.slice(2)).toEqual([
+    [{ scope: 'c2c', targetId: 'alice' }, 'hi'],
+    [{ scope: 'group', targetId: 'other' }, 'hello'],
+  ])
+  expect(qq.channel).toHaveBeenCalledWith('123', 'hello')
+  expect(qq.dm).toHaveBeenCalledWith('456', 'hello')
+  await request('/api/connected-apps/qq/remove', { id: 'app:qq', version: 1 })
+  expect(session.entries().some(([id]) => id === 'app:qq')).toBe(false)
+  await session.close()
+})
+
+it('pairs WeChat with a PIN, keeps the context token private and replies to the original user', async () => {
+  const { host, request } = await fixture({ network: true })
+  const path = '/api/connectors/wechat/setup'
+  let publish: (text: string) => void
+  let sent: any
+  const cursors: string[] = []
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    const url = new URL(input)
+    if (url.pathname.endsWith('/get_bot_qrcode')) return Response.json({ qrcode: 'qr', qrcode_img_content: 'https://liteapp.weixin.qq.com/fixture' })
+    if (url.pathname.endsWith('/get_qrcode_status')) return Response.json(url.searchParams.get('verify_code') === '0123'
+      ? { status: 'confirmed', ilink_bot_id: 'wx-id', bot_token: 'wx-secret' } : { status: 'need_verifycode' })
+    if (url.pathname.endsWith('/getupdates')) return new Promise<Response>((resolve, reject) => {
+      cursors.push(JSON.parse(String(init.body)).get_updates_buf)
+      init.signal!.addEventListener('abort', () => reject(Error('closed')), { once: true })
+      if (cursors.length === 1) resolve(Response.json({ ret: 0, msgs: [] }))
+      publish = text => resolve(Response.json({ ret: 0, get_updates_buf: 'cursor', msgs: [
+        { message_id: 42, from_user_id: 'alice', message_type: 1, context_token: 'private-token',
+          item_list: [{ type: 1, text_item: { text } }] },
+      ] }))
+    })
+    if (url.pathname.endsWith('/sendmessage')) {
+      sent = JSON.parse(String(init.body)).msg
+      return Response.json({ message_id: 'sent-42' })
+    }
+    throw Error('Unexpected request')
+  })
+  const { id } = (await request(path + '/start', {})).body
+  await vi.waitFor(async () => expect((await request(path)).body.stage).toBe('pin'), { timeout: 3000 })
+  await request(path + '/verify', { id, pin: '0123' })
+  await vi.waitFor(async () => expect((await request(path)).body.stage).toBe('groups'), { timeout: 3000 })
+  publish!((await request(path)).body.code)
+  await vi.waitFor(async () => expect((await request(path)).body.groups).toHaveLength(1))
+  const applied = (await request(path + '/apply', { id, groups: ['direct:alice'] })).body
+  expect(applied.stage).toBe('connected')
+  await host.runtime.pollSources()
+  enableScopes(host.runtime)
+  expect(cursors.at(-1)).toBe('cursor')
+  publish!('hello')
+  const incoming = () => host.runtime.store.list<Trigger>('trigger').filter(t => t.source === applied.sourceId)
+  await vi.waitFor(() => expect(incoming()).toHaveLength(1))
+  const trigger = incoming()[0]!
+  const checked = await request('/api/connectors/probe', { sourceId: applied.sourceId,
+    revision: host.runtime.settings.current().revision, level: 'authentication', requestId: randomUUID() })
+  expect(checked.body).toMatchObject({ status: 'passed', code: 'identity_verified' })
+  expect(JSON.stringify(trigger)).not.toContain('private-token')
+  expect(host.runtime.scopes.entry(trigger)?.privateActor).toBeDefined()
+  await host.runtime.sources.get(applied.sourceId)!.deliver({ id: 'reply', channel: trigger.channel!, text: 'ok' } as any)
+  expect(sent).toMatchObject({ to_user_id: 'alice', context_token: 'private-token', item_list: [{ text_item: { text: 'ok' } }] })
+  const { call, session } = await messagingTools(host.runtime, request, 'wechat', applied.sourceId)
+  const targets = await call('message_targets', {})
+  expect(JSON.parse(targets.contentItems[0]!.text!)).toEqual({ targets: ['direct:alice'] })
+  const result = await call('message_send', { target: 'direct:alice', text: 'test' })
+  expect(result.success).toBe(true)
+  expect(JSON.stringify(result)).not.toContain('private-token')
+  expect(sent).toMatchObject({ to_user_id: 'alice', context_token: 'private-token', item_list: [{ text_item: { text: 'test' } }] })
+  expect((await call('message_send', { target: 'direct:bob@im.wechat', text: 'hello' })).success).toBe(true)
+  expect(sent.to_user_id).toBe('bob@im.wechat')
+  expect(sent).not.toHaveProperty('context_token')
+  await expect(call('message_send', { target: 'group:team', text: 'hello' })).rejects.toThrow('schema')
+  await session.close()
+}, 10000)
 
 it('pairs DingTalk via native QR, proves and selects scopes, and preserves addressed and ambient events for the Router', async () => {
   stubBotService()

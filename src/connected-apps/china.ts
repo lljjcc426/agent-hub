@@ -1,8 +1,10 @@
 import { textPage, type ToolContext } from '#roppo-harness'
+import { z } from 'zod'
 import type { Runtime } from '../runtime.ts'
 import type { SourceConfig } from '../config.ts'
 import { connectorResourceAccess } from '../connector-resource-access.ts'
-import { dingtalkBotSettings } from '../connector-config.ts'
+import { chatBotSettings, dingtalkBotSettings } from '../connector-config.ts'
+import { TencentChatSource } from '../connectors/tencent-chat.ts'
 import { officeGroupActivatedAt, pairedOfficeBot } from '../office-groups.ts'
 import { stableDigest } from '../sources.ts'
 import { DingtalkSource } from '../connectors/dingtalk.ts'
@@ -11,9 +13,9 @@ import { FeishuSource } from '../../plugins/feishu/feishu.ts'
 import { feishuTarget, feishuWorkspaceActions } from './china-feishu.ts'
 import { denied, messageActions } from './china-chat.ts'
 import type { AppConnection } from './contract.ts'
-import { object } from './provider-tool.ts'
+import { object, readAction, writeAction } from './provider-tool.ts'
 
-type Kind = 'feishu' | 'dingtalk' | 'wecom'
+type Kind = 'feishu' | 'dingtalk' | 'wecom' | 'wechat' | 'qq'
 
 function groups(source: SourceConfig) {
   const ids =
@@ -53,12 +55,18 @@ function botAccount(host: Runtime, kind: Kind, config: SourceConfig) {
   if (
     (kind === 'feishu' && !(source instanceof FeishuSource)) ||
     (kind === 'dingtalk' && !(source instanceof DingtalkSource)) ||
-    (kind === 'wecom' && !(source instanceof WecomSource))
+    (kind === 'wecom' && !(source instanceof WecomSource)) ||
+    ((kind === 'qq' || kind === 'wechat') && !(source instanceof TencentChatSource))
   )
     return
   if ((source instanceof DingtalkSource || source instanceof WecomSource) && !source.accountCurrent()) return
   if (source.config !== config && stableDigest(source.config) !== stableDigest(config)) return
   let env: { id: string; secret: string } | undefined
+  if (source instanceof TencentChatSource) {
+    if (!source.diagnosticCredentialsCurrent() || !config.capabilities.replies) return
+    const settings = chatBotSettings.parse(config.options.chatBot)
+    env = { id: settings.appIdEnv, secret: settings.appSecretEnv }
+  }
   if (kind === 'feishu' && config.feishu?.appIdEnv && config.feishu.appSecretEnv)
     env = { id: config.feishu.appIdEnv, secret: config.feishu.appSecretEnv }
   if (kind === 'dingtalk') {
@@ -88,7 +96,7 @@ export function chinaSources(host: Runtime, kind: Kind) {
   return host.config.sources.flatMap((config) => {
     if (!botAccount(host, kind, config)) return []
     const documents = kind === 'feishu' && connectorResourceAccess(config, 'files')
-    if (!documents && !activeGroups(host, config).length) return []
+    if (kind !== 'qq' && kind !== 'wechat' && !documents && !activeGroups(host, config).length) return []
     return [{ id: config.id, label: config.label ?? config.id, documents }]
   })
 }
@@ -102,6 +110,7 @@ export function chinaResources(
   return host.config.sources
     .filter((config) => ready.has(config.id))
     .flatMap((config) => {
+      if (kind === 'wechat' || kind === 'qq') return [{ value: config.id + '/send', label: config.label ?? config.id }]
       const saved = host.store.get<{ scopes?: { id: string; label?: string }[] }>('entry-label', config.id)
       const labels = new Map(
         (Array.isArray(saved?.scopes) ? saved.scopes : []).map((group) => [group.id, group.label]),
@@ -123,7 +132,9 @@ function selection(host: Runtime, kind: Kind, resource: string) {
   if (!bot || !config) return
   const { source, account, credential } = bot
   const doc = kind === 'feishu' && feishuTarget(value)
-  if (doc) {
+  if (source instanceof TencentChatSource) {
+    if (value !== 'send') return
+  } else if (doc) {
     if (!connectorResourceAccess(config, 'files')) return
   } else if (!activeGroups(host, config).includes(value)) return
   const activeAt = pairedOfficeBot(config) ? officeGroupActivatedAt(host.store, id, value) : undefined
@@ -141,6 +152,7 @@ function selection(host: Runtime, kind: Kind, resource: string) {
     config.options.officePairing,
     config.options.feishuPairing,
     config.wecom?.wsUrl,
+    ...(source instanceof TencentChatSource ? [config.options.chatBot, config.listenScopes] : []),
     config.feishu?.mentionId,
     activeAt,
   ])
@@ -169,6 +181,32 @@ export function chinaConnection(
   const { source, doc, revision, group, since } = selected
   const isCurrent = () =>
     host.sources.get(source.config.id) === source && chinaBindingId(host, kind, resource) === revision
+  if (source instanceof TencentChatSource) {
+    const qq = kind === 'qq'
+    const platform = qq ? 'QQ' : '微信 WeChat'
+    const target = qq
+      ? z.string().regex(/^(direct|group|channel|dm):[a-zA-Z0-9_-]+$/)
+          .describe('direct:<user OpenID>, group:<group OpenID>, channel:<channel ID> or dm:<DM guild ID>')
+      : z.string().regex(/^direct:\S+$/).describe('direct:<iLink to_user_id>')
+    return {
+      id: kind, principal, revision, isCurrent,
+      approvalFacts: () => ({ account: source.config.id }),
+      tools: [
+        readAction('message_targets', `List known ${platform} chat targets for this bot, not a full address book.`,
+          z.object({}).strict(), async () => ({
+            targets: activeGroups(host, source.config).filter(id => target.safeParse(id).success),
+          })),
+        writeAction('message_send', `Send a text message (发送消息) via ${platform} to an explicit target. Use message_targets or a destination provided by the user. Never guess IDs.`,
+          z.object({ target, text: z.string().trim().min(1) }).strict(), async (args, signal) => {
+            await source.sendText(args.target, args.text, () => {
+              signal.throwIfAborted()
+              if (!isCurrent()) denied()
+            })
+            return { status: 'accepted' }
+          }),
+      ],
+    }
+  }
   const chat = doc ? undefined : messageActions(host, source, group, since, isCurrent)
   const tools =
     doc && source instanceof FeishuSource ? feishuWorkspaceActions(doc, source.readWorkspace) : chat!.tools

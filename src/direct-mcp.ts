@@ -150,6 +150,8 @@ export class DirectMcp {
       id.startsWith('app:') && apps ? apps.catalog(id) : this.session(id,this.lifetime), id => {
         const device = deviceFor(id)
         if (device) return [device.name, device.purpose, ...device.tags].join(' ')
+        if (id.startsWith('app:wechat')) return '微信 WeChat 发送消息 私聊'
+        if (id.startsWith('app:qq')) return 'QQ 发送消息 私聊 群聊'
       })
     return rows.map(row=>{
       const target = sshWorkspaceTarget(this.host, this.principal, row.connection)

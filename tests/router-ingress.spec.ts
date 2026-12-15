@@ -48,6 +48,49 @@ function fixture(calls:ModelRequest[],decision:unknown=accept):Model{return {asy
 const receive=(h:Runtime,id='event',human=false,addressed=true,actor=human?'operator':'build-bot')=>h.receive('local',actor,{id,thread:'discussion',text:'Build failed',addressed},human) as any
 const admission=(h:Runtime,id='event')=>h.store.list<RouterAdmission>('router-admission').find(r=>r.triggerId.endsWith(id))!
 
+it('keeps QQ and WeChat model choices independent and starts a fresh thread when the selection changes',async()=>{
+ const calls:ModelRequest[]=[]
+ const model:Model={async run(r){
+  calls.push(r)
+  const threadId=r.threadId??'session-'+calls.length
+  r.onThread?.(threadId)
+  return {threadId,turnId:'turn-'+calls.length,text:JSON.stringify({reply:'ok'})}
+ }}
+ const c=config({backends:{api:{kind:'openai-chat',baseUrl:'https://example.invalid/v1',model:'api-default'}}})
+ c.sources=['qq','wechat'].map(kind=>configSchema.shape.sources.element.parse({
+  id:kind,kind,cwd:c.sources[0]!.cwd,allowedActors:['alice'],listenScopes:['direct:alice'],
+  options:{officePairing:true,officeBotPrincipal:'fixture',chatBot:{appIdEnv:'BOT',appSecretEnv:'KEY'}},
+ }))
+ const open=()=>{
+  const h=host(structuredClone(c),model)
+  for(const source of h.sources.values()){
+   source.start=()=>{}
+   source.deliver=async()=>{}
+  }
+  return h
+ }
+ let h=open()
+ const set=(replyModel?:{backend:string;model?:string})=>h.updateSettings(h.settings.current().revision,
+  {sources:h.config.sources.map(s=>s.kind==='qq'?{...s,replyModel}:s)})
+ async function send(kind:string){
+  const n=calls.length+1
+  h.receive(kind,'alice',{id:String(n),thread:'direct:alice',scope:'direct:alice',text:'Hello',addressed:true},true)
+  await until(h,()=>h.store.list('router-result').length===n)
+  return calls[n-1]!
+ }
+ set({backend:'api',model:'meta/muse-ember-1.1:free'})
+ await h.close()
+ hosts.pop()
+ h=open()
+ expect(await send('qq')).toMatchObject({backendId:'api',model:'meta/muse-ember-1.1:free'})
+ expect((await send('wechat')).model).toBe('terra')
+ expect((await send('qq')).threadId).toBe('session-1')
+ set({backend:'api'})
+ expect(await send('qq')).toMatchObject({backendId:'api',useConnectionDefault:true,threadId:undefined,model:undefined})
+ set()
+ expect(await send('qq')).toMatchObject({model:'terra',threadId:undefined})
+})
+
 it('routes a rule-admitted bot through Router and preserves inferred authority in the Worker mandate',async()=>{
  const calls:ModelRequest[]=[],h=host(config(),fixture(calls));receive(h)
  await until(h,()=>h.store.deliveries().some(d=>d.text==='Router summary'&&d.status==='sent'))

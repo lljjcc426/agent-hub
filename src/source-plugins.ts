@@ -7,6 +7,7 @@ import {GithubSource,type GithubApi} from '../plugins/github/github.ts'
 import feishuPlugin from '../plugins/feishu/index.ts'
 import {WecomSource} from './connectors/wecom.ts'
 import {DingtalkSource} from './connectors/dingtalk.ts'
+import {TencentChatSource} from './connectors/tencent-chat.ts'
 import type {Ticket} from './vendor/dsh-core/index.ts'
 import {installPluginPackage,pointer,pluginManifestSchema,type PluginPackage} from './plugin-package.ts'
 import {ProcessSource} from './plugin-process.ts'
@@ -40,6 +41,10 @@ export class SourceRegistry {
       ['wecom','WeCom',(c:SourceConfig)=>new WecomSource(c)],
     ] as const)this.register({apiVersion:1,kind,label,create,...(kind==='wecom'?{scopes:(c:SourceConfig)=>c.options.officePairing===true?c.listenScopes??[]:c.wecom?.chats.length?c.wecom.chats:undefined}:{})})
     this.register({apiVersion:1,kind:'dingtalk',label:'DingTalk',create:c=>new DingtalkSource(c),scopes:c=>c.listenScopes??[]})
+    for(const kind of ['wechat','qq'])this.register({
+      apiVersion:1,kind,label:kind==='wechat'?'微信':'QQ',create:c=>new TencentChatSource(c),scopes:c=>c.listenScopes??[],
+      connection:{setup:undefined,credentials:{BOT_ID:'/options/chatBot/appIdEnv',BOT_SECRET:'/options/chatBot/appSecretEnv'}},
+    })
     this.register(githubPlugin)
     this.register(feishuPlugin)
   }

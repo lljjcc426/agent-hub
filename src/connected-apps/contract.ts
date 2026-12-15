@@ -18,6 +18,8 @@ export const appKinds = [
   'feishu',
   'dingtalk',
   'wecom',
+  'wechat',
+  'qq',
 ] as const
 export type AppKind = (typeof appKinds)[number]
 export const isCommunication = (kind: AppKind): kind is 'slack' | 'gmail' | 'outlook' =>

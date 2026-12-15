@@ -208,7 +208,8 @@ export class AppSession {
             throw Error('App result exceeds receipt budget')
           return { value, ...(resource !== undefined && { resource }) } as JsonObject
         } catch (error) {
-          if (!readOnly && !(app.local && error instanceof ToolNotExecutedError)) throw error
+          const safeReason = app.local || app.provider.id === 'wechat' || app.provider.id === 'qq'
+          if (!readOnly && !(safeReason && error instanceof ToolNotExecutedError)) throw error
           return {
             failed: true,
             reason:

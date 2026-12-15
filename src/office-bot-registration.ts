@@ -1,19 +1,22 @@
 import { z } from 'zod'
+import { startQrConnect } from '@tencent-connect/qqbot-connector'
+import { wechatRegistration } from './connectors/wechat.ts'
 
-export const officeBotKinds = ['dingtalk', 'wecom'] as const
+export const officeBotKinds = ['dingtalk', 'wecom', 'wechat', 'qq'] as const
 export type OfficeBotKind = typeof officeBotKinds[number]
-export type BotCredentials = { id: string; secret: string }
+export type BotCredentials = z.infer<typeof botCredentials>
 export const botCredentials = z.object({
   id: z.string().min(1).max(200).regex(/^[^\x00-\x20\x7f]+$/),
   secret: z.string().min(1).max(500).regex(/^[^\x00-\x20\x7f]+$/),
+  baseUrl: z.string().optional(),
 }).strict()
 
-type Registration = {
+export type Registration = {
   qrUrl: string
   pageUrl: string
   ttl: number
   interval: number
-  poll(signal: AbortSignal): Promise<BotCredentials | 'waiting' | 'expired' | 'denied'>
+  poll(signal: AbortSignal, pin?: string): Promise<BotCredentials | 'waiting' | 'expired' | 'denied' | 'pin'>
 }
 
 export async function officeJson(url: string | URL, signal: AbortSignal, body?: object) {
@@ -81,4 +84,25 @@ async function wecom(signal: AbortSignal): Promise<Registration> {
   }
 }
 
-export const startOfficeRegistration = (kind: OfficeBotKind, signal: AbortSignal) => kind === 'dingtalk' ? dingtalk(signal) : wecom(signal)
+function qq(signal: AbortSignal): Promise<Registration> {
+  return new Promise((resolve, reject) => {
+    let result: Awaited<ReturnType<Registration['poll']>> = 'waiting'
+    const stop = startQrConnect({
+      onQrDisplayed(qrUrl) {
+        resolve({ qrUrl, pageUrl: qrUrl, ttl: 300_000, interval: 1000, async poll() { return result } })
+      },
+      onSuccess([bot]) {
+        const parsed = botCredentials.safeParse({ id: bot?.appId, secret: bot?.appSecret })
+        result = parsed.success ? parsed.data : 'denied'
+      },
+      onQrExpired() { result = 'expired'; stop() },
+      onFailure(error) {
+        if (result === 'waiting') result = 'denied'
+        reject(error)
+      },
+    }, { signal, source: 'roppo', displayQrCodeToConsole: false })
+  })
+}
+
+export const startOfficeRegistration = (kind: OfficeBotKind, signal: AbortSignal) =>
+  ({ dingtalk, wecom, wechat: wechatRegistration, qq })[kind](signal)

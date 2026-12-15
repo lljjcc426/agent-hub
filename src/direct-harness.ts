@@ -262,6 +262,7 @@ type ChildInput = {
   startingPaths?: string[]
   adaptive?: true
   connectorReads?: PinnedRead[]
+  implicitWeb?: true
   browser?: true
   upstream?: { taskId: string; report: string }[]
   template?: AssistantRole
@@ -326,6 +327,7 @@ type Active = {
   todoHeads?: Map<string,string>
   searches: InFlight<ToolResult>
   connectors?: DirectConnectors
+  webDefaults?: WebReadTool[]
   conversationId: string
   controller: AbortController
   verificationCwd?:string
@@ -435,7 +437,7 @@ export class DirectHarness {
   private admitBackgroundWake(owner:WorkOwner,background:boolean,enabled:boolean|undefined) {
     if(!enabled)return
     if(!background || owner.agentId || this.context(owner.assignmentId).run.startPlan)
-      throw Error('wakeOnCompletion requires background=true in the main conversation turn.')
+      throw Error('wakeOnCompletion requires background=true in the main conversation turn. To wait here, remove only wakeOnCompletion and keep the tasks unchanged.')
     const own=this.active.get(owner.assignmentId)!
     if(!own.wakeJobs.size && [...this.active.values()].filter(turn=>turn.wakeJobs.size).length>=this.host.config.work.maxAgents)
       throw Error('The host already has the maximum number of wakeable background turns.')
@@ -1731,11 +1733,14 @@ export class DirectHarness {
         throw new ToolNotExecutedError('Ego Lite is unavailable to this parent.',{status:'browser_grant_missing',retryable:false})
       if (run.startPlan && task.requires?.length)
         throw new ToolNotExecutedError('Planning assistants can only investigate read-only project material.')
-      // Required capabilities select host grants; explicit grants, including [], stay authoritative.
+      // Only an omitted grant inherits. Nested calls stay inside their actual
+      // pinned reads, even when the root has more tools available.
       const required = new Set(task.requires)
+      const implicitWeb = task.connectorReads === undefined && !required.size && (!actor || actor.input.implicitWeb === true)
       const reads = task.connectorReads ?? (actor
         ? inheritedWebReads.filter(read=>!required.size || required.has(namedWebRead(read)!))
-        : [...required].map(tool=>({connection:'web-search',tool,arguments:'assistant' as const})))
+        : (implicitWeb ? active.webDefaults ?? [] : [...required])
+          .map(tool=>({connection:'web-search',tool,arguments:'assistant' as const})))
       if (task.requires?.some(tool => !reads.some(read=>namedWebRead(read)===tool)))
         throw new ToolNotExecutedError('The parent did not grant the required web tools.',{status:'connector_grant_missing',retryable:false})
       const pinnedReads = actor ? reads.map(read => {
@@ -1758,17 +1763,18 @@ export class DirectHarness {
       if (task.fork && (actor?.input.forkThread || task.template)) throw Error('Fork uses its parent role and cannot fork again')
       if(task.localFileAccess && (legacyFiles || task.files!==undefined))
         throw new ToolNotExecutedError('Local file access cannot be combined with a fixed file snapshot.')
-      const connectorOnly = (reads.length || task.sharedWord) && task.startingPaths === undefined &&
+      // Ambient web tools must not turn a project or file task into a connector-only task.
+      const connectorOnly = ((reads.length && (!implicitWeb || readers)) || task.sharedWord) && task.startingPaths === undefined &&
         !task.workspaceTask && !task.commands && !task.proposeEdits
       const project = task.files === undefined && !legacyFiles && !connectorOnly
       const legacyCommandAlias = project && task.commands === true && task.workspaceTask === undefined && !task.proposeEdits
       const files = task.files ?? (connectorOnly ? [] : (legacyFiles ?? []).filter(path => !task.createFiles?.includes(path)))
-      return {...task, connectorReads: reads, explicitConnectorReads: !!task.connectorReads?.length, pinnedReads, project, files, legacyCommandAlias}
+      return {...task, connectorReads: reads, explicitConnectorReads: !!task.connectorReads?.length, implicitWeb, pinnedReads, project, files, legacyCommandAlias}
     })
     if(readers){
       const [task]=tasks
       if(tasks.length!==1 || !task?.connectorReads?.length || task.browser || task.project || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.localFileAccess || task.sharedWord || task.after?.length || task.createFiles?.length || task.key)
-        throw new ToolNotExecutedError('For independent readers supply one connector-only read task.')
+        throw new ToolNotExecutedError('For readers=N supply one connector-only read task to repeat N times. For different tasks omit readers.')
       tasks=Array.from({length:readers},()=>task)
     }
     if (tasks.length > this.host.config.work.maxAgents)
@@ -1781,6 +1787,10 @@ export class DirectHarness {
     const parentNode=teamNode(active.template,parentPath)
     const captured: ChildInput[] = []
     const sources = new Map<string, Materials[number]>()
+    // Share discovery across the batch. A broken optional catalog must not
+    // take down unrelated local work. Explicit reads always take the strict path.
+    const optionalPins = new Map<string, PinnedRead | undefined>()
+    let discovery: AbortSignal | undefined
     for (const task of tasks) {
       const materials: Materials = []
       let bytes = 0
@@ -1842,10 +1852,27 @@ export class DirectHarness {
       const connectorReads: PinnedRead[] = (task.pinnedReads ?? []).filter(read=>allowedConnectorRead(toolLimit,read))
       for (const read of task.pinnedReads ? [] : allowedReads) {
         if (!active.connectors) throw Error('No connector read granted')
-        connectorReads.push(await active.connectors.pin(read, signal))
+        if (!task.implicitWeb) {
+          connectorReads.push(await active.connectors.pin(read, signal))
+          continue
+        }
+        if (!optionalPins.has(read.tool)) {
+          discovery ??= AbortSignal.any([signal,AbortSignal.timeout(3000)])
+          try {
+            optionalPins.set(read.tool,await active.connectors.pin(read,discovery))
+          } catch {
+            this.assert(owner,signal)
+            optionalPins.set(read.tool,undefined)
+          }
+        }
+        const pin=optionalPins.get(read.tool)
+        if (pin) connectorReads.push(pin)
       }
+      if (readers && !connectorReads.length)
+        throw new ToolNotExecutedError('Independent readers need an available connector read.',{status:'connector_grant_missing',retryable:false})
       captured.push({
         ...(connectorReads.length && { connectorReads }),
+        ...(connectorReads.length && task.implicitWeb && {implicitWeb:true as const}),
         ...(task.browser&&{browser:task.browser}),
         task: task.task, toolLimit, backendId, model, effort,
         ...(task.continueFrom && {handoffFrom:task.continueFrom}),
@@ -1891,6 +1918,7 @@ export class DirectHarness {
           child.template?.digest, child.backendId, child.forkThread, child.model, child.effort, child.toolLimit,
           ...(child.browser?['ego-browser']:[]),
           ...(child.connectorReads ? [child.connectorReads] : []),
+          ...(child.implicitWeb ? ['implicit-web'] : []),
           child.materials.map(f=>f.executable ? [f.path,f.revision,f.executable] : [f.path,f.revision]),
         ]),
       ),
@@ -2269,7 +2297,9 @@ export class DirectHarness {
           (shared ? ' Edit the exact sharedWord path yourself using app:office-word word_read and word_batch_edit. Read the target and its revision before editing. Your successful edits are saved to the shared file. On a revision or text conflict, re-read the target before deciding whether to retry.' : '') +
           (officeTools.length && (input.project || writable) ? ' Use connector_tool_search with app:office-word, app:office-excel, or app:office-powerpoint for Office files. Pass filePath. Edited copies go to your private workspace.' : '') +
           (indexed ? ' Call direct_connector_read with the zero-based assignedReads index, or the explicit index when shown.' : '') +
-          (nested && webBatch ? ' Set requires to the web tools a child must use. Omit connectorReads to inherit your grants or pass [] to withhold them.' : '') +
+          (webBatch ? ' Public web tools available by name in this task: '+[...named.keys()].join(', ')+'.'
+            : ' No web_search or web_read tool is callable by name here. Delegating again cannot add one. If needed, use assigned sources or tell the parent what is missing.') +
+          (nested && webBatch ? ' Children inherit these reads by default. Only set connectorReads=[] to intentionally withhold all connector reads.' : '') +
           (egoBrowser ? ' Use browser_control for Ego Lite. The Space belongs to this task. Stop and report if the authorized browser is unavailable.' : '') +
           (nested ? ' Use completed reports when a child fails and state any gaps. Reopen a child only for work that is still needed.' : '') +
           (requiredReads.length ? ' Start by reading every requiredReads resource in one batch, then follow nextOffset until complete. This applies on every revision. Do this before submitting or messaging others.' : '') +
@@ -3390,7 +3420,8 @@ export class DirectHarness {
         : []
       const appAssistantReads = canDelegateReads && !!appSession?.entries().some(([connection]) =>
         [...appSession.catalog(connection).actions.values()].some(action => action.definition.effect === 'read'))
-      const webRequirements = assistantReads.flatMap(grant=>namedWebRead(grant) ?? [])
+      const webRequirements = [...new Set(assistantReads.flatMap(grant=>namedWebRead(grant) ?? []))]
+      active.webDefaults = webRequirements
       if (run.allowSubagents)
         tools.push(
           delegateTool([...(active.template?.root.children ?? []),...templates], !run.startPlan && (!!active.connectors?.github || !!appSession?.size || mcpConnections.length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files',appAssistantReads || assistantReads.length > 0,this.ledger(owner) ? 'staged' : !!active.template,egoBrowser),
@@ -3585,7 +3616,7 @@ export class DirectHarness {
           suggestedRead ? 'For the referenced object, call connector_tool_call with suggestedRead and a requestId.'+
             (canDelegate && !stages ? ' To assign N independent app readers use direct_delegate({readers:N,tasks:[{task:"Read and verify the requested facts",files:[],connectorReads:[suggestedRead]}]}). Replace suggestedRead with its object from the input.' : '') : undefined,
           webRequirements.length
-            ? 'For each web research task, set requires to the tools it needs from '+JSON.stringify(webRequirements)+'. Assign a distinct question and ask for source links. Use direct_delegate to start jobs and job_control to wait for a needed result.'
+            ? 'For web research, omit connectorReads to let assistants choose among '+JSON.stringify(webRequirements)+'. files=[] only excludes files. Set connectorReads=[] only to intentionally disable all connector reads. For mandatory tools use tasks[i].requires. Ask for source links and what was actually checked.'
             : undefined,
           assistantReads.some(grant=>!namedWebRead(grant))
             ? 'Use connectorReads for these other source grants: '+JSON.stringify(assistantReads.filter(grant=>!namedWebRead(grant)))

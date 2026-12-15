@@ -4063,6 +4063,176 @@ it('lets parallel Direct assistants choose arguments only for host-approved read
     .toEqual(['identity follow-up','identity query','publications follow-up','publications query'])
 })
 
+const webGrantFixture = (cwd:string, grants=['web_search','web_read'], mode='web-typed') => ({
+  execution:{direct:{toolConnections:['web-search']},workers:[]},
+  work:{sandboxDriver:'disabled',network:false},
+  toolConnections:{'web-search':{
+    transport:{kind:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./fixtures/mcp-tool-server.mjs',import.meta.url)),join(cwd,'web-calls'),mode]},
+    allowedTools:['web_search','web_read'],readOnlyTools:['web_search','web_read'],assistantReadTools:grants,timeoutMs:5000,
+  }},
+})
+
+it('keeps default web reads across staged retries and nested delegation without a task keyword',async()=>{
+  const f=fixture(async r=>{
+    const {task,assignedReads}=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      expect(assignedReads?.map((a:{tool:string})=>a.tool)).toEqual(['web_search','web_read'])
+      if(task==='verify'){
+        const hits=await use(r,'web_search',{queries:['primary source']})
+        return (await use(r,'web_read',{sources:[hits.candidates[0].url]})).pages[0].paragraphs[0].text
+      }
+      const [child]=await use(r,'direct_delegate',{tasks:[{task:'verify',files:[]}]})
+      expect(child.state,child.error).toBe('completed')
+      return child.result.report
+    }
+    const work={template:'research-ideation',parentTodoId:'question',task:'coordinate',files:[]}
+    const grants=['web_search','web_read'].map(tool=>({connection:'web-search',tool,arguments:'assistant'}))
+    const tasks=[{...work,connectorReads:grants}]
+    await expect(use(r,'direct_delegate',{tasks:'JSON array',requires:'["web_search","web_read"]'})).rejects.toThrow(/inside the corresponding task/)
+    await expect(use(r,'direct_delegate',{tasks,readers:2})).rejects.toThrow(/without readers/)
+    await expect(use(r,'direct_delegate',{tasks,background:false,wakeOnCompletion:true})).rejects.toThrow(/background=true/)
+    const [job]=await use(r,'direct_delegate',{tasks:[work],background:false})
+    expect(job.state,job.error).toBe('completed')
+    await stageRead(r,job.id)
+    await reviewStage(r,job.id)
+    return job.result.report
+  },webGrantFixture)
+  const run=sendStaged(f,experimentTeam())
+  await f.settle(run)
+  expect(f.h.work.list('direct:'+run)).toHaveLength(2)
+  expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)?.text).toBe('Verified passage')
+  expect(readFileSync(join(f.source,'web-calls'),'utf8').trim().split('\n').map(s=>JSON.parse(s).name)).toEqual(['web_search','web_read'])
+})
+
+it('respects withheld, narrowed and fixed reads even when siblings inherit both web tools',async()=>{
+  const f=fixture(async r=>{
+    const {task}=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      const names=r.tools!.map(t=>t.name).filter(n=>['web_search','web_read','direct_connector_read'].includes(n)).sort()
+      if(task==='offline' || task==='search'){
+        await expect(use(r,'direct_delegate',{tasks:[{task:'escalate',files:[],requires:['web_read']}]})).rejects.toThrow()
+        const [nested]=await use(r,'direct_delegate',{tasks:[{task:task+'-nested',files:[]}]})
+        expect(nested.result?.report,nested.error).toBe(JSON.stringify(names))
+      }
+      if(task==='fixed'){
+        expect((await r.onTool!('direct_connector_read',{index:0,arguments:{queries:['other']}},randomUUID())).success).toBe(false)
+        await use(r,'direct_connector_read',{index:0})
+      }
+      if(task.startsWith('offline'))expect(r.instructions).toContain('Delegating again cannot add')
+      return JSON.stringify(names)
+    }
+    const batch=async(tasks:Record<string,unknown>[])=>{
+      const jobs=await use(r,'direct_delegate',{tasks:tasks.map(t=>({files:[],...t}))})
+      return jobs.map((job:{result:{report:string}})=>JSON.parse(job.result.report))
+    }
+    expect(await batch([{task:'default'},{task:'offline',connectorReads:[]}])).toEqual([['web_read','web_search'],[]])
+    expect(await batch([{task:'search',requires:['web_search']},{task:'fixed',connectorReads:[
+      {connection:'web-search',tool:'web_search',arguments:{queries:['pinned']}},
+    ]}])).toEqual([['web_search'],['direct_connector_read']])
+    return 'ok'
+  },webGrantFixture)
+  const run=f.send('Review',true)
+  await f.settle(run)
+  expect(f.h.work.list('direct:'+run)).toHaveLength(6)
+  expect(JSON.parse(readFileSync(join(f.source,'web-calls'),'utf8'))).toMatchObject({arguments:{queries:['pinned']}})
+})
+
+it('preserves a project through inherited web reads and respects the configured subset and role ceiling',async()=>{
+  const f=projectFixture(async r=>{
+    const {task,workspace}=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      const names=r.tools!.map(t=>t.name)
+      expect(names).not.toContain('web_search')
+      if(task==='offline role'){
+        expect(names).not.toContain('web_read')
+        return 'local'
+      }
+      expect(workspace).toBe('project')
+      expect(names).toContain('web_read')
+      if(task==='parent'){
+        const [child]=await use(r,'direct_delegate',{tasks:[{task:'read file'}]})
+        expect(child.state,child.error).toBe('completed')
+        return child.result.report
+      }
+      return (await use(r,'direct_read',{path:'sample.txt'})).text
+    }
+    const role={template:'local@1.0.0',task:'offline role',files:[]}
+    await expect(use(r,'direct_delegate',{tasks:[{...role,requires:['web_read']}]})).rejects.toThrow(/connector_grant_missing/)
+    const [parent,restricted]=await use(r,'direct_delegate',{tasks:[{task:'parent'},role]})
+    expect(parent.result?.report,parent.error).toContain('local evidence')
+    expect(restricted.result?.report,restricted.error).toBe('local')
+    return 'ok'
+  },cwd=>webGrantFixture(cwd,['web_read']))
+  f.h.store.put('worker-template','local@1.0.0',{manifest:{
+    id:'local',version:'1.0.0',label:'Local',instructions:'Read files',tools:['direct_read'],digest:'local',
+  }})
+  writeFileSync(join(f.source,'sample.txt'),'local evidence')
+  await f.settle(f.send('Inspect',true))
+  expect(existsSync(join(f.source,'web-calls'))).toBe(false)
+})
+
+it('supports independent web readers with default grants and does not turn an explicit denial into a read',async()=>{
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      const input=JSON.parse(r.input)
+      expect(input.workspace).toBeUndefined()
+      expect(input.assignedReads.map((a:{tool:string})=>a.tool)).toEqual(['web_read'])
+      return 'ready'
+    }
+    await expect(use(r,'direct_delegate',{tasks:[{task:'private',connectorReads:[]}],readers:2})).rejects.toThrow(/connector-only/)
+    const batch=await use(r,'direct_delegate',{tasks:[{task:'compare'}],readers:2})
+    expect(batch.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
+    return 'checked'
+  },cwd=>webGrantFixture(cwd,['web_read']))
+  const run=f.send('Compare sources',true)
+  await f.settle(run)
+  expect(f.h.work.list('direct:'+run)).toHaveLength(2)
+})
+
+it.each(['planning','disabled','no child grant','no connector calls','another connection with identical tool names'])('does not inherit web access under %s',async mode=>{
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      expect(r.tools!.some(t=>['web_read','web_search','direct_connector_read'].includes(t.name))).toBe(false)
+      expect(JSON.parse(r.input).assignedReads).toBeUndefined()
+      return 'local'
+    }
+    const [job]=await use(r,'direct_delegate',{tasks:[{task:'local',files:[]}]})
+    expect(job.result?.report,job.error).toBe('local')
+    return 'ok'
+  },cwd=>{
+    const config=webGrantFixture(cwd,mode==='no child grant'?[]:undefined)
+    if(mode==='disabled')Object.assign(config.toolConnections['web-search'],{enabled:false})
+    if(mode==='no connector calls')Object.assign(config.execution.direct,{tools:['direct_delegate','direct_list','direct_read']})
+    if(mode==='another connection with identical tool names'){
+      config.execution.direct.toolConnections=['other']
+      Object.assign(config.toolConnections,{other:config.toolConnections['web-search']})
+    }
+    return config
+  })
+  const run=f.h.chat.send(f.c.id,'owner',{text:'Inspect',allowSubagents:true,clientMessageId:randomUUID(),
+    ...(mode==='planning' && {startPlan:true as const})}).runId
+  await f.settle(run)
+  expect(f.h.work.list('direct:'+run)).toHaveLength(1)
+  expect(existsSync(join(f.source,'web-calls'))).toBe(false)
+})
+
+it('keeps local delegation usable if the optional web catalog lacks its tools but refuses a required read',async()=>{
+  const f=fixture(async r=>{
+    if(r.role==='subagent'){
+      expect(r.tools!.some(t=>t.name==='web_read'||t.name==='web_search')).toBe(false)
+      expect(r.instructions).toContain('Delegating again cannot add')
+      return 'local'
+    }
+    await expect(use(r,'direct_delegate',{tasks:[{task:'must read',requires:['web_read']}]})).rejects.toThrow()
+    const [child]=await use(r,'direct_delegate',{tasks:[{task:'offline',files:[]}]})
+    expect(child.result?.report,child.error).toBe('local')
+    return 'ok'
+  },cwd=>webGrantFixture(cwd,undefined,'no-web'))
+  const run=f.send('Local task',true)
+  await f.settle(run)
+  expect(f.h.work.list('direct:'+run)).toHaveLength(1)
+})
+
 it('advertises typed web tools within each grant and rejects an ungranted requirement before creating work', async () => {
   const grantedSources: string[] = []
   const f = fixture(async request => {

@@ -113,6 +113,8 @@ export function withDirectToolSurface(
     pageBytes: Math.min(3072, budget),
     invalidArguments: (name, args, issue) => {
       if (name === 'apply_artifact') return 'invalid_arguments: apply_artifact takes one proposal id.'
+      if (name === 'direct_delegate' && args && typeof args === 'object' && ('requires' in args || 'connectorReads' in args))
+        return issue + '. Supply tasks as an array of objects. Put requires or connectorReads inside the corresponding task if permitted. Keep the other task fields.'
       if (
         name === 'direct_delegate' &&
         args &&

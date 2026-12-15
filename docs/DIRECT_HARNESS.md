@@ -117,7 +117,20 @@ Word、Excel 和 PowerPoint 工具可用 `filePath` 打开绝对路径或工作�
 
 在 `toolConnections` 中配置服务，在 `execution.direct.toolConnections` 中列出允许普通模式使用的连接 ID。主 Agent 可按名称查找动作，按需读取完整参数说明。需要多次调用时，可以在 `code_mode` 中筛选或统计结果，只把需要的值送回模型。长结果附原件引用，可用工具提示中的读取入口分页查看。
 
-要让助手核对外部资料，先把动作列入连接的 `readOnlyTools`，再在本次派工的 `connectorReads` 中给出连接名、工具名和固定参数。助手用下标读取对应请求。对于网页搜索这类可让助手自行填写参数的动作，部署配置可再将其列入 `assistantReadTools`，派工时使用 `arguments: "assistant"`。多个助手同时读取相同的已授权资料时可以共享一次上游调用，各自的回执独立记录。写入按 Chat 当前审批模式执行。服务端已收到写入但客户端未拿到确认时，回执会标为待核对。架构与迁移细节见[连接器运行说明](CONNECTOR_RUNTIME.md)。
+Direct 助手默认继承上级已获准转交的网页只读工具。仅限 `web-search` 连接中同时列入 `allowedTools`、`readOnlyTools` 和 `assistantReadTools` 的 `web_search` 与 `web_read`。助手自行决定是否调用。这个默认值不改变文件范围、命令联网权限、浏览器权限或其他连接器权限。计划模式和角色的工具限制仍然生效。
+
+在 `direct_delegate` 的每个任务中，可以单独控制读取范围。
+
+| 任务字段 | 效果 |
+| --- | --- |
+| 省略 `requires` 和 `connectorReads` | 继承可用网页工具。连接器不可用时仍可做本地工作。 |
+| `"requires": ["web_read"]` | 只要求并转交网页读取。不可用时在创建任务前报错。 |
+| `"connectorReads": []` | 不转交连接器读取权限。下级继续派工也无法恢复这些权限。 |
+| `"connectorReads": [{ "connection": "web-search", "tool": "web_read", "arguments": { "sources": ["https://example.org/"] } }]` | 仅转交这个固定请求。助手按下标读取，不能更改参数。 |
+
+纯网页核对可以只写 `{"tasks":[{"task":"核对原文并附上来源","files":[]}]}`。`files: []` 仅表示不提供工作区文件。显式 `connectorReads` 取代默认列表。如果同时填写 `requires`，列表必须满足所有必需项。其他连接器仍需明确指定读取动作。用 `arguments: "assistant"` 可允许助手自行构造参数，前提是连接器已将该动作授权给助手。
+
+多个助手同时读取相同的已授权资料时可以共享一次上游调用，各自的回执独立记录。写入按 Chat 当前审批模式执行。服务端已收到写入但客户端未拿到确认时，回执会标为待核对。架构与迁移细节见[连接器运行说明](CONNECTOR_RUNTIME.md)。
 
 ### SSH 远程命令
 

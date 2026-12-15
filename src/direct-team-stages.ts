@@ -152,7 +152,7 @@ export class StageLedger {
     const stage = this.stages.find(s => s.role === task.template || s.todo === todo)
     if (!stage || (!task.template && assigned?.has(stage.role))) return
     if (readers || (task.template && task.template !== stage.role) || (todo && todo !== stage.todo))
-      throw Error('Assign one task with template=' + stage.role + ' and parentTodoId=' + stage.todo + ', without readers.')
+      throw Error('Assign one task with template=' + stage.role + ' and parentTodoId=' + stage.todo + ', without readers. Keep its other fields, including requires or connectorReads.')
     task.template = stage.role
     task.parentTodoId = stage.todo
     this.ready(stage)

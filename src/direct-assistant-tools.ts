@@ -118,9 +118,10 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
   const description = planning
     ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.'
     : 'Start up to '+maxSubagents+' assistants from the tasks array. Use "files": [] for work without files. '
-      + (team==='staged' ? 'Use one task per stage with its template and parentTodoId. For additional helpers omit both. ' : '')
-      + (parent ? 'A child inherits permitted web reads when connectorReads is omitted. ' : 'Set background and wakeOnCompletion for later delivery. ')
-      + (assistantReads ? 'Set requires to the web tools the task needs. ' : '')
+      + (team==='staged' ? 'Use one task per stage with its template and parentTodoId. Omit readers for stages. For additional helpers omit both role fields. ' : '')
+      + (parent ? '' : 'Use wakeOnCompletion only with background=true. ')
+      + (assistantReads ? 'Omit connectorReads to inherit permitted web reads even with files=[]. Use tasks[i].requires for a required subset. Explicit connectorReads replaces defaults. ' : '')
+      + (connectors ? 'For readers=N supply just one connector-only task. ' : '')
       + (egoBrowser ? 'Set browser=true for a separate Ego Lite Space. ' : '')
       + 'Use continueFrom to reuse a previous job’s report and budget.'
       + ((!parent || parent.project && parent.writable) ? ' For project edits, builds and tests use workspaceTask=execute and omit files.' : '')

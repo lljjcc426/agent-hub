@@ -170,6 +170,15 @@ export interface Schedule {
   timing: { kind?: string; time?: string; startAt?: string; hour?: number; minute?: number; at?: number; timeZone?: string; days?: string[] };
   lastRun: { state: string; at: number } | null;
 }
+export interface SystemPermissionCard {
+  id: string;
+  runId: string;
+  kind: 'desktopDriver' | 'accessibility' | 'screenRecording' | 'documents' | 'downloads' | 'desktopFolder' | 'fullDisk';
+  count: number;
+  opened: boolean;
+  expiresAt: number;
+}
+
 export interface Snapshot {
   goalRevision?: string;
   experienceRevision?: string | null;
@@ -183,6 +192,7 @@ export interface Snapshot {
   processImages?: Array<Attachment & { runId: string }>;
   assistants: Assistant[];
   backgroundRuns?: Array<{ id: string; createdAt: number; jobs: number; assistants: Assistant[] }>;
+  systemPermissions?: SystemPermissionCard[];
   harnessCards: HarnessCard[];
   pendingCards?: Array<{ kind: string; question?: { id: string; question: string; options?: Choice[] }; approval?: Approval }>;
   approvals: Approval[];

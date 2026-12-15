@@ -1,4 +1,5 @@
 import { DirectSkillResources } from './direct-skill-resources.ts'
+import { MacPermissions } from './macos-permissions.ts'
 import { viewImage, viewImageTool } from './direct-images.ts'
 import type { StageSelection } from './team-confirmation-types.ts'
 import { executionRestriction, experimentMachines, experimentTimeMs, StageQuestion, stagePrompt } from './team-confirmation.ts'
@@ -393,6 +394,7 @@ export class DirectHarness {
   private readonly objectives: DirectObjectives
   skillCatalog = new CapabilityLibrary()
   private actors = new Map<string,{resources:DirectSkillResources; input:ChildInput; owner:WorkOwner; tools:string[]; reads:PinnedRead[]; instructions:string; threadId?:string; material:(path:string)=>Materials[number]; progress:()=>void; control?:Parameters<NonNullable<ModelRequest['onActive']>>[0]}>()
+  readonly systemAccess: MacPermissions
   private desktopTurn?:string
   private readonly publishing=new Set<string>()
   private readonly approvalGate = new HostedApprovalGate()
@@ -402,6 +404,7 @@ export class DirectHarness {
     private infer: (request: ModelRequest) => Promise<ModelResult>,
     private readonly connectorReceipts: ReturnType<typeof connectorJournal>,
   ) { this.peers=new DirectPeers(host.store,id=>host.chat.assistantTimelineChanged(id))
+    this.systemAccess=new MacPermissions(()=>host.desktop.runtime,id=>host.chat.harnessCardsChanged(id))
     this.sessions=new DirectAssistantSessions(host.store)
     this.objectives=new DirectObjectives(host.store)
     this.workspaces=new DirectWorkspaces(host.config) }
@@ -2136,7 +2139,7 @@ export class DirectHarness {
         const child=this.host.store.get<WorkItem>('work',id)
         return child?.state==='starting' || child?.state==='running'
       })
-      if(waiting)idleTimer?.refresh()
+      if(waiting || this.systemAccess.requests.waiting(item.assignmentId,item.id))idleTimer?.refresh()
       else idle.abort(Error('assistant_no_progress_timeout'))
     },this.host.config.execution.direct?.assistantIdleTimeoutMs ?? 600_000).unref()
     if(idle)signal=AbortSignal.any([signal,idle.signal])
@@ -2722,6 +2725,18 @@ export class DirectHarness {
     return localFiles(this.host.config.stateDir, owner.cwd)
   }
 
+  private localRead<T>(owner:WorkOwner, name:string, signal:AbortSignal, operation:()=>Promise<T>) {
+    const {conversation,run}=this.context(owner.assignmentId)
+    if (run.localUi!==true || process.platform!=='darwin') return operation()
+    const check=()=>{
+      this.assert(owner,signal)
+      if (!this.toolAllowed(owner,name) || !this.context(owner.assignmentId).run.localUi)
+        throw new ToolNotExecutedError('Local access ended')
+      this.localAccess(owner)
+    }
+    return this.systemAccess.read({conversationId:conversation.id,runId:run.id,agentId:owner.agentId,signal,check},
+      this.host.config.stateDir,owner.cwd,operation)
+  }
   private async call(owner: WorkOwner, name: string, args: unknown, signal: AbortSignal, callId: string) {
     this.assert(owner, signal)
     try {
@@ -2755,24 +2770,24 @@ export class DirectHarness {
         case 'direct_list': {
           const input=listInput.parse(args)
           if (!isAbsolute(input.directory)) return response(await listPage(owner.cwd,input,signal))
-          const page=await this.localAccess(owner).listPage(input.directory,{...input,directory:''},signal)
+          const page=await this.localRead(owner,name,signal,()=>this.localAccess(owner).listPage(input.directory,{...input,directory:''},signal))
           return response({...page,files:page.files.map(path=>join(input.directory,path))})
         }
         case 'direct_read': {
           const input=readInput.parse(args)
-          return response(isAbsolute(input.path) ? await this.localAccess(owner).readPage('',input,signal) :
+          return response(isAbsolute(input.path) ? await this.localRead(owner,name,signal,()=>this.localAccess(owner).readPage('',input,signal)) :
             await readPage(owner.cwd,input,signal))
         }
         case 'direct_search': {
           const input=searchInput.parse(args)
           if (isAbsolute(input.directory)) {
             if(input.path||input.paths)throw Error('Use exact paths or directory filters separately.')
-            const page=await this.localAccess(owner).searchFiles(input.directory,{...input,directory:''},signal)
+            const page=await this.localRead(owner,name,signal,()=>this.localAccess(owner).searchFiles(input.directory,{...input,directory:''},signal))
             return response({...page,matches:page.matches.map(match=>({...match,path:join(input.directory,match.path)})),
               revisions:Object.fromEntries(Object.entries(page.revisions).map(([path,revision])=>[join(input.directory,path),revision]))})
           }
           const paths=input.paths??(input.path?[input.path]:[])
-          return response(paths.some(path=>isAbsolute(path)) ? await this.localAccess(owner).searchFiles('',input,signal) :
+          return response(paths.some(path=>isAbsolute(path)) ? await this.localRead(owner,name,signal,()=>this.localAccess(owner).searchFiles('',input,signal)) :
             await searchFiles(owner.cwd,input,signal))
         }
         case 'read_artifact': {
@@ -2958,8 +2973,24 @@ export class DirectHarness {
               throw new ToolNotExecutedError('Another Chat is controlling the desktop.',{status:'desktop_busy',retryable:false})
           }
           check()
-          this.desktopTurn=owner.assignmentId
-          const perform=(id:string)=>this.host.desktop.call(owner,{...input,requestId:id},check,signal)
+          if (input.action==='check_permissions' && process.platform==='darwin') {
+            const access=await this.host.desktop.runtime.access()
+            check()
+            return response({provider:'cua-driver',state:access.state,accessibility:access.accessibility,
+              screen_recording:access.screenRecording})
+          }
+          const perform=async(id:string)=>{
+            const {conversation,run}=this.context(owner.assignmentId)
+            try {
+              await this.systemAccess.beforeDesktop({conversationId:conversation.id,runId:run.id,signal,check},input.action,input.arguments)
+              check()
+            } catch (error) {
+              if (error instanceof ToolNotExecutedError) throw error
+              throw new ToolNotExecutedError('Desktop access check stopped before execution.')
+            }
+            this.desktopTurn=owner.assignmentId
+            return this.host.desktop.call(owner,{...input,requestId:id},check,signal)
+          }
           const risk=workerRisk(name,input)
           return risk?await this.effect(owner,name,input,risk,signal,perform):await perform(input.requestId)
         }
@@ -3027,8 +3058,10 @@ export class DirectHarness {
           if(typeof raw?.path==='string' && isAbsolute(raw.path)) {
             if(owner.agentId)throw new ToolNotExecutedError('Assistant edits belong in its private workspace')
             const input=parseLocalChange(args)
-            const path=await localMutationTarget(this.host.config.stateDir,input.path,true,owner.cwd)
-            const to=input.to?await localMutationTarget(this.host.config.stateDir,input.to,false,owner.cwd):undefined
+            const resolveTarget=(selected:string,exists:boolean)=>this.localRead(owner,name,signal,()=>
+              localMutationTarget(this.host.config.stateDir,selected,exists,owner.cwd))
+            const path=await resolveTarget(input.path,true)
+            const to=input.to?await resolveTarget(input.to,false):undefined
             if(path===to)throw Error('Choose a different destination')
             const change={...input,path,to}
             const facts={path,revision:input.revision,action:input.action,...(to&&{to})}
@@ -3067,7 +3100,7 @@ export class DirectHarness {
           const {path,taskId}=deliverInput.parse(args),
             root=taskId?await this.resultWorkspace(owner,taskId):owner.cwd,
             bytes = isAbsolute(path) && !taskId
-              ? await this.localAccess(owner).fileBytes('',path,chatDownloadMaxBytes)
+              ? await this.localRead(owner,name,signal,()=>this.localAccess(owner).fileBytes('',path,chatDownloadMaxBytes))
               : await fileBytes(root, path, chatDownloadMaxBytes)
           this.assert(owner, signal)
           return response(this.host.chat.deliverDirect(owner.assignmentId, basename(path), bytes))
@@ -3174,9 +3207,9 @@ export class DirectHarness {
           const tracked=run.goalWake?.quiet&&!owner.agentId
           if (isAbsolute(input.path)) {
             if (owner.agentId) throw new ToolNotExecutedError('Assistant edits belong in its private workspace')
-            const path=await localMutationTarget(this.host.config.stateDir,input.path,input.revision!=='new',owner.cwd)
+            const path=await this.localRead(owner,name,signal,()=>localMutationTarget(this.host.config.stateDir,input.path,input.revision!=='new',owner.cwd))
             const selected={...input,path}
-            const current=input.revision==='new'?undefined:await this.localAccess(owner).sourceText('',path)
+            const current=input.revision==='new'?undefined:await this.localRead(owner,name,signal,()=>this.localAccess(owner).sourceText('',path))
             const updated=validateEdit(selected,current)
             return await this.effect(owner,name,selected,editFacts(selected),signal,()=>withLocalMutation([path],async()=>{
               const saved=await saveLocalText(this.host.config.stateDir,path,input.revision,updated,()=>this.assert(owner,signal),owner.cwd)
@@ -3879,6 +3912,7 @@ export class DirectHarness {
         await active.team.settle()
       } finally {
         this.peers.detach(id)
+        this.systemAccess.requests.close(id)
         this.active.delete(id)
         this.host.chat.assistantTimelineChanged(id)
         finish()

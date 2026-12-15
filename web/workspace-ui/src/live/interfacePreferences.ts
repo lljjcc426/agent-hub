@@ -80,7 +80,8 @@ export function useWorkspaceReminders(view?: Snapshot | null) {
     if (!view || !last || view.conversation.id !== last.conversation.id) return;
     const hour = new Date().getHours();
     if (settings.quiet && (hour >= 22 || hour < 8)) return;
-    const pending = (snapshot: Snapshot) => snapshot.approvals.filter(a => (a.state ?? a.status) === 'pending');
+    const pending = (snapshot: Snapshot) => [...snapshot.approvals.filter(a => (a.state ?? a.status) === 'pending'),
+      ...(snapshot.systemPermissions ?? [])];
     const approval = pending(view).find(a => !pending(last).some(old => old.id === a.id));
     const done = view.run && view.run.id === last.run?.id && working(last.run.state) && view.run.state === 'completed';
     if (!approval && !done) return;

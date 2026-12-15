@@ -794,6 +794,7 @@ it('routes approved local desktop input to Cua Driver and withholds it from othe
     await use(request,'desktop_control',{action:'click',arguments:{pid:123,window_id:456,x:25,y:30},requestId:'click-fixture'})
     return 'Cua Driver click completed.'
   })
+  vi.spyOn(f.h.desktop.runtime,'access').mockResolvedValue({state:'ready',accessibility:true,screenRecording:true})
   const native=vi.spyOn(f.h.desktop,'call').mockResolvedValue({
     success:true,contentItems:[{type:'inputText',text:JSON.stringify({provider:'cua-driver'})}],
   })
@@ -8091,3 +8092,88 @@ it('hands off a compact web index only to an authorized successor, who can reope
   expect(calls.map(c=>c.name)).toEqual(['web_search','web_read','web_read'])
   expect(calls.at(-1).arguments.sources).toEqual(['s_'+'b'.repeat(32)])
 })
+
+it.runIf(process.platform==='darwin')('checks macOS access after Chat approval and resumes a desktop input only once',async()=>{
+  const f=fixture(async request=>{
+    await use(request,'desktop_control',{action:'click',arguments:{pid:123,window_id:456,x:25,y:30},requestId:'mac-fixture'})
+    return 'done'
+  })
+  const access=vi.spyOn(f.h.desktop.runtime,'access').mockResolvedValue({state:'permission_required',accessibility:false,screenRecording:true})
+  const native=vi.spyOn(f.h.desktop,'call').mockResolvedValue({
+    success:true,contentItems:[{type:'inputText',text:'{}'}],
+  })
+  f.h.chat.setApprovalMode('owner','ask')
+  const {runId}=f.h.chat.send(f.c.id,'owner',{text:'Local input',clientMessageId:randomUUID(),localUi:true})
+  const pending=()=>f.h.permissions.forChat(f.c.id).find(action=>action.tool==='desktop_control'&&action.phase==='pending')
+  const cards=()=>f.h.chat.view(f.c.id,'owner').systemPermissions
+  await f.wait(()=>!!pending())
+  expect(access).not.toHaveBeenCalled()
+  expect(cards()).toBeUndefined()
+  const accepted=f.h.chat.answerApproval(f.c.id,'owner',pending()!.id,'accept')
+  await f.wait(()=>!!cards()?.length)
+  const card=cards()![0]!
+  expect(card).toMatchObject({kind:'accessibility',runId,count:1})
+  const check=()=>f.h.chat.systemPermission(f.c.id,'owner',card.id,'check',()=>{})
+  await expect(check()).resolves.toEqual({state:'waiting'})
+  expect(native).not.toHaveBeenCalled()
+  access.mockResolvedValue({state:'ready',accessibility:true,screenRecording:true})
+  await check()
+  await accepted
+  await f.settle(runId)
+  expect(cards()).toBeUndefined()
+  await expect(check()).resolves.toEqual({state:'expired'})
+  expect(native).toHaveBeenCalledTimes(1)
+})
+
+it.runIf(process.platform==='darwin')('keeps macOS consent in full mode and records denied input as not sent',async()=>{
+  const f=fixture(async request=>{
+    const result=await request.onTool!('desktop_control',{action:'click',arguments:{pid:123,window_id:456,x:25,y:30},
+      requestId:'denied-input'},randomUUID())
+    expect(result.success).toBe(false)
+    expect(result.contentItems[0]?.text).toContain('declined')
+    return 'Not sent'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  vi.spyOn(f.h.desktop.runtime,'access').mockResolvedValue({state:'permission_required',accessibility:false})
+  const native=vi.spyOn(f.h.desktop,'call').mockRejectedValue(Error('Unexpected native invocation'))
+  const {runId}=f.h.chat.send(f.c.id,'owner',{text:'Local input',clientMessageId:randomUUID(),localUi:true})
+  const card=()=>f.h.chat.view(f.c.id,'owner').systemPermissions?.[0]
+  await f.wait(()=>!!card())
+  await f.h.chat.systemPermission(f.c.id,'owner',card()!.id,'deny',()=>{})
+  await f.settle(runId)
+  expect(native).not.toHaveBeenCalled()
+  expect(f.h.permissions.forChat(f.c.id).find(item=>item.tool==='desktop_control')).toMatchObject({phase:'cancelled'})
+})
+
+it.runIf(process.platform==='darwin')('shares the system prompt across two delegated local readers without sharing their grants',async()=>{
+  let path:string
+  const f=fixture(async request=>{
+    if(request.role==='subagent'){
+      const result=await use(request,'direct_read',{path})
+      expect(result.text).toBe('local')
+      return 'read'
+    }
+    const jobs=await use(request,'direct_delegate',{tasks:['review','check'].map(task=>({
+      task,workspaceTask:'explore',localFileAccess:true,
+    }))})
+    expect(jobs.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
+    return 'done'
+  })
+  path=join(f.source,'source.txt')
+  writeFileSync(path,'local')
+  const mac=f.h.direct.systemAccess
+  const readers=new Set<string>()
+  vi.spyOn(mac,'read').mockImplementation(async(ctx,_state,_workspace,operation)=>{
+    if (ctx.agentId) readers.add(ctx.agentId)
+    await mac.requests.wait(ctx,'documents',async()=>true)
+    return operation()
+  })
+  const {runId}=f.h.chat.send(f.c.id,'owner',{text:'read',allowSubagents:true,clientMessageId:randomUUID(),localUi:true})
+  const cards=()=>f.h.chat.view(f.c.id,'owner').systemPermissions
+  await f.wait(()=>cards()?.[0]?.count===2)
+  expect(readers.size).toBe(2)
+  expect(cards()).toHaveLength(1)
+  await f.h.chat.systemPermission(f.c.id,'owner',cards()![0]!.id,'check',()=>{})
+  await f.settle(runId)
+  expect(cards()).toBeUndefined()
+},15000)

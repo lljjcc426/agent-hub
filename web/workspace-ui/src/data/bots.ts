@@ -53,6 +53,7 @@ export interface ChatMessageItem {
   /** Roppo-styled inline interactive choice card */
   choiceCard?: InlineChoiceCardData;
   questionCard?: QuestionCard;
+  systemPermission?: import('../live/contracts').SystemPermissionCard & { conversationId: string };
   /** Roppo-styled inline code diff or approval card */
   diffCard?: {
     file: string;

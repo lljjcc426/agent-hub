@@ -1148,9 +1148,15 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           res.end(req.method==='HEAD'?undefined:readFileSync(file.path));return
         }
       }
-      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(checkpoints|checkpoint-origin|assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|goals|experience|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|harness-cards|file-reviews))?$/)
+      const match=path.match(/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/(checkpoints|checkpoint-origin|assistants|model|messages|events|cancel|pause|resume|files|memory|reactions|schedules|goals|experience|context|team-context|references|planning|task-detail|task-acceptance|close-expired-review|approval-history|approvals|decisions|harness-cards|system-permissions|file-reviews))?$/)
       if(match){
         const id=match[1]!,action=match[2]
+        if (action==='system-permissions' && req.method==='POST') {
+          if (!localDesktop) { send(res,403,{code:'local_host_required'});return }
+          const input=z.strictObject({id:z.string().uuid(),action:z.enum(['open','check','deny'])}).parse(await operatorBody(req))
+          send(res,200,await runtime.chat.systemPermission(id,owner,input.id,input.action,()=>requireCurrentOperator(req)))
+          return
+        }
         if(action==='checkpoints'){
           const point=z.string().min(3).max(640)
           if(req.method==='GET'){
@@ -1279,6 +1285,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
           const toolCommands=query.get('toolCommands')==='1'
           if(toolCommands)res.setHeader('cache-control','private, no-store')
           const view=runtime.chat.view(id,owner,before,participant,around,query.get('run')||undefined,decisionsFrom,query.get('withPending')==='1',toolCommands)
+          if (!localDesktop) delete view.systemPermissions
           if(query.get('workspacePreview')==='1')
             send(res,200,{...view,conversation:{...view.conversation,preview:runtime.chat.workspacePreview(id,owner)}})
           else send(res,200,view)

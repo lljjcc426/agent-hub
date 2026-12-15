@@ -2,6 +2,21 @@ import { useInterfacePreferences } from './interfacePreferences';
 
 // Translate static interface labels only. Model IDs, server messages and user data remain verbatim.
 const english: Record<string, string> = {
+  桌面控制:'Desktop control', 准备桌面驱动:'Set up desktop driver', 辅助功能:'Accessibility', 屏幕录制:'Screen Recording',
+  文稿文件夹:'Documents folder', 下载文件夹:'Downloads folder', 桌面文件夹:'Desktop folder', 完全磁盘访问权限:'Full Disk Access',
+  '桌面操作需要 Cua Driver。确认后将下载并安装驱动，系统权限需另行授权。':'Desktop control requires Cua Driver. Confirm to download and install it. System access requires separate consent.',
+  '请在系统设置中允许 Cua Driver 使用辅助功能，以读取界面或控制鼠标和键盘。':'In System Settings, allow Cua Driver to use Accessibility to inspect the interface or control your mouse and keyboard.',
+  '请在系统设置中允许 Cua Driver 录制屏幕。截图可能包含其他窗口的信息。':'Allow Cua Driver to record your screen in System Settings. Captures can include other windows.',
+  '读取受保护数据时被拒绝。完全磁盘访问权限会开放更多私人数据，请优先改用单独提供的文件。':'Access to protected data was denied. Full Disk Access exposes additional private data. Consider providing only the file needed.',
+  '读取被拒绝。请检查运行 Roppo 的应用在「文件与文件夹」中的权限，以及文件本身的访问限制。':'Read denied. Check Files and Folders access for the app running Roppo and the permissions on the file.',
+  '{n} 项操作等待中':'{n} actions waiting', 请求已过期:'Request expired', 请求已关闭:'Request closed', 尚未检测到权限:'Access still unavailable',
+  '操作未完成，请在本机重新检查。':'Action failed. Check again on this computer.',
+  '正在复查，确认可用后自动继续':'Checking access. Work will resume automatically when available.',
+  拒绝请求:'Deny', 重新检查:'Check again', 准备驱动:'Set up driver', 打开系统设置:'Open System Settings', 前往授权:'Review access',
+  无法确认:'Unknown', 已允许:'Allowed', 未允许:'Not allowed', 仅可在本机桌面会话中设置:'Only available in a local desktop session',
+  '桌面驱动已就绪，操作仍遵循审批策略':'Driver ready. Actions still follow your approval policy.', 正在准备驱动:'Preparing driver',
+  '授权向导会按需安装驱动并验证桌面访问，验证时可能会截屏。':'The guide installs the driver if needed and may capture the screen to verify access.',
+  启动授权向导:'Start setup',
   '本次已保存 {n} 个方法版本': 'Method versions saved this turn · {n}',
   '学习设置或来源已变更，本次方法未保存。': 'Learning settings or sources changed. No methods were saved this turn.',
   '本次方法未保存，工作经验中没有新增版本。': 'No new method versions were saved this turn.',

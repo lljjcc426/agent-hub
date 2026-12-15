@@ -19,6 +19,7 @@ import { ThinkingActivityCard } from './preserved/ThinkingActivityCard';
 import { PrivateChatNotice } from './RoppoPrivateChat';
 import type { InspectorTabId } from './RightInspector';
 import { ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
+import { SystemAccessCard } from './SystemAccessCard';
 import './conversation-stage.css';
 
 function MethodSaveStatus({ receipt }: { receipt: MethodReceipt }) {
@@ -473,6 +474,7 @@ export function ConversationStage({
                     )}
 
                     {/* 4. Interactive Approval Gate Card */}
+                    {actions?.live && msg.systemPermission && <SystemAccessCard card={msg.systemPermission} />}
                     {msg.approvalCard && (
                       <div style={{ width: '100%', maxWidth: 540, marginBottom: 12 }}>
                         <RoppoApprovalCard

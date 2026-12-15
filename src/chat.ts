@@ -2668,6 +2668,14 @@ export class ChatSessions {
       return {decision:businessDecision(h,input.id)!,duplicate:false}
     })
   }
+  async systemPermission(id:string,owner:string,requestId:string,action:'open'|'check'|'deny',authorize:()=>void) {
+    const check=()=>{
+      authorize()
+      if (this.get(id,owner).archived) throw new ChatError('conversation_archived','Restore this conversation first.')
+    }
+    check()
+    return this.host.direct.systemAccess.requests.respond(id,requestId,action,check)
+  }
   // Questions are journaled outside the chat tables. Invalidate the SSE snapshot
   // immediately so a waiting model need not wait for the periodic cache expiry.
   harnessCardsChanged(id:string){this.changed(id)}
@@ -3175,11 +3183,12 @@ export class ChatSessions {
       }
     }
     const decisions = this.businessDecisions(id,owner,{runIds,workerId:participant===router.id?undefined:participant})
+    const systemPermissions=this.host.direct.systemAccess.requests.cards(id)
     const harnessCards = this.harnessCards(id,owner)
     const personal=c.executionMode==='direct'&&!c.roppoDelivery
     const goalRevision=personal?this.personalGoals.stamp(id):undefined
     const experienceRevision=personal?this.roppos.memory.experience.stamp(c):undefined
-    return {...result,...(goalRevision&&{goalRevision}),...(personal&&{experienceRevision}),processImages,assistants:last ? assistantsByRun.get(last.id) ?? [] : [],planning,decisions,harnessCards,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled()||canBootstrapPersonalChat(this.host),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
+    return {...result,...(goalRevision&&{goalRevision}),...(personal&&{experienceRevision}),processImages,assistants:last ? assistantsByRun.get(last.id) ?? [] : [],planning,decisions,...(systemPermissions.length && {systemPermissions}),harnessCards,earlierCards,tasks:runId?currentTasks:tasks,schedulingAvailable:this.host.scopes.enabled()||canBootstrapPersonalChat(this.host),deliveries:this.deliveries.list(id),schedules:this.publicSchedules(c),replyRunIds,reply:replying?{id:String(replying.id),runId:String(replying.runId),state:replying.state==='running'?'running' as const:'queued' as const}:null,browsers:this.host.browser.conversation(owner,id)}
   }
   private handoffs(id:string){
     const rows=this.host.store.db.prepare(`SELECT body FROM records WHERE kind='chat-message'

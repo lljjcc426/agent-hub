@@ -172,6 +172,10 @@ export function transcript(snapshot: Snapshot) {
     if (harnessIds.has(approval.id) || state && state !== 'pending') continue;
     result.push(approvalMessage(approval));
   }
+  for (const card of snapshot.systemPermissions ?? []) {
+    result.push({ id: 'system-permission:' + card.id, role: 'bot',
+      systemPermission: { ...card, conversationId: snapshot.conversation.id } });
+  }
   return result;
 }
 

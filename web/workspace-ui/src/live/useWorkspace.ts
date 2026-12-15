@@ -41,7 +41,7 @@ const fail = (report: (message: string) => void, error: unknown) => {
 function waitingForFirstReply(view?: Snapshot) {
   if (!view?.run) return false;
   const run = view.run;
-  if (!working(run.state) || view.harnessCards.length || view.pendingCards?.length ||
+  if (!working(run.state) || view.systemPermissions?.length || view.harnessCards.length || view.pendingCards?.length ||
     view.approvals.some(card => (card.state ?? card.status) === 'pending') ||
     view.planning?.state === 'review' || view.planning?.state === 'question') return false;
   return !view.messages.some(message => message.runId === run.id && message.role !== 'user' &&

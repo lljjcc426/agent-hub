@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { RoppoBotState } from '../engine/roppo-player.js';
 import type { Call, Snapshot } from './contracts';
 
-type Activity = Pick<Snapshot, 'run' | 'calls' | 'approvals' | 'pendingCards' | 'planning' | 'harnessCards'>;
+type Activity = Pick<Snapshot, 'run' | 'calls' | 'approvals' | 'pendingCards' | 'planning' | 'harnessCards' | 'systemPermissions'>;
 
 export function activityPose(view: Activity | null | undefined, running: boolean, listening: boolean): RoppoBotState {
   const run = view?.run;
   if (view && (run?.state === 'waiting' || run?.state === 'blocked' ||
-    view.harnessCards.some(card => card.runId === run?.id) || view.pendingCards?.length ||
+    view.systemPermissions?.length || view.harnessCards.some(card => card.runId === run?.id) || view.pendingCards?.length ||
     view.approvals.some(card => (card.state ?? card.status) === 'pending') ||
     view.planning?.state === 'question' || view.planning?.state === 'review')) return 'waiting';
   if (!running) return listening ? 'listening' : 'idle';

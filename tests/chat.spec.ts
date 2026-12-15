@@ -2698,3 +2698,33 @@ it('keeps the eventual content of an older streamed reply out of an intervening 
   const child=await h.chat.forkCheckpoint(source.id,owner,'t:read',randomUUID())
   expect(h.chat.checkpointOrigin(child.id,owner)?.records.map(point=>point.text)).toEqual(['Read the file','note.txt'])
 })
+
+it('shows live system requests only on localhost and accepts only fixed responses from the operator',async()=>{
+  const {h}=fixture()
+  const host=await serve(h)
+  servers.push(host.server)
+  const headers={authorization:'Bearer '+readFileSync(host.tokenPath,'utf8').trim(),'content-type':'application/json'}
+  const c=h.chat.create('local-operator')
+  const url=host.url+'/api/chat/conversations/'+c.id
+  const before=h.chat.revision(c.id,'local-operator')
+  const waiting=h.direct.systemAccess.requests.wait({conversationId:c.id,runId:randomUUID(),
+    signal:new AbortController().signal,check:()=>{}},'documents',async()=>true)
+  await Promise.resolve()
+  expect(h.chat.revision(c.id,'local-operator')).toBeGreaterThan(before)
+  const local=await (await fetch(url,{headers})).json() as any
+  const [card]=local.systemPermissions
+  expect(card.kind).toBe('documents')
+  const proxy={...headers,'x-forwarded-for':'192.0.2.1'}
+  expect(await (await fetch(url,{headers:proxy})).json()).not.toHaveProperty('systemPermissions')
+  const respond=(data:object,auth:Record<string,string>=headers)=>fetch(url+'/system-permissions',{
+    method:'POST',headers:auth,body:JSON.stringify({id:card.id,...data}),
+  })
+  expect((await respond({action:'check'},proxy)).status).toBe(403)
+  expect((await respond({action:'check'},{'content-type':'application/json'})).status).toBe(401)
+  expect((await respond({action:'open',url:'file:///tmp'})).status).toBe(400)
+  expect((await respond({action:'allow'})).status).toBe(400)
+  expect(await (await respond({action:'check'})).json()).toEqual({state:'closed'})
+  await waiting
+  expect(await (await respond({action:'check'})).json()).toEqual({state:'expired'})
+  expect(await (await fetch(url,{headers})).json()).not.toHaveProperty('systemPermissions')
+})

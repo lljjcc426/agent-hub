@@ -20,16 +20,19 @@ function unavailable() {
   return Error('Local file is unavailable to this task')
 }
 
-async function canonical(path: string, stateDir: string, workspace?: string) {
+export async function resolveLocalPath(path: string, stateDir: string, workspace?: string) {
   const selected = absoluteFilePath.parse(path)
-  const actual = await realpath(selected).catch(() => undefined)
+  const actual = await realpath(selected).catch((error:NodeJS.ErrnoException) => {
+    if (error.code==='EPERM' || error.code==='EACCES') throw error
+    return undefined
+  })
   const state = await realpath(stateDir).catch(() => resolve(stateDir))
   if (!actual || !permitted(actual, state, workspace)) throw unavailable()
   return actual
 }
 
 export async function openLocalFile(stateDir: string, selected: string, workspace?: string) {
-  const path = await canonical(selected, stateDir, workspace)
+  const path = await resolveLocalPath(selected, stateDir, workspace)
   const stat = await lstat(path, { bigint: true })
   if (!stat.isFile() || stat.size > BigInt(Number.MAX_SAFE_INTEGER)) throw unavailable()
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -58,7 +61,7 @@ export function localFiles(stateDir: string, workspace?: string) {
         workspace ? openWorkbenchFile(workspace, path) : Promise.reject(unavailable())
     },
     async list(root, directory) {
-      const path = await canonical(join(root, directory), stateDir, workspace)
+      const path = await resolveLocalPath(join(root, directory), stateDir, workspace)
       const entries = await readdir(path, { withFileTypes:true })
       const state = await realpath(stateDir).catch(() => resolve(stateDir))
       if (await realpath(path) !== path) throw unavailable()
@@ -71,8 +74,8 @@ export function localFiles(stateDir: string, workspace?: string) {
 }
 
 export async function localMutationTarget(stateDir:string,path:string,exists:boolean,workspace?:string) {
-  if(exists)return canonical(path,stateDir,workspace)
-  const directory = await canonical(dirname(path),stateDir,workspace)
+  if(exists)return resolveLocalPath(path,stateDir,workspace)
+  const directory = await resolveLocalPath(dirname(path),stateDir,workspace)
   const target = join(directory,basename(path))
   const state = await realpath(stateDir).catch(()=>resolve(stateDir))
   if(!permitted(target,state,workspace))throw unavailable()
@@ -138,7 +141,7 @@ export async function saveLocalText(stateDir: string, selected: string, expected
   check: () => void, workspace?: string) {
   const path = absoluteFilePath.parse(selected)
   const existing = expected === 'new' ? undefined : await openLocalFile(stateDir, path, workspace)
-  const parent = existing ? dirname(existing.path) : await canonical(dirname(path), stateDir, workspace)
+  const parent = existing ? dirname(existing.path) : await resolveLocalPath(dirname(path), stateDir, workspace)
   const destination = existing?.path ?? join(parent, basename(path))
   const state = await realpath(stateDir).catch(() => resolve(stateDir))
   const temporary = join(parent, '.roppo-edit-' + randomUUID())

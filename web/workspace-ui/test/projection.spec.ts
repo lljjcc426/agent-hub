@@ -101,3 +101,12 @@ it('uses the named agent as the default label and displays an explicitly edited 
   expect(bot({ ...row, title: '发布协作', titleEdited: true }, undefined, undefined))
     .toMatchObject({ name: 'Slack 经理', displayTitle: '发布协作' })
 })
+
+it('keeps the shared system access card transient and separate from model messages', () => {
+  const card = { id: 'request', kind: 'documents' as const, runId: 'turn', count: 2, opened: false, expiresAt: 2000 }
+  const snapshot = { conversation: { id: 'chat' }, messages: [], systemPermissions: [card] } as unknown as Snapshot
+  expect(transcript(snapshot)).toEqual([{ id: 'system-permission:request', role: 'bot',
+    systemPermission: { ...card, conversationId: 'chat' } }])
+  delete snapshot.systemPermissions
+  expect(transcript(snapshot)).toEqual([])
+})

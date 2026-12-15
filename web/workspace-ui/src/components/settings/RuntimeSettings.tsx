@@ -1,3 +1,4 @@
+import { DesktopAccessSettings } from './DesktopAccessSettings';
 import { useUiText } from '../../live/interfaceText';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Check, Download, LockKeyhole, Plus } from 'lucide-react';
@@ -43,6 +44,7 @@ export function SafetySettings() {
           })}
         </div>
       </SettingsSection>
+      <DesktopAccessSettings />
       <SettingsSection title="沙盒隔离与执行限额">
         <SettingsNotice error={config.error} reload={config.reload} loading={!work} />
         {work && <>

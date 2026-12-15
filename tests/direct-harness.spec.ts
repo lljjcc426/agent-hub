@@ -609,7 +609,10 @@ it('wakes a standby role before planning and preserves both edited Todos across 
       await use(req,'todo_write',{items:[{id:'work',title:'Revised search',status:'running'}]})
       return 'Started'
     }
+    await use(req,'assistant_message',{list:true})
+    expect(f.h.direct.workspaces.manager.get(f.c.id)).toBeUndefined()
     const [job] = await use(req,'assistant_message',{id:'researcher',message:'Begin immediately'})
+    expect(f.h.direct.workspaces.manager.get(f.c.id)?.cwd).toBe(f.cwd)
     expect(job.state).toBe('completed')
     identity = job.assistantId ?? job.id
     await use(req,'todo_write',{items:[{id:'work',title:'Revised scope',status:'blocked'}]})
@@ -4236,6 +4239,33 @@ it('preserves a project through inherited web reads and respects the configured 
   expect(existsSync(join(f.source,'web-calls'))).toBe(false)
 })
 
+it('keeps connector-only siblings alive when the lead first uses the workspace',async()=>{
+  const finish=gateForSibling()
+  let started=0
+  const f=fixture(async req=>{
+    if(req.role==='subagent'){
+      expect(JSON.parse(req.input).workspace).toBeUndefined()
+      started++
+      await Promise.race([finish.promise,new Promise<void>(resolve=>req.signal!.addEventListener('abort',()=>resolve(),{once:true}))])
+      return 'checked'
+    }
+    if(JSON.parse(req.input).completed)return 'collected'
+    const jobs=await use(req,'direct_delegate',{background:true,tasks:['idea','plan'].map(task=>({
+      task,connectorReads:[{connection:'web-search',tool:'web_read',arguments:'assistant'}],
+    }))})
+    try {
+      await vi.waitFor(()=>expect(started).toBe(2))
+      await use(req,'direct_list',{})
+      await f.h.work.tick()
+      for(const job of jobs)expect(f.h.work.list().find(item=>item.id===job.id)).toMatchObject({state:'running'})
+    }finally{finish.resolve()}
+    await vi.waitFor(()=>expect(f.h.work.list().filter(item=>item.kind==='agent'&&item.state==='completed')).toHaveLength(2))
+    return 'done'
+  },webGrantFixture)
+  await f.settle(f.send('Compare sources',true))
+  expect(started).toBe(2)
+})
+
 it('supports independent web readers with default grants and does not turn an explicit denial into a read',async()=>{
   const f=fixture(async r=>{
     if(r.role==='subagent'){
@@ -4715,12 +4745,12 @@ it('runs Direct without the Worker tool path and coalesces two separately journa
   disableWorkerToolPath(f.h)
   const id = f.send('read the same record with both assistants', true)
   await f.wait(() => f.h.store.list<{state:string}>('tool-receipt').filter(r => r.state === 'running').length === 2)
-  writeFileSync(join(f.cwd, 'connector-log.release'), '')
+  writeFileSync(join(f.source, 'connector-log.release'), '')
   await f.settle(id)
   const records = f.h.store.list<{state:string;agentId:string}>('tool-receipt')
   expect(records.every(r => r.state === 'complete')).toBe(true)
   expect(new Set(records.map(r => r.agentId)).size).toBe(2)
-  expect(readFileSync(join(f.cwd, 'connector-log'), 'utf8').trim().split('\n')).toHaveLength(1)
+  expect(readFileSync(join(f.source, 'connector-log'), 'utf8').trim().split('\n')).toHaveLength(1)
 })
 
 it('holds a reviewed MCP write to the original credential and sends nothing after rebinding', async () => {

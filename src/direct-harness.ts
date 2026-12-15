@@ -1583,8 +1583,7 @@ export class DirectHarness {
     if(role) {
       const slot=this.sessions.standby(conversation.id,parent ? assistantIdentity(parent) : undefined,role.id)
       if(!slot.assistantId) {
-        // A message does not create a workspace. Preserve a parent's existing
-        // project or snapshot grant, and allow a plain chat with no files.
+        // Binding the session for a standby launch must not expand its file grant.
         const unbound=!parent && owner.cwd===this.workspaces.modelDirectory() && run.delegationGrant?.scope!=='files'
         if(!parent && !unbound && this.workspaceFenced(conversation.id))throw Error('Workspace integration is in progress')
         const task={template:role.id,task:message,parentTodoId,...(unbound && {files:[]})}
@@ -1683,6 +1682,7 @@ export class DirectHarness {
         return {...file,text,revision:fileDigest(text)}
       })
     }
+    await this.bindAssistantWorkspace(owner,signal)
     const activeRun=this.active.get(run.id)!
     const resumeStages = ledger?.owns(stageRole,item.id)
     const originalTeam=this.peers.room(item.assignmentId)
@@ -1718,6 +1718,14 @@ export class DirectHarness {
     if(peerWake)for(const {item} of reserved)activeRun.peerWakes.add(item.id)
     const plans=parseDelegation({tasks:[{prompt:message,files:[]}]})
     return this.launch(owner,reserved,plans,[next],peerWake,signal,peerWake || undefined)
+  }
+  // Reservations persist the owner's cwd. Even a connector-only job must
+  // survive the lead's first file tool without relaxing WorkManager.valid.
+  private async bindAssistantWorkspace(owner:WorkOwner,signal:AbortSignal) {
+    if(owner.agentId || owner.cwd!==this.workspaces.modelDirectory())return
+    const {conversation,source}=this.context(owner.assignmentId)
+    await this.prepare(conversation,source,owner.assignmentId,signal)
+    this.assert(owner,signal)
   }
   private reserve(owner:WorkOwner,requests:Parameters<Runtime['work']['reserveAgents']>[1]) {
     const entries=this.host.work.reserveAgents(owner,requests)
@@ -1845,6 +1853,7 @@ export class DirectHarness {
     const plans = parseDelegation({ tasks: tasks.map(task => ({
       prompt: task.task, files: task.files, key: task.key, after: task.after
     })) } as JsonObject)
+    await this.bindAssistantWorkspace(owner,signal)
     // Capture all material before starting any child, including uncommitted workspace edits.
     const parentPath=actor ? actor.input.teamPath : []
     const parentNode=teamNode(active.template,parentPath)

@@ -4301,7 +4301,11 @@ it('advertises typed web tools within each grant and rejects an ungranted requir
       const tool = request.tools!.find(tool=>tool.name==='direct_delegate')!
       expect(tool.inputSchema).toMatchObject({properties:{tasks:{type:'array',maxItems:8}}})
       expect(JSON.stringify(tool.inputSchema)).not.toContain('$ref')
-      const bad = await request.onTool!('direct_delegate',{tasks:'[]'},randomUUID())
+      const empty = await request.onTool!('direct_delegate',{tasks:'[]'},randomUUID())
+      expect(empty.success).toBe(false)
+      expect(empty.contentItems[0]?.text).toMatch(/invalid_arguments: \/tasks must NOT have fewer than 1 items/)
+      const bad = await request.onTool!('direct_delegate',{tasks:'[malformed'},randomUUID())
+      expect(bad.success).toBe(false)
       expect(bad.contentItems[0]?.text).toMatch(/tasks.*array/)
       await expect(use(request,'direct_delegate',{tasks:[{task:'missing',files:[],requires:['web_read'],connectorReads:[]}]}))
         .rejects.toThrow(/connector_grant_missing/)

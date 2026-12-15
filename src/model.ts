@@ -43,6 +43,8 @@ export interface ModelRequest {
   onHarnessActivation?:(activation:import('./backends/harness-turn-store.ts').HarnessActivation)=>void
   directCodeMode?:boolean
   onReportPage?:(id:string,offset:number,size:number)=>void
+  /** A previously claimed ID must go through the connector journal for replay or conflict checks. */
+  hasDirectConnectorReceipt?:(requestId:string)=>boolean
   readDirectPage?:(args:unknown)=>Promise<{success:boolean;contentItems:ToolContent[]}>
   /** Refresh older native threads when their active direct instructions have changed. */
   refreshDirectInstructions?:boolean

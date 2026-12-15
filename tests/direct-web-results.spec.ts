@@ -49,13 +49,22 @@ function fixture(
   const req = withDirectToolSurface({
     ...base,
     directCodeMode: true,
+    isReadOnlyTool: name => name === 'connector_tool_call',
     contextBudget: { toolReserveBytes: budget, maxBytes: 200000, outputReserveBytes: 5000 },
     tools: [
+      { type: 'function', name: 'resource_read', description: 'Read retained evidence', inputSchema: {type:'object'} },
       {
         type: 'function',
         name,
         description: 'Read',
-        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            queries: {}, urls: {}, index: {}, arguments: {}, connection: {}, tool: {},
+            requestId: {}, start: {}, query: {}, limit: {},
+          },
+          additionalProperties: false,
+        },
       },
     ],
     retainToolResult: (id, r) => {
@@ -68,7 +77,7 @@ function fixture(
       return operationResult(raw)
     },
   })
-  const call = async (args = {}) => req.onTool!(name, args, 'c1')
+  const call = async (args = {}, id = 'c1') => req.onTool!(name, args, id)
   return { req, call, inputs, saved }
 }
 const value = (r: ToolResult) => JSON.parse(r.contentItems[0]!.text!)
@@ -90,6 +99,271 @@ describe('Direct web observations', () => {
       expect((await f.call({ webView: 'bogus' })).success).toBe(false)
     },
   )
+  const bigPages = () => ({
+    pages: [{
+      url: 'https://archive.example/east', source: 'https://archive.example/east',
+      paragraphs: [
+        { p: 1, cite: 'east#p1', text: '终审确认本馆借阅。'.repeat(160) },
+        { p: 22, cite: 'east#p22', text: '东馆2025年度到馆人数终审为6732人，原初报6784人作废，终审均不含线上。' },
+      ],
+    }],
+  })
+  it('returns a pointer instead of refetching an identical web read in one activation', async () => {
+    const f = fixture(wrap(bigPages()), 'web_read', 'web-search', 65536, 'web_read')
+    const first = await f.call({ urls: ['https://archive.example/east'] }, 'c1')
+    expect(first.success).toBe(true)
+    expect(webEvidenceKind(first)).toBe('read')
+    const again = await f.call({ urls: ['https://archive.example/east'] }, 'c2')
+    expect(f.inputs).toEqual([{ urls: ['https://archive.example/east'] }])
+    expect(value(again)).toMatchObject({
+      status: 'duplicate_evidence', tool: 'web_read', duplicateOfCallId: 'c1',
+    })
+    expect(again.contentItems[0]!.text!.length).toBeLessThan(first.contentItems[0]!.text!.length)
+    expect(webEvidenceKind(again)).toBeUndefined()
+    expect(value(again).notice).toContain('resource_read with resource model-tool-receipt/c1')
+    await f.call({ urls: ['https://archive.example/west'] }, 'c3')
+    expect(f.inputs).toHaveLength(2)
+    // An explicit full view remains the agent's fresh-fetch escape hatch.
+    await f.call({ urls: ['https://archive.example/east'], webView: 'full' }, 'c4')
+    expect(f.inputs).toHaveLength(3)
+    expect(f.inputs[2]).toEqual({ urls: ['https://archive.example/east'] })
+    // Every explicit full view is a fresh fetch, never a replay.
+    await f.call({ urls: ['https://archive.example/east'], webView: 'full' }, 'c5')
+    expect(f.inputs).toHaveLength(4)
+  })
+  it('reuses short evidence verbatim instead of replacing it with a pointer', async () => {
+    const f = fixture(wrap({
+      queries: [{ query: 'primary record', status: 'ok' }],
+      candidates: [{ url: 'https://archive.example/item', title: '公报', snippet: '终审' }],
+    }))
+    const first = await f.call({ queries: ['primary record'] }, 'c1')
+    expect(first.contentItems[0]!.text!.length).toBeLessThan(1024)
+    const again = await f.call({ queries: ['primary record'] }, 'c2')
+    expect(f.inputs).toHaveLength(1)
+    expect(again).toEqual(first)
+    expect(value(again).candidates[0].url).toBe('https://archive.example/item')
+  })
+  it('does not dedup a page failure, so the same read can recover afterwards', async () => {
+    const raw = wrap({ pages: [{ url: 'https://archive.example/east', error: '403' }] })
+    const f = fixture(raw, 'web_read')
+    await f.call({ urls: ['https://archive.example/east'] }, 'c1')
+    const retry = await f.call({ urls: ['https://archive.example/east'] }, 'c2')
+    expect(f.inputs).toHaveLength(2)
+    expect(value(retry).pages[0]).toMatchObject({ error: '403' })
+    raw.contentItems = [{ type: 'inputText', text: JSON.stringify(bigPages()) }]
+    const recovered = await f.call({ urls: ['https://archive.example/east'] }, 'c3')
+    expect(f.inputs).toHaveLength(3)
+    expect(value(recovered).pages[0].paragraphs[1]).toMatchObject({ cite: 'east#p22' })
+    const again = await f.call({ urls: ['https://archive.example/east'] }, 'c4')
+    expect(f.inputs).toHaveLength(3)
+    expect(value(again)).toMatchObject({ status: 'duplicate_evidence', duplicateOfCallId: 'c3' })
+  })
+  const versionedPages = (figure: string) => ({
+    pages: [{ url: 'https://archive.example/east', paragraphs: [
+      { p: 22, cite: 'east#p22', text: '东馆终审为' + figure + '人。' }] }],
+  })
+  const versionedLarge = (figure: string) => ({
+    pages: [{ url: 'https://archive.example/east', paragraphs: [
+      { p: 1, cite: 'east#p1', text: '档案记录。'.repeat(200) },
+      { p: 22, cite: 'east#p22', text: '东馆终审为' + figure + '人。' }] }],
+  })
+  it('fetches fresh data on every explicit full view (v1 then v2)', async () => {
+    const raw = wrap(versionedPages('6732'))
+    const f = fixture(raw, 'web_read', 'web-search', 65536, 'web_read')
+    const args = { urls: ['https://archive.example/east'], webView: 'full' }
+    const first = await f.call(args, 'c1')
+    expect(value(first).pages[0].paragraphs[0].text).toContain('6732')
+    raw.contentItems = [{ type: 'inputText', text: JSON.stringify(versionedPages('6800')) }]
+    const second = await f.call(args, 'c2')
+    expect(f.inputs).toHaveLength(2)
+    expect(value(second).pages[0].paragraphs[0].text).toContain('6800')
+  })
+  it('reuses the latest full result for a later normal read (v1, v2, v2)', async () => {
+    const versioned = (figure: string) => ({
+      pages: [{ url: 'https://archive.example/east', paragraphs: [
+        { p: 1, cite: 'east#p1', text: '档案记录。'.repeat(200) },
+        { p: 22, cite: 'east#p22', text: '东馆终审为' + figure + '人。' }] }],
+    })
+    const raw = wrap(versioned('6732'))
+    const f = fixture(raw, 'web_read', 'web-search', 65536, 'web_read')
+    const url = 'https://archive.example/east'
+    const first = await f.call({ urls: [url] }, 'c1')
+    expect(value(first).pages[0].paragraphs[1].text).toContain('6732')
+    raw.contentItems = [{ type: 'inputText', text: JSON.stringify(versioned('6800')) }]
+    const full = await f.call({ urls: [url], webView: 'full' }, 'c2')
+    expect(value(full).pages[0].paragraphs[1].text).toContain('6800')
+    const again = await f.call({ urls: [url] }, 'c3')
+    expect(f.inputs).toHaveLength(2)
+    expect(value(again)).toMatchObject({ status: 'duplicate_evidence', duplicateOfCallId: 'c2' })
+  })
+  it('does not reuse failed searches, but reuses a genuine zero result', async () => {
+    const ok = {
+      queries: [{ query: 'primary record', status: 'ok' }],
+      candidates: [{ url: 'https://archive.example/item', title: '公报', snippet: '终审' }],
+    }
+    const allFailed = wrap({ queries: [{ query: 'primary record', status: 'failed' }], candidates: [] })
+    const f1 = fixture(allFailed, 'web_search')
+    await f1.call({ queries: ['primary record'] }, 'c1')
+    await f1.call({ queries: ['primary record'] }, 'c2')
+    expect(f1.inputs).toHaveLength(2)
+    allFailed.contentItems = [{ type: 'inputText', text: JSON.stringify(ok) }]
+    expect(value(await f1.call({ queries: ['primary record'] }, 'c3')).candidates).toHaveLength(1)
+    await f1.call({ queries: ['primary record'] }, 'c4')
+    expect(f1.inputs).toHaveLength(3)
+
+    const partial = wrap({
+      queries: [{ query: 'primary record', status: 'ok' }, { query: 'other', status: 'failed' }],
+      candidates: ok.candidates,
+    })
+    const f2 = fixture(partial, 'web_search')
+    await f2.call({ queries: ['primary record', 'other'] }, 'c1')
+    await f2.call({ queries: ['primary record', 'other'] }, 'c2')
+    expect(f2.inputs).toHaveLength(2)
+
+    const zero = wrap({ queries: [{ query: 'primary record', status: 'ok' }], candidates: [] })
+    const f3 = fixture(zero, 'web_search')
+    const firstZero = await f3.call({ queries: ['primary record'] }, 'c1')
+    const againZero = await f3.call({ queries: ['primary record'] }, 'c2')
+    expect(f3.inputs).toHaveLength(1)
+    expect(againZero).toEqual(firstZero)
+  })
+  it('executes again in a fresh activation after a refresh (new surface)', async () => {
+    const f1 = fixture(wrap(bigPages()), 'web_read')
+    const first = await f1.call({ urls: ['https://archive.example/east'] }, 'c1')
+    expect(value(first).status).toBeUndefined()
+    const f2 = fixture(wrap(bigPages()), 'web_read')
+    const afterRefresh = await f2.call({ urls: ['https://archive.example/east'] }, 'c9')
+    expect(f2.inputs).toHaveLength(1)
+    expect(value(afterRefresh)).toEqual(bigPages())
+  })
+  it('reuses the retained stub for restricted readers without refetching', async () => {
+    const huge = { pages: [{ url: 'https://archive.example/east', paragraphs: [
+      { p: 1, cite: 'east#p1', text: '录。'.repeat(4000) }] }] }
+    const f = fixture(wrap(huge), 'web_read', 'web-search', 2048)
+    const first = await f.call({ urls: ['https://archive.example/east'] }, 'c1')
+    expect(value(first)).toMatchObject({ status: 'retained', resource: 'model-tool-receipt/c1' })
+    expect(first.contentItems[0]!.text).toContain('resource_read using resource')
+    const again = await f.call({ urls: ['https://archive.example/east'] }, 'c2')
+    expect(f.inputs).toHaveLength(1)
+    expect(again).toEqual(first)
+  })
+  it('shares one evidence version across views (compact, full, compact)', async () => {
+    const raw = wrap(versionedLarge('6732'))
+    const f = fixture(raw, 'web_read', 'web-search', 65536, 'web_read')
+    const url = 'https://archive.example/east'
+    const compact = await f.call({ urls: [url], webView: 'compact' }, 'c1')
+    expect(value(compact).pages[0].paragraphs[1].text).toContain('6732')
+    raw.contentItems = [{ type: 'inputText', text: JSON.stringify(versionedLarge('6800')) }]
+    const full = await f.call({ urls: [url], webView: 'full' }, 'c2')
+    expect(value(full).pages[0].paragraphs[1].text).toContain('6800')
+    const again = await f.call({ urls: [url], webView: 'compact' }, 'c3')
+    expect(value(again).pages[0].paragraphs[1].text).toContain('6800')
+    expect(value(again).pages[0].paragraphs[1].text).not.toContain('6732')
+  })
+  it('shares one evidence version across views (normal, compact, normal)', async () => {
+    const raw = wrap(versionedLarge('6732'))
+    const f = fixture(raw, 'web_read', 'web-search', 65536, 'web_read')
+    const url = 'https://archive.example/east'
+    const first = await f.call({ urls: [url] }, 'c1')
+    expect(value(first).pages[0].paragraphs[1].text).toContain('6732')
+    raw.contentItems = [{ type: 'inputText', text: JSON.stringify(versionedLarge('6800')) }]
+    const compact = await f.call({ urls: [url], webView: 'compact' }, 'c2')
+    expect(value(compact).pages[0].paragraphs[1].text).toContain('6800')
+    const again = await f.call({ urls: [url] }, 'c3')
+    expect(value(again).pages[0].paragraphs[1].text).toContain('6800')
+    expect(value(again).pages[0].paragraphs[1].text).not.toContain('6732')
+  })
+  it('reuses every view without refetching while the source is unchanged', async () => {
+    const f = fixture(wrap(versionedPages('6732')), 'web_read', 'web-search', 65536, 'web_read')
+    const url = 'https://archive.example/east'
+    await f.call({ urls: [url] }, 'c1')
+    await f.call({ urls: [url], webView: 'compact' }, 'c2')
+    const again = await f.call({ urls: [url] }, 'c3')
+    expect(f.inputs).toHaveLength(2)
+    expect(value(again).pages[0].paragraphs[0].text).toContain('6732')
+  })
+  it('gives a scoped member a tool_result resource it can actually read back', async () => {
+    const sized = (filler: string) => wrap({ pages: [{ url: 'https://archive.example/east', paragraphs: [
+      { p: 1, cite: 'east#p1', text: filler },
+      { p: 22, cite: 'east#p22', text: '东馆终审为6732人。' }] }] })
+    for (const raw of [sized('档案。'.repeat(150)), sized('档案。'.repeat(600))]) {
+      expect(Buffer.byteLength(raw.contentItems[0]!.text!)).toBeGreaterThan(1024)
+      const saved = new Map<string, ToolResult>(), inputs: unknown[] = []
+      const req = withDirectToolSurface({
+        ...base,
+        tools: [{
+          type: 'function', name: 'web_read', description: 'Read',
+          inputSchema: { type: 'object', properties: { urls: {} }, additionalProperties: false },
+        }],
+        retainToolResult: (id, r) => { saved.set('model-tool-receipt/' + id, r as ToolResult); return id },
+        readDirectPage: async (args) => {
+          const page = args as { resource: string; offset: number; limit: number }
+          const retained = saved.get(page.resource)
+          if (!retained) return { success: false, contentItems: [{ type: 'inputText' as const, text: 'unknown resource' }] }
+          const text = retained.contentItems[0]!.text!
+          return { success: true, contentItems: [{ type: 'inputText' as const, text: text.slice(page.offset, page.offset + page.limit) }] }
+        },
+        onTool: async (_name, args) => {
+          inputs.push(args)
+          recordWebActivity('web-search', 'web_read', raw)
+          return operationResult(raw)
+        },
+      })
+      const first = await req.onTool!('web_read', { urls: ['https://archive.example/east'] }, 'c1')
+      expect(first.success).toBe(true)
+      const again = await req.onTool!('web_read', { urls: ['https://archive.example/east'] }, 'c2')
+      expect(inputs).toHaveLength(1)
+      const shown = value(again)
+      expect(shown).toMatchObject({ status: 'duplicate_evidence', duplicateOfCallId: 'c1', resource: 'model-tool-receipt/c1' })
+      expect(shown.notice).toContain('tool_result with resource model-tool-receipt/c1')
+      const readBack = await req.onTool!('tool_result', { resource: shown.resource, offset: 0, limit: 8000 }, 'c3')
+      expect(readBack.success).toBe(true)
+      expect(readBack.contentItems[0]!.text).toContain('6732')
+      expect(readBack.contentItems[0]!.text).toContain('east#p22')
+    }
+  })
+  it('ignores requestId when deduping connector web calls, but never dedups failures', async () => {
+    const f = fixture(wrap(bigPages()), 'web_read', 'web-search', 65536, 'connector_tool_call')
+    const args = (requestId: string) => ({
+      connection: 'web-search', tool: 'web_read',
+      arguments: { urls: ['https://archive.example/east'] }, requestId,
+    })
+    await f.call(args('r1'), 'c1')
+    const again = await f.call(args('r2'), 'c2')
+    expect(f.inputs).toHaveLength(1)
+    expect(value(again)).toMatchObject({ status: 'duplicate_evidence', duplicateOfCallId: 'c1' })
+    expect(value(again).notice).toContain('a new requestId')
+    const failed = fixture({
+      success: false,
+      contentItems: [{ type: 'inputText', text: 'boom' }],
+    } as ToolResult)
+    await failed.call({ queries: ['primary record'] }, 'c1')
+    await failed.call({ queries: ['primary record'] }, 'c2')
+    expect(failed.inputs).toHaveLength(2)
+  })
+  it('normalizes object order but preserves array order and nested request IDs', async () => {
+    const f = fixture(wrap(versionedPages('6732')), 'web_read', 'web-search', 65536, 'connector_tool_call')
+    const base = {connection: 'web-search', tool: 'web_read'}
+    await f.call({...base, requestId: 'a', arguments: {sources: ['a', 'b'], requestId:'original'}}, 'c1')
+    await f.call({...base, requestId: 'b', arguments: {requestId:'original', sources: ['a', 'b']}}, 'c2')
+    expect(f.inputs).toHaveLength(1)
+    await f.call({...base, requestId: 'c', arguments: {sources: ['b', 'a'], requestId:'original'}}, 'c3')
+    await f.call({...base, requestId: 'd', arguments: {sources: ['a', 'b'], requestId:'changed'}}, 'c4')
+    expect(f.inputs).toHaveLength(3)
+  })
+
+  it('retries partial search results and excludes lookalike tools from reuse', async () => {
+    const body = {queries: [{query:'q',status:'ok'}], candidates: []}
+    for (const f of [
+      fixture(wrap({ ...body, queries: [{query:'q',status:'partial'}] })),
+      fixture(wrap(body), 'web_search', 'other'),
+      fixture(wrap(body), 'other'),
+    ]) {
+      await f.call({index:0},'c1')
+      await f.call({index:0},'c2')
+      expect(f.inputs).toHaveLength(2)
+    }
+  })
   it('keeps query failures and links, marks omitted fields, and does not split Unicode or modify the original', async () => {
     const data = search(18000),
       f = fixture(wrap(data))

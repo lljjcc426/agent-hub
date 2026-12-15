@@ -3555,6 +3555,7 @@ export class DirectHarness {
         harnessQuestions: this.toolAllowed(owner,'ask_user'),
         directCodeMode: !run.startPlan && !roomTurn,
         readDirectPage: args => this.readReceipt(owner, args),
+        hasDirectConnectorReceipt: requestId => active.connectors!.mcp.hasReceipt(owner, requestId),
         role: 'worker',
         schema: {},
         managed: true,

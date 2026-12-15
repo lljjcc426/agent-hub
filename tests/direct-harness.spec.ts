@@ -4072,6 +4072,47 @@ const webGrantFixture = (cwd:string, grants=['web_search','web_read'], mode='web
   }},
 })
 
+it('preserves connector request ID conflicts and replays when reusing web evidence', async () => {
+  const f = fixture(async r => {
+    const args = { connection: 'web-search', tool: 'web_read', arguments: { sources: ['https://papers.example/a'] } }
+    const first = await use(r, 'connector_tool_call', { ...args, requestId: 'one' })
+    expect(await use(r, 'connector_tool_call', { ...args, requestId: 'two' })).toEqual(first)
+    await use(r, 'connector_tool_call', { ...args, arguments: { sources: ['https://papers.example/b'] }, requestId: 'other' })
+    const conflict = await r.onTool!('connector_tool_call', { ...args, requestId: 'other' }, randomUUID())
+    expect(conflict.success).toBe(false)
+    expect(await use(r, 'connector_tool_call', { ...args, requestId: 'one' })).toEqual(first)
+    return 'verified'
+  }, webGrantFixture)
+  await f.settle(f.send('verify'))
+  expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('verified')
+  expect(readFileSync(join(f.source, 'web-calls'), 'utf8').trim().split('\n')).toHaveLength(2)
+})
+
+it('rechecks the live binding before reusing a delegated web read', async () => {
+  const f = fixture(async r => {
+    if (r.role === 'subagent') {
+      const args = { sources: ['https://papers.example/research'] }
+      const first = await use(r, 'web_read', args)
+      expect(first.pages[0].paragraphs[0].text).toBe('Verified passage')
+      expect(await use(r, 'web_read', args)).toEqual(first)
+      const connection = f.h.config.toolConnections['web-search']!
+      connection.enabled = false
+      try {
+        expect((await r.onTool!('web_read', args, randomUUID())).success).toBe(false)
+      } finally {
+        connection.enabled = true
+      }
+      return 'checked'
+    }
+    const [job] = await use(r, 'direct_delegate', { tasks: [{ task: 'verify', files: [] }] })
+    expect(job.result?.report, job.error).toBe('checked')
+    return 'ok'
+  }, webGrantFixture)
+  await f.settle(f.send('verify', true))
+  expect(f.h.chat.view(f.c.id, 'owner').messages.at(-1)?.text).toBe('ok')
+  expect(readFileSync(join(f.source, 'web-calls'), 'utf8').trim().split('\n')).toHaveLength(1)
+})
+
 it('keeps default web reads across staged retries and nested delegation without a task keyword',async()=>{
   const f=fixture(async r=>{
     const {task,assignedReads}=JSON.parse(r.input)

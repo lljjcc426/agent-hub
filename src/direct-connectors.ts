@@ -37,7 +37,7 @@ export const readWithAssistantArguments: ToolSpec = {
 
 const webDescriptions: Record<WebReadTool, string> = {
   web_search: 'Search public sources. Batch distinct queries and return short candidates for reading. Limit applies per query.',
-  web_read: 'Read public sources by URL, DOI, arXiv ID or snapshot. Use query for matching passages or start for sequential paragraphs. Cite returned passage links.',
+  web_read: 'Read public sources by URL, DOI, arXiv ID or snapshot. For more paragraphs pass the snapshot in sources and next_start as start. Use query to match passages. Cite links are for attribution.',
 }
 
 export function scopedWebTool(name: WebReadTool, inputSchema: Record<string, unknown>): ToolSpec {
@@ -193,8 +193,12 @@ export class DirectConnectors {
   }
   async callMcp(owner: WorkOwner, input: ConnectorCall, revision: string, signal: AbortSignal, exactRead?: JsonObject) {
     const result = await this.mcp.call(owner, input, this.context(owner, input.requestId, signal), revision, exactRead)
-    observeDirectAccess({ connection: input.connection, tool: input.tool, revision })
-    recordWebActivity(input.connection, input.tool, result)
+    const proof = { connection: input.connection, tool: input.tool, revision }
+    observeDirectAccess(proof)
+    recordWebActivity(input.connection, input.tool, result, async () => {
+      await this.assertAccess(proof)
+      if (!this.host.direct.valid(owner)) throw new ToolNotExecutedError('Direct task authorization ended')
+    })
     return result
   }
   callApp(owner:WorkOwner, input:ConnectorCall, revision:string, signal:AbortSignal, assigned?:DirectAssignedRead['arguments']) {

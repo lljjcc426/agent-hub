@@ -85,6 +85,13 @@ export class DirectMcp {
     private readonly lifetime: AbortSignal,
   ) {}
 
+  private receiptId(owner: WorkOwner, requestId: string) {
+    return bodyDigest([owner.ticketId, owner.agentId ?? '', requestId])
+  }
+  hasReceipt(owner: WorkOwner, requestId: string) {
+    return !!this.host.store.db.prepare("SELECT 1 FROM records WHERE kind='tool-receipt' AND id=?")
+      .get(this.receiptId(owner, requestId))
+  }
   private configuration(id: string) {
     this.lifetime.throwIfAborted()
     const config = sshWorkspaceConnection(this.host, this.principal, id) ?? this.host.config.toolConnections[id]
@@ -203,7 +210,7 @@ export class DirectMcp {
     const action = scope.tools[0]!
     await scope.check(action.name, input.arguments, ctx)
     const row: DirectReceipt = {
-      id: bodyDigest([owner.ticketId, owner.agentId ?? '', input.requestId]),
+      id: this.receiptId(owner, input.requestId),
       ticketId: owner.ticketId,
       agentId: owner.agentId,
       connection: input.connection,

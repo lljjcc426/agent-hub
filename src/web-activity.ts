@@ -6,7 +6,9 @@ import type { Runtime } from './runtime.ts'
 import { siteHostname } from './tool-sites.ts'
 import type { WebActivity, WebTraceSource } from './tool-trace.ts'
 
-const activities = new WeakMap<object, WebActivity>()
+type WebObservation = { activity: WebActivity; check?: () => Promise<void> }
+const activities = new WeakMap<object, WebObservation>()
+export const webReadCheck = (result: object) => activities.get(result)?.check
 
 export function webActivityFromResult(tool: string, text: string | undefined): WebActivity | undefined {
   if (!text || (tool !== 'web_search' && tool !== 'web_read')) return
@@ -32,15 +34,15 @@ export function webActivityFromResult(tool: string, text: string | undefined): W
 }
 
 // Associate the display metadata with this invocation before the result is paginated for the model.
-export function recordWebActivity(connection: string, tool: string, result: ToolResult) {
+export function recordWebActivity(connection: string, tool: string, result: ToolResult, check?: () => Promise<void>) {
   if (connection !== 'web-search' || !result.success || result.permission) return
   const item = result.contentItems[0]
   const activity = webActivityFromResult(tool, item?.type === 'inputText' ? item.text : undefined)
-  if (activity) activities.set(result, activity)
+  if (activity) activities.set(result, { activity, check })
 }
 
 export function resultWebActivity(result: object) {
-  return activities.get(result)
+  return activities.get(result)?.activity
 }
 
 type StoredCall = { position: number; call: ExecutionCall & { runId: string } }

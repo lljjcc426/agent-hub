@@ -10,6 +10,7 @@ import type { ModelRequest } from './model.ts'
 import { isParallelRead } from './tool-dispatch.ts'
 import { modelToolCalls } from './execution-limits.ts'
 import { z } from 'zod'
+import { DirectWebReads } from './direct-web-reuse.ts'
 import { webPreview } from './direct-web-results.ts'
 import { webReadTools } from './connector-read-grants.ts'
 import { collectDirectAccess, receiptInput, withDirectSignal } from './direct-tool-results.ts'
@@ -68,7 +69,12 @@ export function withDirectToolSurface(
   const issued = new Set<string>()
   const scopedReader = !tools.some((t) => t.name === 'resource_read') && request.readDirectPage
   const reader = scopedReader ? 'tool_result' : 'resource_read'
-  const resource = async (id: string, result: Result) => {
+  const canReadReceipt = !!scopedReader || tools.some(t => t.name === reader)
+  const reads = new DirectWebReads(request, canReadReceipt ? reader : undefined)
+  // The hosted surface validates and charges direct calls and program steps
+  // before invoke. Only direct calls opt in to a model-facing presentation.
+  const directViews = new Map<string, 'compact' | 'full' | undefined>()
+  const retainResource = async (id: string, result: Result) => {
     if (!retainToolResult) throw Error('Missing Direct result store')
     const ref = 'model-tool-receipt/' + (await retainToolResult(id, result))
     if (scopedReader) issued.add(ref)
@@ -142,7 +148,25 @@ export function withDirectToolSurface(
             }
           return fitResourcePage(await scopedReader(page), Math.min(budget, 16 * 1024))
         }
-        const result = await withDirectSignal(signal, () => onTool(name, args, id))
+        const execute = () => withDirectSignal(signal, () => onTool(name, args, id))
+        if (webViewTools.has(name)) {
+          if (directViews.has(id)) {
+            const view = directViews.get(id)
+            return reads.run(name, args, view, id, async () => {
+              const raw = await execute()
+              let ref: string | undefined
+              const retain = async () => (ref ??= await retainResource(id, raw))
+              const limit = raw.contentItems.some(b => b.type === 'inputImage') ? budget : Math.min(3072, budget)
+              const present = webPreview(raw, budget, view)
+              const shown = await projectHostedResult(raw, limit, retain, reader,
+                present ? { maxBytes: budget, present } : undefined)
+              return { raw, shown, retain }
+            })
+          }
+          // Programs receive original results and can change the latest evidence.
+          reads.invalidate(name, args)
+        }
+        const result = await execute()
         if (name !== 'resource_read' || !request.onReportPage || !result.success) return result
         const resource = (args as {resource?:string}).resource
         if (!resource?.startsWith('job/')) return result
@@ -159,7 +183,7 @@ export function withDirectToolSurface(
       (await projectHostedResult(
         result,
         Math.min(128 * 1024, budget),
-        (r) => resource(id, r),
+        (r) => retainResource(id, r),
         reader,
       )) as Json,
   })
@@ -178,7 +202,12 @@ export function withDirectToolSurface(
     const fields = t.inputSchema.properties
     if (!webViewTools.has(t.name) || !fields || typeof fields !== 'object' || Array.isArray(fields)) return spec
     return { ...spec, inputSchema: { ...t.inputSchema, properties: { ...fields,
-      webView: { type: 'string', enum: ['compact', 'full'], description: 'Optional for web calls. Compact shortens search snippets. Full pins details or returns a receipt.' },
+      webView: {
+        type: 'string', enum: ['compact', 'full'],
+        description: 'Compact shortens search snippets. Identical reads may return the same inline text or a receipt. ' +
+          'Open only an explicit resource field with the indicated reader. Passage links are citations. ' +
+          'Full bypasses reuse.' + (t.name === 'connector_tool_call' ? ' Use a new requestId for a new read.' : ''),
+      },
     } } }
   })
   return {
@@ -203,19 +232,20 @@ export function withDirectToolSurface(
           args = input
         }
         const call = () => surface.call(name, args, id)
+        if (webViewTools.has(name)) {
+          directViews.set(id, view)
+          try { return await call() } finally { directViews.delete(id) }
+        }
         const observed = activityControls.has(name) || !!scopedReader && name===reader
         const result = await (observeControl && observed ? observeControl(name,args,call) : call())
         if (name === reader) return fitResourcePage(result, Math.min(16 * 1024, budget))
-        // A requested page and image are both direct evidence. Their backend wire cap still applies.
-        // A delegated batch already consists of bounded report previews. Show
-        // several together instead of spending a model turn opening their receipt.
+        // A requested page or image is direct evidence. A delegated batch is
+        // already bounded and can show several reports without another turn.
         const limit =
           explicitPages.has(name) || result.contentItems.some((b) => b.type === 'inputImage')
             ? budget
             : Math.min(name === 'direct_delegate' ? 12 * 1024 : 3072, budget)
-        const present = webViewTools.has(name) ? webPreview(result, budget, view) : undefined
-        return projectHostedResult(result, limit, (r) => resource(id, r), reader,
-          present ? { maxBytes: budget, present } : undefined)
+        return projectHostedResult(result, limit, (r) => retainResource(id, r), reader)
       }),
   }
 }

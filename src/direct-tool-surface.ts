@@ -9,7 +9,7 @@ import {
 import type { ModelRequest } from './model.ts'
 import { isParallelRead } from './tool-dispatch.ts'
 import { modelToolCalls } from './execution-limits.ts'
-import { delegationArguments } from './delegation-arguments.ts'
+import { delegationArguments, delegationRejection } from './delegation-arguments.ts'
 import { z } from 'zod'
 import { DirectWebReads } from './direct-web-reuse.ts'
 import { webPreview } from './direct-web-results.ts'
@@ -120,7 +120,15 @@ export function withDirectToolSurface(
     read: (name) => name === reader || isParallelRead(name),
     signal: request.signal,
     pageBytes: Math.min(3072, budget),
+    unavailableTool: () => JSON.stringify({
+      status:'tool_unavailable',error:'Tool unavailable in this task',executed:false,retryable:false,
+      nextAction:'Use a granted alternative. Do not retry or delegate to gain access. Report missing capabilities with partial results.',
+    }),
     invalidArguments: (name, args, issue) => {
+      if (name === 'direct_delegate') {
+        const feedback = delegationRejection(args,tools.find(t=>t.name===name)?.inputSchema)
+        if (feedback) return feedback
+      }
       if (name === 'apply_artifact') return 'invalid_arguments: apply_artifact takes one proposal id.'
       if (name === 'direct_delegate' && args && typeof args === 'object' && ('requires' in args || 'connectorReads' in args))
         return issue + '. Supply tasks as an array of objects. Put requires or connectorReads inside the corresponding task if permitted. Keep the other task fields.'

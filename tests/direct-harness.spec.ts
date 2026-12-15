@@ -1475,14 +1475,15 @@ it.runIf(process.platform==='darwin')('checks out staged and unstaged parent edi
     }
     if(task==='parent'){
       const schema=JSON.stringify(req.tools?.find(t=>t.name==='direct_delegate')?.inputSchema)
-      for(const field of ['createFiles','workspaceTask','startingPaths','after'])expect(schema).toContain('"'+field+'"')
+      for(const field of ['createFiles','startingPaths','after'])expect(schema).toContain('"'+field+'"')
       expect(schema).toContain('"localFileAccess"')
+      expect(schema).not.toContain('workspaceTask')
     }
     const setup=await use(req,'workspace_shell',{command:task==='parent'
       ? 'test "$(git show :shared)" = staged && echo unstaged > shared'
       : 'echo staged > shared && git add shared && echo root-working > shared'})
     expect(setup.exitCode,setup.output).toBe(0)
-    const [child]=await use(req,'direct_delegate',{tasks:[{task:task?'leaf':'parent',workspaceTask:'execute'}]})
+    const [child]=await use(req,'direct_delegate',{tasks:[{task:task?'leaf':'parent'}]})
     expect(child.state,child.error).toBe('completed')
     const id=child.result.workspace.changeSetId
     expect((await use(req,'job_control',{action:'recover',id})).status).toBe('submitted')
@@ -2061,7 +2062,10 @@ it('gives parallel assistants snapshots of uncommitted files and returns revisio
     const jobs = await use(r, 'direct_delegate', input)
     expect(jobs.every((j: { state: string }) => j.state === 'completed')).toBe(true)
     expect(jobs[0].result.proposedEdits[0].revision).toBe(fileDigest('uncommitted'))
-    expect(jobs[1].result).toEqual({ report: 'reviewed ' + fileDigest('uncommitted'), proposedEdits: [] })
+    expect(jobs[1].result).toMatchObject({ report: 'reviewed ' + fileDigest('uncommitted'),
+      proposedEdits: [{path:'dirty.txt',revision:fileDigest('uncommitted'),newText:'suggested'}],
+      workspace: { taskId:jobs[1].id } })
+    expect(readFileSync(join(f.cwd,'dirty.txt'),'utf8')).toBe('uncommitted')
     expect((await use(r, 'direct_delegate', input)).map((j: { id: string }) => j.id)).toEqual(
       jobs.map((j: { id: string }) => j.id)
     )
@@ -2143,7 +2147,7 @@ it('searches only the assigned snapshot and pages a long assistant report throug
       expect(next.result.nextOffset).toBeGreaterThan(offset)
       offset = next.result.nextOffset
     }
-    expect(JSON.parse(json)).toEqual({ report, proposedEdits: [] })
+    expect(JSON.parse(json)).toEqual({ report, proposedEdits: [], workspace:expect.objectContaining({taskId:job.id}) })
     return 'review complete'
   })
   writeFileSync(join(f.cwd, 'config'), 'first\ntimeout = 2\ntimeout = 3')
@@ -5655,7 +5659,7 @@ it.runIf(process.platform === 'darwin')('runs tests through a project assistant 
       return 'verified'
     }
     const [job] = await use(request, 'direct_delegate', {tasks:[
-      request.role === 'subagent' ? {task:'verify project',workspaceTask:'execute'} : {task:'delegate verification',commands:true},
+      request.role === 'subagent' ? {task:'verify project'} : {task:'delegate verification',commands:true},
     ]})
     expect(job.state, JSON.stringify(job)).toBe('completed')
     return 'done'
@@ -5669,8 +5673,13 @@ it.runIf(process.platform === 'darwin')('runs tests through a project assistant 
 it('rejects a project command request when shell access is unavailable', async () => {
   const f = projectFixture(async request => {
     expect(request.role).not.toBe('subagent')
-    await expect(use(request, 'direct_delegate', {tasks:[{task:'build',commands:true}]}))
-      .rejects.toThrow('Shell commands are unavailable')
+    const tool=request.tools!.find(t=>t.name==='direct_delegate')!
+    expect(JSON.stringify(tool.inputSchema)).not.toContain('"commands"')
+    const rejected=await request.onTool!('direct_delegate',{tasks:[{task:'build',commands:true}]},randomUUID())
+    expect(rejected.success).toBe(false)
+    expect(JSON.parse(rejected.contentItems[0]!.text!)).toMatchObject({
+      status:'delegation_grant_unavailable',retryable:false,executed:false,
+    })
     return 'blocked'
   }, {work:{sandboxDriver:'disabled',network:false}})
   const run = f.send('Build',true)
@@ -5683,13 +5692,18 @@ it('reuses a previously admitted read-only command job on legacy replay', async 
   const f = projectFixture(async request => {
     if (request.role === 'subagent') {
       starts++
-      expect(request.tools?.some(tool=>tool.name==='workspace_shell')).toBe(false)
-      return 'read only'
+      return 'done'
     }
     const callId = randomUUID()
     const task = {task:'verify',commands:true} as const
-    const first = await request.onTool!('direct_delegate',{tasks:[{...task,workspaceTask:'explore'}]},callId)
+    const first = await request.onTool!('direct_delegate',{tasks:[task]},callId)
     expect(first.success).toBe(true)
+    // Simulate an admitted pre-migration record without exposing its mode to the model.
+    const id=JSON.parse(first.contentItems[0]!.text!)[0].id
+    const item=f.h.store.get<import('../src/work.ts').WorkItem>('work',id)!
+    const {workspaceTask,commands,...legacy}=JSON.parse(item.prompt!)
+    expect([workspaceTask,commands]).toEqual(['execute',true])
+    f.h.store.put('work',id,{...item,prompt:JSON.stringify(legacy)})
     const replay = await request.onTool!('direct_delegate',{tasks:[task]},callId)
     expect(replay.success, replay.contentItems[0]?.text).toBe(true)
     expect(JSON.parse(replay.contentItems[0]!.text!)[0].id).toBe(JSON.parse(first.contentItems[0]!.text!)[0].id)
@@ -5705,7 +5719,7 @@ it.runIf(process.platform === 'darwin')('revokes a stopped assistant’s pending
       await use(request,'workspace_shell',{command:'echo child'})
       return 'done'
     }
-    await use(request,'direct_delegate',{tasks:[{task:'run a command',workspaceTask:'execute'}]})
+    await use(request,'direct_delegate',{tasks:[{task:'run a command'}]})
     return 'finished'
   })
   const run = f.send('delegate',true)
@@ -5777,7 +5791,7 @@ it('preserves a file ceiling on a queued turn saved by an earlier version', asyn
   expect(checked).toBe(true)
 })
 
-it('keeps project exploration read-only through scoped file tools', async () => {
+it('rejects obsolete workspace modes and respects a scoped tool allowlist', async () => {
   let checked = false
   const f = projectFixture(async r => {
     if (r.role === 'subagent') {
@@ -5788,7 +5802,14 @@ it('keeps project exploration read-only through scoped file tools', async () => 
       checked = true
       return 'checked'
     }
-    const [job] = await use(r, 'direct_delegate', {tasks:[{task:'investigate',startingPaths:['lead.txt'],workspaceTask:'explore',commands:true}]})
+    for(const workspaceTask of ['explore','execute']){
+      const rejected=await r.onTool!('direct_delegate',{tasks:[{task:'plot',files:['related.txt'],workspaceTask,commands:true}]},randomUUID())
+      expect(rejected.success).toBe(false)
+      expect(JSON.parse(rejected.contentItems[0]!.text!)).toMatchObject({
+        status:'unsupported_workspace_mode',executed:false,retryable:false,
+      })
+    }
+    const [job] = await use(r, 'direct_delegate', {tasks:[{task:'investigate',startingPaths:['lead.txt'],tools:['direct_read']}]})
     expect(job.state, JSON.stringify(job)).toBe('completed')
     return 'done'
   })
@@ -5846,7 +5867,7 @@ it.runIf(process.platform==='darwin')('forks the dirty project and Git index, ed
       expect((await use(r,'direct_read',{path:'entry.ts'})).text).toBe('private')
       return 'built'
     }
-    const [job]=await use(r,'direct_delegate',{tasks:[{task:'build',startingPaths:['other.ts'],workspaceTask:'execute'}]})
+    const [job]=await use(r,'direct_delegate',{tasks:[{task:'build',startingPaths:['other.ts']}]})
     expect(job.state,JSON.stringify(job)).toBe('completed')
     expect((await use(r,'job_control',{action:'workspace',id:job.id,path:'output.txt'})).text).toBe('untracked\n')
     expect((await use(r,'read_artifact',{id:job.id+'.1'})).path).toBe('entry.ts')
@@ -5878,11 +5899,22 @@ it('seeds a private file grant from only the selected snapshots',async()=>{
     if(request.role==='subagent'){
       expect((await use(request,'direct_list',{})).files).toEqual(['only.txt'])
       expect(request.tools?.some(tool=>tool.name==='workspace_shell')).toBe(false)
+      const schema=JSON.stringify(request.tools!.find(t=>t.name==='direct_delegate')!.inputSchema)
+      for(const field of ['workspaceTask','commands','startingPaths','localFileAccess'])expect(schema).not.toContain('"'+field+'"')
+      for(const extra of [{commands:true},{startingPaths:['only.txt']}]){
+        const denied=await request.onTool!('direct_delegate',{tasks:[{task:'escape',...extra}]},randomUUID())
+        expect(denied.success).toBe(false)
+        expect(JSON.parse(denied.contentItems[0]!.text!)).toMatchObject({retryable:false,executed:false})
+        expect(JSON.parse(denied.contentItems[0]!.text!).nextAction).not.toContain('startingPaths')
+      }
       const file=await use(request,'direct_read',{path:'only.txt'})
       await use(request,'file_patch',{path:'only.txt',revision:file.revision,edits:[{oldText:'current',newText:'private copy'}]})
+      const hit=await use(request,'direct_search',{path:'only.txt',query:'private copy'})
+      expect(hit.revision).toBe(fileDigest('private copy'))
+      expect(hit.matches).toEqual([{line:1,text:'private copy'}])
       return 'done'
     }
-    const [job]=await use(request,'direct_delegate',{tasks:[{task:'edit granted files',files:['only.txt'],workspaceTask:'execute'}]})
+    const [job]=await use(request,'direct_delegate',{tasks:[{task:'edit granted files',files:['only.txt']}]})
     expect(job.state,JSON.stringify(job)).toBe('completed')
     expect((await use(request,'job_control',{action:'workspace',id:job.id,path:'only.txt'})).text).toBe('private copy')
     return 'done'
@@ -5951,7 +5983,7 @@ it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests th
     }
     const {message}=JSON.parse(r.input)
     if(message==='build'){
-      const [item]=await use(r,'direct_delegate',{tasks:[{task:'Create worker output',workspaceTask:'execute'}]})
+      const [item]=await use(r,'direct_delegate',{tasks:[{task:'Create worker output'}]})
       expect(item.state,JSON.stringify(item)).toBe('completed')
       changeId=item.result.workspace.changeSetId
       expect(existsSync(join(f.cwd,'worker.txt'))).toBe(false)
@@ -6154,7 +6186,7 @@ it.runIf(srtTestHost)('cancels the running shell and terminal processes of a san
       await new Promise<void>(resolve=>request.signal?.addEventListener('abort',()=>resolve(),{once:true}))
       return 'stopped'
     }
-    const [child]=await use(request,'direct_delegate',{tasks:[{task:'Run two jobs',workspaceTask:'execute'}]})
+    const [child]=await use(request,'direct_delegate',{tasks:[{task:'Run two jobs'}]})
     expect(child.state).toBe('cancelled')
     return 'finished'
   })
@@ -6235,7 +6267,7 @@ it.runIf(process.platform==='darwin')('keeps Git inside a new chat, commits in a
       'mkdir nested && (cd nested && test "$(git rev-parse --show-prefix)" = nested/)',
       'echo staged > acceptance && git add acceptance && echo working > acceptance',
     ].join('\n'))
-    const [job]=await use(r,'direct_delegate',{tasks:[{task:'commit',workspaceTask:'execute',restrictions:['workspace_writes']}]})
+    const [job]=await use(r,'direct_delegate',{tasks:[{task:'commit',restrictions:['workspace_writes']}]})
     expect(job.state,JSON.stringify(job)).toBe('completed')
     const integrated=await use(r,'job_control',{action:'integrate',id:job.id,testCommand:'test "$(cat feature)" = delivered'})
     expect(integrated).toMatchObject({status:'integrated'})
@@ -6286,7 +6318,7 @@ it('starts blank Direct chats lazily, isolates their files and forks four coding
     if(input.message==='resume')return (await use(r,'direct_read',{path:'parent.txt'})).text
     expect((await use(r,'direct_list',{})).files).toEqual([])
     await runShell(r,'git init -q && git config user.name "Session Owner" && git config user.email session@example.test && printf "staged\\n" > parent.txt && git add parent.txt && printf "working\\n" > parent.txt')
-    const jobs=await use(r,'direct_delegate',{tasks:children.map(task=>({task,workspaceTask:'execute'}))})
+    const jobs=await use(r,'direct_delegate',{tasks:children.map(task=>({task}))})
     expect(jobs.map((j:{state:string})=>j.state),JSON.stringify(jobs)).toEqual(children.map(()=>'completed'))
     return 'built'
   },cwd=>{writeFileSync(join(cwd,'source-only'),'host');return readOnlyProject(cwd)})
@@ -6326,7 +6358,7 @@ it.each(['opened project','legacy unselected session'] as const)('edits a privat
       await use(r,'file_patch',{path:'assistant.txt',revision:'new',edits:[{oldText:'',newText:'private'}]})
       return 'ready'
     }
-    const [child]=await use(r,'direct_delegate',{tasks:[{task:'write',workspaceTask:'execute'}]})
+    const [child]=await use(r,'direct_delegate',{tasks:[{task:'write'}]})
     expect(child.state,JSON.stringify(child)).toBe('completed')
     const job=await use(r,'workspace_shell',{command:'printf edited > source-only',yieldMs:5000})
     expect(job.exitCode,job.output).toBe(0)
@@ -6376,8 +6408,8 @@ it.runIf(srtTestHost)('reads local files from approved commands and confines ass
       expect((await use(request,'workspace_shell',{command})).output.trim()).toBe('local-command-fixture')
     }else{
       const jobs=await use(request,'direct_delegate',{tasks:[
-        {task:'Use a local file',workspaceTask:'execute',restrictions:['workspace_writes']},
-        {task:'Check private workspace access',workspaceTask:'execute',localFileAccess:false},
+        {task:'Use a local file',restrictions:['workspace_writes']},
+        {task:'Check private workspace access',localFileAccess:false},
       ]})
       expect(jobs.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
     }
@@ -6419,7 +6451,7 @@ it('uses local paths across file tools, retains write approval, and scopes assis
       expect((await request.onTool!('direct_read',{path:protectedPath},randomUUID())).success).toBe(false)
       const jobs=await use(request,'direct_delegate',{tasks:[
         {task:'Read without host grant',files:[]},
-        {task:'Read with host grant',localFileAccess:true,workspaceTask:'explore'},
+        {task:'Read with host grant',localFileAccess:true},
       ]})
       expect(jobs.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
       return 'read'
@@ -6477,7 +6509,7 @@ it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WO
       }
       if(JSON.parse(request.input).message==='delegate'){
         const [job]=await use(request,'direct_delegate',{
-          tasks:[{task:'stage a local Word copy',localFileAccess:true,workspaceTask:'execute'}],
+          tasks:[{task:'stage a local Word copy',localFileAccess:true}],
         })
         expect(job.state).toBe('completed')
         const delivery=await use(request,'direct_deliver',{taskId:job.id,path:assistantPath})
@@ -8075,7 +8107,7 @@ it.runIf(srtTestHost)('mounts only the selected role skill for a sandboxed assis
   const f=fixture(async r=>{
     if(r.role!=='subagent'){
       expect(r.instructions).not.toContain(root)
-      const [job]=await use(r,'direct_delegate',{tasks:[{template:'researcher',task:'render',workspaceTask:'execute',localFileAccess:false}]})
+      const [job]=await use(r,'direct_delegate',{tasks:[{template:'researcher',task:'render',localFileAccess:false}]})
       expect(job,JSON.stringify(job)).toMatchObject({state:'completed'})
       return 'ready'
     }
@@ -8197,7 +8229,7 @@ it.runIf(process.platform==='darwin')('shares the system prompt across two deleg
       return 'read'
     }
     const jobs=await use(request,'direct_delegate',{tasks:['review','check'].map(task=>({
-      task,workspaceTask:'explore',localFileAccess:true,
+      task,localFileAccess:true,
     }))})
     expect(jobs.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
     return 'done'

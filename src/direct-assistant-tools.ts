@@ -44,7 +44,6 @@ export const delegateInput = z
             files: z.array(pathInput).max(24).optional().describe('Exact snapshots. Exclusive with startingPaths.'),
             sharedWord: absoluteFilePath.optional().describe('Exact absolute path returned by word_create_copy. Grants only Word reads and edits on that shared copy.'),
             localFileAccess: z.boolean().optional().describe('Defaults to the parent grant on project tasks. Set false for workspace-only reads.'),
-            workspaceTask: z.enum(['explore','execute']).optional().describe('Explore read-only, or execute in a private writable copy. Omit files for project builds and tests.'),
             commands: z.boolean().optional().describe('Set false to withhold commands or true to require a shell before dispatch.'),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
@@ -91,44 +90,59 @@ export const boardTool=spec('team_status','Read team stages, blockers and delive
 export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','view_image','resource_read','direct_delegate','assistant_message','assistant_progress','report_checkpoint','team_status'])
 export const reportCheckpointTool=spec('report_checkpoint',checkpointDescription,reportCheckpointInput)
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
-interface ParentGrant {project?:boolean;localFileAccess?:boolean;writable:boolean;proposals:boolean}
-export function delegateTool(templates: readonly { id: string }[], connectors=false, parent?:ParentGrant, planning=false, sharedWordAvailable=false, assistantReads=false, team:boolean|'staged'=false, egoBrowser=false) {
+interface DelegationGrant {
+  nested?: boolean
+  project: boolean
+  localFileAccess: boolean
+  writable: boolean
+  proposals: boolean
+  commands: boolean
+  web: readonly (typeof webReadTools[number])[]
+}
+export function delegateTool(templates: readonly { id: string }[], connectors=false, grant?:DelegationGrant, planning=false, sharedWordAvailable=false, assistantReads=false, team:boolean|'staged'=false, egoBrowser=false) {
+  const project = grant?.project ?? true
+  const commands = !planning && project && (grant?.commands ?? true)
+  const web = grant?.web ?? webReadTools
   const task=delegateInput.shape.tasks.element.shape
-  const {template:_template,todoId,parentTodoId,connectorReads,requires,browser,commands,startingPaths,localFileAccess,createFiles,workspaceTask,proposeEdits,sharedWord,...common}=task
+  const {template:_template,todoId,parentTodoId,connectorReads,requires:_requires,browser,commands:commandField,startingPaths,localFileAccess,createFiles,proposeEdits,sharedWord,...common}=task
   const reads = assistantReads
     ? connectorReads.describe('Use a fixed arguments object or arguments="assistant" for a listed tool the child can call with its own arguments.')
     : z.array(delegatedRead).max(8).optional()
   const fields={
     ...common,
-    ...((!parent || parent.project) && {startingPaths}),
+    files:project ? task.files : task.files.describe('Select only from your assigned files.'),
+    ...(project && {startingPaths}),
     ...(!planning && {
       todoId, ...(team && {parentTodoId}),
       ...(egoBrowser && {browser}),
-      commands,
-      ...(!parent && sharedWordAvailable && {sharedWord}),
-      ...((!parent || parent.localFileAccess) && {localFileAccess}),
-      ...((!parent || parent.writable) && {workspaceTask}),
-      ...((!parent || parent.proposals) && {createFiles,proposeEdits}),
-      ...(connectors && { connectorReads:reads, ...(assistantReads && {requires}) }),
+      ...(commands && {commands:commandField}),
+      ...(!grant?.nested && sharedWordAvailable && {sharedWord}),
+      ...((grant?.localFileAccess ?? true) && {localFileAccess}),
+      ...((grant?.proposals ?? true) && {createFiles,proposeEdits}),
+      ...(connectors && { connectorReads:reads, ...(assistantReads && web.length > 0 && {requires:z.array(z.enum(web)).min(1).max(web.length).optional()}) }),
     }),
   }
   const selected = z.strictObject({
     ...fields,
     ...(templates.length && { template: z.enum(templates.map(role => role.id)).optional() }),
   })
-  const available=connectors ? delegateInput : delegateInput.omit({readers:true})
-  const envelope = parent || planning ? available.omit({wakeOnCompletion:true}) : available
-  const description = planning
-    ? 'Delegate read-only research. Omit files to explore, or specify permitted snapshots.'
-    : 'Start up to '+maxSubagents+' assistants from the tasks array. Use "files": [] for work without files. '
-      + (team==='staged' ? 'Use one task per stage with its template and parentTodoId. Omit readers for stages. For additional helpers omit both role fields. ' : '')
-      + (parent ? '' : 'Use wakeOnCompletion only with background=true. ')
-      + (assistantReads ? 'Omit connectorReads to inherit permitted web reads even with files=[]. Use tasks[i].requires for a required subset. Explicit connectorReads replaces defaults. ' : '')
-      + (connectors ? 'For readers=N supply just one connector-only task. ' : '')
-      + (egoBrowser ? 'Browser Spaces are isolated. Set browser=false to disable. ' : '')
-      + (planning ? '' : 'Project tasks inherit execution permissions. Narrow with workspaceTask=explore, localFileAccess=false, commands=false, tools or restrictions. files limits to snapshots without shell. Set commands=true to require shell. ')
-      + 'Use continueFrom to reuse a previous job’s report and budget.'
-      + ((!parent || parent.project && parent.writable) ? ' For project edits, builds and tests use workspaceTask=execute and omit files.' : '')
+  const available=connectors && !planning ? delegateInput : delegateInput.omit({readers:true})
+  const envelope = grant?.nested || planning ? available.omit({wakeOnCompletion:true}) : available
+  const description = [
+    'Start up to '+maxSubagents+' assistants. Use continueFrom to reuse evidence and budget.',
+    delegateFilesHint,
+    planning ? 'Read-only investigation only.' : grant?.writable === false ? 'Inherit the current workspace limits.'
+      : 'Private writable copies by default.',
+    project ? 'Use startingPaths for project inputs. files restricts to exact snapshots without shell.'
+      : 'Only assigned files are available. Descendants cannot gain project access.',
+    commands ? 'Shell inherited. For builds, plots or tests use startingPaths and omit files. commands=true requires shell, false disables it.'
+      : 'No shell for descendants. Report missing execution capability to the parent instead of delegating it again.',
+    team==='staged' && 'Use one task per stage with its template and parentTodoId. Omit readers for stages. For additional helpers omit both role fields.',
+    !grant?.nested && !planning && 'Use wakeOnCompletion only with background=true.',
+    connectors && !planning && assistantReads && web.length>0 && 'Web reads inherit by default. requires selects required tools. connectorReads replaces defaults.',
+    connectors && !planning && 'For readers=N supply just one connector-only task.',
+    egoBrowser && !planning && 'Browser Spaces are isolated. Set browser=false to disable.',
+  ].filter(Boolean).join(' ')
   const roleIds = templates.map(role=>role.id)
   const modelRead = delegatedRead.extend({
     arguments: assistantReads ? z.union([modelReadArguments,z.literal('assistant')]) : modelReadArguments,

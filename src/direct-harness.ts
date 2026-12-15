@@ -127,6 +127,14 @@ const response = (value: unknown, success = true): ToolResult => ({
   success,
   contentItems: [{ type: 'inputText', text: typeof value === 'string' ? value : JSON.stringify(value) }]
 })
+function rejectionDetails(name:string,error:ToolNotExecutedError) {
+  const terminal = name==='direct_delegate' && error.details?.retryable===false
+  return {
+    error:error.message,
+    ...(terminal && {executed:false,nextAction:'Do not retry or redelegate to gain access. Use another granted capability or report the blocker and partial results.'}),
+    ...error.details,
+  }
+}
 // A file-only assistant may have a selected skill but no workspace mount.
 // Keep its snapshot reader separate and never fall back to the parent's cwd.
 async function readGrantedResource(
@@ -552,7 +560,7 @@ export class DirectHarness {
     if(name==='direct_delegate'){
       const parsed=delegateInput.safeParse(args)
       return parsed.success && parsed.data.tasks.some(task=>task.files?.length || task.createFiles?.length ||
-        task.workspaceTask || task.commands || task.files===undefined && !task.connectorReads?.length && !task.sharedWord)
+        task.commands || task.startingPaths !== undefined || task.files===undefined && !task.connectorReads?.length && !task.sharedWord)
     }
     return ['direct_list','direct_read','direct_search','view_image','direct_edit','file_patch','file_change','workspace_shell',
       'workspace_terminal','latex_build','direct_deliver','apply_artifact'].includes(name) || name==='job_control' && !!args && typeof args==='object' && 'action' in args && ['integrate','recover','workspace'].includes(String(args.action))
@@ -1763,7 +1771,7 @@ export class DirectHarness {
     for (const task of input.tasks) {
       // Additional collaborators can research, check and propose files. Run
       // commands through the logged runner so helpers cannot skip its budget.
-      if (active.template?.commandLogs==='task-plan' && (task.commands || task.workspaceTask==='execute' ||
+      if (active.template?.commandLogs==='task-plan' && (task.commands ||
           task.connectorReads?.some(r=>r.connection.startsWith('ssh:') || r.connection.startsWith('app:ssh:'))))
         throw new ToolNotExecutedError('Run experiment commands through the lead with a logged task ID.')
     }
@@ -1797,8 +1805,12 @@ export class DirectHarness {
         return grant
       }) : undefined
       if (task.startingPaths !== undefined && (task.files !== undefined || legacyFiles))
-        throw new ToolNotExecutedError('Project startingPaths cannot be used with a file snapshot grant.')
-      if (run.startPlan && (task.workspaceTask==='execute'||task.proposeEdits||task.commands||task.createFiles?.length||task.localFileAccess||task.connectorReads?.length||task.sharedWord))
+        throw new ToolNotExecutedError('Project startingPaths cannot be used with a file snapshot grant.',{
+          status:'conflicting_workspace_scope',executed:false,retryable:false,
+          nextAction:legacyFiles ? 'Use only assigned files. Report any need for project access to the parent.'
+            : 'Choose startingPaths for project inputs or files for exact snapshots, never both.',
+        })
+      if (run.startPlan && (task.proposeEdits||task.commands||task.createFiles?.length||task.localFileAccess||task.connectorReads?.length||task.sharedWord))
         throw new ToolNotExecutedError('Planning assistants can only investigate read-only project material.')
       if (task.sharedWord) {
         if (actor || !this.host.config.officeCliPath || run.delegationGrant?.scope === 'files' ||
@@ -1812,9 +1824,9 @@ export class DirectHarness {
         throw new ToolNotExecutedError('Local file access cannot be combined with a fixed file snapshot.')
       // Ambient web tools must not turn a project or file task into a connector-only task.
       const connectorOnly = ((reads.length && (!implicitWeb || readers)) || task.sharedWord) && task.startingPaths === undefined &&
-        !task.workspaceTask && !task.commands && !task.proposeEdits
+        !task.commands && !task.proposeEdits
       const project = task.files === undefined && !legacyFiles && !connectorOnly
-      const legacyCommandAlias = project && task.commands === true && task.workspaceTask === undefined && !task.proposeEdits
+      const legacyCommandAlias = project && task.commands === true && !task.proposeEdits
       const files = task.files ?? (connectorOnly ? [] : (legacyFiles ?? []).filter(path => !task.createFiles?.includes(path)))
       const localFileAccess=project && !run.startPlan && (task.localFileAccess ?? (!actor || !!actor.input.localFileAccess))
       const browser=task.browser ?? (project && !run.startPlan && remote && this.browserAvailable(owner))
@@ -1822,8 +1834,10 @@ export class DirectHarness {
     })
     if(readers){
       const [task]=tasks
-      if(tasks.length!==1 || !task?.connectorReads?.length || task.browser || task.project || task.files.length || task.proposeEdits || task.commands || task.workspaceTask || task.localFileAccess || task.sharedWord || task.after?.length || task.createFiles?.length || task.key)
-        throw new ToolNotExecutedError('For readers=N supply one connector-only read task to repeat N times. For different tasks omit readers.')
+      if(tasks.length!==1 || !task?.connectorReads?.length || task.browser || task.project || task.files.length || task.proposeEdits || task.commands || task.localFileAccess || task.sharedWord || task.after?.length || task.createFiles?.length || task.key)
+        throw new ToolNotExecutedError('For readers=N supply one connector-only read task to repeat N times. For different tasks omit readers.',{
+          status:'invalid_reader_batch',executed:false,retryable:false,nextAction:'Omit readers for distinct assignments. It cannot supply missing permissions.',
+        })
       tasks=Array.from({length:readers},()=>task)
     }
     if (tasks.length > this.host.config.work.maxAgents)
@@ -1844,15 +1858,25 @@ export class DirectHarness {
       const materials: Materials = []
       let bytes = 0
       const {project, files} = task
-      const commandsRequested = task.commands === true && task.workspaceTask !== 'explore'
-      if (commandsRequested && !project)
-        throw new ToolNotExecutedError('A fixed file snapshot has no shell. Omit files and use startingPaths for project execution.',{status:'workspace_command_unavailable',retryable:false})
-      const inheritedWrite = project && !run.startPlan && !task.workspaceTask && owner.sandbox==='workspace-write' &&
-        active.template?.commandLogs!=='task-plan' && (!actor || !!actor.input.workspaceTask)
-      if (task.workspaceTask==='explore' && task.proposeEdits)
-        throw new ToolNotExecutedError('Read-only exploration cannot include edits.')
-      const execute = task.workspaceTask === 'execute' || commandsRequested || inheritedWrite ||
-        (task.proposeEdits && (project || !!legacyFiles && (!actor || !!actor.input.workspaceTask)))
+      const commandsRequested = task.commands === true
+      if (commandsRequested && !project) {
+        const canUseProject = !legacyFiles && !run.startPlan && owner.sandbox==='workspace-write' &&
+          this.toolAllowed(owner,shellTool.name) && directHostCommandsAllowed(this.host.config.work,owner.sandbox) &&
+          (!actor || actor.tools.includes(shellTool.name))
+        throw new ToolNotExecutedError('A fixed file snapshot has no shell.',{
+          status:'workspace_command_unavailable',executed:false,retryable:false,
+          nextAction:canUseProject
+            ? 'Use startingPaths instead of files for project execution if the full project is authorized.'
+            : 'Do not redelegate. Return the missing shell requirement to the parent.',
+        })
+      }
+      // Only the host selects the worktree mode. A file-only grant gets a
+      // private copy of its exact inputs, never a checkout or a shell.
+      const inheritedWrite = !run.startPlan && owner.sandbox==='workspace-write' &&
+        active.template?.commandLogs!=='task-plan' && (!actor || actor.input.workspaceTask==='execute')
+      const privateCopy = project || (files.length > 0 && !task.proposeEdits)
+      const stagedCopy = task.proposeEdits && (project || !!legacyFiles && (!actor || actor.input.workspaceTask === 'execute'))
+      const execute = (inheritedWrite && privateCopy) || stagedCopy
       if (execute && owner.sandbox!=='workspace-write')
         throw new ToolNotExecutedError('The primary workspace does not allow writes')
       if (legacyFiles && [...files, ...(task.createFiles ?? [])].some(path => !legacyFiles.includes(path)))
@@ -1887,7 +1911,8 @@ export class DirectHarness {
         (!toolLimit || toolLimit.includes(shellTool.name))
       if (commandsRequested && !commands)
         throw new ToolNotExecutedError('Shell commands are unavailable under this workspace or assistant grant.', {
-          status:'workspace_command_unavailable',retryable:false,
+          status:'workspace_command_unavailable',executed:false,retryable:false,
+          nextAction:'Do not retry this grant or delegate it again. Use an authorized tool yourself or report the missing shell.',
         })
       if(task.requireBrowser&&toolLimit&&!toolLimit.includes(directBrowserTool.name))
         throw new ToolNotExecutedError('Ego Lite is disabled for this assistant role.',{status:'browser_grant_missing',retryable:false})
@@ -2265,9 +2290,12 @@ export class DirectHarness {
         ...directTodoTools.filter(tool=>this.toolAllowed(owner,tool.name)),...workspaceReads,...officeTools,receiptTool,...(mount ? processTools : []),
         ...(egoBrowser?[directBrowserTool]:[]),
         ...(input.inheritExecution && this.desktopAvailable(owner)?[directDesktopTool]:[]),
-        ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool] : []),
+        ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool].filter(tool=>this.toolAllowed(owner,tool.name)) : []),
         ...(nested ? [delegateTool(this.sessions.roles(member),!!reads.length,{
-          project:input.project,localFileAccess:input.localFileAccess,writable,proposals:writable || input.proposeEdits,
+          nested:true,project:!!input.project,localFileAccess:!!input.localFileAccess,writable,
+          proposals:(writable || input.proposeEdits) && this.toolAllowed(owner,stagePatchTool.name) && (!input.toolLimit || input.toolLimit.includes(stagePatchTool.name)),
+          commands:commands && processTools.some(t=>t.name===shellTool.name) && (!input.toolLimit || input.toolLimit.includes(shellTool.name)),
+          web:[...named.keys()],
         },run.startPlan,false,assistantReads,stages ? 'staged' : !!template,egoBrowser)] : []),
         ...(this.toolAllowed(owner,'assistant_message') ? [template ? teamPeerTool : peerTool] : [])]
         .filter(tool=>!restrictedTool(tool.name,input.restrictions) && (!input.toolLimit || input.toolLimit.includes(tool.name)) && (!run.startPlan || planReads.has(tool.name)))
@@ -2356,8 +2384,10 @@ export class DirectHarness {
         instructions: (input.forkInstructions ? input.forkInstructions : input.project
           ? 'You are a temporary assistant. Explore the granted project and follow relevant files beyond the optional starting paths. Report findings and file paths.'
           : writable ? 'You are a temporary assistant working from the assigned file snapshots.' : directAssistantInstructions) +
-          (writable ? ' Your private writable workspace contains the assigned material. Use file_patch for edits the parent should review.' +
-            (commands ? ' Build or test in that directory and report output paths.' : '') : '') +
+          (writable ? ' You have a private writable copy.' +
+            (allowedTools.has(stagePatchTool.name) ? ' Use file_patch for edits the parent should review.' : '') : '') +
+          (allowedTools.has(shellTool.name) ? ' Build or test in that directory and report output paths.'
+            : ' No shell is available. Descendants cannot acquire it. If execution is essential, return a blocker and any usable work to the parent.') +
           (input.localFileAccess ? ' You may read local files by absolute path. Changes belong in your private workspace.' : '') +
           (shared ? ' Edit the exact sharedWord path yourself using app:office-word word_read and word_batch_edit. Read the target and its revision before editing. Your successful edits are saved to the shared file. On a revision or text conflict, re-read the target before deciding whether to retry.' : '') +
           (officeTools.length && (input.project || writable) ? ' Use connector_tool_search with app:office-word, app:office-excel, or app:office-powerpoint for Office files. Pass filePath. Edited copies go to your private workspace.' : '') +
@@ -2370,7 +2400,7 @@ export class DirectHarness {
           (requiredReads.length ? ' Start by reading every requiredReads resource in one batch, then follow nextOffset until complete. This applies on every revision. Do this before submitting or messaging others.' : '') +
           (input.peerWake ? ' Respond to the delivered teammate messages using saved evidence. Keep the reply short and avoid reopening finished research.' : '') +
           (indexedArgs ? ' For an indexed read marked arguments="assistant", follow its inputSchema.' : '') +
-          (input.proposeEdits ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
+          (input.proposeEdits && allowedTools.has(stagePatchTool.name) ? ' If a file includes text, patch that text at its supplied revision directly. Use file_patch to stage edits; the host returns IDs to the parent.' : '') +
           (tools.some(tool=>tool.name==='direct_read') ? ' If a displayed read is truncated, search for the requested fact or read narrower lines before answering.' : '') +
           (roster.length ? ' '+peerInstructions : '') +
           (!template && allowedTools.has('todo_write') ? ' Your optional todo_write checklist is private to this task.' : '') +
@@ -2452,7 +2482,7 @@ export class DirectHarness {
               return await connectors.read(reads,args,owner,id,callSignal)
             if (name === receiptTool.name)
               return await this.receiveAppEvidence(owner, callSignal, () => this.readResource(owner, args, callSignal))
-            if ((input.project || writable) && [listTool,readTool,searchTool].some(tool=>tool.name===name))
+            if ((input.project || (writable && name!=='direct_search')) && [listTool,readTool,searchTool].some(tool=>tool.name===name))
               return await this.call(processOwner,name,args,callSignal,id)
             if(writable && name==='file_patch' && this.toolAllowed(owner,name)){
               const change=patchInput.parse(args)
@@ -2474,17 +2504,25 @@ export class DirectHarness {
               const page = searchInput.parse(args)
               for (const path of page.paths ?? []) get(path)
               if (page.path) get(page.path)
-              const key = JSON.stringify([input.proposeEdits, input.materials.map(({path}) => [path,patches.read(path).revision]), page])
-              const result = await this.active.get(owner.assignmentId)!.searches.read(key, callSignal, async shared => {
-                const hits = await snapshot.searchFiles('',{...page,limit:page.limit ?? 12},shared)
+              const search = async (shared:AbortSignal) => {
+                const query={...page,limit:page.limit ?? 12}
+                const hits = writable ? await searchFiles(readRoot,query,shared) : await snapshot.searchFiles('',query,shared)
                 // Preserve the snapshot receipt format and existing file/line cursors.
-                if (page.path) return response({path:page.path,revision:patches.read(page.path).revision,
+                if (page.path) return response({path:page.path,revision:hits.revisions[page.path] ?? patches.read(page.path).revision,
                   matches:hits.matches.map(({path,...hit})=>hit),nextLineOffset:hits.nextLineOffset || null})
                 const groups=Object.entries(hits.revisions).map(([path,revision])=>({path,revision,
                   matches:hits.matches.filter(hit=>hit.path===path).map(({path,...hit})=>hit)}))
                 return response({groups,nextOffset:hits.nextOffset,nextLineOffset:hits.nextLineOffset})
-              })
-              this.assert(owner, signal)
+              }
+              // A private copy can diverge after a patch. Never reuse another task's original hits.
+              if (writable) {
+                const result = await search(callSignal)
+                this.assert(owner,callSignal)
+                return result
+              }
+              const key = JSON.stringify([input.proposeEdits, input.materials.map(({path}) => [path,patches.read(path).revision]), page])
+              const result = await this.active.get(owner.assignmentId)!.searches.read(key, callSignal, search)
+              this.assert(owner, callSignal)
               return structuredClone(result)
             }
             if (name === 'file_patch' && !writable && input.proposeEdits && this.toolAllowed(owner,name)) {
@@ -2502,7 +2540,7 @@ export class DirectHarness {
             }
             throw Error('Tool is outside this assistant snapshot')
           } catch (error) {
-            return response(error instanceof ToolNotExecutedError && error.details ? { error: error.message, ...error.details } : report(error), false)
+            return response(error instanceof ToolNotExecutedError && error.details ? rejectionDetails(name,error) : report(error), false)
           } finally { progress() }
         },
         onThread: (threadId) => {
@@ -3310,7 +3348,7 @@ export class DirectHarness {
       signal.throwIfAborted()
       if (name === 'direct_delegate' && error instanceof ChatError && error.code === 'workbench_file_missing')
         return response(`${error.message} ${delegateFilesHint}`, false)
-      return response(error instanceof ToolNotExecutedError && error.details ? { error: error.message, ...error.details } :
+      return response(error instanceof ToolNotExecutedError && error.details ? rejectionDetails(name,error) :
         error instanceof BrowserError ? {code:error.code,error:error.message} : report(error), false)
     }
   }
@@ -3541,9 +3579,18 @@ export class DirectHarness {
         [...appSession.catalog(connection).actions.values()].some(action => action.definition.effect === 'read'))
       const webRequirements = [...new Set(assistantReads.flatMap(grant=>namedWebRead(grant) ?? []))]
       active.readDefaults = assistantReads.filter(read=>!isWebReadTool(read.tool) || !!namedWebRead(read))
+      const delegateProject = run.delegationGrant?.scope!=='files'
+      const delegateWrites = workspace.sandbox==='workspace-write' && !run.startPlan && active.template?.commandLogs!=='task-plan'
+      const delegateCommands = delegateProject && delegateWrites && directHostCommandsAllowed(this.host.config.work,workspace.sandbox) &&
+        this.toolAllowed(owner,shellTool.name)
       if (run.allowSubagents)
         tools.push(
-          delegateTool([...(active.template?.root.children ?? []),...templates], !run.startPlan && (!!active.connectors?.github || !!appSession?.size || mcpConnections.length > 0),undefined,run.startPlan,!!this.host.config.officeCliPath && run.delegationGrant?.scope!=='files',appAssistantReads || assistantReads.length > 0,this.ledger(owner) ? 'staged' : !!active.template,egoBrowser),
+          ...(canDelegate ? [delegateTool([...(active.template?.root.children ?? []),...templates],
+            canDelegateReads && (!!active.connectors?.github || !!appSession?.size || mcpConnections.length > 0),{
+              project:delegateProject,localFileAccess:delegateProject,writable:delegateWrites,
+              commands:delegateCommands,proposals:workspace.sandbox==='workspace-write' && this.toolAllowed(owner,stagePatchTool.name),web:webRequirements,
+            },run.startPlan,canDelegateReads && !!this.host.config.officeCliPath && delegateProject,
+            appAssistantReads || assistantReads.length>0,this.ledger(owner) ? 'staged' : !!active.template,egoBrowser)] : []),
           readArtifactTool, active.template ? teamMessageTool : messageTool, boardTool,
           ...(this.ledger(owner) && this.toolAllowed(owner,reviewTool.name)
             ? [this.toolAllowed(owner,'ask_user') ? userReviewTool : reviewTool] : []),
@@ -3749,12 +3796,12 @@ export class DirectHarness {
           canDelegate && active.adaptive ? dispatchGuidance : undefined,
           canDelegate ? 'Siblings can ask each other directly with assistant_message(scope=peer). Use team_status for progress. If an assistant fails, report completed findings and mark the remaining gaps.' : undefined,
           run.delegationGrant?.scope==='files' ? 'The user granted only these files to assistants: '+JSON.stringify(run.delegationGrant.paths) : undefined,
-          canDelegate && !run.startPlan && !loggedExperiment && tools.some(tool=>tool.name===shellTool.name)
+          canDelegate && delegateCommands
             ? 'For tasks requiring a shell set commands=true and use startingPaths instead of files. A private project copy inherits the parent execution policy. Never edit a sibling or parent checkout.'
             : undefined,
           loggedExperiment ? 'Run experiment commands through the lead with a task ID. Diagnose known failures and retry within the same scope and remaining budget. No new plan or review is needed for repairs. Keep all logs and pass smoke checks before formal runs.' :
           run.startPlan && canDelegate ? 'Use direct_delegate for requested read-only research. Return the evidence and plan.' : canDelegate
-            ? 'For project changes use workspaceTask=execute and integrate the returned changeSetId with job_control and a verification command. For specific file proposals set proposeEdits, review IDs with read_artifact and apply accepted IDs with apply_artifact. For independent checks assign one task per requested assistant.'
+            ? 'Project tasks inherit workspace permissions. Integrate a returned changeSetId with job_control and a verification command. For specific file proposals set proposeEdits, review IDs with read_artifact and apply accepted IDs with apply_artifact. For independent checks assign one task per requested assistant.'
             : 'Work on this turn yourself.'
           ]),
         ].filter(Boolean).join('\n'),

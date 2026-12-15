@@ -1204,3 +1204,37 @@ it('keeps the typed delegation envelope and repairs double-encoded values before
  }
  expect(seen).toHaveLength(1)
 })
+
+it('returns scoped, terminal feedback through SDK receipts and describes only enabled controls',async()=>{
+ const tool=delegateTool([],true,{
+  nested:true,project:false,writable:true,commands:false,localFileAccess:false,proposals:true,web:['web_read'],
+ },false,false,true)
+ const prepared=withDirectToolSurface(request({directTurn:true,directCodeMode:true,schema:{},tools:[tool],
+  onTool:async()=>{throw Error('no task should be dispatched')},
+ }))
+ const spec=prepared.tools!.find(t=>t.name==='direct_delegate')!
+ const fields=(spec.inputSchema as any).properties.tasks.items.properties
+ for(const key of ['workspaceTask','commands','startingPaths','localFileAccess'])expect(fields).not.toHaveProperty(key)
+ expect(fields.requires.items.enum ?? [fields.requires.items.const]).toEqual(['web_read'])
+ expect(spec.description).not.toMatch(/startingPaths|commands=true|workspaceTask/)
+ const lookup=(name:string)=>prepared.onTool!('tool_describe',{name},name)
+ const control=await lookup('code_mode')
+ expect(control.success).toBe(true)
+ expect(control.contentItems[0]?.text).toContain('source')
+ const absent=await lookup('workspace_shell')
+ expect(absent.success).toBe(false)
+ expect(JSON.parse(absent.contentItems[0]!.text!)).toMatchObject({retryable:false,executed:false,status:'tool_unavailable'})
+ const fixture=await server(body=>body.input.some((i:any)=>i.type==='function_call_output')
+  ?output('openai-responses','Done'):output('openai-responses','',[
+    {id:'legacy',name:'direct_delegate',args:{tasks:[{task:'plot',workspaceTask:'explore',commands:true}]}},
+    {id:'restricted',name:'direct_delegate',args:{tasks:[{task:'plot',commands:true}]}},
+  ]))
+ const model=new ApiModel('test',definition('openai-responses',fixture.url),memory(),5000)
+ await model.run(prepared)
+ const receipts=fixture.requests[1].body.input.filter((i:any)=>i.type==='function_call_output')
+ expect(receipts).toHaveLength(2)
+ const results=JSON.stringify(receipts)
+ expect(results).toContain('unsupported_workspace_mode')
+ expect(results).toContain('delegation_grant_unavailable')
+ expect(results).not.toContain('startingPaths')
+})

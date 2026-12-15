@@ -1,4 +1,4 @@
-import { delegationWireArguments } from '../delegation-arguments.ts'
+import { delegationReceipt, delegationWireArguments } from '../delegation-arguments.ts'
 import { StreamFailure } from './stream-failure.ts'
 import { hasToolImages, omitToolImages, type ImageSupport } from './image-input.ts'
 import { responsesInstructions } from './direct-instructions.ts'
@@ -639,7 +639,7 @@ export class ApiModel implements Model {
           if (original) return original
           const content = receipts.get(call.id)
           if (content === undefined) throw Error('Missing tool receipt ' + call.id)
-          const result = ledger.sdkReceipt(call, content)
+          const result = ledger.sdkReceipt(call, delegationReceipt(call,content,r.tools?.find(t=>t.name===call.name)?.inputSchema))
           record(call, result)
           return result
         })

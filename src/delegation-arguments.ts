@@ -28,3 +28,31 @@ export function delegationWireArguments(raw: string): string {
     return raw
   }
 }
+
+// The SDK can reject a proposal before the hosted surface is entered. Use
+// the exact advertised contract in both paths, never the raw project policy.
+export function delegationRejection(args: unknown, schema: unknown): string | undefined {
+  if (!args || typeof args !== 'object' || !('tasks' in args) || !Array.isArray(args.tasks)) return
+  const properties = (schema as {properties?:{tasks?:{items?:{properties?:Record<string,unknown>}}}} | undefined)
+    ?.properties?.tasks?.items?.properties
+  if (!properties) return
+  const failure = (status:string, error:string, nextAction:string) =>
+    JSON.stringify({ status, error, executed:false, retryable:false, nextAction })
+  for (const task of args.tasks) {
+    if (!task || typeof task !== 'object') continue
+    if ('workspaceTask' in task)
+      return failure('unsupported_workspace_mode','workspaceTask is not a delegation parameter.',
+        'Remove workspaceTask. Permissions are inherited. Use only the fields in the current tool definition.')
+    for (const key of ['commands','startingPaths','localFileAccess','createFiles','proposeEdits','browser','sharedWord','requires','connectorReads']) {
+      if (key in task && !Object.hasOwn(properties,key))
+        return failure('delegation_grant_unavailable',key+' is unavailable under the current grant.',
+          'Do not retry or redelegate for more permissions. Return available work and the missing capability to the parent or user.')
+    }
+  }
+}
+
+export function delegationReceipt(call:{name:string;arguments:string},text:string,schema:unknown) {
+  if (call.name!=='direct_delegate' || !text.includes('invalid_arguments')) return text
+  try { return delegationRejection(delegationArguments(JSON.parse(call.arguments)),schema) ?? text }
+  catch { return text }
+}

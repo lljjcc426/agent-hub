@@ -23,6 +23,7 @@ export interface HostedSurfaceOptions<R> {
   aliases?: Readonly<Record<string, string>>
   signal?: AbortSignal
   pageBytes: number
+  unavailableTool?(name: string): string
   invalidArguments?(name: string, args: unknown, issue: string): string
   read(name: string): boolean
   invoke(name: string, args: JsonObject, id: string, signal?: AbortSignal): Promise<R>
@@ -102,8 +103,8 @@ export function createHostedToolSurface<R>(options: HostedSurfaceOptions<R>) {
     return valid(args) ? undefined : schemaError(valid).message
   }
   function describeResult(name: string, offset?: number) {
-    const tool = byName.get(name)
-    if (!tool) return invalid('Tool unavailable')
+    const tool = byName.get(name) ?? control.get(name)
+    if (!tool) return invalid(options.unavailableTool?.(name) ?? 'Tool unavailable')
     const raw = JSON.stringify(definitionJson(tool))
     const render = (body: string) => text(body, true)
     const full = render(raw)
@@ -139,7 +140,7 @@ export function createHostedToolSurface<R>(options: HostedSurfaceOptions<R>) {
       if (!spec)
         return offered.has(name)
           ? invoke(name, args, id)
-          : invalid('Tool unavailable. Search the current catalog.')
+          : invalid(options.unavailableTool?.(name) ?? 'Tool unavailable. Search the current catalog.')
       const issue = validate(spec, args)
       if (issue) return invalid(issue)
       const input = args as JsonObject

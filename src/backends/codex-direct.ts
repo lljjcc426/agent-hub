@@ -1,3 +1,4 @@
+import { delegationReceipt } from '../delegation-arguments.ts'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter, once } from 'node:events'
 import { runHarness, type HarnessTool, type JsonObject, type ModelProvider } from '#roppo-harness'
@@ -57,7 +58,7 @@ export async function runCodexDirect(model: Model, request: ModelRequest, backen
       for (const call of delivered) {
         const receipt = messages.findLast(item => item.role === 'tool' && item.callId === call.id)
         if (!receipt) throw Error('Missing harness tool receipt for ' + call.id)
-        call.reply(call.result ?? store.sdkReceipt(call, receipt.content))
+        call.reply(call.result ?? store.sdkReceipt(call, delegationReceipt(call,receipt.content,request.tools?.find(t=>t.name===call.name)?.inputSchema)))
         pending.delete(call.id)
       }
       delivered = []

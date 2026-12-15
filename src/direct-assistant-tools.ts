@@ -1,3 +1,4 @@
+import { restriction } from './direct-execution-policy.ts'
 import { z } from 'zod'
 import type { ToolSpec } from './model.ts'
 import { validRetainedPath } from './chat-file-handoff.ts'
@@ -36,13 +37,15 @@ export const delegateInput = z
             connectorReads:z.array(directDelegatedRead).max(8).optional(),
             requires: z.array(z.enum(webReadTools)).min(1).max(2).optional()
               .describe('Required web tools. The host binds them from the parent grant.'),
-            browser: z.literal(true).optional().describe('Grant a separate Ego Lite Space for this task.'),
+            browser: z.boolean().optional().describe('Inherit browser access in an isolated Space. Set false to disable.'),
+            restrictions: z.array(restriction).max(4).optional().describe('Additional limits inherited by all descendants.'),
+            tools: z.array(z.string().trim().min(1).max(128)).max(128).optional().describe('Optional tool allowlist intersected with parent and role.'),
             startingPaths: z.array(pathInput).max(24).optional().describe('Starting points for project discovery.'),
             files: z.array(pathInput).max(24).optional().describe('Exact snapshots. Exclusive with startingPaths.'),
             sharedWord: absoluteFilePath.optional().describe('Exact absolute path returned by word_create_copy. Grants only Word reads and edits on that shared copy.'),
-            localFileAccess: z.boolean().optional().describe('Allow reads outside the workspace.'),
+            localFileAccess: z.boolean().optional().describe('Defaults to the parent grant on project tasks. Set false for workspace-only reads.'),
             workspaceTask: z.enum(['explore','execute']).optional().describe('Explore read-only, or execute in a private writable copy. Omit files for project builds and tests.'),
-            commands: z.boolean().optional().describe('Legacy flag for a project execution task. Prefer workspaceTask=execute.'),
+            commands: z.boolean().optional().describe('Set false to withhold commands or true to require a shell before dispatch.'),
             createFiles: z.array(pathInput).max(24).optional(),
             proposeEdits: z.boolean().default(false)
           })
@@ -101,7 +104,7 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
     ...(!planning && {
       todoId, ...(team && {parentTodoId}),
       ...(egoBrowser && {browser}),
-      ...(!parent && {commands}),
+      commands,
       ...(!parent && sharedWordAvailable && {sharedWord}),
       ...((!parent || parent.localFileAccess) && {localFileAccess}),
       ...((!parent || parent.writable) && {workspaceTask}),
@@ -122,7 +125,8 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
       + (parent ? '' : 'Use wakeOnCompletion only with background=true. ')
       + (assistantReads ? 'Omit connectorReads to inherit permitted web reads even with files=[]. Use tasks[i].requires for a required subset. Explicit connectorReads replaces defaults. ' : '')
       + (connectors ? 'For readers=N supply just one connector-only task. ' : '')
-      + (egoBrowser ? 'Set browser=true for a separate Ego Lite Space. ' : '')
+      + (egoBrowser ? 'Browser Spaces are isolated. Set browser=false to disable. ' : '')
+      + (planning ? '' : 'Project tasks inherit execution permissions. Narrow with workspaceTask=explore, localFileAccess=false, commands=false, tools or restrictions. files limits to snapshots without shell. Set commands=true to require shell. ')
       + 'Use continueFrom to reuse a previous job’s report and budget.'
       + ((!parent || parent.project && parent.writable) ? ' For project edits, builds and tests use workspaceTask=execute and omit files.' : '')
   const roleIds = templates.map(role=>role.id)

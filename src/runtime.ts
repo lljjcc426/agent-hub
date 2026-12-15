@@ -398,7 +398,7 @@ export class Runtime {
         return run && gitSource(run.conversationId,owner.cwd)
       },
       agentChanged:item=>this.direct.assistantChanged(item),
-      directApprovalMode:owner=>this.chat.permissionActor(owner.assignmentId)?.mode,validChildCommandMount:(owner,tool)=>this.direct.validChildCommandMount(owner,tool),directReadPaths:owner=>this.direct.commandReadPaths(owner),canReadInput:(file,owner)=>this.chat.retained.canReadInput(file,owner),
+      directApprovalMode:owner=>this.chat.permissionActor(owner.assignmentId)?.mode,directCommandAccess:owner=>this.direct.commandAccess(owner),validChildCommandMount:(owner,tool)=>this.direct.validChildCommandMount(owner,tool),directReadPaths:owner=>this.direct.commandReadPaths(owner),canReadInput:(file,owner)=>this.chat.retained.canReadInput(file,owner),
       capturePatches:owner=>isDirectWork(owner.ticketId)?this.direct.capturePatches(owner):this.chat.canDeliverWorkerFiles(owner.ticketId),
       recordPatch:(job,root,raw)=>this.chat.recordWorkerPatch(job.ticketId,'shell:'+job.id+':'+root,raw,root===job.cwd?undefined:root),
       wake:item=>this.workCompleted(item),expired:(owner,killed,remaining)=>{const run=this.store.get<Run>('run',owner.ticketId);if(run?.phase==='background'&&this.validWork(owner)){this.store.put('run',owner.ticketId,{...run,phase:'idle'});this.engine.report(owner.ticketId,{state:'waiting',summary:(run.result??'')+' Background deadline reached. Killed jobs: '+killed.join(', ')+'; remaining subagents: '+remaining.join(', ')})}},agent:(item,signal)=>this.runAgent(item,signal)})

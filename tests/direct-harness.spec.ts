@@ -1476,7 +1476,7 @@ it.runIf(process.platform==='darwin')('checks out staged and unstaged parent edi
     if(task==='parent'){
       const schema=JSON.stringify(req.tools?.find(t=>t.name==='direct_delegate')?.inputSchema)
       for(const field of ['createFiles','workspaceTask','startingPaths','after'])expect(schema).toContain('"'+field+'"')
-      expect(schema).not.toContain('"localFileAccess"')
+      expect(schema).toContain('"localFileAccess"')
     }
     const setup=await use(req,'workspace_shell',{command:task==='parent'
       ? 'test "$(git show :shared)" = staged && echo unstaged > shared'
@@ -4046,7 +4046,7 @@ it('lets parallel Direct assistants choose arguments only for host-approved read
       expect(refused.success).toBe(false)
     }
     const children = await use(request, 'direct_delegate', {
-      tasks:['identity','publications'].map(task => ({task,files:[],connectorReads:[grant]})),
+      tasks:[{task:'identity',files:[],connectorReads:[grant]},{task:'publications',files:[]}],
     })
     expect(children.map((child:{result:{report:string}}) => child.result.report))
       .toEqual(['identity checked','publications checked'])
@@ -5588,7 +5588,9 @@ it.skipIf(process.platform === 'win32')('keeps explicit file grants within scope
       return 'done'
     }
     const terminal=await use(request,'workspace_terminal',{action:'open',label:'parent'})
-    const [job]=await use(request,'direct_delegate',{tasks:[{task:'check only the snapshot',files:['allowed.txt'],commands:true}]})
+    await expect(use(request,'direct_delegate',{tasks:[{task:'requires shell',files:['allowed.txt'],commands:true}]}))
+      .rejects.toThrow('startingPaths')
+    const [job]=await use(request,'direct_delegate',{tasks:[{task:'check only the snapshot',files:['allowed.txt']}]})
     expect(job.state).toBe('completed')
     expect((await use(request,'workspace_terminal',{action:'list'})).sessions.map((t:{id:string})=>t.id)).toEqual([terminal.id])
     return 'done'
@@ -5791,7 +5793,7 @@ it.runIf(process.platform==='darwin')('forks the dirty project and Git index, ed
       expect(run.output).toContain('Project Owner <dev@example.test>')
       for(const text of ['MM entry.ts',' D gone','?? new.txt','staged','working'])expect(run.output).toContain(text)
       const opened=await use(r,'workspace_terminal',{action:'open',label:'private'})
-      await use(r,'workspace_terminal',{action:'run',sessionId:opened.id,command:'git add -- output.txt && git commit --only -qm output -- output.txt && git show -s --format="%cn <%ce>" > from-terminal.txt'})
+      await use(r,'workspace_terminal',{action:'run',sessionId:opened.id,command:'git add -- output.txt && git commit --only -qm output -- output.txt && git show -s --format="%cn <%ce>" > from-terminal.tmp && mv from-terminal.tmp from-terminal.txt'})
       for(let i=0;i<35;i++){
         const value=await r.onTool!('direct_read',{path:'from-terminal.txt'},randomUUID())
         if(value.success)break
@@ -6192,7 +6194,7 @@ it.runIf(process.platform==='darwin')('keeps Git inside a new chat, commits in a
       'mkdir nested && (cd nested && test "$(git rev-parse --show-prefix)" = nested/)',
       'echo staged > acceptance && git add acceptance && echo working > acceptance',
     ].join('\n'))
-    const [job]=await use(r,'direct_delegate',{tasks:[{task:'commit',workspaceTask:'execute'}]})
+    const [job]=await use(r,'direct_delegate',{tasks:[{task:'commit',workspaceTask:'execute',restrictions:['workspace_writes']}]})
     expect(job.state,JSON.stringify(job)).toBe('completed')
     const integrated=await use(r,'job_control',{action:'integrate',id:job.id,testCommand:'test "$(cat feature)" = delivered'})
     expect(integrated).toMatchObject({status:'integrated'})
@@ -6333,8 +6335,8 @@ it.runIf(srtTestHost)('reads local files from approved commands and confines ass
       expect((await use(request,'workspace_shell',{command})).output.trim()).toBe('local-command-fixture')
     }else{
       const jobs=await use(request,'direct_delegate',{tasks:[
-        {task:'Use a local file',workspaceTask:'execute',localFileAccess:true},
-        {task:'Check private workspace access',workspaceTask:'execute'},
+        {task:'Use a local file',workspaceTask:'execute',restrictions:['workspace_writes']},
+        {task:'Check private workspace access',workspaceTask:'execute',localFileAccess:false},
       ]})
       expect(jobs.map((job:{state:string})=>job.state)).toEqual(['completed','completed'])
     }
@@ -8032,7 +8034,7 @@ it.runIf(srtTestHost)('mounts only the selected role skill for a sandboxed assis
   const f=fixture(async r=>{
     if(r.role!=='subagent'){
       expect(r.instructions).not.toContain(root)
-      const [job]=await use(r,'direct_delegate',{tasks:[{template:'researcher',task:'render',workspaceTask:'execute'}]})
+      const [job]=await use(r,'direct_delegate',{tasks:[{template:'researcher',task:'render',workspaceTask:'execute',localFileAccess:false}]})
       expect(job,JSON.stringify(job)).toMatchObject({state:'completed'})
       return 'ready'
     }
@@ -8177,3 +8179,215 @@ it.runIf(process.platform==='darwin')('shares the system prompt across two deleg
   await f.settle(runId)
   expect(cards()).toBeUndefined()
 },15000)
+
+it('inherits the full execution grant by default and keeps narrower grants through grandchildren',async()=>{
+  const seen=new Set<string>()
+  const f=projectFixture(async req=>{
+    const {task,localFileAccess}=JSON.parse(req.input)
+    const tools=req.tools!.map(t=>t.name)
+    if(task)seen.add(task)
+    if(task==='restricted' || task==='leaf'){
+      expect(localFileAccess).toBeUndefined()
+      expect(tools).not.toContain('workspace_shell')
+      expect(tools).not.toContain('workspace_terminal')
+      expect((await req.onTool!('workspace_shell',{command:'pwd'},randomUUID())).success).toBe(false)
+      if(task==='restricted'){
+        for(const extra of [{commands:true},{localFileAccess:true}])
+          expect((await req.onTool!('direct_delegate',{tasks:[{task:'forbidden',...extra}]},randomUUID())).success).toBe(false)
+        const [job]=await use(req,'direct_delegate',{tasks:[{task:'leaf'}]})
+        expect(job.state,JSON.stringify(job)).toBe('completed')
+      }
+    }else if(task==='limited tools'){
+      expect(tools.filter(t=>t!=='tool_result')).toEqual(['direct_list'])
+    }else{
+      if(task) expect(localFileAccess).toBe(true)
+      expect(tools).toContain('workspace_shell')
+      const job=await use(req,'workspace_shell',{command:'pwd'})
+      expect(job.exitCode).toBe(0)
+      if(task)expect(job.output.trim()).not.toBe(f.cwd)
+      const tasks=task ? [{task:'restricted',localFileAccess:false,commands:false}] :
+        [{task:'child'},{task:'limited tools',tools:['direct_list']}]
+      const jobs=await use(req,'direct_delegate',{tasks})
+      for(const child of jobs)expect(child.state,JSON.stringify(child)).toBe('completed')
+    }
+    return 'done'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const id=f.send('test grants',true)
+  await f.settle(id,20000)
+  expect([...seen].sort()).toEqual(['child','leaf','limited tools','restricted'])
+  const jobs=f.h.work.list('direct:'+id).filter(job=>job.kind==='shell')
+  expect(jobs).toHaveLength(2)
+  expect(jobs.every(job=>!job.commandSandbox)).toBe(true)
+},30000)
+
+it.runIf(srtTestHost)('enforces inherited offline and installation limits even when a parent omits them',async()=>{
+  let checks=0
+  const f=projectFixture(async req=>{
+    const {task}=JSON.parse(req.input)
+    expect(req.instructions).toContain('no_install')
+    expect(req.tools?.some(t=>t.name==='workspace_terminal')).toBe(false)
+    await expect(use(req,'workspace_shell',{command:'python3 -m pip install blocked | tail; echo ok'})).rejects.toThrow('installation')
+    const job=await use(req,'workspace_shell',{command:'echo safe'})
+    expect(job.output.trim()).toBe('safe')
+    checks++
+    if(task!=='leaf'){
+      const [child]=await use(req,'direct_delegate',{tasks:[{task:task?'leaf':'parent'}]})
+      expect(child.state,JSON.stringify(child)).toBe('completed')
+    }
+    return 'checked'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const id=f.send('只写本会话工作区，不联网、不安装、不外发。',true)
+  await f.settle(id,20000)
+  expect(checks).toBe(3)
+  const jobs=f.h.work.list('direct:'+id).filter(job=>job.kind==='shell')
+  expect(jobs).toHaveLength(3)
+  expect(jobs.every(job=>job.commandSandbox)).toBe(true)
+},30000)
+
+it.runIf(!!process.env.ROPPO_TEST_SCIENCE_PYTHON)('renders and independently refits the rotation experiment in offline task workspaces',async()=>{
+  const python=JSON.stringify(process.env.ROPPO_TEST_SCIENCE_PYTHON)
+  const path=JSON.stringify(process.env.ROPPO_TEST_SCIENCE_LIBS??'')
+  const f=projectFixture(async req=>{
+    const {task,parentPython}=JSON.parse(req.input)
+    if(task)expect(parentPython).toEqual({interpreter:process.env.ROPPO_TEST_SCIENCE_PYTHON,
+      ...(process.env.ROPPO_TEST_SCIENCE_LIBS && {pythonPath:process.env.ROPPO_TEST_SCIENCE_LIBS})})
+    const run=async(script:string)=>{
+      const job=await use(req,'workspace_shell',{command:'PYTHONPATH='+(task?JSON.stringify(parentPython.pythonPath??''):path)+' MPLBACKEND=Agg MPLCONFIGDIR="$PWD/.mpl" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 '+(task?JSON.stringify(parentPython.interpreter):python)+' -B '+script,yieldMs:30000})
+      expect(job.exitCode,JSON.stringify(job)).toBe(0)
+      return job.output as string
+    }
+    if(task==='plot'){
+      expect(await run('plot.py')).toContain('png ok')
+      return 'rendered'
+    }
+    if(task==='review'){
+      expect(await run('review.py')).toContain('18 verified')
+      return 'independently reproduced'
+    }
+    await run('run.py')
+    const jobs=await use(req,'direct_delegate',{tasks:[{task:'plot'},{task:'review'}]})
+    expect(jobs.map((j:{state:string})=>j.state),JSON.stringify(jobs)).toEqual(['completed','completed'])
+    return 'complete'
+  })
+  writeFileSync(join(f.source,'run.py'),`import numpy as np
+from sklearn.datasets import make_moons
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
+x,y=make_moons(n_samples=1000,noise=.18,random_state=8)
+rows=[]
+for seed in (41,42,43):
+    a,b,c,d=train_test_split(x,y,test_size=.3,stratify=y,random_state=seed)
+    for model in (LogisticRegression(max_iter=2000),SVC()):
+        model.fit(a,c)
+        def rotate(t):
+            return b @ [[np.cos(t),np.sin(t)],[-np.sin(t),np.cos(t)]]
+        rows.append([model.score(rotate(t),d) for t in np.deg2rad([0,30,60])])
+np.savetxt('results.csv',rows,delimiter=',')
+`)
+  writeFileSync(join(f.source,'plot.py'),`import numpy as np
+import matplotlib.pyplot as plt
+scores=np.loadtxt('results.csv',delimiter=',').reshape(3,2,3)
+for y,label in zip(scores.mean(axis=0),['LR','SVC']):
+    plt.plot([0,30,60],y,'o-',label=label)
+plt.legend()
+plt.savefig('figure.png')
+assert plt.imread('figure.png').size>0
+print('png ok')
+`)
+  writeFileSync(join(f.source,'review.py'),`import numpy as np
+from sklearn import datasets,model_selection,linear_model,svm
+X,Y=datasets.make_moons(n_samples=1000,random_state=8,noise=.18)
+scores=[]
+for i in range(41,44):
+    train,test=model_selection.train_test_split(np.arange(len(Y)),stratify=Y,random_state=i,test_size=300)
+    z=X[test,0]+1j*X[test,1]
+    zs=[z*np.exp(1j*t*np.pi/180) for t in (0,30,60)]
+    for clf in [linear_model.LogisticRegression(max_iter=2000),svm.SVC()]:
+        clf.fit(X[train],Y[train])
+        scores.append([np.mean(clf.predict(np.c_[w.real,w.imag])==Y[test]) for w in zs])
+np.testing.assert_allclose(np.loadtxt('results.csv',delimiter=','),scores)
+print('18 verified')
+`)
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('不联网、不安装、不外发。只写本会话工作区。',true),60000)
+  expect(existsSync(join(f.cwd,'figure.png'))).toBe(false)
+  expect(f.calls.filter(r=>r.role==='subagent')).toHaveLength(2)
+},70000)
+
+it('keeps parent restrictions across resume without transferring them to another task',async()=>{
+  let id='', childRuns=0
+  const f=projectFixture(async r=>{
+    const input=JSON.parse(r.input)
+    if(r.role==='subagent'){
+      childRuns++
+      const commands=r.tools!.map(tool=>tool.name)
+      if(input.task==='other'){
+        expect(r.instructions).not.toContain('no_install')
+        expect(commands).toContain('workspace_shell')
+      }else{
+        expect(r.instructions).toContain('no_install')
+        expect(commands).not.toContain('workspace_terminal')
+        await expect(use(r,'workspace_shell',{command:'npm install example'})).rejects.toThrow('installation')
+      }
+      return 'verified'
+    }
+    if(input.message==='resume'){
+      const [job]=await use(r,'assistant_message',{id,message:'check again'})
+      expect(job.state,JSON.stringify(job)).toBe('completed')
+    }else{
+      const jobs=await use(r,'direct_delegate',{tasks:[{task:'limited',restrictions:['no_install']},{task:'other'}]})
+      for(const job of jobs)expect(job.state,JSON.stringify(job)).toBe('completed')
+      id=jobs[0].id
+    }
+    return 'ok'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('check',true))
+  await f.settle(f.send('resume',true))
+  expect(childRuns).toBe(3)
+})
+
+it.skipIf(process.platform==='win32')('stops a third identical dependency failure in the shell and allows a changed command', async()=>{
+  const f=projectFixture(async r=>{
+    const command=`echo "ModuleNotFoundError: No module named 'missing_test_module'" >&2; exit 1`
+    for(let i=0;i<2;i++){
+      const result=await r.onTool!('workspace_shell',{command},randomUUID())
+      expect(result.success).toBe(false)
+      expect(JSON.parse(result.contentItems[0]!.text!)).toMatchObject({
+        exitCode:1, diagnostic:{reason:'missing_module',module:'missing_test_module'}
+      })
+    }
+    await expect(use(r,'workspace_shell',{command})).rejects.toThrow('twice')
+    const fixed=await use(r,'workspace_shell',{command:'echo recovered'})
+    expect(fixed.output.trim()).toBe('recovered')
+    return 'done'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const id=f.send('check dependencies')
+  await f.settle(id,20000)
+  expect(f.h.work.list('direct:'+id).filter(job=>job.kind==='shell')).toHaveLength(3)
+},30000)
+
+it.runIf(process.platform==='darwin')('inherits desktop access only for authorized tasks and respects the parent tool allowlist',async()=>{
+  const f=projectFixture(async r=>{
+    const {task}=JSON.parse(r.input)
+    if(!task){
+      const jobs=await use(r,'direct_delegate',{tasks:[{task:'check'},{task:'limited',tools:['direct_list']}]})
+      for(const job of jobs)expect(job.state,JSON.stringify(job)).toBe('completed')
+    }else{
+      const allowed=task==='check'
+      expect(r.tools?.some(t=>t.name==='desktop_control')).toBe(allowed)
+      const reply=await r.onTool!('desktop_control',{action:'check_permissions',arguments:{},requestId:'check-desktop'},randomUUID())
+      expect(reply.success,reply.contentItems[0]?.text).toBe(allowed)
+    }
+    return 'ok'
+  })
+  const access=vi.spyOn(f.h.desktop.runtime,'access').mockResolvedValue({state:'ready',accessibility:true,screenRecording:true})
+  f.h.chat.setApprovalMode('owner','full')
+  const {runId}=f.h.chat.send(f.c.id,'owner',{text:'Check desktop access',allowSubagents:true,localUi:true,clientMessageId:randomUUID()})
+  await f.settle(runId)
+  expect(access).toHaveBeenCalledTimes(1)
+})

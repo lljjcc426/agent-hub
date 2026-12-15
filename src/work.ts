@@ -1,3 +1,4 @@
+import { checkCommand, type Restriction } from './direct-execution-policy.ts'
 import type { LatexJob } from './latex-command.ts'
 import type { GitIdentitySource } from './git-identity.ts'
 import { currentToolName } from './tool-names.ts'
@@ -89,6 +90,7 @@ export interface WorkHooks {
  agentChanged?(item:WorkItem):void
  directGitSource?(owner:WorkOwner):GitIdentitySource|undefined
  directApprovalMode?(owner:WorkOwner):import('./chat-permissions.ts').ApprovalMode|undefined
+ directCommandAccess?(owner:WorkOwner):{sandbox:boolean;localFileAccess:boolean;restrictions?:Restriction[]}
  validChildCommandMount?(owner:WorkOwner,tool:ShellTool):boolean
  valid(owner:WorkOwner):boolean
  directReadPaths?(owner:WorkOwner):string[]
@@ -276,7 +278,10 @@ export class WorkManager {
  async shell(owner:WorkOwner,command:string,requestId:string,yieldMs=5000,writablePaths?:string[],shellTool:ShellTool='workspace_shell',inputMode?:InputMode,backgroundSession?:string,localFileAccess=false,latex?:LatexJob,commandTimeoutMs?:number){
   const hostExecution=isDirectWork(owner.ticketId)
   const scopedChild=!!owner.agentId && hostExecution
-  const commandSandbox=hostExecution && shellTool==='workspace_shell' && (scopedChild || this.hooks.directApprovalMode?.(owner)!=='full')
+  const access=hostExecution ? this.hooks.directCommandAccess?.(owner) : undefined
+  if(access && shellTool==='workspace_shell')checkCommand(command,access.restrictions)
+  const commandSandbox=hostExecution && shellTool==='workspace_shell' &&
+    ((access?.sandbox ?? scopedChild) || this.hooks.directApprovalMode?.(owner)!=='full')
   if(latex && (!hostExecution || scopedChild || shellTool!=='workspace_shell'))throw Error('LaTeX builds require the primary workspace')
   if(scopedChild && (!this.hooks.validChildCommandMount?.(owner,shellTool) || writablePaths?.length || backgroundSession))
     throw Error('Command is outside the assigned workspace')
@@ -322,7 +327,7 @@ export class WorkManager {
    const gitProfile=hostExecution && shellTool==='workspace_shell' && !latex
     ? {...this.hooks.directGitSource?.(owner),commitName,commitEmail} : undefined
    const commandDeadline=commandTimeoutMs===undefined?undefined:item.createdAt+commandTimeoutMs
-   writeFileSync(spec,JSON.stringify({id:item.id,commandDeadline,latex,inputMode,gitProfile,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,hostExecution,commandSandbox,localFileAccess:hostExecution && (!scopedChild || localFileAccess),sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
+   writeFileSync(spec,JSON.stringify({id:item.id,commandDeadline,latex,inputMode,gitProfile,patchRoots:patchRoots.map(root=>({root,index:roots.indexOf(root)})),command,cwd:owner.cwd,sandbox:owner.sandbox,codex:this.config.codex,hostExecution,commandSandbox,localFileAccess:hostExecution && (access?.localFileAccess ?? (!scopedChild || localFileAccess)),sandboxDriver:this.config.work.sandboxDriver,network:this.config.work.network&&(owner.network??true),privateState:this.config.stateDir,privatePaths:hostPrivateFiles(),gitDirectory,attachments,writablePaths,hostPid:process.pid,hostLock:join(this.config.stateDir,'host.lock'),directory:this.directory,maxOutputBytes:this.config.work.maxOutputBytes}),{mode:0o600,flag:'wx'})
    try{
     const child=startSandboxRunner(spec,!!inputMode)
     this.runners.set(item.id,child)

@@ -1,6 +1,6 @@
 import {TransientModelError,type ModelRequest} from '../model.ts'
 import {ApiFailure} from './api-failure.ts'
-import {OperationError} from '../operation-errors.ts'
+import {providerError} from './stream-failure.ts'
 type Output=ModelRequest['onOutput']
 type Usage=(value:any)=>void
 const responseTailTimeoutMs = 350
@@ -54,25 +54,6 @@ async function* events(reader:ReadableStreamDefaultReader<Uint8Array>,maxBytes:n
   }
 }
 function parse(data:string){try{return JSON.parse(data)}catch{throw Error('Invalid backend stream event')}}
-function providerError(value:any){
-  const error = value.error ?? (value.type === 'response.failed' ? value.response?.error : undefined)
-  if (!error && value.type !== 'error') return
-  const code = error?.code ?? value.code ?? error?.type
-  // Accept protocol identifiers only. Provider prose may include credentials.
-  switch (code) {
-    case 'server_error': case 'internal_server_error': case 'overloaded_error':
-    case 'service_unavailable': case 'api_error': case 'temporarily_unavailable':
-      throw new OperationError('backend_stream','transient')
-    case 'rate_limit_exceeded': case 'rate_limit_error':
-      throw new OperationError('backend_stream','rate_limited')
-    case 'insufficient_quota': throw new OperationError('backend_stream','quota_exhausted')
-    case 'invalid_api_key': throw new OperationError('backend_stream','auth_required')
-    case 'context_length_exceeded': throw new OperationError('backend_stream','context_budget_exceeded')
-    case 'invalid_request_error': throw new OperationError('backend_stream','provider_rejected')
-    default: throw new OperationError('backend_stream',code)
-  }
-}
-
 export function finishResponsesCommentary(output:any[],onOutput?:Output,finished=new Set<string>()){
   if(!onOutput)return
   for(const item of output){

@@ -1,3 +1,5 @@
+import {delegateTool} from '../src/direct-assistant-tools.ts'
+import {withDirectToolSurface} from '../src/direct-tool-surface.ts'
 import {channel} from 'node:diagnostics_channel'
 import {createServer,type Server,type ServerResponse} from 'node:http'
 import type {Socket} from 'node:net'
@@ -144,7 +146,8 @@ it('bounds repeated 504 responses and prevents a second retry at the turn level'
  await expect(run).rejects.toMatchObject({status:504,code:'fixture_error',retryScope:'inference'})
  expect(bodies).toHaveLength(5)
  expect(new Set(bodies.slice(1)).size).toBe(1)
- expect(audits).toHaveLength(3)
+ expect(audits.filter(a=>a.type==='model.retry')).toHaveLength(3)
+ expect(audits.at(-1)).toMatchObject({type:'model.inference_failed',decision:'exhausted'})
  expect(calls).toHaveLength(1)
 },15_000)
 
@@ -1173,4 +1176,31 @@ it('indexes Gemini web history by its original call ID',async()=>{
  const indexes=webHistory({messages:[{role:'tool',callId:'gemini',content:text}],turns:[{wireStart:1}],
   effects:{gemini:{webEvidence:'search',result:{success:true,contentItems:[{type:'inputText',text}]}}}},'focused')
  expect(JSON.parse(indexes.get('gemini')!)).toMatchObject({status:'evidence_index',callId:'gemini'})
+})
+
+it('keeps the typed delegation envelope and repairs double-encoded values before SDK validation',async()=>{
+ const roles=['research-ideation','research-planning','research-review','paper-figures','paper-writing'].map(id=>({id}))
+ const tool=delegateTool(roles,true,undefined,false,true,true,true,true)
+ const tasks=[{template:roles[0]!.id,task:'Investigate',files:[],commands:false}]
+ const args={tasks:JSON.stringify(tasks),background:'true',wakeOnCompletion:'true'}
+ const seen:unknown[]=[]
+ const prepared=withDirectToolSurface(request({directTurn:true,schema:{},tools:[tool],
+   onTool:async(_name,input)=>{seen.push(input);return {success:true,contentItems:[{type:'inputText',text:'accepted'}]}}
+ }))
+ const props=(prepared.tools!.find(t=>t.name==='direct_delegate')!.inputSchema as any).properties
+ expect(props.tasks).toMatchObject({type:'array',maxItems:8,items:{type:'object',required:expect.arrayContaining(['task'])}})
+ expect(props.background.type).toBe('boolean')
+ const fixture=await server(body=>body.input.some((i:any)=>i.type==='function_call_output')
+   ?output('openai-responses','Done'):output('openai-responses','',[{id:'assignment',name:'direct_delegate',args}]))
+ const model=new ApiModel('test',definition('openai-responses',fixture.url),memory(),5000)
+ expect((await model.run(prepared)).text).toBe('Done')
+ expect(seen).toEqual([{tasks,background:true,wakeOnCompletion:true}])
+ const sent=fixture.requests[1].body.input.find((i:any)=>i.call_id==='assignment'&&i.type==='function_call')
+ expect(JSON.parse(sent.arguments)).toEqual(args)
+ for(const bad of [{tasks:'[]'},{tasks:'broken'},{tasks:JSON.stringify(Array(9).fill(tasks[0]))},
+   {tasks:JSON.stringify([{task:'x',commands:'true'}])},{tasks:JSON.stringify([{task:'x',template:'unknown'}])},
+   {...args,background:'yes'},{...args,background:1},{...args,wakeOnCompletion:'false'}]){
+   expect((await prepared.onTool!('direct_delegate',bad,'invalid')).success).toBe(false)
+ }
+ expect(seen).toHaveLength(1)
 })

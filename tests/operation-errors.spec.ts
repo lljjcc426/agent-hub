@@ -156,7 +156,7 @@ it.each(['empty','partial','usage','unknown','rejected'])('limits Direct stream 
   })
   const d=backendDefinition.parse({kind:'openai-responses',baseUrl:'http://127.0.0.1:1/never-contacted',model:'fixture'}) as ApiDefinition
   const pending=new ApiModel('fixture',d,store,5000).run({directTurn:true,cwd:process.cwd(),instructions:'Local',input:'test',schema:{},onOutput:()=>{}})
-  if(mode==='empty'){
+  if(mode==='empty' || mode==='unknown'){
     expect((await pending).text).toBe('ok')
     expect(requests).toHaveLength(2)
     expect(requests[1]).toBe(requests[0])
@@ -165,4 +165,37 @@ it.each(['empty','partial','usage','unknown','rejected'])('limits Direct stream 
     expect(requests).toHaveLength(1)
   }
   expect(JSON.stringify([...values])).not.toContain(sentinel)
+})
+
+it.each([
+  ['http',503],['rate',429],['unknown',0],['typeFallback',0],['terminal',0],['partialUnknown',0],['usageUnknown',0],
+] as const)('records bounded Direct inference diagnostics for %s without upstream text',async(mode,status)=>{
+ const values=new Map<string,unknown>(),requests:string[]=[],audit:any[]=[]
+ const store:ThreadStore={get:<T>(k:string,id:string)=>values.get(k+':'+id) as T|undefined,
+  put:(k,id,value)=>{values.set(k+':'+id,structuredClone(value))},audit:value=>audit.push(value)}
+ vi.stubGlobal('fetch',async(_url:unknown,init:RequestInit)=>{
+  requests.push(String(init.body))
+  if(requests.length>1 && mode!=='unknown')return stream({type:'response.completed',response:{status:'completed',
+   output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'ok'}]}]}})
+  if(status)return new Response(status===429?JSON.stringify({error:{code:'rate_limit_exceeded'}}):sentinel,{status,headers:{'x-request-id':sentinel}})
+  const error={code:mode==='terminal'?'insufficient_quota':sentinel,
+    type:mode==='typeFallback'||mode==='terminal'?'overloaded_error':sentinel,message:sentinel}
+  const prefix=mode==='partialUnknown'?frame({type:'response.output_text.delta',delta:'partial'}):''
+  const event={type:'response.failed',response:{error,...(mode==='usageUnknown'&&{usage:{input_tokens:5,output_tokens:1}})}}
+  return new Response(prefix+frame(event),{headers:{'content-type':'text/event-stream','x-request-id':sentinel}})
+ })
+ const d=backendDefinition.parse({kind:'openai-responses',baseUrl:'http://127.0.0.1:1/fixture',model:'fixture'}) as ApiDefinition
+ const run=new ApiModel('test',d,store,5000).run({directTurn:true,cwd:process.cwd(),instructions:'Synthetic',input:'test',schema:{}})
+ if(status||mode==='typeFallback')expect((await run).text).toBe('ok')
+ else safe(await rejected(run))
+ const retry=['unknown','http','rate','typeFallback'].includes(mode)
+ expect(requests).toHaveLength(retry?2:1)
+ if(retry)expect(requests[1]).toBe(requests[0])
+ expect(audit[0]).toMatchObject({stage:status?'http':'stream',requestIdHash:expect.stringMatching(/^[0-9a-f]{16}$/),
+  type:retry?'model.retry':'model.inference_failed'})
+ if(mode==='unknown')expect(audit[1]).toMatchObject({type:'model.inference_failed',event:'response.failed',code:'operation_failed',decision:'not_retryable'})
+ if(mode==='typeFallback')expect(audit[0]).toMatchObject({code:'transient',providerType:'overloaded_error'})
+ if(mode==='terminal')expect(audit[0].code).toBe('quota_exhausted')
+ if(mode.endsWith('Unknown'))expect(audit[0].decision).toBe('already_reported')
+ expect(JSON.stringify([audit,...values])).not.toContain(sentinel)
 })

@@ -1,4 +1,5 @@
-import { OperationError } from '../operation-errors.ts'
+import { delegationWireArguments } from '../delegation-arguments.ts'
+import { StreamFailure } from './stream-failure.ts'
 import { hasToolImages, omitToolImages, type ImageSupport } from './image-input.ts'
 import { responsesInstructions } from './direct-instructions.ts'
 import { webEvidenceKind } from '../direct-web-results.ts'
@@ -63,7 +64,7 @@ export class ApiModel implements Model {
  constructor(readonly id:string,readonly definition:ApiDefinition,private store:ThreadStore,private turnTimeoutMs:number,private credential?:()=>string|undefined|Promise<string|undefined>,private imageSupport?:ImageSupport){}
  describe():BackendDescription{return {id:this.id,kind:this.definition.kind,model:this.definition.model,nativeTakeover:false,images:this.imageSupport!==false,resume:true,tools:true,steering:true,promptRefresh:true}}
  private endpoint(path:string){return this.definition.baseUrl.replace(/\/+$/,'')+'/'+path}
- private async http(path:string,signal:AbortSignal,body?:string,onOutput?:ModelRequest['onOutput'],onUsage?:(value:any)=>void):Promise<any>{
+ private async http(path:string,signal:AbortSignal,body?:string,onOutput?:ModelRequest['onOutput'],onUsage?:(value:any)=>void,onHeaders?:(headers:Headers)=>void):Promise<any>{
   const d=this.definition,credential=this.credential?await this.credential():d.apiKeyEnv?process.env[d.apiKeyEnv]:undefined
   if(d.apiKeyEnv&&!credential?.trim())throw Error('Backend '+this.id+' requires environment variable '+d.apiKeyEnv)
   const headers=apiHeaders(d,credential)
@@ -84,6 +85,7 @@ export class ApiModel implements Model {
     ...(timeout?{}:{dispatcher:unboundedResponse}),
    })}
    catch(error){signal.throwIfAborted();throw new ApiNetworkFailure(timeout?.aborted||error instanceof Error&&(error.name==='TimeoutError'||(error.cause as any)?.code==='UND_ERR_CONNECT_TIMEOUT')?'connection_timeout':'connection_network_failed')}
+   onHeaders?.(response.headers)
    if(!response.ok){try{throw await apiResponseError(response,[credential??'',...Object.values(headers)],requestSignal)}catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');throw error}}
    const contentType=response.headers.get('content-type')
    const subscriptionInference=Boolean(d.subscription&&body)
@@ -260,7 +262,7 @@ export class ApiModel implements Model {
     let reported = false
     const publish: NonNullable<ModelRequest['onOutput']> = event => {
       if (event.text) reported = true
-      onOutput!(event)
+      onOutput?.(event)
     }
     const recordUsage = (value: any) => {
       reported = true
@@ -268,27 +270,45 @@ export class ApiModel implements Model {
     }
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted()
+      let requestIdHash: string | undefined
       try {
-        return await this.http(path, signal, body, onOutput && publish, recordUsage)
+        return await this.http(path, signal, body, publish, recordUsage, headers => {
+          const id = headers.get('x-request-id') || headers.get('request-id')
+          if (id) requestIdHash = hash(id).slice(0,16)
+        })
       } catch (error) {
-        // A rejected request following a tool receipt can be resent byte-for-byte.
-        // Never re-enter the tool loop or restart the whole turn on exhaustion.
-        const http = error instanceof ApiResponseError && hasToolReceipts && retryableInferenceStatus(error.status)
-        const stream = error instanceof OperationError && error.operation === 'backend_stream'
-          && (error.code === 'transient' || error.code === 'rate_limited')
-        if (!(error instanceof ApiNetworkFailure) && !http && !stream) throw error
-        if (!(error instanceof OperationError) && error.retryScope === 'inference') throw error
         signal.throwIfAborted()
-        const backoff = (stream || http ? inferenceRetryDelaysMs : delays)[attempt]
+        // Retry only this inference. Prior tool calls have durable receipts and
+        // are never re-entered. Unknown failures get just one clean-start retry.
+        const stream = error instanceof StreamFailure ? error : undefined
+        const http = error instanceof ApiResponseError && (retryableInferenceStatus(error.status) ||
+          (error.status === 429 && (error.code === 'rate_limit_exceeded' || error.code === 'rate_limit_error')))
+        const network = error instanceof ApiNetworkFailure
+        if (!stream && !network && !http) throw error
+        if ((network || http) && error.retryScope === 'inference') throw error
+        const transient = stream?.code === 'transient' || stream?.code === 'rate_limited'
+        const unknown = stream?.code === 'operation_failed' && !hasToolReceipts && attempt === 0
+        const backoff = (network ? delays : inferenceRetryDelaysMs)[attempt]
         const retryAfter = http ? error.retryAfterMs ?? 0 : 0
-        if (reported || backoff === undefined || retryAfter > 10_000) {
-          if (error instanceof OperationError) throw error
-          if (error instanceof ApiNetworkFailure) throw new ApiNetworkFailure(error.code, 'inference')
-          throw new ApiResponseError(error.status,error.code,error.parameter,error.retryAfterMs,'inference')
+        const decision = reported ? 'already_reported'
+          : backoff === undefined ? 'exhausted'
+          : retryAfter > 10_000 ? 'retry_after_limit'
+          : stream && !transient && !unknown ? 'not_retryable' : 'retry'
+        const diagnostic = stream ? {
+          stage:'stream', event:stream.event, code:stream.code, providerCode:stream.providerCode,
+          providerType:stream.providerType, unknownCodeHash:stream.unknownCodeHash,
+          requestIdHash:requestIdHash ?? stream.requestIdHash, decision,
+        } : { stage:http ? 'http' : 'transport', requestIdHash, decision }
+        if (decision !== 'retry' || backoff === undefined) {
+          this.store.audit?.({type:'model.inference_failed',scope:'inference',threadId,stepId,attempt:attempt+1,
+            ...diagnostic, error:http ? 'HTTP '+error.status : network ? error.code : stream?.code})
+          if (network) throw new ApiNetworkFailure(error.code, 'inference')
+          if (http) throw new ApiResponseError(error.status,error.code,error.parameter,error.retryAfterMs,'inference')
+          throw error
         }
-        const delayMs = Math.max(retryAfter,backoff + Math.floor(Math.random() * backoff / 4))
+        const delayMs = Math.max(retryAfter,backoff) + Math.floor(Math.random() * backoff / 4)
         this.store.audit?.({ type:'model.retry', scope:'inference', threadId, stepId, attempt:attempt+1, delayMs,
-          error:http ? 'HTTP '+error.status : error.code })
+          ...diagnostic, error:http ? 'HTTP '+error.status : network ? error.code : stream?.code })
         await delay(delayMs, undefined, { signal }).catch(reason => {
           signal.throwIfAborted()
           throw reason
@@ -886,7 +906,11 @@ export class ApiModel implements Model {
               usage: accepted.usage,
               calls: [...accepted.calls].sort(
                 (a, b) => Number(b.name === 'chat_opening') - Number(a.name === 'chat_opening'),
-              ).map(call => artifactBindings.has(call.name) ? { ...call, name: artifactBindings.get(call.name)! } : call),
+              ).map(call => {
+                if (r.directTurn && call.name === 'direct_delegate')
+                  return { ...call, arguments: delegationWireArguments(call.arguments) }
+                return artifactBindings.has(call.name) ? { ...call, name: artifactBindings.get(call.name)! } : call
+              }),
             }
           } catch (error) {
             providerError = error

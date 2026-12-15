@@ -9,6 +9,7 @@ import {
 import type { ModelRequest } from './model.ts'
 import { isParallelRead } from './tool-dispatch.ts'
 import { modelToolCalls } from './execution-limits.ts'
+import { delegationArguments } from './delegation-arguments.ts'
 import { z } from 'zod'
 import { DirectWebReads } from './direct-web-reuse.ts'
 import { webPreview } from './direct-web-results.ts'
@@ -103,7 +104,9 @@ export function withDirectToolSurface(
     tools: definitions,
     inline: [...inline, reader],
     discoveryOnly: ['latex_build'],
-    inlineSchemaBytes: {direct_delegate: 3200, roppo_manage: 4096},
+    // delegateTool already bounds role IDs and removes field descriptions.
+    // Do not replace its typed envelope with an untyped object as grants grow.
+    inlineSchemaBytes: {direct_delegate: Infinity, roppo_manage: 4096},
     modelSchemas,
     lazySchemas: request.role === 'subagent' ? ['todo_read'] : undefined,
     // Preserve the existing workspace catalog when these controls are added.
@@ -231,6 +234,7 @@ export function withDirectToolSurface(
           view = webView
           args = input
         }
+        if (name === 'direct_delegate') args = delegationArguments(args)
         const call = () => surface.call(name, args, id)
         if (webViewTools.has(name)) {
           directViews.set(id, view)

@@ -1,3 +1,4 @@
+import {localOpenCode} from './backends/opencode.ts'
 import {z} from 'zod'
 import {apiBackendDefinition,isApiBackend,parametersSchema,effortSchema,type BackendDefinition} from './backend-config.ts'
 
@@ -13,6 +14,7 @@ export const decisionConfigSchema=z.object({
  effort:effortSchema.optional(),parameters:parametersSchema.prefault({}),
  instructions:z.string().max(4000).default(''),
 }).strict().prefault({}).superRefine((d,ctx)=>{
+ if(d.provider&&'baseUrl'in d.provider&&d.provider.baseUrl===localOpenCode)ctx.addIssue({code:'custom',message:'Use an HTTP model for decisions'})
  if(d.provider?.kind==='jev'&&(d.effort!==undefined||Object.keys(d.parameters).length))ctx.addIssue({code:'custom',message:'Jev uses typed questions and does not accept generative model parameters'})
  if(d.mode!=='off'&&!d.provider)ctx.addIssue({code:'custom',message:'Select a decision provider before enabling the decision layer'})
  if(d.provider&&'subscription'in d.provider&&d.provider.subscription)ctx.addIssue({code:'custom',message:'Decision providers require API credentials, not an agent subscription'})

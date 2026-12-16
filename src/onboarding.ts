@@ -10,7 +10,8 @@ import {apiBackendDefinition,backendDefinition,type BackendDefinition} from './b
 import type {Runtime} from './runtime.ts'
 import {ApiModel} from './backends/api.ts'
 import {apiCheckFailure} from './backends/api-errors.ts'
-import {apiModelCatalog,selectableModelIds} from './backends/model-catalog.ts'
+import {localOpenCode,openCodeCatalogPath,openCodeModels} from './backends/opencode.ts'
+import {apiModelCatalog,selectableModelIds,catalogJson,catalogRecord} from './backends/model-catalog.ts'
 import {managedConnections,managedSecrets,managedFiles,prepareManagedConfig} from './managed-config.ts'
 import {Store} from './store.ts'
 import {cliEnvironment} from './codex.ts'
@@ -19,14 +20,15 @@ import {recordConnectionCheck,subscriptionOwners} from './connection-library.ts'
 const exec=promisify(execFile)
 const apiKey=z.string().trim().min(1).max(16000).regex(/^[^\x00-\x1f\x7f]+$/).optional()
 const apiConnectionSchema=z.object({kind:z.literal('api'),protocol:apiBackendDefinition.shape.kind,
- baseUrl:apiBackendDefinition.shape.baseUrl,model:z.string().trim().min(1).max(300),apiKey}).strict()
+ baseUrl:apiBackendDefinition.shape.baseUrl.refine(url=>url!==localOpenCode),model:z.string().trim().min(1).max(300),apiKey}).strict()
+const localConnection=z.object({kind:z.literal('opencode-local'),model:z.string().trim().max(300).regex(/^[^/\s]+\/\S+$/)}).strict()
 export const onboardingPlanSchema=z.object({revision:z.number().int().min(0),connection:z.discriminatedUnion('kind',[
  z.object({kind:z.literal('existing'),id:z.string().min(1).max(64),apiKey}).strict(),
  z.object({kind:z.literal('codex'),command:z.string().trim().min(1).optional(),args:z.array(z.string()).max(100).optional(),model:z.string().trim().min(1).max(300).optional()}).strict(),
  z.object({kind:z.literal('subscription'),account:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),model:z.string().trim().min(1).max(300),owner:z.object({source:z.string(),actor:z.string()}).strict().optional(),backgroundAuthorized:z.literal(true)}).strict(),
- apiConnectionSchema,
+ apiConnectionSchema,localConnection,
 ]),name:z.string().trim().min(1).max(100).optional(),workspace:z.string().min(1).max(4000).optional(),channel:z.enum(['browser','feishu','wecom']).default('browser')}).strict()
-const apiCatalogSchema=apiConnectionSchema.partial({model:true})
+const apiCatalogSchema=z.union([apiConnectionSchema.partial({model:true}),localConnection.omit({model:true})])
 type Check={id:string;status:'ok'|'required'|'pending';code:string;detail?:string}
 interface Plan {replaceSource?:boolean;revalidate?:()=>void;id:string;revision:number;expiresAt:number;connection:{id:string;kind:string;label:string;model?:string};workspace:string;sourceId:string;channel:string;next:Config;keyName?:string;key?:string;credentials?:Record<string,string>;entry?:boolean;backend?:BackendDefinition;lastCheck?:{ok:boolean;checks:Check[];remoteVerified:boolean;preview:boolean}}
 export class OnboardingError extends Error {constructor(readonly code:string,message:string,readonly status=400){super(message)}}
@@ -96,6 +98,10 @@ export class Onboarding {
   if(input.connection.kind==='api'){
    backendId='assistant-'+id.slice(0,12);key=input.connection.apiKey;keyName=key?'ROPPO_SETUP_'+id.replaceAll('-','').toUpperCase():undefined
    backend=backendDefinition.parse({kind:input.connection.protocol,...(input.name?{label:input.name}:{}),baseUrl:input.connection.baseUrl,model:input.connection.model,...(keyName?{apiKeyEnv:keyName}:{})});next.backends[backendId]=backend
+  }else if(input.connection.kind==='opencode-local'){
+   backendId='assistant-'+id.slice(0,12)
+   backend=backendDefinition.parse({kind:'openai-chat',label:input.name??'OpenCode 本机',baseUrl:localOpenCode,model:input.connection.model})
+   next.backends[backendId]=backend
   }else if(input.connection.kind==='subscription'){
    const choices=subscriptionOwners(host),owner=input.connection.owner??choices.defaultOwner
    if(!owner||!choices.choices.some(c=>c.source===owner.source&&c.actor===owner.actor))throw new OnboardingError('subscription_owner_required','Choose the identity allowed to use this subscription.')
@@ -110,7 +116,7 @@ export class Onboarding {
    if(backendId!=='codex'&&!next.backends[backendId])throw new OnboardingError('connection_missing','Choose an available connection.')
    if(input.connection.kind==='existing'&&input.connection.apiKey){
     const previous=next.backends[backendId]
-    if(!previous||previous.kind==='codex'||previous.kind==='plugin'||previous.subscription)throw new OnboardingError('credential_not_supported','This connection manages its own sign-in.')
+    if(!previous||previous.kind==='codex'||previous.kind==='plugin'||previous.subscription||previous.baseUrl===localOpenCode)throw new OnboardingError('credential_not_supported','This connection manages its own sign-in.')
     key=input.connection.apiKey;keyName='ROPPO_SETUP_'+id.replaceAll('-','').toUpperCase()
     backend={...previous,apiKeyEnv:keyName};next.backends[backendId]=backend
    }
@@ -121,7 +127,7 @@ export class Onboarding {
   const plan:Plan={id,revision:input.revision,expiresAt:Date.now()+600000,connection:{id:backendId,kind:definition.kind,label:connectionLabel(definition),...('model'in definition?{model:definition.model}:{})},workspace,sourceId,channel:input.channel,next,keyName,key,backend}
   this.plans.set(id,plan);return this.view(plan)
  }
- async check(id:string){
+ async check(id:string,probeLocal=false){
   const plan=this.current(id),host=this.host(),checks:Check[]=[]
   if(plan.replaceSource)throw new OnboardingError('check_not_supported','Connection repair is local only; explicitly verify the connection after applying.')
   if(this.preview){plan.lastCheck={ok:false,checks:[{id:'connection',status:'pending',code:'preview_not_connected'}],remoteVerified:false,preview:true};return plan.lastCheck}
@@ -131,6 +137,11 @@ export class Onboarding {
    for(const [name,args]of [['installation',['--version']],['sign-in',['login','status']]] as const){try{await exec(command,[...(definition.args??[]),...args],{env:cliEnvironment(definition.env),timeout:10000,maxBuffer:64000,encoding:'utf8'});checks.push({id:name,status:'ok',code:name==='installation'?'codex_installed':'codex_signed_in'})}catch{checks.push({id:name,status:'required',code:name==='installation'?'codex_not_installed':'codex_sign_in_required'})}}
   }else if(definition.kind==='plugin'){
    try{const result=await new BackendRegistry(plan.next,host.store).probe(plan.connection.id);checks.push({id:'connection',status:result.available&&result.authenticated===true?'ok':'required',code:result.available&&result.authenticated===true?'backend_authenticated':'backend_sign_in_required'})}catch{checks.push({id:'connection',status:'required',code:'backend_unavailable'})}
+  }else if(definition.baseUrl===localOpenCode&&plan.backend&&!probeLocal){
+   // Discovery is free. Only the explicit connection test requests inference.
+   const available=await apiModelCatalog(definition).then(rows=>selectableModelIds(rows).includes(definition.model)).catch(()=>false)
+   checks.push({id:'connection',status:available?'ok':'required',code:available?'opencode_catalog_verified':'opencode_model_unavailable',
+     ...(!available&&{detail:'请启动本机 OpenCode 并重新拉取可用模型。'})})
   }else{
    try{
     const records=new Map<string,unknown>(),memory={get:<T>(kind:string,key:string)=>records.get(kind+':'+key) as T|undefined,put:(kind:string,key:string,value:unknown)=>{records.set(kind+':'+key,value)}}
@@ -144,6 +155,18 @@ export class Onboarding {
   if(!plan.backend)recordConnectionCheck(host,plan.connection.id,definition,plan.lastCheck)
   return plan.lastCheck
  }
+ async testLocalOpenCode(value:unknown){
+  const {revision,model,name}=z.object({revision:z.number().int().min(0),model:localConnection.shape.model,name:z.string().trim().max(100).optional()}).strict().parse(value)
+  const rows=await apiModelCatalog({kind:'openai-chat',baseUrl:localOpenCode}).catch(()=>[])
+  if(!selectableModelIds(rows).includes(model))throw new OnboardingError('opencode_model_unavailable','请先在本机 OpenCode 连接模型，再重新读取。')
+  const plan=this.connectionPlan({revision,select:false,connection:{kind:'opencode-local',model},name:name||undefined})
+  try{
+   const check=await this.check(plan.id,true)
+   if(check.ok&&check.remoteVerified)return {...check,verifiedPlan:{id:plan.id,expiresAt:plan.expiresAt}}
+   this.plans.delete(plan.id)
+   return check
+  }catch(error){this.plans.delete(plan.id);throw error}
+ }
  async checkConnection(value:unknown){
   const input=z.object({revision:z.number().int().min(0),id:z.string().min(1).max(64)}).strict().parse(value)
   const plan=this.connectionPlan({revision:input.revision,connection:{kind:'existing',id:input.id},select:false})
@@ -151,8 +174,26 @@ export class Onboarding {
  }
  async models(value:unknown){
   const input=apiCatalogSchema.parse(value)
-  const endpoint={kind:input.protocol,baseUrl:input.baseUrl}
   if(this.preview)return {models:[],preview:true}
+  if(input.kind==='opencode-local'){
+   try{return {models:selectableModelIds(await apiModelCatalog({kind:'openai-chat',baseUrl:localOpenCode},undefined,15_000))}}
+   catch{throw new OnboardingError('opencode_unavailable','请启动本机 OpenCode 2.x 并检查 opencode service status。')}
+  }
+  const endpoint={kind:input.protocol,baseUrl:input.baseUrl}
+  const openCodePath=openCodeCatalogPath(new URL(input.baseUrl))
+  if(openCodePath&&input.apiKey){
+   const go=openCodePath.includes('/go/')
+   const workspace=await catalogJson('https://opencode.ai/console/api/v1/models',
+     {authorization:'Bearer '+input.apiKey},AbortSignal.timeout(15_000)).catch(error=>{
+       const denied=error instanceof Error&&/HTTP (401|403)/.test(error.message)
+       throw new OnboardingError('opencode_verification_failed',denied?'OpenCode 未接受密钥或缺少模型读取权限。':'暂时无法验证 OpenCode，请稍后重试。')
+     })
+   const provider=catalogRecord(catalogRecord(workspace)?.[go?'opencode-go':'opencode'])
+   const rows=Object.values(catalogRecord(provider?.models)??{})
+   const models=selectableModelIds(openCodeModels(rows,go),endpoint)
+   if(!models.length)throw new OnboardingError('opencode_no_models',go?'当前工作区没有可用的 Go 模型，请检查订阅。':'当前工作区没有可用的 Console 聊天模型。')
+   return {models,verified:true}
+  }
   try{
    return {models:selectableModelIds(await apiModelCatalog(endpoint,input.apiKey,15_000),endpoint)}
   }catch{throw new OnboardingError('model_catalog_unavailable','Model list could not be read. Enter a model ID manually.')}

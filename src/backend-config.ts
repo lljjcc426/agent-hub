@@ -1,3 +1,4 @@
+import {localOpenCode} from './backends/opencode.ts'
 import {contextWindowSize} from './usage-contract.ts'
 import { currentToolName } from './tool-names.ts'
 import {modelSteps,modelToolCalls,maxOutputTokens,maxTurnMs,maxWireBytes,workerPoolDefault,messageCharacters} from './execution-limits.ts'
@@ -42,7 +43,7 @@ export const modelWindowSchema=z.object({
 }).strict().refine(limit=>limit.output<limit.context,'Output reserve must fit inside the context window')
 export type ModelWindow=z.infer<typeof modelWindowSchema>
 export const apiBackendDefinition=z.object({
-  kind:z.enum(['openai-responses','openai-chat','anthropic','gemini']),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),baseUrl:apiBase,model:z.string().min(1),apiKeyEnv:envName.optional(),
+  kind:z.enum(['openai-responses','openai-chat','anthropic','gemini']),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),baseUrl:z.union([apiBase,z.literal(localOpenCode)]),model:z.string().min(1),apiKeyEnv:envName.optional(),
   // Accept legacy files, but drop the old connection-wide switch. Omission also
   // keeps saved settings readable by versions with a text-only Gemini adapter.
   images:z.boolean().optional(),
@@ -58,7 +59,8 @@ export const apiBackendDefinition=z.object({
   headerEnv:z.record(z.string().regex(/^[A-Za-z0-9-]+$/),envName).optional(),defaults:agentOptionsSchema.optional(),
   subscription:z.object({provider:z.literal('chatgpt'),account:z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),owner:z.object({source:z.string().min(1),actor:z.string().min(1)}).strict(),backgroundAuthorized:z.boolean()}).strict().optional(),
   chatTokenField:z.enum(['max_completion_tokens','max_tokens']).default('max_completion_tokens'),
- }).strict().overwrite(({images:_,...definition})=>definition).refine(d=>d.kind!=='gemini'||d.requestTimeoutMs>0,{path:['requestTimeoutMs'],message:'Gemini requires a positive request timeout'})
+ }).strict().overwrite(({images:_,...definition})=>definition).refine(d=>d.baseUrl!==localOpenCode||(d.kind==='openai-chat'&&!d.subscription&&!d.apiKeyEnv&&!d.headers&&!d.headerEnv&&/^[^/\s]+\/\S+$/.test(d.model)),
+ {message:'Local OpenCode requires a provider/model ID and manages its own credentials'}).refine(d=>d.kind!=='gemini'||d.requestTimeoutMs>0,{path:['requestTimeoutMs'],message:'Gemini requires a positive request timeout'})
 export const backendDefinition=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('plugin'),limits:backendLimitsSchema.optional(),plugin:name,label:z.string().trim().min(1).max(100).optional(),model:z.string().min(1).optional(),config:z.record(z.string(),z.unknown()).prefault({}),env:z.record(envName,envName).prefault({}),readPaths:z.array(z.string().min(1)).default([]),writePaths:z.array(z.string().min(1)).default([]),defaults:agentOptionsSchema.optional()}).strict(),
  z.object({kind:z.literal('codex'),limits:backendLimitsSchema.optional(),label:z.string().trim().min(1).max(100).optional(),command:z.string().min(1).optional(),
@@ -89,7 +91,7 @@ export const executionSchema=z.object({suppliedEvidence:z.enum(['gather','fold']
  workers:z.array(z.preprocess(dropLegacyHarness,workerProfileSchema)).optional(),teamTargets:z.array(teamTargetSchema).max(16).optional()}).strict().prefault({})
 export function validateBackendSelection(c:{execution:z.infer<typeof executionSchema>;backends:Record<string,BackendDefinition>;toolConnections?:Record<string,unknown>;decision?:DecisionConfig}){
  const provider=c.decision?.provider
- if(provider?.kind==='backend'){const d=c.backends[provider.id];if(!d||!isApiBackend(d)||d.subscription)throw Error('Decision provider must reference an API backend without an agent subscription')}
+ if(provider?.kind==='backend'){const d=c.backends[provider.id];if(!d||!isApiBackend(d)||d.subscription||d.baseUrl===localOpenCode)throw Error('Decision provider must reference an API backend without an agent subscription')}
  if(c.backends.codex&&c.backends.codex.kind!=='codex')throw Error('The backend ID codex is reserved for native Codex conversations')
  for(const id of [c.execution.backend,c.execution.direct?.backend,c.execution.router?.backend,...Object.values(c.execution.roles),...(c.execution.workers??[]).map(w=>w.backend),...(c.execution.management?.backends??[])])if(id&&id!=='codex'&&!c.backends[id])throw Error('Unknown execution backend: '+id)
  for(const d of Object.values(c.backends))if(d.kind!=='codex'&&d.kind!=='plugin'&&d.subscription&&(d.kind!=='openai-responses'||d.baseUrl.replace(/\/+$/,'')!=='https://api.openai.com/v1'||d.apiKeyEnv))throw Error('ChatGPT subscription requires the public Responses API and its own OAuth account')

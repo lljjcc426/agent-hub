@@ -30,6 +30,7 @@ export interface WorkSettings {
   autoRecover: boolean;
 }
 export interface BackendSettings {
+  baseUrl?: string;
   kind: string;
   label?: string;
   model?: string;

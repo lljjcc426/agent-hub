@@ -7,6 +7,7 @@ import { type BackendSettings, type ConfigurationView, type ModelConnectionCheck
 export type ApiProtocol = 'openai-responses' | 'openai-chat' | 'anthropic' | 'gemini';
 export type ModelDefinition =
   | {kind: 'api'; protocol: ApiProtocol; baseUrl: string; model: string; apiKey?: string}
+  | {kind: 'opencode-local'; model: string}
   | {kind: 'codex'; command?: string; model?: string}
   | {kind: 'subscription'; account: string; model: string; owner: {source: string; actor: string}; backgroundAuthorized: true}
   | {kind: 'existing'; id: string; apiKey?: string};
@@ -16,11 +17,19 @@ export async function applyModelConnection(revision: number, connection: ModelDe
   const { id } = await command<{ id: string }>('/entry-setup/model/plan', {
     revision, connection, ...(name?.trim() ? { name: name.trim() } : {}), select: false,
   });
+  await checkAndApplyModelPlan(id);
+}
+
+export async function checkAndApplyModelPlan(id: string) {
   const result = await command<ModelConnectionCheck>('/entry-setup/model/check', { id });
   if (!result.ok) {
     const failed = result.checks.find(check => check.status !== 'ok');
     throw new Error(failed?.detail ?? failed?.code ?? '连接检查未通过');
   }
+  return applyCheckedPlan(id);
+}
+
+export async function applyCheckedPlan(id:string) {
   const receipt = await command<{ applied: boolean }>('/entry-setup/model/apply', { id });
   if (!receipt.applied) throw new Error('连接未保存');
 }
@@ -135,7 +144,7 @@ export function ExistingModelConnection({ id, definition, label, save, rotateKey
   const [name, setName] = useState(definition.label ?? label);
   const [model, setModel] = useState(definition.model ?? '');
   const [key, setKey] = useState('');
-  const ownKey = definition.kind !== 'codex' && definition.kind !== 'plugin' && !definition.subscription;
+  const ownKey = definition.kind !== 'codex' && definition.kind !== 'plugin' && !definition.subscription && definition.baseUrl !== 'opencode://local';
   const requiredModel = definition.kind !== 'codex' && definition.kind !== 'plugin';
   return <>
     <form className="settings-form" onSubmit={event => {

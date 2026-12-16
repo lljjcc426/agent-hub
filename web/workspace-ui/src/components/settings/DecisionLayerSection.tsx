@@ -26,7 +26,7 @@ export function DecisionLayerSection({current,reload}:{current:ConfigurationRevi
   const [verdict,setVerdict]=useState<RecordSummary>();
   const history=useSettingsResource<RecordSummary[]>('/decision/calls');
   const action=useSettingsAction();
-  const options=Object.entries(current.config.backends).filter(([,def])=>!['codex','plugin'].includes(def.kind)&&!def.subscription)
+  const options=Object.entries(current.config.backends).filter(([,def])=>!['codex','plugin'].includes(def.kind)&&!def.subscription&&def.baseUrl!=='opencode://local')
     .map(([value,def])=>({value,label:def.label ?? value}));
   const provider=draft.provider;
   const patch=(changes:Partial<DecisionSettings>)=>{set({...draft,...changes});setVerdict(undefined);};

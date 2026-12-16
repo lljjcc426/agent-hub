@@ -28,6 +28,8 @@ import {ApiOutputLimitError,ApiResponseError,apiResponseError,imageInputRejected
 import {isParallelRead} from '../tool-dispatch.ts'
 export {readResponsesStream} from './stream.ts'
 
+import {localOpenCode} from './opencode.ts'
+import {localOpenCodeChat} from './opencode-local.ts'
 import {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
 export {ApiFailure,ApiNetworkFailure} from './api-failure.ts'
 export interface ThreadStore {
@@ -62,7 +64,7 @@ const errorText=(result:ToolResult)=>result.contentItems.filter(c=>c.type==='inp
 export class ApiModel implements Model {
  private active=new Set<string>()
  constructor(readonly id:string,readonly definition:ApiDefinition,private store:ThreadStore,private turnTimeoutMs:number,private credential?:()=>string|undefined|Promise<string|undefined>,private imageSupport?:ImageSupport){}
- describe():BackendDescription{return {id:this.id,kind:this.definition.kind,model:this.definition.model,nativeTakeover:false,images:this.imageSupport!==false,resume:true,tools:true,steering:true,promptRefresh:true}}
+ describe():BackendDescription{return {id:this.id,kind:this.definition.kind,model:this.definition.model,nativeTakeover:false,images:this.definition.baseUrl!==localOpenCode&&this.imageSupport!==false,resume:true,tools:true,steering:true,promptRefresh:true}}
  private endpoint(path:string){return this.definition.baseUrl.replace(/\/+$/,'')+'/'+path}
  private async http(path:string,signal:AbortSignal,body?:string,onOutput?:ModelRequest['onOutput'],onUsage?:(value:any)=>void,onHeaders?:(headers:Headers)=>void):Promise<any>{
   const d=this.definition,credential=this.credential?await this.credential():d.apiKeyEnv?process.env[d.apiKeyEnv]:undefined
@@ -70,6 +72,11 @@ export class ApiModel implements Model {
   const headers=apiHeaders(d,credential)
   const timeout=d.requestTimeoutMs?AbortSignal.timeout(d.requestTimeoutMs):undefined
   const requestSignal=timeout?AbortSignal.any([signal,timeout]):signal
+  if(d.baseUrl===localOpenCode){
+   if(path!=='chat/completions'||!body)throw Error('Unsupported OpenCode operation')
+   try{return await localOpenCodeChat(body,requestSignal,d.maxContextBytes)}
+   catch(error){signal.throwIfAborted();if(timeout?.aborted)throw new ApiNetworkFailure('connection_timeout');throw error}
+  }
   // Forward turn cancellation until the response is parsed. A completed Responses stream
   // hands its remaining HTTP body to the bounded drain before the task closes its signal.
   const transport=path==='responses'?new AbortController():undefined
@@ -209,7 +216,7 @@ export class ApiModel implements Model {
     onThreshold: () => void,
   ): Promise<{body: ReturnType<ApiModel['body']>; requestInputTokens?: number}> {
     const d = this.definition
-    if (d.kind !== 'openai-chat' || !r.directTurn || !d.compaction || !r.tools?.some(tool => tool.name === recallSpec.name))
+    if (d.baseUrl===localOpenCode || d.kind !== 'openai-chat' || !r.directTurn || !d.compaction || !r.tools?.some(tool => tool.name === recallSpec.name))
       return {body}
     const window = d.compaction.models?.[t.model]
     if (window?.triggerRatio === undefined) return {body}
@@ -613,7 +620,7 @@ export class ApiModel implements Model {
       let calls = new Map<string, Call>()
       let step = 0
       let prefixCached = false
-      let imageSupport = this.imageSupport
+      let imageSupport = this.definition.baseUrl===localOpenCode ? false : this.imageSupport
       const record = (call: Call, result: ToolResult) => {
         const webEvidence = r.directTurn && webEvidenceKind(result)
         t.effects[call.id] = {

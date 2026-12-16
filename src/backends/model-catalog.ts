@@ -1,5 +1,7 @@
 import {contextWindowSize} from '../usage-contract.ts'
 import {modelWindowSchema,type ApiDefinition} from '../backend-config.ts'
+import {localOpenCode,openCodeCatalogPath,openCodeModels} from './opencode.ts'
+import {localOpenCodeCatalog} from './opencode-local.ts'
 import {apiHeaders} from './api-request.ts'
 
 export type CatalogEndpoint = Pick<ApiDefinition,'kind'|'baseUrl'|'apiKeyEnv'|'headers'|'headerEnv'>
@@ -66,7 +68,8 @@ export async function catalogJson(url:string,headers:Record<string,string>,signa
 
 function catalogRequest(endpoint:CatalogEndpoint) {
   const url=new URL(endpoint.baseUrl), path=url.pathname.replace(/\/+$/,'')
-  url.pathname=path+'/models'
+  const openCodePath=openCodeCatalogPath(url)
+  url.pathname=openCodePath??path+'/models'
   let kind=endpoint.kind, paginated=false
   if(url.origin==='https://api.anthropic.com'&&path==='/v1'&&kind==='anthropic') {
     url.searchParams.set('limit',String(maxModels))
@@ -86,15 +89,23 @@ function catalogRequest(endpoint:CatalogEndpoint) {
     url.pathname='/models'
     kind='openai-chat'
   }
-  return {url,kind,paginated}
+  return {url,kind,paginated,openCodePath}
 }
 
 export async function apiModelCatalog(endpoint:CatalogEndpoint,credential?:string,timeoutMs=5_000) {
-  const {url,kind,paginated}=catalogRequest(endpoint)
+  if(endpoint.baseUrl===localOpenCode)return localOpenCodeCatalog(AbortSignal.timeout(timeoutMs))
+  const {url,kind,paginated,openCodePath}=catalogRequest(endpoint)
   const headers=apiHeaders({...endpoint,kind},credential), signal=AbortSignal.timeout(timeoutMs)
   if(kind==='gemini')url.searchParams.set('pageSize',String(maxModels))
-  const first=await catalogJson(url.href,headers,signal), rows=catalogRows(first)
+  const first=await catalogJson(url.href,headers,signal).catch(error=>{
+    // Retry a dropped OpenCode catalog GET once within the same deadline. Never replay an HTTP rejection.
+    const code=error instanceof TypeError?catalogRecord(error.cause)?.code:undefined
+    if(!openCodePath||signal.aborted||(code!=='ECONNRESET'&&code!=='UND_ERR_SOCKET'))throw error
+    return catalogJson(url.href,headers,signal)
+  })
+  const rows=catalogRows(first)
   if(!rows)throw Error('Invalid model catalog')
+  if(openCodePath)return openCodeModels(rows,openCodePath.includes('/go/'))
   if(kind==='gemini'){
     const result=rows.slice(0,maxModels),seen=new Set<string>()
     let token=catalogRecord(first)?.nextPageToken

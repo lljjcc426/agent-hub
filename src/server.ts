@@ -68,6 +68,7 @@ import {previewModes} from './execution-prompts.ts'
 import {configurationSnapshot} from './configuration.ts'
 import {SettingsError,patchSchema} from './settings.ts'
 import {checkMcpConnection,editMcpConnection,discoverMcpConnection,removeMcpConnection} from './mcp-settings.ts'
+import {OpenRouterSetup} from './openrouter-setup.ts'
 import {Onboarding,OnboardingError} from './onboarding.ts'
 import {atomicPrivateFile} from './managed-config.ts'
 import {OperatorSessions} from './operator-session.ts'
@@ -124,6 +125,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
   let changing=false,unavailable=false,runtimeClosed=false,endpoint='',stopping=false,closingRuntime:Promise<void>|undefined
   let delegationServer:Awaited<ReturnType<typeof serveDelegation>>|undefined
   const onboarding=new Onboarding(()=>runtime,options.configurationPreview===true)
+  const openRouterSetup=new OpenRouterSetup(onboarding)
   const feishuPairing=new FeishuPairing(()=>runtime,onboarding,join(runtime.config.stateDir,'setup','feishu-pairing.json'))
   const officePairing=new OfficeBotPairing(()=>runtime,onboarding)
   const officeAuthorization=new OfficeAuthorization(()=>runtime.officeMcp,async (signal,save)=>{
@@ -214,6 +216,15 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     const local=['::1','127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress??'') &&
       ['localhost','127.0.0.1','[::1]'].includes(new URL(requestOrigin).hostname)
     const localDesktop=local&&!options.configurationPreview&&!req.headers.forwarded&&!req.headers['x-forwarded-for']&&!req.headers['x-real-ip']
+    const routerCallback=/^\/model-connections\/openrouter\/callback\/([a-f0-9-]{36})$/.exec(path)
+    if(routerCallback&&req.method==='GET'){
+      // A cross-site redirect lacks the Strict operator cookie. The short-lived Lax
+      // cookie only authorizes the exchange. Reading or saving still needs a session.
+      const accepted=!options.configurationPreview&&!stopping&&!changing&&!unavailable&&
+        await openRouterSetup.callback(req,requestOrigin,routerCallback[1]!)
+      settingsAuthorizationPage(res,accepted)
+      return
+    }
     const appRoute=/^\/api\/connected-apps\/([a-z]+)\/(callback|start|disconnect|bind|remove|client)$/.exec(path)
     const appKind=appKinds.find(k=>k===appRoute?.[1])
     if (appKind && (isCommunication(appKind) || appKind==='github') && appRoute?.[2]==='callback' && req.method==='GET') {
@@ -1401,6 +1412,16 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     if(req.method==='POST'&&path==='/entry-setup/plan'){send(res,200,entries.plan(await body(req)));return}
     if(req.method==='POST'&&path==='/entry-setup/model/plan'){send(res,200,onboarding.connectionPlan(await body(req)));return}
     if(req.method==='POST'&&path==='/entry-setup/model/check'){const input=z.object({id:z.string().uuid()}).strict().parse(await body(req));send(res,200,await onboarding.check(input.id));return}
+    const routerAction=/^\/model-connections\/openrouter\/(start|status|models|plan|cancel)$/.exec(path)
+    if(req.method==='POST'&&routerAction){
+      if(!browserOperator||req.headers.origin!==requestOrigin)throw new OnboardingError('browser_required','请在已登录的 Roppo 浏览器中授权。',403)
+      const input=await operatorBody(req)
+      const owner=account.status(req).user?.id??'local-operator'
+      send(res,200,await openRouterSetup.handle(routerAction[1]!,req,res,requestOrigin,owner,input));return
+    }
+    if(req.method==='POST'&&path==='/model-connections/opencode/test'){
+      send(res,200,await onboarding.testLocalOpenCode(await operatorBody(req)));return
+    }
     if(req.method==='POST'&&path==='/model-connections/check'){send(res,200,await onboarding.checkConnection(await body(req)));return}
     if(req.method==='POST'&&path==='/model-connections/models'){send(res,200,await onboarding.models(await body(req)));return}
     if(req.method==='GET'&&path==='/model-connections/capabilities'){

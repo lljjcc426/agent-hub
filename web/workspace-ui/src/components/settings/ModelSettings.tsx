@@ -127,9 +127,15 @@ export function ModelSettings() {
             const connection = catalog.find(value => value.id === item.id);
             const definition = current.config.backends[item.id] ?? { kind: 'codex' };
             const label = definition.label ?? connection?.label ?? item.id;
-            const status = check
-              ? check.ok ? check.remoteVerified ? '模型已响应' : '连接检查通过' : failed?.detail || failed?.code || '连接检查未通过'
-              : '尚未测试';
+            const localOpenCode = definition.baseUrl === 'opencode://local';
+            let status = '尚未测试';
+            if (check?.ok) {
+              status = check.remoteVerified ? '模型已响应' : localOpenCode ? '已读取本机模型，未确认生成' : '连接检查通过';
+            } else if (check) {
+              status = failed?.detail || failed?.code || '连接检查未通过';
+              if (localOpenCode && failed?.code === 'api_rate_limited') status = 'OpenCode 额度或频率受限（429），请稍后重试';
+              if (localOpenCode && failed?.code === 'connection_unreachable') status = '请检查本机 OpenCode 是否正在运行';
+            }
 
             const opened = editing===item.id;
             return <div key={item.id}>
@@ -137,7 +143,7 @@ export function ModelSettings() {
                 <BrandMark brand={resolveBrandKey(label+' '+item.kind)} size={17} />
                 <div className="settings-row-copy">
                   <div className="settings-provider-name"><strong>{label}</strong>
-                    {item.kind!=='plugin' && <ConnectionTypeBadge kind={definition.subscription?'subscription':item.kind==='codex'?'cli':'api'} />}</div>
+                    {item.kind!=='plugin' && <ConnectionTypeBadge kind={definition.subscription?'subscription':item.kind==='codex'||localOpenCode?'cli':'api'} />}</div>
                   <div className="settings-row-description">{[item.model,status].filter(Boolean).join(' · ')}</div>
                 </div>
                 <SettingsButton variant="ghost" icon={<Pencil size={12}/>} aria-expanded={opened}

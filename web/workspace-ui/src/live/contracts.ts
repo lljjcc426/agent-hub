@@ -20,6 +20,7 @@ export interface Conversation {
   backend?: string;
   model?: string;
   effort?: ReasoningEffort | null;
+  reasoningControl?: true | number;
   sequence: number;
   updatedAt: number;
   createdAt: number;

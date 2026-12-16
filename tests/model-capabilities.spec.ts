@@ -201,3 +201,35 @@ it.each([
   expect(apiOptions(definition,override).parameters).toMatchObject(override.parameters!)
   expect(apiOptions(definition,{}).parameters).toEqual(parameter)
 })
+
+it.each(['openai-chat','openai-responses'] as const)('uses OpenRouter catalog controls and a single nested reasoning parameter on %s', async kind=>{
+  const data=[
+    {id:'switch',reasoning:{mandatory:false}},
+    {id:'required',reasoning:{mandatory:true,supported_efforts:['max','high','low','none'],default_effort:'high'}},
+    {id:'budget',reasoning:{mandatory:false,supported_efforts:['high','medium','none'],supports_max_tokens:true}},
+    {id:'all',reasoning:{mandatory:true,supported_efforts:null}},
+    {id:'plain',supported_parameters:['reasoning']},
+  ]
+  const fetch=vi.fn(async()=>Response.json({data}))
+  vi.stubGlobal('fetch',fetch)
+  const baseUrl='https://openrouter.ai/api/v1/',model='switch'
+  const runtime=host({router:{kind,baseUrl,model},other:{kind,model,baseUrl:'https://example.com/api/v1'}})
+  const catalog=new ModelCapabilityCatalog()
+  const options=async(name:string,backend='router')=>(await catalog.read(runtime,backend,name)).reasoning
+  expect(await options('switch')).toMatchObject({toggle:true,efforts:['none']})
+  expect(await options('required')).toMatchObject({mandatory:true,efforts:['low','high','max'],defaultEffort:'high'})
+  expect(await options('budget')).toMatchObject({efforts:['none','medium','high'],supportsMaxTokens:true})
+  expect((await options('all')).efforts).toEqual(['minimal','low','medium','high','xhigh','max'])
+  expect((await options('plain')).efforts).toEqual([])
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect((await options('switch','other')).toggle).toBeUndefined()
+  const definition=apiBackendDefinition.parse({kind,baseUrl,model,maxOutputTokens:2048,
+    parameters:{reasoning:{max_tokens:128,exclude:true},reasoning_effort:'high'}})
+  for(const [selection,expected] of [
+    [{effort:null},{}],[{effort:'none'},{enabled:false}],[{effort:'max'},{effort:'max'}],
+    [{effort:null,reasoningControl:true},{enabled:true}],[{effort:null,reasoningControl:512},{max_tokens:512}],
+  ] as const)expect(apiOptions(definition,selection).parameters).toEqual({reasoning:{exclude:true,...expected}})
+  expect(()=>apiOptions(definition,{effort:'high',reasoningControl:512})).toThrow()
+  expect(()=>apiOptions(definition,{reasoningControl:2048})).toThrow()
+  expect(definition.parameters.reasoning).toMatchObject({max_tokens:128})
+})

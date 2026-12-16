@@ -4,6 +4,8 @@ import { ChatMessageItem } from './bots';
 export type ApprovalMode = 'ask' | 'full';
 export type { SendShortcut as SendShortcutMode } from '../../../shared/send-shortcut';
 export type ReasoningEffort =
+  | 'enabled'
+  | 'budget'
   | 'none'
   | 'minimal'
   | 'low'
@@ -21,6 +23,8 @@ export interface ModelConnection {
     contextWindow: number;
     badge?: string;
     efforts: ReasoningEffort[];
+    supportsMaxTokens?: boolean;
+    mandatory?: boolean;
   }>;
 }
 
@@ -104,6 +108,8 @@ export const MODEL_CONNECTIONS: ModelConnection[] = [
 ];
 
 export const EFFORT_LABELS: Record<ReasoningEffort, string> = {
+  enabled: '开启',
+  budget: '自定义',
   none: '关闭',
   minimal: '最少',
   low: '低',

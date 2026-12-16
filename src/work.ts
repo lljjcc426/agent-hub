@@ -143,8 +143,9 @@ export class WorkManager {
    CREATE INDEX IF NOT EXISTS work_needs_poll ON records(json_extract(body,'$.state'))
      WHERE kind='work' AND (${liveWork} OR ${autoWork});
   `)
-  this.pollItems=db.prepare(`SELECT id FROM records WHERE kind='work' AND (${liveWork} OR ${autoWork}) ORDER BY rowid`)
-  this.liveItems=db.prepare(`SELECT body FROM records WHERE kind='work' AND ${liveWork} ORDER BY rowid`)
+  // ORDER BY rowid otherwise encourages SQLite to walk every completed job on every tick.
+  this.pollItems=db.prepare(`SELECT id FROM records INDEXED BY work_needs_poll WHERE kind='work' AND (${liveWork} OR ${autoWork}) ORDER BY rowid`)
+  this.liveItems=db.prepare(`SELECT body FROM records INDEXED BY work_live_assignment WHERE kind='work' AND ${liveWork} ORDER BY rowid`)
   this.countTicketAgents=db.prepare(`SELECT COUNT(*) AS count FROM records WHERE kind='work' AND ${workTicket}=? AND json_extract(body,'$.kind')='agent'`)
   this.byTicket=db.prepare(`SELECT body FROM records WHERE kind='work' AND ${workTicket}=? ORDER BY rowid`)
   this.byAssignment=db.prepare(`SELECT body FROM records WHERE kind='work' AND ${liveWork} AND ${workTicket}=? AND ${workAssignment}=? ORDER BY rowid`)

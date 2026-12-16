@@ -14,6 +14,12 @@ import { bot, checkpoints, contextUsage, modelDefaults, schedulesFor, title, wor
 import { useContextReading } from './useContextReading';
 import { collaborationTimeline } from './timeline';
 
+interface Capabilities {
+  models: string[];
+  catalogUnavailable?: boolean;
+  reasoning?: { efforts?: Effort[]; toggle?: boolean; supportsMaxTokens?: boolean; mandatory?: boolean };
+}
+
 interface Draft {
   text: string;
   skill: ChatSkillItem | null;
@@ -67,7 +73,8 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   const [modelCatalog, setModelCatalog] = useState<ModelConnection[]>([]);
   const [approvalMode, setApproval] = useState<ApprovalMode>('ask');
   const [variants, setVariants] = useState<Record<string, MascotVariant>>(() => preferences.read('variants', {}));
-  const capabilityCache = useRef(new Map<string, Promise<{ models: string[]; reasoning?: { efforts?: Effort[] } }>>());
+  const capabilityCache = useRef(new Map<string, { result: Promise<Capabilities>; expires: number }>());
+  const requestedCapability = useRef(new Map<string, string>());
   const [attachments, setAttachments] = useState<AttachedFileItem[]>([]);
   const [uploading, setUploading] = useState(0);
   const [sending, setSending] = useState('');
@@ -88,7 +95,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   const selectedRow = current?.conversation ?? conversations.find(item => item.id === selected);
   const rootCall = current?.contextActivity ?? current?.calls.filter(call => call.kind === 'direct' || call.kind === 'router').at(-1);
   const initialModel = !selected ? startup?.models.find(entry => entry.selected) : undefined;
-  const contextPath = selected ? threadPath(selected, '/context') : initialModel ? chat + '/context' : undefined;
+  const contextPath = selected && current ? threadPath(selected, '/context') : initialModel ? chat + '/context' : undefined;
   const { value: usage, refresh: refreshUsage } = useContextReading<Usage>(contextPath,
     [rootCall?.id, rootCall?.usageRevision, current?.run?.state].join(':'),
     selectedRow?.backend ?? initialModel?.backend, selectedRow?.model ?? initialModel?.selected?.model);
@@ -201,7 +208,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   }, [upsert]);
 
   const reloadWorkspace = useCallback(async (signal?: AbortSignal) => {
-    const data = await request<Bootstrap>(chat + '/workspace-bootstrap', { signal });
+    const data = await request<Bootstrap>(chat + '/workspace-bootstrap?recent=1', { signal });
     if (signal?.aborted) return;
     setStartup(data);
     setConversations(data.conversations);
@@ -223,6 +230,7 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
   }, [report, reloadWorkspace, select]);
 
   const hasOtherConversations = conversations.length > 1;
+  const needsMorePreviews = (startup?.conversations.length ?? 0) > 40;
   const reloadModels = useCallback(async (signal?: AbortSignal) => {
     const models = await request<Bootstrap['models']>(chat + '/direct-models', { signal });
     if (signal?.aborted) return;
@@ -257,14 +265,17 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     };
     window.addEventListener('focus', refreshPreviews);
     document.addEventListener('visibilitychange', refreshPreviews);
-    const timer = window.setInterval(refreshPreviews, 12_000);
+    // Defer older previews until after the selected conversation has had a head start.
+    const initial = needsMorePreviews ? window.setTimeout(refreshPreviews, 600) : undefined;
+    const timer = window.setInterval(refreshPreviews, 30_000);
     return () => {
       controller.abort();
       window.clearInterval(timer);
+      window.clearTimeout(initial);
       window.removeEventListener('focus', refreshPreviews);
       document.removeEventListener('visibilitychange', refreshPreviews);
     };
-  }, [hasOtherConversations]);
+  }, [hasOtherConversations, needsMorePreviews]);
 
   // The event stream carries revision notices. Read one ownership-checked snapshot
   // at a time and coalesce notices received while the request is in flight.
@@ -294,10 +305,17 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     const schedule = () => {
       if (!timer) timer = window.setTimeout(() => { timer = 0; void read(); }, 80);
     };
+    let first = true;
     const unsubscribe = visibleEvents(threadPath(selected, '/events'), stream => {
-      stream.addEventListener('change', schedule);
+      // Every new stream announces the current revision. 'open' alone is not a change.
+      stream.addEventListener('change', () => {
+        if (!first) return schedule();
+        window.clearTimeout(timer);
+        timer = 0;
+        first = false;
+        void read();
+      });
       stream.addEventListener('reset', () => location.reload());
-      stream.addEventListener('open', schedule);
       // A conversation removed while hidden can reject the stream before it opens.
       stream.addEventListener('error', () => {
         if (stream.readyState === EventSource.CLOSED && !controller.signal.aborted) schedule();
@@ -310,11 +328,14 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
         return [...merged.values()];
       });
     }).catch(() => {});
-    schedule();
+    // A buffered or unavailable stream must not prevent an ordinary HTTP read.
+    if (first) timer = window.setTimeout(() => { first = false; timer = 0; void read(); }, 180);
     return () => { controller.abort(); unsubscribe(); window.clearTimeout(timer); };
   }, [selected, refresh, reloadWorkspace, report]);
 
+  const shouldLoadSkills = !!selected || !!startup;
   useEffect(() => {
+    if (!shouldLoadSkills) return;
     const controller = new AbortController();
     const query = selected ? '?conversation=' + encodeURIComponent(selected) : '';
     request<{ items: SkillEntry[] }>(chat + '/skills' + query, { signal: controller.signal }).then(data => {
@@ -324,33 +345,43 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
       })));
     }).catch(() => {});
     return () => controller.abort();
-  }, [selected]);
+  }, [selected, shouldLoadSkills]);
 
   const loadCapabilities = useCallback(async (backend?: string) => {
     if (!backend) return;
     const info = startup?.models.find(item => item.backend === backend);
     if (!info) return;
-    const model = selectedRow?.backend === backend ? selectedRow.model : info.model;
+    const model = selectedRow?.backend === backend ? selectedRow.model : info.selected?.model ?? info.model;
     const params = new URLSearchParams({ backend, ...(model ? { model } : {}) });
     const allowed = new Set<Effort>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
     const key = params.toString();
     const cache = capabilityCache.current;
-    let pending = cache.get(key);
-    if (!pending) {
-      pending = request('/model-connections/capabilities?' + key);
-      cache.set(key, pending);
-      void pending.catch(() => {
-        if (cache.get(key) === pending) cache.delete(key);
+    // Switching between two models on one connection may complete out of order.
+    requestedCapability.current.set(backend, key);
+    let entry = cache.get(key);
+    if (!entry || entry.expires <= Date.now()) {
+      if (!entry && cache.size >= 32) cache.delete(cache.keys().next().value!);
+      const result = request<Capabilities>('/model-connections/capabilities?' + key);
+      entry = { result, expires: Date.now() + 120_000 };
+      cache.set(key, entry);
+      void result.catch(() => {
+        if (cache.get(key) === entry) cache.delete(key);
       });
     }
-    const data = await pending;
-    if (cache.get(key) !== pending) return;
+    const data = await entry.result;
+    if (data.catalogUnavailable) entry.expires = Math.min(entry.expires, Date.now() + 10_000);
+    if (cache.get(key) !== entry || requestedCapability.current.get(backend) !== key) return;
     setModelCatalog(items => items.map(item => item.id !== backend ? item : {
       ...item,
       models: Array.from(new Set([model ?? item.defaultModel, ...data.models])).filter(Boolean).map(id => ({
         id, contextWindow: (selectedRow?.backend === backend && selectedRow.model === id ? usage?.capacity : undefined)
           ?? (info.selected?.model === id ? info.selected.contextWindow : undefined) ?? 0,
-        efforts: id === model ? (data.reasoning?.efforts ?? []).filter(effort => allowed.has(effort)) : [],
+        efforts: id === model ? [
+          ...(data.reasoning?.efforts ?? []).filter(effort => allowed.has(effort)),
+          ...(data.reasoning?.toggle ? ['enabled' as const] : []),
+        ] : [],
+        supportsMaxTokens: id === model && data.reasoning?.supportsMaxTokens,
+        mandatory: id === model && data.reasoning?.mandatory,
       })),
     }));
   }, [startup, selectedRow?.backend, selectedRow?.model, usage?.capacity]);
@@ -426,10 +457,12 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     setPrimary(prev => prev === id ? (remaining.find(item => !item.forkedFrom) ?? remaining[0])?.id ?? '' : prev);
     if (selection.current === id) select(remaining[0]?.id ?? '');
   }, [conversations, restoreTeam, saveTeam, select]);
-  const chooseModel = useCallback(async (backendId: string, model: string, effort: ReasoningEffort | null) => {
+  const chooseModel = useCallback(async (backendId: string, model: string, effort: ReasoningEffort | null, tokens?: number) => {
+    if (effort === 'budget' && !tokens) return;
+    const reasoningControl = effort === 'enabled' ? true : effort === 'budget' ? tokens : undefined;
     const id = selection.current;
     const path = id ? threadPath(id, '/model') : chat + '/direct-models';
-    const row = await command<Conversation>(path, { backendId, ...(model ? { model } : {}), effort });
+    const row = await command<Conversation>(path, { backendId, ...(model ? { model } : {}), effort: reasoningControl ? null : effort, reasoningControl });
     upsert(row);
     if (selection.current !== id) return;
     if (row.id === id) await refresh(row.id);
@@ -611,7 +644,9 @@ export function useWorkspace(report: (message: string) => void, teamView?: 'bran
     connectors: (startup?.tools ?? []).map(item => ({ id: item.id, name: item.label, category: item.transport,
       connected: item.enabled, statusText: item.enabled ? '已启用' : '已停用', latencyMs: 0 })),
     title: title(selectedRow?.title), user: startup?.user?.displayName,
-    effort: (selected ? selectedRow?.effort : startup?.models[0]?.selected?.effort) ?? null,
+    effort: selectedRow?.reasoningControl === true ? 'enabled' as const
+      : typeof selectedRow?.reasoningControl === 'number' ? 'budget' as const
+      : (selected ? selectedRow?.effort : startup?.models[0]?.selected?.effort) ?? null,
     isRunning, requestingConversations, canLoadTeam, teamDraft, readingTeam, loadTeamFile,
     removeTeamDraft: () => saveTeam(selection.current, null),
     attachments, upload, removeAttachment, uploading: uploading > 0,

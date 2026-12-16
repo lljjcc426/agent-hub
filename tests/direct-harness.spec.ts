@@ -8576,3 +8576,60 @@ it('coalesces ordinary command success only after acknowledgement and keeps fail
   await f.settle(f.send('check command completion'))
   expect(f.calls).toHaveLength(2)
 },15000)
+
+it('keeps OpenRouter reasoning on same-model delegation and drops it when switching models', async () => {
+  const f=fixture(async req=>{
+    if(req.role==='subagent')return 'Checked'
+    await use(req,'direct_delegate',{tasks:[{task:'Check',files:[]}]})
+    return 'Finished'
+  },{backends:{gateway:{kind:'openai-chat',baseUrl:'https://openrouter.ai/api/v1',model:'test/toggle'}}})
+  const select=(model:string,reasoningControl?:true|number)=>f.h.chat.chooseDirectModel(f.c.id,'owner',{backendId:'gateway',model,effort:null,reasoningControl})
+  expect(select('test/toggle',true).reasoningControl).toBe(true)
+  await f.settle(f.send('Delegate',true))
+  expect(f.calls.map(call=>call.options?.reasoningControl)).toEqual([true,true])
+  expect(select('test/limited',256).reasoningControl).toBe(256)
+  expect(select('test/plain').reasoningControl).toBeUndefined()
+  expect(()=>f.h.chat.chooseDirectModel(f.c.id,'owner',{backendId:'codex',reasoningControl:true})).toThrow()
+})
+
+it('reuses only committed sidebar text and checks visibility across edits, rollback and deletion', async()=>{
+  const f=fixture(async()=> 'Done')
+  const {chat,store}=f.h, id=f.c.id
+  const put=(text:string)=>store.put('chat-message','sample',{id:'sample',conversationId:id,sequence:1,role:'assistant',text})
+  put('First')
+  const count=()=>store.db.prepare('SELECT total_changes() n').get()!.n
+  const before=count()
+  for(let i=0;i<4;i++)expect(chat.workspacePreview(id,'owner')).toBe('First')
+  expect(count()).toBe(before)
+  expect(chat.workspacePreviews('unrelated')).toEqual([])
+  expect(()=>store.atomic(()=>{put('Draft');expect(chat.workspacePreview(id,'owner')).toBe('Draft');throw Error('rollback')})).toThrow('rollback')
+  expect(chat.workspacePreview(id,'owner')).toBe('First')
+  put('Replacement')
+  expect(chat.workspacePreview(id,'owner')).toBe('Replacement')
+  expect(chat.workspaceConversations('owner',0)[0]?.preview).toBeUndefined()
+  chat.delete(id,'owner')
+  expect(chat.workspacePreviews('owner')).toEqual([])
+  expect(()=>chat.workspacePreview(id,'owner')).toThrow()
+})
+
+it('transmits OpenRouter thinking controls on direct turns without leaving the old effort on the wire', async()=>{
+  const requests:Record<string,unknown>[]=[]
+  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+    if(String(url).endsWith('/models/user'))return Response.json({data:[{id:'test/model'}]})
+    if(String(url)!=='https://openrouter.ai/api/v1/chat/completions')throw Error('Unexpected request in isolated fixture')
+    requests.push(JSON.parse(String(init?.body)))
+    return Response.json({choices:[{finish_reason:'stop',message:{role:'assistant',content:'Ready'}}]})
+  })
+  try{
+    const f=projectFixture(undefined,{
+      backends:{gateway:{kind:'openai-chat',baseUrl:'https://openrouter.ai/api/v1',model:'test/model'}},
+      execution:{backend:'gateway',direct:{backend:'gateway'},workers:[]},
+    })
+    for(const choice of [{effort:null,reasoningControl:true},{effort:'high'},{effort:null,reasoningControl:256},{effort:'none'},{effort:null}] as const){
+      f.h.chat.chooseDirectModel(f.c.id,'owner',{backendId:'gateway',...choice})
+      await f.settle(f.send('Check '+requests.length))
+    }
+    expect(requests.map(r=>r.reasoning)).toEqual([{enabled:true},{effort:'high'},{max_tokens:256},{enabled:false},undefined])
+    expect(requests.every(r=>!('reasoning_effort' in r))).toBe(true)
+  }finally{vi.unstubAllGlobals()}
+})

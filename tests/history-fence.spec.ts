@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest'
 import {DatabaseSync} from 'node:sqlite'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {Store} from '../src/store.ts'
@@ -99,5 +99,31 @@ it('keeps empty native identifiers out of scope and stops legacy plans before fu
   expect(cleanup.blocked('work','foreign-job',{threadId:'',ref:'ticket//x'})).toBe(false)
   expect(store.get('work','foreign-job')).toMatchObject({text:'keep'})
   expect(()=>cleanup.apply(corrupt)).toThrow('invalid identity')
+ }finally{store.close();rmSync(dir,{recursive:true,force:true})}
+})
+
+it('keeps failed native purges fenced without sweeping or writing until their original directory returns',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'roppo-purge-wait-')),cwd=join(dir,'missing')
+ const store=new Store(join(dir,'state.sqlite')),cleanup=new HistoryCleanup(store,dir)
+ try{
+  const plan:HistoryPlan={id:'wipe',at:1,scopeId:'scope',roots:['deleted'],records:[],tickets:[],triggers:[],sessions:[{threadId:'t',cwd}],files:[]}
+  store.put('backend-binding','t',{kind:'codex'})
+  cleanup.apply(plan)
+  store.put('history-cleanup','wipe',{...cleanup.receipts()[0],phase:'native_history',attempts:25,error:'spawn codex ENOENT'})
+  const changes=()=>store.db.prepare('SELECT total_changes() n').get()!.n
+  const before=changes()
+  let purged=0,quiesced=0
+  const process=(pass:HistoryCleanup)=>pass.process({async run(){throw Error('no model')},async purge(id,path){
+   expect([id,path]).toEqual(['t',cwd]);purged++
+   return {local:'verified',provider:'not_managed'}
+  }},async()=>{quiesced++;return true})
+  for(let i=0;i<10;i++)await process(cleanup)
+  expect(changes()).toBe(before)
+  expect([quiesced,purged]).toEqual([0,0])
+  expect(cleanup.blocked('sample','deleted',{id:'deleted'})).toBe(true)
+  mkdirSync(cwd)
+  await process(new HistoryCleanup(store,dir))
+  expect([quiesced,purged]).toEqual([1,1])
+  expect(cleanup.receipts()[0]?.phase).toBe('verified')
  }finally{store.close();rmSync(dir,{recursive:true,force:true})}
 })

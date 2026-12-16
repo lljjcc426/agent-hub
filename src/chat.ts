@@ -11,7 +11,7 @@ import {authorizedQuestion,type WorkerInquiry} from './worker-inquiry.ts'
 import type {InquiryTask,StatusQuestion} from './router-inquiry-context.ts'
 import {resourcePage} from './execution-limits.ts'
 import {chatScheduleCards,type ChatScheduleChange} from './chat-schedules.ts'
-import {workspaceSidebarPreviews} from './chat-sidebar.ts'
+import {clearSidebarPreviews,workspaceSidebarPreviews} from './chat-sidebar.ts'
 import {teamContext,contextReading,timelineContext} from './chat-team-context.ts'
 import {realpathSync,statSync} from 'node:fs'
 import {z} from 'zod'
@@ -26,7 +26,7 @@ import type {Runtime} from './runtime.ts'
 import {agentOptionsSchema, type AgentOptions} from './backend-config.ts'
 import {BackendRegistry} from './backends/registry.ts'
 import {liveHarnessTurnStores} from './backends/harness-turn-store.ts'
-import {configuredReasoningEffort, mergeOptions, reasoningOverride} from './agent-options.ts'
+import {configuredReasoningEffort, isOpenRouter, mergeOptions, reasoningOverride} from './agent-options.ts'
 import {canBootstrapPersonalChat} from './personal-chat-scope.ts'
 import {workerProfiles} from './worker-pool.ts'
 import {configuredWorkerBackends} from './worker-catalog.ts'
@@ -224,6 +224,7 @@ export class ChatSessions {
     this.toolImages=new ChatToolImages(host)
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_public_owner ON records(json_extract(body,'$.owner')) WHERE kind='chat-conversation' AND json_extract(body,'$.roppoDelivery') IS NULL")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_message_page ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.sequence')) WHERE kind='chat-message'")
+    host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_run_conversation ON records(json_extract(body,'$.conversationId')) WHERE kind='chat-run'")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_call_turn ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.runId'),json_extract(body,'$.startedAt')) WHERE kind='chat-call'")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_call_conversation ON records(json_extract(body,'$.conversationId'),json_extract(body,'$.startedAt')) WHERE kind='chat-call'")
     host.store.db.exec("CREATE INDEX IF NOT EXISTS chat_web_receipts ON records(json_extract(body,'$.ticketId'),coalesce(json_extract(body,'$.agentId'),'')) WHERE kind='tool-receipt' AND json_extract(body,'$.connection')='web-search'")
@@ -506,12 +507,17 @@ export class ChatSessions {
     }
   }
   close(){
+    clearSidebarPreviews(this.host)
     this.roppos.close()
     for(const id of this.streams.keys())this.endOutput(id)
     for(const draft of this.commentaryDrafts.values())this.endCommentary(draft.jobId,'interrupted')
     this.unsubscribe();this.listeners.clear();this.revisions.clear()
   }
   private rows<T>(kind:string, field:string, value:string):T[]{
+    // Keep the literal expression identical to the partial index.
+    if(kind==='chat-run'&&field==='conversationId')return this.host.store.db.prepare(
+      "SELECT body FROM records WHERE kind='chat-run' AND json_extract(body,'$.conversationId')=? ORDER BY rowid"
+    ).all(value).map(r=>JSON.parse(String(r.body)))
     // field is an internal constant, never a request parameter.
     return this.host.store.db.prepare("SELECT body FROM records WHERE kind=? AND json_extract(body,?)=? ORDER BY rowid").all(kind,'$.'+field,value).map(r=>JSON.parse(String(r.body)))
   }
@@ -703,9 +709,9 @@ export class ChatSessions {
     const effort=binding?.options?.effort
     if(effort===undefined)return options
     const kind=binding?.backendId ? this.host.config.backends[binding.backendId]?.kind : undefined
-    return {...options,...reasoningOverride(kind??'codex',options.parameters,effort)}
+    return {...options,...reasoningOverride(kind??'codex',options.parameters,effort),reasoningControl:binding?.options?.reasoningControl}
   }
-  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.team && {team:c.team}),...(c.roppoProfile && {agentName:c.roppoProfile.name,agentAppearance:roppoAppearance(c),...(c.roppoProfile.appearanceSynced&&{agentAppearanceSynced:true as const})}),...(c.titleEdited&&{titleEdited:true as const}),...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directPrepared?{workspace:c.directPrepared.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort}}
+  private publicConversation(c:Conversation){const {backend,model,effort}=this.readiness(c.executionMode,c.directModel);return {executionMode:c.executionMode??'team',...(c.team && {team:c.team}),...(c.roppoProfile && {agentName:c.roppoProfile.name,agentAppearance:roppoAppearance(c),...(c.roppoProfile.appearanceSynced&&{agentAppearanceSynced:true as const})}),...(c.titleEdited&&{titleEdited:true as const}),...(c.fork?{forkedFrom:{conversation:c.fork.parent,point:c.fork.point}}:{}),...(c.directPrepared?{workspace:c.directPrepared.cwd}:{}),id:c.id,sequence:c.sequence,title:c.title,createdAt:c.createdAt,updatedAt:c.updatedAt,archived:c.archived,...(c.project?{project:c.project}:{}),backend,model,effort,reasoningControl:c.directModel?.options?.reasoningControl}}
   private routerBinding(ready=this.readiness()):ChatRouterBinding{
     const router=this.host.config.execution.router??{}
     const definition=this.host.model instanceof BackendRegistry?this.host.model.definition(ready.backend!):undefined
@@ -795,10 +801,10 @@ export class ChatSessions {
     return {conversationIds:rows.map(c=>c.id),assistants:rows.filter(c=>c.roppoProfile).map(c=>this.publicConversation(c))}
   }
   list(owner:string,archived=false){return this.listedConversations(owner,archived).map(c=>this.publicConversation(c))}
-  workspaceConversations(owner:string){
+  workspaceConversations(owner:string,previewLimit=Infinity){
     const rows=this.listedConversations(owner)
-    const previews=workspaceSidebarPreviews(this.host,rows)
-    return rows.map((c,index)=>({...this.publicConversation(c),preview:previews[index]!.preview}))
+    const previews=workspaceSidebarPreviews(this.host,rows.slice(0,previewLimit))
+    return rows.map((c,index)=>({...this.publicConversation(c),preview:previews[index]?.preview}))
   }
   workspacePreviews(owner:string){
     return workspaceSidebarPreviews(this.host,this.listedConversations(owner))
@@ -806,9 +812,9 @@ export class ChatSessions {
   workspacePreview(id:string,owner:string){
     return workspaceSidebarPreviews(this.host,[this.get(id,owner)])[0]!.preview
   }
-  space(owner:string,create=false,mode?:ChatExecutionMode){
+  space(owner:string,create=false,mode?:ChatExecutionMode,listed=this.list(owner)){
     const key='chat-space:'+owner,saved=this.host.store.get<ChatSpaceSettings>('settings',key)
-    const conversations=this.list(owner).filter(c=>!c.project&&!c.forkedFrom&&(!mode||c.executionMode===mode)),current=conversations.find(c=>c.id===saved?.conversationId)??conversations[0]??(create?this.create(owner,undefined,mode):null)
+    const conversations=listed.filter(c=>!c.project&&!c.forkedFrom&&(!mode||c.executionMode===mode)),current=conversations.find(c=>c.id===saved?.conversationId)??conversations[0]??(create?this.create(owner,undefined,mode):null)
     if(current&&saved?.conversationId!==current.id){
       const previous=saved?.conversationId?this.host.store.get<Conversation>('chat-conversation',saved.conversationId):undefined
       const nativeId=!mode&&current.executionMode==='team'&&previous?.executionMode!=='direct'&&previous?.deletedAt===undefined?saved?.nativeId:undefined
@@ -938,7 +944,7 @@ export class ChatSessions {
       ORDER BY json_extract(r.body,'$.createdAt') DESC,r.rowid DESC LIMIT 1`).get(owner)
       if(row){
         const {backendId,model,options}= (JSON.parse(String(row.body)) as ChatRun).router!
-        binding={backendId,model,...(options?.effort!==undefined && {options:{effort:options.effort}})}
+        binding={backendId,model,...(options?.effort!==undefined && {options:{effort:options.effort,reasoningControl:options.reasoningControl}})}
       }
     }
     if(binding&&this.readiness('direct',binding).ready&&this.source(sourceId,'direct',binding.backendId))return binding
@@ -1028,7 +1034,7 @@ export class ChatSessions {
           contextWindow:configuredContextWindow({model:active.model},d)}}:{})}]
     })
   }
-  chooseDirectModel(id:string|undefined,owner:string,choice:{backendId:string;model?:string;effort?:AgentOptions['effort']}){
+  chooseDirectModel(id:string|undefined,owner:string,choice:{backendId:string;model?:string;effort?:AgentOptions['effort'];reasoningControl?:AgentOptions['reasoningControl']}){
     const c=id?this.get(id,owner):undefined,offered=this.directModels(id,owner).find(d=>d.backend===choice.backendId)
     if(!offered)throw new ChatError('model_unavailable','This connection is unavailable in this conversation.')
     const current=c?this.readiness('direct',c.directModel):undefined
@@ -1036,10 +1042,18 @@ export class ChatSessions {
     const existingModel=sameConnection&&choice.effort!==undefined?current.model:undefined
     const model=choice.model??existingModel??offered.model
     const sameModel=current?.backend===choice.backendId && current.model===model
-    const effort=choice.effort===undefined && sameModel ? c?.directModel?.options?.effort : choice.effort
+    const keep=choice.effort===undefined&&choice.reasoningControl===undefined&&sameModel
+    const control=keep?c?.directModel?.options?.reasoningControl:choice.reasoningControl
+    const requested=keep?c?.directModel?.options?.effort:choice.effort
+    const effort=control!==undefined?null:requested
+    const definition=this.host.config.backends[choice.backendId]
+    if(control!==undefined&&(!definition||!isApiBackend(definition)||!isOpenRouter(definition)||requested!=null||
+      typeof control==='number'&&control>=Math.min(definition.limits?.maxOutputTokens??Infinity,
+        this.host.config.execution.direct?.maxOutputTokens??definition.defaults?.maxOutputTokens??definition.maxOutputTokens)))
+      throw new ChatError('reasoning_effort_unavailable','Choose a supported reasoning setting below the output limit.',400)
     if(effort!=null && this.host.config.backends[choice.backendId]?.kind==='gemini')
       throw new ChatError('reasoning_effort_unavailable','Configure Gemini thinking in the connection parameters.',400)
-    const binding:ChatRouterBinding={backendId:choice.backendId,model,...(effort!==undefined?{options:{effort}}:{})}
+    const binding:ChatRouterBinding={backendId:choice.backendId,model,...(effort!==undefined?{options:{effort,reasoningControl:control}}:{})}
     const ready=this.readiness('direct',binding)
     if(!ready.ready)throw new ChatError(ready.code,'The selected direct connection is not ready.')
     return this.host.store.atomic(()=>{
@@ -1192,6 +1206,7 @@ export class ChatSessions {
     if(reply||run?.state==='cancel_requested'||pausedTasks.length||
       tasks.some(task=>task.state==='queued'||task.state==='running'||task.state==='waiting'))
       throw new ChatError('conversation_busy','Stop the current work before deleting this conversation.')
+    clearSidebarPreviews(this.host,id)
     // Keep the original records for forks and workspace provenance.
     this.host.store.atomic(()=>{
       if(c.executionMode==='direct'&&!c.roppoDelivery){
@@ -1454,11 +1469,11 @@ export class ChatSessions {
     const db=this.host.store.db
     const row=selected
       ? db.prepare("SELECT body FROM records WHERE kind='chat-call' AND id=?").get(selected)
-      : db.prepare(`SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.kind')=?
+      : db.prepare(`SELECT body FROM records WHERE kind='chat-call' AND json_extract(body,'$.conversationId')=? AND json_extract(body,'$.kind')=?
           AND json_extract(body,'$.runId')=(
             SELECT id FROM records WHERE kind='chat-run' AND json_extract(body,'$.conversationId')=?
               AND json_extract(body,'$.feedback') IS NULL ORDER BY rowid DESC LIMIT 1)
-          ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 1`).get(kind,id)
+          ORDER BY json_extract(body,'$.startedAt') DESC,rowid DESC LIMIT 1`).get(id,kind,id)
     const call=row?JSON.parse(String(row.body)) as ChatCall:undefined
     const cleanup=this.host.memory.cleanup
     // A backend can serve models with different windows. Match the requested model when the
@@ -2524,7 +2539,7 @@ export class ChatSessions {
       if(c.executionMode==='direct'){
         if(!goalWake&&!roppoDelivery&&!input.quote&&!approval&&!skill&&!input.resumeAssistantId)this.roppos.memory.observe(c,{id:'user:'+run.id},text)
         if(!goalWake&&!c.sequence&&!c.fork&&!c.roppoDelivery)this.host.store.put('settings','chat-first-direct-model:'+owner,
-          {backendId:ready.backend,model:ready.model,...(c.directModel?.options?.effort!==undefined && {options:{effort:c.directModel.options.effort}})})
+          {backendId:ready.backend,model:ready.model,...(c.directModel?.options?.effort!==undefined && {options:{effort:c.directModel.options.effort,reasoningControl:c.directModel.options.reasoningControl}})})
         this.host.store.enqueue('direct:'+run.id,'direct',{conversationId:id,triggerId:run.id})
         this.changed(id)
         return {runId:run.id,duplicate:false}

@@ -1303,6 +1303,9 @@ export class Runtime {
     if(reserve&&pool.length)return {profile:pool.find(w=>w.id===previous)??rotated[0]!,reserve:true}
     return undefined
   }
+  // Both the watchdog and status endpoint read the live tick. Checkpoint it only once per minute.
+  lastTickAt=0
+  private persistedTickAt=0
   async tick(): Promise<void> {
     if (this.ticking || this.closing) return
     this.ticking = true
@@ -1313,7 +1316,11 @@ export class Runtime {
         this.recoverAnsweredQuestionsOnResume=false
         recoverAnsweredGoalQuestions(this)
       }
-      this.store.put('health','host',{at:Date.now(),pid:process.pid})
+      this.lastTickAt=Date.now()
+      if(!this.persistedTickAt||this.lastTickAt-this.persistedTickAt>=60_000||this.lastTickAt<this.persistedTickAt){
+        this.store.put('health','host',{at:this.lastTickAt,pid:process.pid})
+        this.persistedTickAt=this.lastTickAt
+      }
       this.delegation.pump()
       this.fenceInvalidContexts()
       this.direct.reconcile()
@@ -3157,7 +3164,8 @@ export class Runtime {
     return {
       execution:this.model instanceof BackendRegistry?{roles:{router:this.model.selected('router'),worker:this.model.selected('worker'),subagent:this.model.selected('subagent')},backends:this.model.configured(),sandboxDriver:this.config.work.sandboxDriver}:undefined,
       stalled:this.store.tickets.open().filter(t=>this.store.get<Run>('run',t.id)?.phase==='running'&&Date.now()-(this.store.get<{at:number}>('progress',t.id)?.at??Date.parse(t.updatedAt))>this.config.watchdog.staleMs).map(t=>t.id),
-      approvals:this.store.list('approval'), health:this.store.list('health'),watchdog:this.config.watchdog,
+      approvals:this.store.list('approval'), health:this.store.list<{at:number;pid?:number}>('health').map(row=>
+        this.lastTickAt&&row.pid===process.pid?{...row,at:this.lastTickAt}:row),watchdog:this.config.watchdog,
       threadProblems:this.store.list<any>('thread-health').filter(h=>h.consecutiveFailures>=3),
       settingsRevision:this.settings.current().revision,prompts:promptStatus(this.config).map(({default:text,override,...rest})=>rest), sources:this.store.list('source-health'), threads:this.store.threads.list(), events:this.store.list('trigger'),
       paused: this.paused, active: this.controllers.size,

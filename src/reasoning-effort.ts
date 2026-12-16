@@ -8,6 +8,9 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 export interface ReasoningCapability {
   efforts: ReasoningEffort[]
   defaultEffort?: ReasoningEffort
+  toggle?: boolean
+  supportsMaxTokens?: boolean
+  mandatory?: boolean
   source: 'catalog' | 'official' | 'unknown'
 }
 

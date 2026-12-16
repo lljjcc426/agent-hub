@@ -24,8 +24,12 @@ export function ModelSettings() {
   const connection = catalog.find(item => item.id === conversation?.backend) ?? catalog[0];
   const backend = conversation?.backend ?? connection?.id;
   const model = conversation?.model ?? connection?.defaultModel ?? '';
-  const effort = conversation?.effort ?? null;
-  const supported = connection?.models.find(option => option.id === model)?.efforts ?? [];
+  const effort = workspace?.effort ?? null;
+  const selectedModel = connection?.models.find(option => option.id === model);
+  const supported = selectedModel?.efforts ?? [];
+  const budget = typeof conversation?.reasoningControl === 'number' ? String(conversation.reasoningControl) : '';
+  const [tokens, setTokens] = useState(budget);
+  useEffect(() => setTokens(budget), [backend, model, conversation?.id, budget]);
   const efforts = [...new Set([...supported, ...(effort ? [effort] : [])])];
   const load = workspace?.loadCapabilities;
 
@@ -77,12 +81,19 @@ export function ModelSettings() {
               disabled={selection.busy} value={JSON.stringify([backend,model])}
               onChange={value=>{const [id,name] = JSON.parse(value); choose(id,name,null);}} /></div>
           </SettingsRow>
-          <SettingsRow title="默认思考强度" description="复杂规划与调试时分配的推理预算">
+          <SettingsRow title={supported.includes('enabled') ? '思考' : '默认思考强度'}
+            description={supported.includes('enabled') ? '此模型只提供开关，开启后由模型决定强度' : '复杂规划与调试时分配的推理预算'}>
             {efforts.length ? <SettingsSegments label="思考强度" value={effort ?? 'default'}
               choices={[[ 'default', '默认'], ...efforts.map(value=>[value,EFFORT_LABELS[value]] as const)]}
               disabled={selection.busy} onChange={value=>choose(backend,model,value === 'default'?null:value)} />
-              : <span className="settings-value">模型默认</span>}
+              : <span className="settings-value">{selectedModel?.mandatory ? '始终开启' : '模型默认'}</span>}
           </SettingsRow>
+          {selectedModel?.supportsMaxTokens && backend && <SettingsRow title="自定义思考上限"
+            description="按 token 设置，需低于输出上限。选择其他强度可取消上限。">
+            <SettingsInput label="思考 token 上限" value={tokens} onChange={setTokens} placeholder="输入正整数" maxLength={9} />
+            <SettingsButton disabled={selection.busy || !/^[1-9]\d*$/.test(tokens) || tokens === budget}
+              onClick={() => void selection.run(() => workspace!.chooseModel(backend, model, 'budget', Number(tokens)))}>应用</SettingsButton>
+          </SettingsRow>}
           {current && <SettingsRow title="快速子任务模型" description="未指定模型的独立子任务使用，角色配置优先">
             <div className="settings-model-menu"><SettingsSelect ariaLabel="快速子任务模型" value={quick} options={quickMenu}
               disabled={edit.busy} onChange={value=>void edit.run(async()=>{

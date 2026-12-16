@@ -1,6 +1,6 @@
 import {siteIcon} from './chat-site-icons.ts'
 import { renderWordPreview } from './connected-apps/word-preview.ts'
-import {effortSchema} from './backend-config.ts'
+import {effortSchema,reasoningControlSchema} from './backend-config.ts'
 import { appKinds, isCommunication } from './connected-apps/contract.ts'
 import { visibleLinearTeams } from './connected-apps/development.ts'
 import { SlackLiveSearch, liveSearchRequest } from './connected-apps/slack-live-search.ts'
@@ -79,6 +79,8 @@ import {OperatorAttention} from './operator-attention.ts'
 import {PersonalAccount,AccountError,setupAccountSchema,loginAccountSchema,recoverAccountSchema,passwordSchema} from './personal-account.ts'
 import {accountPage} from './ui/account.ts'
 import {workspaceAssetsPath,workspaceUiAsset,workspaceUiPage} from './ui/workspace-ui-page.ts'
+import {clearSidebarPreviews} from './chat-sidebar.ts'
+import {isOpenRouter} from './agent-options.ts'
 import {ChatError} from './chat.ts'
 import {goalControl,observationControl} from './roppo-goals.ts'
 import {roppoAssistantCreate,roppoRoomRename,roppoUserPost,roppoCreate,roppoMembers} from './chat-roppos.ts'
@@ -86,7 +88,7 @@ import {listWorkbenchFiles,readWorkbenchFile} from './chat-workbench-files.ts'
 import {chatTerminalRequest,terminalPath} from './chat-terminal-http.ts'
 import {openWorkerPatch,sendWorkerPatch,revealLocalFile,revealRetainedDelivery,sendRetainedDelivery} from './chat-file-http.ts'
 import {heartbeatChange} from './heartbeat.ts'
-import {chatPersonalization,changeChatPersonalization,chatPersonalizationChange} from './chat-personalization.ts'
+import {changeChatPersonalization,chatPersonalizationChange} from './chat-personalization.ts'
 import {chatUploadLimits} from './chat-attachments.ts'
 import {BrowserError} from './browser-contract.ts'
 import {browserRequest} from './browser-http.ts'
@@ -95,7 +97,7 @@ import {WebhookError} from './webhook-protocol.ts'
 import {enabledView,viewCatalog,viewArtifactReference,viewVersion} from './workspace-view-package.ts'
 import {viewQuerySchema,workspaceViewData} from './workspace-view-data.ts'
 
-const directModelChoice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional(),effort:effortSchema.nullable().optional()}).strict()
+const directModelChoice=z.object({backendId:z.string().min(1).max(100),model:z.string().trim().min(1).max(300).optional(),effort:effortSchema.nullable().optional(),reasoningControl:reasoningControlSchema.optional()}).strict()
 const chatTimeZone = z.string().max(100).transform(value => validTimeZone(value) ? value : undefined).optional()
 const approvalIdSchema = z.union([z.string().uuid(),z.string().regex(/^permission:[a-f0-9]{64}$/)])
 
@@ -297,7 +299,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       if(path==='/account/login'){send(res,200,await account.login(loginAccountSchema.parse(await body(req)),res));return}
       if(path==='/account/recover'){send(res,200,await account.recover(recoverAccountSchema.parse(await body(req)),res));return}
       if(!account.authorized(req))throw new AccountError('account_login_required','Sign in to your account.',401)
-      if(path==='/account/logout'||path==='/account/logout-all'){send(res,200,account.logout(req,res,path==='/account/logout-all'));return}
+      if(path==='/account/logout'||path==='/account/logout-all'){send(res,200,account.logout(req,res,path==='/account/logout-all'));clearSidebarPreviews(runtime);return}
       if(path==='/account/profile'){
         const input=z.object({displayName:z.string().trim().min(1).max(60)}).strict().parse(await body(req));send(res,200,account.updateProfile(req,input.displayName));return
       }
@@ -321,7 +323,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     if(req.method==='POST'&&path==='/logout'){
       if(!authorized(req)&&!browserOperator){send(res,401,{code:'token_required'});return}
       if(!authorized(req)&&req.headers.origin!==requestOrigin){send(res,403,{code:'same_origin_required'});return}
-      if(account.configured)account.logout(req,res);else sessions.logout(req,res);send(res,200,{operator:false});return
+      if(account.configured)account.logout(req,res);else sessions.logout(req,res);clearSidebarPreviews(runtime);send(res,200,{operator:false});return
     }
     if(changing||unavailable){send(res,503,{error:'The host is applying configuration. Please try again shortly.',code:unavailable?'setup_recovery_required':'configuration_restarting'});return}
     const operator=authorized(req)||browserOperator
@@ -858,17 +860,37 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     if(path.startsWith('/api/chat/')){
       if(options.configurationPreview&&req.method!=='GET'){send(res,403,{code:'preview_restricted'});return}
       const owner=account.status(req).user?.id??'local-operator'
+      const chooseModel=async(id?:string)=>{
+        const choice=directModelChoice.parse(await operatorBody(req))
+        const definition=runtime.config.backends[choice.backendId]
+        if(isOpenRouter(definition)&&(choice.reasoningControl!==undefined||choice.effort!=null)){
+          const selected=runtime.chat.directModels(id,owner).find(row=>row.backend===choice.backendId)
+          if(!selected)throw new ChatError('model_unavailable','This connection is unavailable.')
+          const capabilities=await modelCapabilities.read(runtime,choice.backendId,choice.model??selected.selected?.model??selected.model)
+          requireCurrentOperator(req)
+          const {reasoning}=capabilities
+          if(definition!==runtime.config.backends[choice.backendId]||
+            (choice.reasoningControl===true&&!reasoning.toggle)||
+            (typeof choice.reasoningControl==='number'&&!reasoning.supportsMaxTokens)||
+            (choice.effort!=null&&!reasoning.efforts.includes(choice.effort)))
+            throw new ChatError('reasoning_effort_unavailable','Refresh the available reasoning settings for this model.',400)
+          choice.model=capabilities.model
+        }
+        return runtime.chat.chooseDirectModel(id,owner,choice)
+      }
       const query=new URL(req.url!,'http://localhost').searchParams
       const chatId=/^\/api\/chat\/conversations\/([a-f0-9-]{36})(?:\/|$)/.exec(path)?.[1]
       if(chatId)runtime.chat.assertVisibleConversation(chatId,owner)
       if(path==='/api/chat/workspace-bootstrap'&&req.method==='GET'){
-        const space=runtime.chat.space(owner)
+        res.setHeader('cache-control','private, no-store')
+        const conversations=runtime.chat.workspaceConversations(owner,query.get('recent')==='1'?40:Infinity)
+        const space=runtime.chat.space(owner,false,undefined,conversations)
         send(res,200,{
-          conversations:runtime.chat.workspaceConversations(owner),preferredId:space.conversation?.id,
+          conversations,preferredId:space.conversation?.id,
           approvalMode:space.approvalMode,projects:runtime.chat.directProjects(),
           models:runtime.chat.directModels(undefined,owner),user:account.status(req).user,
           roppoRooms:true,
-          personalization:chatPersonalization(runtime.store,owner),
+          personalization:space.personalization,
           tools:configuredConnections(runtime.config.toolConnections),
         });return
       }
@@ -950,7 +972,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       }
       if(path==='/api/chat/direct-models'){
         if(req.method==='GET'){send(res,200,runtime.chat.directModels(undefined,owner));return}
-        if(req.method==='POST'){send(res,201,runtime.chat.chooseDirectModel(undefined,owner,directModelChoice.parse(await operatorBody(req))));return}
+        if(req.method==='POST'){send(res,201,await chooseModel());return}
       }
       if(path==='/api/chat/personalization'&&req.method==='POST'){
         const input=chatPersonalizationChange.parse(await operatorBody(req))
@@ -1174,8 +1196,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
         }
         if(action==='model'&&req.method==='GET'){send(res,200,runtime.chat.directModels(id,owner));return}
         if(action==='model'&&req.method==='POST'){
-          const choice=directModelChoice.parse(await operatorBody(req))
-          send(res,200,runtime.chat.chooseDirectModel(id,owner,choice));return
+          send(res,200,await chooseModel(id));return
         }
         if(action==='approval-history'&&req.method==='GET'){
           const item=z.string().min(1).max(500),selected=query.get('item')

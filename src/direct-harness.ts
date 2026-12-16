@@ -44,6 +44,7 @@ import { DirectAssistantSessions, assistantIdentity, intersectTools, teamNode, t
 import { DirectObjectives, savedWorkReport, runNativeObjective } from './direct-objectives.ts'
 import { reportCheckpointInput, reportCheckpointTool } from './direct-assistant-tools.ts'
 import { ObjectiveBudgetExhausted, checkpointReport, verificationSummary, type VerificationAttempt, type WorkspaceRecord } from '#roppo-harness'
+import { isOpenRouter } from './agent-options.ts'
 import { isApiBackend } from './backend-config.ts'
 import { preferredTeamEffort } from './model-capabilities.ts'
 import { CapabilityLibrary } from './capability-library.ts'
@@ -294,6 +295,7 @@ type ChildInput = {
   model?: string
   backendId?: string
   effort?: WorkerEffort
+  reasoningControl?: true | number
   forkThread?: string
   forkInstructions?: string
   resumeOf?: string
@@ -1977,8 +1979,14 @@ export class DirectHarness {
       const parentModel=actor?.input.model ?? conversation.directSession?.model ?? run.router?.model
       const model=template?.model ?? (useDefault ? this.host.config.models.subagent : undefined) ?? (backendId && backendId!==parentBackend
         ? this.host.config.backends[backendId]?.model ?? this.host.config.model : parentModel)
-      const effort = template?.effort ?? preferredTeamEffort(backendId?this.host.config.backends[backendId]:undefined,model,template?.preferredEffort)
-        ?? (!useDefault || (backendId === parentBackend && model === parentModel) ? actor?.input.effort ?? run.router?.options?.effort : undefined)
+      const sameModel = backendId === parentBackend && model === parentModel
+      const definition = backendId ? this.host.config.backends[backendId] : undefined
+      const router = isOpenRouter(definition) || isOpenRouter(parentBackend ? this.host.config.backends[parentBackend] : undefined)
+      const explicit = template?.effort ?? preferredTeamEffort(definition,model,template?.preferredEffort)
+      const effort = explicit ?? (sameModel || (!router && !useDefault)
+        ? actor ? actor.input.effort : run.router?.options?.effort : undefined)
+      const reasoningControl = sameModel && explicit == null && isOpenRouter(definition)
+        ? actor ? actor.input.reasoningControl : run.router?.options?.reasoningControl : undefined
       const forkThread = task.fork ? actor?.threadId ?? (!actor ? conversation.directSession?.threadId : undefined) : undefined
       if (task.fork && !forkThread) throw Error('No active parent conversation to fork')
       const allowedReads = task.connectorReads.filter(read=>allowedConnectorRead(toolLimit,read))
@@ -2011,7 +2019,7 @@ export class DirectHarness {
         ...(connectorReads.length && task.implicitWeb && {implicitWeb:true as const}),
         ...(task.restrictions && {restrictions:task.restrictions}),
         ...(task.browser && (!toolLimit || toolLimit.includes(directBrowserTool.name)) && {browser:true as const}),
-        task: task.task, toolLimit, backendId, model, effort,
+        task: task.task, toolLimit, backendId, model, effort, reasoningControl,
         ...(task.continueFrom && {handoffFrom:task.continueFrom}),
         ...(childNode && parentPath && {teamPath:[...parentPath,childNode.id]}),
         binding:this.assistantBinding(owner),
@@ -2060,7 +2068,7 @@ export class DirectHarness {
           ...(child.runtimeHint ? [child.runtimeHint] : []),
           ...(child.profile ? [child.profile.version] : []),
           ...(child.localFileAccess ? ['local-file-access'] : []),
-          child.template?.digest, child.backendId, child.forkThread, child.model, child.effort, child.toolLimit,
+          child.template?.digest, child.backendId, child.forkThread, child.model, child.effort, ...(child.reasoningControl===undefined?[]:[child.reasoningControl]), child.toolLimit,
           ...(child.browser?['ego-browser']:[]),
           ...(child.connectorReads ? [child.connectorReads] : []),
           ...(child.implicitWeb ? ['implicit-web'] : []),
@@ -2431,7 +2439,7 @@ export class DirectHarness {
         privateState: this.host.config.stateDir,
         backendId: input.backendId ?? conversation.directSession?.backendId,
         model: input.model ?? (!input.backendId || input.backendId===conversation.directSession?.backendId ? conversation.directSession?.model : undefined),
-        options: {effort:input.effort},
+        options: {effort:input.effort,reasoningControl:input.reasoningControl},
         schema: {},
         cwd: modelCwd,
         signal,

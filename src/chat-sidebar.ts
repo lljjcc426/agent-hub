@@ -8,6 +8,15 @@ export function sidebarPreviewText(text: string) {
   return chars.length > 180 ? chars.slice(0, 179).join('') + '…' : chars.join('')
 }
 
+// Cache only projected, bounded text. Each caller still supplies the currently visible
+// conversations. Never publish a value observed inside a transaction that may roll back.
+const caches = new WeakMap<Runtime, Map<string, { stamp: string; preview: string }>>()
+
+export function clearSidebarPreviews(host: Runtime, id?: string) {
+  if (id) caches.get(host)?.delete(id)
+  else caches.delete(host)
+}
+
 export function workspaceSidebarPreviews(host: Runtime, conversations: readonly ChatConversation[]) {
   // The transcript index gives direct access to the most recent entries of each
   // visible conversation, without loading its messages or calling the model.
@@ -19,7 +28,15 @@ export function workspaceSidebarPreviews(host: Runtime, conversations: readonly 
       AND (length(trim(json_extract(body,'$.text')))>0 OR
         json_array_length(body,'$.attachments')>0 OR json_array_length(body,'$.deliveries')>0)
     ORDER BY json_extract(body,'$.sequence') DESC`)
+  let cache = caches.get(host)
+  if (!cache) caches.set(host, cache = new Map())
+  const { store } = host
+  const fence = store.historyFence.current().version
   return conversations.map(conversation => {
+    const stamp = store.db.isTransaction ? undefined : conversation.owner + ':' + store.revisions.chat(conversation.id) + ':' + fence
+    const saved = cache.get(conversation.id)
+    const summary = { id: conversation.id, sequence: conversation.sequence, updatedAt: conversation.updatedAt }
+    if (stamp && saved?.stamp === stamp) return { ...summary, preview: saved.preview }
     let preview = ''
     for (const row of latest.iterate(conversation.id)) {
       const id = String(row.id)
@@ -30,7 +47,12 @@ export function workspaceSidebarPreviews(host: Runtime, conversations: readonly 
         sidebarPreviewText([...new Set([...(message.attachments ?? []), ...(message.deliveries ?? [])].map(file => file.name))].join(', '))
       if (preview) break
     }
-    return { id: conversation.id, sequence: conversation.sequence, updatedAt: conversation.updatedAt,
-      preview: preview || sidebarPreviewText(inheritedCheckpointPreview(host, conversation)) }
+    // Inherited previews may change when a different conversation is edited.
+    if (!preview && conversation.fork) return { ...summary, preview: sidebarPreviewText(inheritedCheckpointPreview(host, conversation)) }
+    if (stamp) {
+      if (!saved && cache.size >= 512) cache.delete(cache.keys().next().value!)
+      cache.set(conversation.id, { stamp, preview })
+    }
+    return { ...summary, preview }
   })
 }

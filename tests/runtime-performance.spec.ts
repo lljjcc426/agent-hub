@@ -1,4 +1,4 @@
-import {afterEach,expect,it} from 'vitest'
+import {afterEach,expect,it,vi} from 'vitest'
 import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
@@ -292,4 +292,27 @@ it('discards late extraction output after an entry change and keeps it discarded
   expect(memory.items).toEqual([])
   await delay(450)
   expect(seen).toBe(1)
+})
+
+it('advances the live watchdog tick without persisting every scheduler heartbeat',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'roppo-idle-health-'))
+  roots.push(root)
+  const runtime=new Runtime(configSchema.parse({stateDir:join(root,'state'),port:0,
+    work:{sandboxDriver:'disabled',autoRecover:false},
+    sources:[{id:'local',kind:'local',cwd:root,allowedActors:['alice']}]}),
+    {model:{async run(){throw Error('Unexpected model invocation')}}})
+  let now=Date.now()
+  const clock=vi.spyOn(Date,'now').mockImplementation(()=>now)
+  const writes:number[]=[]
+  runtime.store.recordObservers.set('health',id=>{if(id==='host')writes.push(now)})
+  try{
+    await runtime.tick()
+    const first=now
+    for(const offset of [150,300,5_000,59_999,60_000]){
+      now=first+offset
+      await runtime.tick()
+      expect(runtime.watchdog.snapshot().tickAt).toBe(now)
+    }
+    expect(writes).toEqual([first,first+60_000])
+  }finally{clock.mockRestore();await runtime.close()}
 })

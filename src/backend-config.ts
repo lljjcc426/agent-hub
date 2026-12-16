@@ -20,9 +20,12 @@ export const parametersSchema=z.record(z.string(),z.unknown()).superRefine((p,ct
  for(const key of ['output_config','text'])if(key in p){const value=p[key];if(!value||typeof value!=='object'||Array.isArray(value)||'format'in value)ctx.addIssue({code:'custom',message:key+' accepts provider options but its format is managed by Roppo'})}
 })
 export const effortSchema=z.enum(reasoningEfforts)
+// true enables model-default reasoning. A number is an explicit token budget.
+export const reasoningControlSchema=z.union([z.literal(true),z.number().int().positive().safe()])
 export const agentOptionsSchema=z.object({
  persona:personaSchema.optional(),
  // Omission inherits the connection setting. Null lets the selected model choose.
+ reasoningControl:reasoningControlSchema.optional(),
  effort:effortSchema.nullable().optional(),parameters:parametersSchema.optional(),prompt:z.string().max(messageCharacters).optional(),
  maxOutputTokens:z.number().int().min(64).max(maxOutputTokens).optional(),maxSteps:z.number().int().min(1).max(modelSteps.max).optional(),
  maxToolCalls:z.number().int().min(1).max(modelToolCalls.max).optional(),timeoutMs:z.number().int().min(1000).max(maxTurnMs).optional(),

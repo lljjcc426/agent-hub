@@ -31,7 +31,8 @@ export function ComposerModelPicker({
   const connection = connections.find(item => item.id === backendId);
   const browsedConnection = connections.find(item => item.id === browsingBackend) ?? connection ?? connections[0];
   const requestBackend = browsing ? browsedConnection?.id : connection?.id;
-  const supported = connection?.models.find(model => model.id === modelId)?.efforts ?? [];
+  const selectedModel = connection?.models.find(model => model.id === modelId);
+  const supported = selectedModel?.efforts ?? [];
   const efforts = [null, ...supported, ...(effort && !supported.includes(effort) ? [effort] : [])];
 
   useEffect(() => {
@@ -108,8 +109,8 @@ export function ComposerModelPicker({
           )}
         </AnimatePresence>
         <div className="roppo-model-picker__reasoning">
-          <span>思考强度</span>
-          {efforts.length === 1 ? <span className="roppo-model-picker__default">模型默认</span> : (
+          <span>{supported.includes('enabled') ? '思考' : '思考强度'}</span>
+          {efforts.length === 1 ? <span className="roppo-model-picker__default">{selectedModel?.mandatory ? '始终开启' : '模型默认'}</span> : (
             <div className="roppo-model-picker__efforts" role="group" aria-label="思考强度"
               style={{ '--effort-stops': efforts.length, '--effort-index': efforts.indexOf(effort) } as CSSProperties}>
               <span className="roppo-model-picker__effort-pill" aria-hidden="true" />

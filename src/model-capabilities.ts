@@ -1,3 +1,4 @@
+import {isOpenRouter} from './agent-options.ts'
 import {apiHeaders} from './backends/api-request.ts'
 import {apiModelCatalog,catalogIds as ids,catalogJson,catalogRecord as record,catalogRows,selectableModelIds} from './backends/model-catalog.ts'
 import {isApiBackend,type ApiDefinition,type BackendDefinition} from './backend-config.ts'
@@ -12,6 +13,22 @@ const retryDelay=10_000
 function capability(levels:unknown[],preferred:unknown,source:ReasoningCapability['source']):ReasoningCapability {
   const efforts=[...new Set(levels.filter(isReasoningEffort))]
   return {efforts,source,...(isReasoningEffort(preferred)&&efforts.includes(preferred)?{defaultEffort:preferred}:{})}
+}
+
+// OpenRouter distinguishes an omitted list (no selector) from null (all gateway levels).
+export function openRouterReasoning(row:unknown):ReasoningCapability|undefined {
+  const info=record(record(row)?.reasoning)
+  if(!info)return
+  const mandatory=info.mandatory===true
+  const levels=info.supported_efforts
+  const offered=reasoningEfforts.filter(level=>level!=='ultra'&&level!=='none'&&
+    (levels===null||Array.isArray(levels)&&levels.includes(level)))
+  const canDisable=!mandatory&&(info.mandatory===false||levels===null||Array.isArray(levels)&&levels.includes('none'))
+  const result=capability(canDisable?['none',...offered]:offered,info.default_effort,'catalog')
+  if(canDisable&&!offered.length)result.toggle=true
+  if(info.supports_max_tokens===true)result.supportsMaxTokens=true
+  if(mandatory)result.mandatory=true
+  return result
 }
 
 export function catalogReasoning(row:unknown):ReasoningCapability|undefined {
@@ -177,7 +194,7 @@ export class ModelCapabilityCatalog {
     const available=[...new Set([...offered,...[definition.model,selected].filter((id):id is string=>!!id)])]
     if(!selected)return {models:available,reasoning:unknown,...catalogStatus}
     const row=rows.find(row=>ids(row).includes(selected))
-    let reasoning=catalogReasoning(row)
+    let reasoning=(isOpenRouter(definition)?openRouterReasoning(row):undefined)??catalogReasoning(row)
     if(!reasoning&&isApiBackend(definition)&&(!definition.subscription||row)){
       if(!preview&&officialProvider(definition)==='anthropic'){
         try{reasoning=catalogReasoning(await catalogJson(apiBase(definition)+'/models/'+encodeURIComponent(selected),apiHeaders(definition)))}catch{/* No model metadata. */}

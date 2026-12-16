@@ -54,10 +54,34 @@ export function reasoningOverride(kind:string,parameters:Record<string,unknown>|
  writeProviderEffort(kind,next,effort)
  return {effort,parameters:Object.keys(next).length?next:undefined}
 }
+export function isOpenRouter(d?:{kind:string;baseUrl?:string}){
+ return !!d&&(d.kind==='openai-chat'||d.kind==='openai-responses')&&
+   /^https:\/\/(?:eu\.)?openrouter\.ai\/api\/v1\/*$/i.test(d.baseUrl??'')
+}
+function routerReasoning(parameters:Record<string,unknown>,o:AgentOptions,output:number){
+ const control=o.reasoningControl
+ if(o.effort===undefined&&control===undefined)return
+ if(control!==undefined&&o.effort!=null)throw Error('Choose either reasoning effort or a reasoning control')
+ const reasoning=isRecord(parameters.reasoning)?{...parameters.reasoning}:{}
+ delete parameters.reasoning_effort
+ delete reasoning.enabled
+ delete reasoning.effort
+ delete reasoning.max_tokens
+ if(control===true)reasoning.enabled=true
+ else if(typeof control==='number'){
+  if(control>=output)throw Error('Reasoning budget must be smaller than the output limit')
+  reasoning.max_tokens=control
+ }else if(o.effort==='none')reasoning.enabled=false
+ else if(o.effort)reasoning.effort=o.effort
+ if(Object.keys(reasoning).length)parameters.reasoning=reasoning
+ else delete parameters.reasoning
+}
 export function apiOptions(d:ApiDefinition,o:AgentOptions):ApiDefinition{
  const parameters=mergeParameters(d.parameters,o.parameters)
  if(d.kind==='gemini'&&o.effort!=null)throw Error('Set Gemini thinkingConfig in provider parameters to configure model-specific reasoning')
- if(o.effort!==undefined&&d.kind!=='gemini'){
+ if(isOpenRouter(d))routerReasoning(parameters,o,o.maxOutputTokens??d.maxOutputTokens)
+ else if(o.reasoningControl!==undefined)throw Error('Unsupported reasoning control for this provider')
+ else if(o.effort!==undefined&&d.kind!=='gemini'){
   const raw=providerEffort(d.kind,parameters)
   if(o.effort!==null&&raw!==undefined&&raw!==o.effort)throw Error('Conflicting reasoning effort in form and provider parameters')
   writeProviderEffort(d.kind,parameters,o.effort)

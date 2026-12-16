@@ -91,8 +91,15 @@ export function useRoppoRooms(enabled: boolean, beginDirectorySync: () => (data:
       roomTask = window.setTimeout(() => { roomTask = undefined; refresh(v => v + 1); }, 100);
     };
     const reconnect = () => { scheduleDirectory(); scheduleRoom(); };
+    // Subscribe before reading the initial directory so a change cannot fall in the gap.
+    let opened = false;
+    const fallback = window.setTimeout(() => { void readDirectory(); }, 250);
     const unsubscribe = visibleEvents(route + '/events', stream => {
-      stream.addEventListener('open', reconnect);
+      stream.addEventListener('open', () => {
+        window.clearTimeout(fallback);
+        if (opened) reconnect();
+        else { opened = true; void readDirectory(); }
+      });
       stream.addEventListener('change', event => {
         const notice = JSON.parse((event as MessageEvent).data) as Notice;
         if (notice.type === 'directory') reconnect();
@@ -103,8 +110,8 @@ export function useRoppoRooms(enabled: boolean, beginDirectorySync: () => (data:
         }
       });
     });
-    void readDirectory();
     return () => {
+      window.clearTimeout(fallback);
       unsubscribe();
       controller.abort();
       window.clearTimeout(directoryTask);

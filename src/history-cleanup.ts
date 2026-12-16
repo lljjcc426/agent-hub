@@ -54,7 +54,11 @@ function references(value:any,ids:ReadonlySet<string>):boolean {
  }
  return value&&typeof value==='object'?Object.values(value).some(v=>references(v,ids)):false
 }
-const rows=(s:Store)=>s.db.prepare('SELECT kind,id,body FROM records').all().map(r=>({kind:String(r.kind),id:String(r.id),body:JSON.parse(String(r.body))}))
+function* historyRows(s:Store){
+ for(const r of s.db.prepare('SELECT kind,id,body FROM records').iterate())
+  yield {kind:String(r.kind),id:String(r.id),body:JSON.parse(String(r.body))}
+}
+const rows=(s:Store)=>Array.from(historyRows(s))
 function planMatcher(plan:HistoryPlan){
  const exact=new Map<string,Set<string>>(),roots=new Set(plan.roots)
  for(const [kind,id] of plan.records??[]){
@@ -109,6 +113,15 @@ function expandPlan(store:Store,stateDir:string,plan:HistoryPlan):HistoryPlan {
  }
  for(const j of store.db.prepare('SELECT id,payload FROM jobs').all())if(!ids.has(String(j.id))&&references(JSON.parse(String(j.payload)),ids)){ids.add(String(j.id));changed=true}
  }
+ const triggerIds=new Set(plan.triggers),byDiscussion=new Map<string,string>(),byTicket=new Map<string,string>()
+ const sources=all.find(r=>r.kind==='settings'&&r.id==='current')?.body.config?.sources
+ for(const r of all){
+  if(r.kind==='run')byTicket.set(r.id,r.body.cwd)
+  if(r.kind==='trigger'&&triggerIds.has(r.id)){
+   const discussion=r.body.source+':'+r.body.threads?.[0]?.id
+   if(!byDiscussion.has(discussion))byDiscussion.set(discussion,r.body.source)
+  }
+ }
  const sessions=new Map(plan.sessions.map(s=>[s.threadId,s])),unresolved=new Set(plan.unresolvedSessions??[]),files=new Set(plan.files),tickets=new Set(plan.tickets),triggers=new Set(plan.triggers)
  for(const r of all)if(selected.has(r.kind+'\0'+r.id)){
   if(r.kind===sharedWordRecord){
@@ -125,8 +138,8 @@ function expandPlan(store:Store,stateDir:string,plan:HistoryPlan):HistoryPlan {
   if(r.kind==='ticket')tickets.add(r.id)
   if(r.kind==='trigger')triggers.add(r.id)
   if(['run','work','model-session','router-session','router-result','worker-migration','router-migration','context-handoff','backend-thread','backend-plugin-thread'].includes(r.kind)&&!r.body.ephemeral){
-   const sourceId=r.body.source??all.find(x=>x.kind==='trigger'&&plan.triggers.includes(x.id)&&r.body.discussion===x.body.source+':'+x.body.threads?.[0]?.id)?.body.source
-   const cwd=r.body.modelCwd??r.body.cwd??r.body.from?.cwd??all.find(x=>x.kind==='run'&&x.id===r.body.ticketId)?.body.cwd??all.find(x=>x.kind==='settings'&&x.id==='current')?.body.config?.sources?.find((s:any)=>s.id===sourceId)?.cwd
+   const sourceId=r.body.source??byDiscussion.get(r.body.discussion)
+   const cwd=r.body.modelCwd??r.body.cwd??r.body.from?.cwd??byTicket.get(r.body.ticketId)??sources?.find((s:any)=>s.id===sourceId)?.cwd
    for(const threadId of [r.body.threadId,r.body.from?.threadId,r.body.previousThread,...(['backend-thread','backend-plugin-thread'].includes(r.kind)?[r.id]:[])])if(isHistoryId(threadId)){if(cwd)sessions.set(threadId,{threadId,cwd});else unresolved.add(threadId)}
   }
   if(r.kind==='router-goal'&&r.body.project?.base){
@@ -186,13 +199,43 @@ function sharedCopies(store:Store,stateDir:string,plan:HistoryPlan){
 
 export class HistoryCleanup {
  private busy=false
+ private readonly blockedDirectories=new Map<string,{at:number;retryAt:number;version:string;cwd:string;threadId:string}>()
+ // A failed spawn can mean that the original working directory disappeared.
+ // Keep the fence and receipt intact. Never substitute an unrelated cwd for a purge.
+ private awaitingDirectory(receipt:CleanupReceipt){
+  if(receipt.phase!=='native_history'||!receipt.error?.includes('ENOENT'))return false
+  const pending=this.blockedDirectories.get(receipt.id)
+  const version=this.store.historyFence.current().version
+  let session:HistoryPlan['sessions'][number]|undefined
+  if(pending?.at===receipt.at&&pending.version===version){
+   if(Date.now()<pending.retryAt)return true
+   session=pending
+  }else{
+   const plan=this.store.get<HistoryPlan>('history-plan',receipt.id)!
+   const done=new Set(receipt.nativeDone)
+   session=plan.sessions.find(s=>!done.has(s.threadId))
+  }
+  this.blockedDirectories.delete(receipt.id)
+  if(!session||this.store.get<{kind:string}>('backend-binding',session.threadId)?.kind!=='codex'||existsSync(session.cwd))return false
+  this.blockedDirectories.set(receipt.id,{cwd:session.cwd,threadId:session.threadId,version,at:receipt.at,retryAt:Date.now()+60000})
+  return true
+ }
  onExpand?:(plan:HistoryPlan)=>void
  constructor(readonly store:Store,readonly stateDir:string){
   store.bodyFilter=(kind,id,value)=>this.filter(kind,id,value)
-  for(const plan of this.plans()){
-   if(needsHistoryScopeReview(plan)){this.holdScope(plan);continue}
-   const matches=planMatcher(plan)
-   if(rows(store).some(r=>matches(r.kind,r.id,r.body)&&JSON.stringify(r.body)!==JSON.stringify(this.filter(r.kind,r.id,r.body))))this.apply(plan)
+  const plans=this.plans().filter(plan=>{
+   if(!needsHistoryScopeReview(plan))return true
+   this.holdScope(plan)
+   return false
+  })
+  // Verify all deletion fences in one streaming pass. Close the cursor before writes.
+  const checks=new Map(plans.map(plan=>[plan,planMatcher(plan)]))
+  if(checks.size)for(const r of historyRows(store)){
+   for(const [plan,matches] of checks)if(matches(r.kind,r.id,r.body)&&JSON.stringify(r.body)!==JSON.stringify(this.filter(r.kind,r.id,r.body)))checks.delete(plan)
+   if(!checks.size)break
+  }
+  for(const plan of plans){
+   if(!checks.has(plan))this.apply(plan)
    else if(plan.records.some(([kind])=>kind===sharedWordRecord)){
     // Older releases verified the database only. Recheck the managed copies
     // without repeating a previously confirmed native history purge.
@@ -267,7 +310,7 @@ export class HistoryCleanup {
   if(this.busy)return;this.busy=true
   try{for(const id of this.store.historyFence.current().planIds){
    let receipt=this.store.get<CleanupReceipt>('history-cleanup',id)!
-   if(receipt.status==='completed'||receipt.phase==='scope_review'||(receipt.nextAt??0)>Date.now())continue
+   if(receipt.status==='completed'||receipt.phase==='scope_review'||(receipt.nextAt??0)>Date.now()||this.awaitingDirectory(receipt))continue
    const old=this.store.get<HistoryPlan>('history-plan',id)!
    if(needsHistoryScopeReview(old)){this.holdScope(old);continue}
    const plan=expandPlan(this.store,this.stateDir,old)
@@ -277,7 +320,9 @@ export class HistoryCleanup {
      this.onExpand?.(plan)
      this.store.put('history-plan',plan.id,plan)
     }
-    for(const session of plan.sessions)if(!receipt.nativeDone.includes(session.threadId))this.store.put('backend-delete-pending',session.threadId,{threadId:session.threadId,cleanupId:plan.id})
+    const done=new Set(receipt.nativeDone)
+    for(const {threadId} of plan.sessions)if(!done.has(threadId)&&this.store.get<{cleanupId:string}>('backend-delete-pending',threadId)?.cleanupId!==plan.id)
+     this.store.put('backend-delete-pending',threadId,{threadId,cleanupId:plan.id})
    })
    const save=(patch:Partial<CleanupReceipt>)=>{receipt={...receipt,...patch,at:Date.now()};this.store.put('history-cleanup',plan.id,receipt)}
    let sliceStart=performance.now()
@@ -321,13 +366,13 @@ export class HistoryCleanup {
     this.sweep(plan,true)
     for(const directory of [...copies.keys(),...absent])if(!sharedWordDirectoryAbsent(this.stateDir,directory))throw Error('Shared Word copy deletion readback failed')
     const matches=planMatcher(plan)
-    for(const r of rows(this.store))if(matches(r.kind,r.id,r.body)&&JSON.stringify(r.body)!==JSON.stringify(this.filter(r.kind,r.id,r.body)))throw Error('Body deletion readback failed')
+    for(const r of historyRows(this.store))if(matches(r.kind,r.id,r.body)&&JSON.stringify(r.body)!==JSON.stringify(this.filter(r.kind,r.id,r.body)))throw Error('Body deletion readback failed')
     this.store.db.exec("INSERT INTO memory_search(memory_search) VALUES('rebuild')")
     if(Number(this.store.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy)!==0)throw Error('Database readers must release before physical cleanup')
     this.store.db.exec('VACUUM')
     if(Number(this.store.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy)!==0)throw Error('Database cleanup checkpoint is pending')
     save({status:'completed',phase:'verified',local:'verified',sharedWordRecheck:undefined})
-   }catch(error){save({status:'processing',error:String(error).slice(0,300),nextAt:Date.now()+Math.min(60000,1000*2**Math.min(receipt.attempts-1,6))})}
+   }catch(error){save({status:'processing',error:String(error).slice(0,300),nextAt:Date.now()+Math.min(900000,1000*2**Math.min(receipt.attempts-1,10))})}
   }}finally{this.busy=false}
  }
 }

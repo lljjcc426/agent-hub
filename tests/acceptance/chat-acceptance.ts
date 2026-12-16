@@ -22,6 +22,12 @@ const model={
  }))}},
  async run(r:ModelRequest){
   const threadId=r.threadId??randomUUID(),turnId=randomUUID();r.onThread?.(threadId);r.onTurn?.(turnId)
+  if(mode==='workspace'){
+    const text=r.input.includes('launch checklist')
+      ? '## Launch checklist\n\n1. Verify the install in a clean checkout.\n2. Test sign-in and the first conversation.\n3. Back up the workspace and rehearse rollback.\n\n**Before release** confirm the restored conversation opens after a restart.'
+      : 'Still here.'
+    return {threadId,turnId,text}
+  }
   const wait=(ms=2800)=>new Promise<void>((resolve,reject)=>{const timer=setTimeout(done,ms);function done(){r.signal?.removeEventListener('abort',stop);resolve()}function stop(){clearTimeout(timer);reject(Error('Fixture cancelled'))}r.signal?.addEventListener('abort',stop,{once:true});if(r.signal?.aborted)stop()})
   const reply=async(text:string)=>{const raw=JSON.stringify({reply:text});r.onOutput?.({id:turnId,type:'start',phase:'answer'});for(let i=0;i<raw.length;i+=9){r.onOutput?.({id:turnId,type:'delta',phase:'answer',text:raw.slice(i,i+9)});await wait(120)}return {threadId,turnId,text:raw}}
   const assignFile=async(text:string)=>{
@@ -155,7 +161,7 @@ const status=await fetch(host.url+'/account/status').then(r=>r.json()) as {confi
 const response=await fetch(host.url+(status.configured?'/account/login':'/account/setup'),{method:'POST',headers:{authorization:'Bearer '+token,origin:host.url,'content-type':'application/json'},body:JSON.stringify(status.configured?{username,password,remember:true}:{username,displayName:'Alex',password,remember:true})})
 if(!response.ok)throw Error('Synthetic acceptance account setup failed: '+response.status)
 const cookie=response.headers.get('set-cookie')!.split(';')[0]!
-writeFileSync(join(root,'browser.json'),JSON.stringify({base:host.url,url:host.url+'/chat',username,password,cookie,native}),{mode:0o600})
+writeFileSync(join(root,'browser.json'),JSON.stringify({base:host.url,url:host.url+'/chat',username,password,cookie,native,workspaceFixture:mode==='workspace'}),{mode:0o600})
 console.log(JSON.stringify({url:host.url+'/chat',mode:native?'native Codex':workflow?'workflow fixture':'model fixture',info:join(root,'browser.json')}))
 async function close(){host.server.closeAllConnections();await new Promise<void>(r=>host.server.close(()=>r()));await host.closeRuntime()}
 process.once('SIGTERM',()=>void close());process.once('SIGINT',()=>void close())

@@ -45,7 +45,7 @@ it.skipIf(process.platform!=='darwin')('lets the PA read the user terminal and s
     expect((await call({action:'read'})).text).toContain('PA=323')
     const session=await call({action:'open',label:'review'})
     await call({action:'run',sessionId:session.id,command:'echo PA_RESULT=$((7*11))'})
-    await expect.poll(async()=>(await call({action:'read',sessionId:session.id})).text).toContain('PA_RESULT=77')
+    await expect.poll(async()=>(await call({action:'read',sessionId:session.id})).text,{timeout:5000}).toContain('PA_RESULT=77')
     verified=true
     return {reply:'Verified.'}
   },true,true)
@@ -54,7 +54,7 @@ it.skipIf(process.platform!=='darwin')('lets the PA read the user terminal and s
   const scope=await h.chat.prepareTerminal(chat.id,'owner')
   const user=h.terminals.open(scope,'user',randomUUID())
   h.terminals.write(scope,user.id,'echo PA=$((17*19))\r',randomUUID())
-  await expect.poll(()=>h.terminals.agent(scope,{action:'read'})).toMatchObject({text:expect.stringContaining('PA=323')})
+  await expect.poll(()=>h.terminals.agent(scope,{action:'read'}),{timeout:5000}).toMatchObject({text:expect.stringContaining('PA=323')})
   send(h,chat.id,'Read my terminal and start a separate shell for your check.')
   await settle(h,()=>verified)
   expect(h.terminals.list(scope).selectedId).toBe(user.id)

@@ -27,7 +27,6 @@ import {
 import {
   ApprovalMode,
   AttachedFileItem,
-  CHAT_SKILLS,
   ChatSkillItem,
   ContextUsageSnapshot,
   contextWindowLabel,
@@ -256,7 +255,7 @@ export const HarnessComposer: React.FC<HarnessComposerProps> = ({
   const teamDraft = live?.teamDraft;
   const teamName = teamDraft?.name ?? live?.selectedRow?.team?.name;
   const loadingTeam = !!live?.readingTeam;
-  const skills = live?.skills ?? CHAT_SKILLS;
+  const skills = live?.skills ?? [];
   // Reference picker sub-state
   const [refQuery, setRefQuery] = useState('');
 

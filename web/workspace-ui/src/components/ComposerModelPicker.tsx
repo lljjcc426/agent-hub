@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, Settings, Box, Check, ChevronDown } from 'lucide-react';
-import { EFFORT_LABELS, MODEL_CONNECTIONS, type ReasoningEffort } from '../data/harness';
+import { EFFORT_LABELS, type ReasoningEffort } from '../data/harness';
 import { useWorkspaceData } from '../live/WorkspaceData';
 import { RoppoSelect } from './ui/RoppoPrimitives';
 import './composer-model-picker.css';
@@ -22,7 +22,7 @@ export function ComposerModelPicker({
   browsing, backendId, modelId, effort, onBrowse, onOpenSettings, onBackToCommands, onChooseModel, onChooseEffort,
 }: ComposerModelPickerProps) {
   const live = useWorkspaceData();
-  const connections = live?.modelCatalog ?? MODEL_CONNECTIONS;
+  const connections = live?.modelCatalog ?? [];
   const loadCapabilities = live?.loadCapabilities;
   const report = live?.report;
   const [browsingBackend, setBrowsingBackend] = useState(backendId);

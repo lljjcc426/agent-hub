@@ -74,45 +74,6 @@ interface ConversationStageProps {
   };
 }
 
-const FILE_PREVIEW_SNIPPETS: Record<string, string[]> = {
-  'src/listeners/slackSocket.ts': [
-    '44 | // Press-on-demand mention filter for #ai开发小分队',
-    '45 | export function onChannelEvent(evt: SlackEvent) {',
-    '46 |   const isLuongTu = evt.user === "U_LUONGTUEB85";',
-    '47 |   const mentionedMe = evt.text.includes("@manager");',
-    '48 |   if (isLuongTu && mentionedMe) {',
-    '49 |     return runAgentTurn(evt, {',
-    '50 |       replyInThread: evt.thread_ts ?? evt.ts,',
-    '51 |     });',
-    '52 |   }',
-    '53 |   return null; // idle: zero background token burn',
-    '54 | }',
-  ],
-  'web/chat/SocketDispatcher.tsx': [
-    '18 | export function useSocketMentionWake(channelId: string) {',
-    '19 |   return useEventCallback((payload) => {',
-    '20 |     if (!payload.mentionsSelf) return;',
-    '21 |     wakeWorkerSession(channelId, payload.threadTs);',
-    '22 |   });',
-    '23 | }',
-  ],
-  'docs/slack-listen-policy.md': [
-    '# #ai开发小分队 按需监听规范',
-    '',
-    '- 触发对象：Lương Tú (@luongtueb85 / muelsyse)',
-    '- 唤醒条件：仅显式包含 @manager 时唤醒单轮上下文',
-    '- 回复规范：统一复用原消息 thread_ts，避免污染主频道',
-    '- 成本控制：旧全量自动轮询保持已暂停，空闲期 0 Token 消耗',
-  ],
-  'src/transport/reconnect.ts': [
-    '84 | socket.on("pong", () => {',
-    '85 |   this.lastPong = Date.now();',
-    '86 |   this.backoffAttempt = 0;',
-    '87 |   this.emit("healthy");',
-    '88 | });',
-  ],
-};
-
 export function messageText(message: ChatMessageItem) {
   return message.text ?? message.paragraphs?.join('\n\n') ?? '';
 }
@@ -817,10 +778,7 @@ export function ConversationStage({
                 {(
                   actions?.live ? livePreview?.lines.slice(Math.max(0, (previewRef.line ?? 1) - 4),
                     Math.min((previewRef.endLine ?? previewRef.line ?? 120) + 3, (previewRef.line ?? 1) + 199)) ?? ['正在读取…']
-                    : FILE_PREVIEW_SNIPPETS[previewRef.path] ?? [
-                    `// ${previewRef.path}`,
-                    'export const workspaceRef = "verified";',
-                  ]
+                    : [previewRef.path]
                 ).join('\n')}
               </pre>
             </motion.div>

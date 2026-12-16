@@ -15,10 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  CHAT_SKILLS,
   ChatSkillItem,
   ConnectorItem,
-  DIRECT_PROJECTS,
   DirectProject,
 } from '../data/harness';
 import { RoppoButton, ROPPO_SPRING_SNAPPY } from './ui/RoppoPrimitives';
@@ -136,7 +134,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
               onClose={onClose}
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {(live?.projects ?? DIRECT_PROJECTS).map((project) => (
+                {(live?.projects ?? []).map((project) => (
                   <motion.button
                     key={project.id}
                     type="button"
@@ -226,7 +224,7 @@ export const WorkspaceModals: React.FC<WorkspaceModalsProps> = ({
                     {live?.teamDraft?.name ?? 'YAML / JSON'}
                   </span>
                 </button>
-                {(live?.skills ?? CHAT_SKILLS).map((skill) => {
+                {(live?.skills ?? []).map((skill) => {
                   const isActive = activeSkill?.id === skill.id;
                   return (
                     <div

@@ -17,7 +17,9 @@ it('reads split UTF-8 and CRLF SSE only through a completed response',async()=>{
  expect(await readResponsesStream(stream('event: response.created\r\ndata: {"type":"response.created"}\r\n\r\ndata: '+JSON.stringify({type:'response.completed',response})+'\r\n\r\n',1),10000,new AbortController().signal)).toEqual(response)
 })
 it.each(['response.failed','response.incomplete','error'])('rejects %s after partial output',async type=>{
- await expect(readResponsesStream(stream('data: {"type":"response.output_text.delta","delta":"partial"}\n\ndata: '+JSON.stringify({type,response:{error:{code:'subscription_sharing_usage_limit_exceeded'}}})+'\n\n'),10000,new AbortController().signal)).rejects.toThrow(type)
+ const result=readResponsesStream(stream('data: {"type":"response.output_text.delta","delta":"partial"}\n\ndata: '+JSON.stringify({type,response:{error:{code:'subscription_sharing_usage_limit_exceeded'}}})+'\n\n'),10000,new AbortController().signal)
+ if(type==='response.incomplete')await expect(result).rejects.toThrow(type)
+ else await expect(result).rejects.toMatchObject({operation:'backend_stream',event:type,message:'Backend stream failed: provider_error'})
 })
 it('rejects EOF, malformed and oversized streams',async()=>{
  await expect(readResponsesStream(stream('data: {"type":"response.created"}\n\n'),10000,new AbortController().signal)).rejects.toThrow('before response.completed')

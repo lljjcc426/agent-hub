@@ -28,8 +28,6 @@ import {
   CheckpointRecord,
   ContextUsageSnapshot,
   FileDiffSummary,
-  WORKSPACE_DIFFS,
-  WORKSPACE_FILES,
 } from '../data/harness';
 import {
   RoppoBrowserView,
@@ -134,10 +132,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     [round?.assistants, live?.timeline]);
   const liveCalls = useMemo(() => timelineCalls(round?.calls), [round?.calls]);
   const leadWindow = live?.timeline?.windows.find(reading => reading.role === 'direct');
-  const diffs = useMemo(() => suppliedDiffs ?? (live ? snapshotDiffs(live.current) : WORKSPACE_DIFFS), [suppliedDiffs, live?.current, !!live]);
+  const diffs = useMemo(() => suppliedDiffs ?? (live ? snapshotDiffs(live.current) : []), [suppliedDiffs, live?.current, !!live]);
   const [initialFile, setInitialFile] = useState<string>();
   const index = useFileIndex(live?.selected, open && activeTab === 'home' && !!launcherQuery.trim());
-  const files = live ? index.files : WORKSPACE_FILES;
+  const files = index.files;
   const [resizing, setResizing] = useState(false);
   const [handleHover, setHandleHover] = useState(false);
   const dragStartRef = useRef<{ x: number; startW: number } | null>(null);

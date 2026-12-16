@@ -27,7 +27,6 @@ const clock = (seconds: number) =>
 const compact = (number: number) =>
   number >= 1_000_000 ? (number / 1_000_000).toFixed(2) + 'M'
   : number >= 1000 ? (number / 1000).toFixed(number >= 100_000 ? 0 : 1) + 'K' : String(number);
-const demoRootName = 'Roppo 主控';
 const STAGE_TITLES: Record<StageActivity, string> = {
   list: '查看目录',
   search: '搜索项目',
@@ -35,161 +34,6 @@ const STAGE_TITLES: Record<StageActivity, string> = {
   edit: '整理改动',
   command: '运行命令',
   connector: '读取连接数据',
-};
-
-const DEMO_ASSISTANTS: TimelineAssistant[] = [
-  {
-    id: 'slack-manager',
-    assistantId: 'slack-manager',
-    runId: 'run-1',
-    parentTaskId: 'run-1',
-    delegationDepth: 1,
-    title: 'Slack 经理',
-    task: '定位 #ai开发小分队 Lương Tú 账号并配置按需 @ 唤醒',
-    shortTitle: 'Slack 按需唤醒',
-    variant: 'slack-manager',
-    state: 'completed',
-    collected: true,
-    createdAt: 1800,
-    startedAt: 2600,
-    endedAt: 11800,
-    collectedAt: 12600,
-    stages: [
-      { id: 'sm-1', at: 2600, activity: 'search' },
-      { id: 'sm-2', at: 5200, activity: 'read' },
-      { id: 'sm-3', at: 8000, activity: 'edit' },
-    ],
-    peerEvents: [
-      {
-        id: 'peer-1',
-        sequence: 1,
-        kind: 'question',
-        state: 'entered',
-        sourceActivation: 'slack-manager',
-        targetActivation: 'harness-audit',
-        to: 'harness-audit',
-        senderName: 'Slack 经理',
-        recipientName: 'Harness 审核',
-        sentAt: 6200,
-        deliveredAt: 6500,
-      },
-      {
-        id: 'peer-2',
-        sequence: 2,
-        kind: 'reply',
-        state: 'entered',
-        sourceActivation: 'harness-audit',
-        targetActivation: 'slack-manager',
-        to: 'slack-manager',
-        senderName: 'Harness 审核',
-        recipientName: 'Slack 经理',
-        sentAt: 7000,
-        deliveredAt: 7300,
-      },
-    ],
-    inputTokens: 28_400,
-    cachedInputTokens: 19_600,
-    capacity: 200_000,
-  },
-  {
-    id: 'harness-audit',
-    assistantId: 'harness-audit',
-    runId: 'run-1',
-    parentTaskId: 'run-1',
-    delegationDepth: 1,
-    title: 'Harness 审核',
-    task: '排查 WebSocket 重连退避未清零并验证单元测试',
-    shortTitle: '重连退避排查',
-    variant: 'harness-audit',
-    state: 'completed',
-    collected: true,
-    createdAt: 2100,
-    startedAt: 3100,
-    endedAt: 14200,
-    collectedAt: 14800,
-    stages: [
-      { id: 'ha-1', at: 3100, activity: 'read' },
-      { id: 'ha-2', at: 6800, activity: 'command' },
-      { id: 'ha-3', at: 11200, activity: 'edit' },
-    ],
-    inputTokens: 41_100,
-    cachedInputTokens: 27_400,
-    capacity: 200_000,
-  },
-];
-
-const DEMO_CALLS: LeadCall[] = [
-  {
-    id: 'call-1',
-    runId: 'run-1',
-    kind: 'tool',
-    name: 'direct_search',
-    action: '搜索项目文件',
-    trace: { kind: 'search' },
-    startedAt: 600,
-    endedAt: 1500,
-    state: 'completed',
-  },
-  {
-    id: 'call-2',
-    runId: 'run-1',
-    kind: 'tool',
-    name: 'direct_delegate',
-    action: '分派子任务',
-    startedAt: 1800,
-    endedAt: 2100,
-    state: 'completed',
-  },
-  {
-    id: 'call-3',
-    runId: 'run-1',
-    kind: 'tool',
-    name: 'direct_delegate',
-    action: '分派子任务',
-    startedAt: 2100,
-    endedAt: 2500,
-    state: 'completed',
-  },
-  {
-    id: 'call-4',
-    runId: 'run-1',
-    kind: 'tool',
-    name: 'connector_tool_call',
-    action: '调用连接工具',
-    trace: { kind: 'read' },
-    startedAt: 5200,
-    endedAt: 8200,
-    state: 'completed',
-  },
-  {
-    id: 'call-5',
-    runId: 'run-1',
-    kind: 'tool',
-    name: 'direct_read',
-    action: '读取项目文件',
-    trace: { kind: 'read' },
-    startedAt: 7600,
-    endedAt: 9400,
-    state: 'completed',
-  },
-  {
-    id: 'call-6',
-    runId: 'run-1',
-    kind: 'tool',
-    name: 'direct_read',
-    action: '读取项目文件',
-    trace: { kind: 'read' },
-    startedAt: 13000,
-    endedAt: 14200,
-    state: 'completed',
-  },
-];
-
-const DEMO_END = 17_600;
-const DEMO_LEAD_USAGE: ContextReading = {
-  inputTokens: 64_800,
-  cachedInputTokens: 44_600,
-  capacity: 200_000,
 };
 
 function leadToolTitle(call: LeadCall) {
@@ -244,14 +88,14 @@ function status(assistant: TimelineAssistant): { mascot: RoppoBotState; label: s
 }
 
 export function AgentBranches({
-  assistants = DEMO_ASSISTANTS,
-  calls = DEMO_CALLS,
+  assistants = [],
+  calls = [],
   start = 0,
-  end = assistants === DEMO_ASSISTANTS ? DEMO_END : undefined,
+  end,
   running = false,
   leadRunning = false,
-  rootName = demoRootName,
-  primaryUsage = DEMO_LEAD_USAGE,
+  rootName = 'Roppo 主控',
+  primaryUsage,
   totals,
 }: {
   assistants?: TimelineAssistant[];

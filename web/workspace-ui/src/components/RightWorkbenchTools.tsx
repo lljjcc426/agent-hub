@@ -46,9 +46,6 @@ import {
   ContextUsageSnapshot,
   contextWindowLabel,
   FileDiffSummary,
-  REPO_COMMITS,
-  WORKSPACE_DIFFS,
-  WORKSPACE_FILES,
 } from '../data/harness';
 
 // ============================================================================
@@ -61,11 +58,11 @@ export const RoppoFileManagerView: React.FC<{
 }> = ({ wide, initialFile, onInsertReference }) => {
   const live = useWorkspaceData();
   const index = useFileIndex(live?.selected, true);
-  const files = live ? index.files : WORKSPACE_FILES;
+  const files = index.files;
   const [query, setQuery] = useState('');
   const [collapsedDirs, setCollapsedDirs] = useState<string[]>([]);
   const [selectedPath, setSelectedPath] = useState<string | null>(
-    initialFile ?? (!live && wide ? WORKSPACE_FILES[0].path : null)
+    initialFile ?? null
   );
   const [copied, setCopied] = useState(false);
 
@@ -74,9 +71,7 @@ export const RoppoFileManagerView: React.FC<{
     if (initialFile && files.some(file => file.path === initialFile)) setSelectedPath(initialFile);
   }, [initialFile, files]);
   const reading = useWorkspaceFile(live?.selected, selectedPath);
-  const selectedFile = live
-    ? reading ?? (selectedPath ? { path: selectedPath, lines: ['正在读取…'] } : null)
-    : WORKSPACE_FILES.find(file => file.path === selectedPath) ?? null;
+  const selectedFile = reading ?? (selectedPath ? { path: selectedPath, lines: ['正在读取…'] } : null);
 
   const toggleDir = (dir: string) => {
     setCollapsedDirs((prev) =>
@@ -406,160 +401,43 @@ interface TermSession {
   lines: Array<{ id: string; cmd?: string; out: string }>;
 }
 
-const RECORDED_JOBS = [
-  {
-    id: 'job-1',
-    command: 'npm test -- --run src/listeners/slackSocket.test.ts',
-    exitCode: 0,
-    output:
-      '✓ src/listeners/slackSocket.test.ts (4 tests) 26ms\n  ✓ ignores non-mentioned messages (zero token burn)\n  ✓ wakes on explicit @manager mention in thread\nTest Files  1 passed (1)\n     Tests  4 passed (4)',
-  },
-  {
-    id: 'job-2',
-    command: 'git diff --stat roppo/harness-tools-dev',
-    exitCode: 0,
-    output:
-      ' src/listeners/slackSocket.ts | 6 ++++--\n src/transport/reconnect.ts   | 4 +++-\n 2 files changed, 7 insertions(+), 3 deletions(-)',
-  },
-  {
-    id: 'job-3',
-    command: 'tsc --noEmit',
-    exitCode: 0,
-    output: 'Found 0 errors. Watching for file changes.',
-  },
-];
-
 export const RoppoTerminalView: React.FC<{
   onInsertReference: (text: string) => void;
 }> = ({ onInsertReference }) => {
   const live = useWorkspaceData();
-  const [demoSessions, setSessions] = useState<TermSession[]>([
-    {
-      id: 'term-1',
-      label: '终端 1',
-      author: 'user',
-      lines: [
-        {
-          id: 'l-1',
-          cmd: 'git status -sb',
-          out: '## roppo/harness-tools-dev...origin/roppo/harness-tools-dev\n M src/listeners/slackSocket.ts\n M src/transport/reconnect.ts',
-        },
-      ],
-    },
-    {
-      id: 'term-2',
-      label: 'Agent 终端 · Harness',
-      author: 'agent',
-      lines: [
-        {
-          id: 'l-a1',
-          cmd: 'npm test -- --run',
-          out: '✓ src/listeners/slackSocket.test.ts (4 tests)\n✓ src/transport/reconnect.test.ts (3 tests)\nTests  7 passed (7)',
-        },
-      ],
-    },
-  ]);
-  const [activeId, setActiveId] = useState('term-1');
   const [historyMode, setHistoryMode] = useState(false);
-  const [selectedJobId, setSelectedJobId] = useState(live ? '' : RECORDED_JOBS[0].id);
+  const [selectedJobId, setSelectedJobId] = useState('');
   const [finding, setFinding] = useState(false);
   const [needle, setNeedle] = useState('');
   const [input, setInput] = useState('');
   const [copied, setCopied] = useState(false);
 
   const terminal = useTerminal(live?.selected, historyMode, selectedJobId, live?.ensureThread, live?.report);
-  const sessions = live ? (terminal.listing?.sessions ?? []).map(session => ({
+  const sessions: TermSession[] = (terminal.listing?.sessions ?? []).map(session => ({
     id: session.id, author: session.author,
     label: session.label ?? (session.author === 'agent' ? 'Agent 终端 ' : '终端 ') + session.number,
     lines: terminal.output && session.id === terminal.sessionId ? [{ id: session.id, out: terminal.output.text }] : [],
-  } satisfies TermSession)) : demoSessions;
-  const current: TermSession = sessions.find(s => s.id === (live ? terminal.sessionId : activeId)) ?? sessions[0] ??
+  } satisfies TermSession));
+  const current: TermSession = sessions.find(s => s.id === terminal.sessionId) ?? sessions[0] ??
     { id: '', label: '终端', author: 'user', lines: [] };
-  const jobs = live ? terminal.jobHistory?.jobs ?? [] : RECORDED_JOBS;
-  const selectedJob = live
-    ? terminal.jobHistory?.selected ?? { id: '', command: '', output: '暂无命令历史。', exitCode: undefined }
-    : RECORDED_JOBS.find(job => job.id === selectedJobId) ?? RECORDED_JOBS[0];
+  const jobs = terminal.jobHistory?.jobs ?? [];
+  const selectedJob = terminal.jobHistory?.selected ?? { id: '', command: '', output: '暂无命令历史。', exitCode: undefined };
   const handleError = (error: unknown) => live?.report(error instanceof Error ? error.message : String(error));
 
   const handleNewSession = () => {
-    if (live) {
-      void terminal.open().then(() => setHistoryMode(false)).catch(handleError);
-      return;
-    }
-    // Number from the highest label in use, so closing a session can't make the
-    // next one collide with an existing tab
-    const usedNums = sessions.map((s) => {
-      const m = /^终端 (\d+)$/.exec(s.label);
-      return m ? Number(m[1]) : 0;
-    });
-    const nextNum = Math.max(0, ...usedNums) + 1;
-    const id = `term-${Date.now()}`;
-    setSessions((prev) => [
-      ...prev,
-      {
-        id,
-        label: `终端 ${nextNum}`,
-        author: 'user',
-        lines: [{ id: `w-${Date.now()}`, out: '~/workspace/roppo — zsh ready' }],
-      },
-    ]);
-    setActiveId(id);
-    setHistoryMode(false);
+    if (live) void terminal.open().then(() => setHistoryMode(false)).catch(handleError);
   };
 
   const handleCloseCurrent = () => {
-    if (live) {
-      void terminal.close().catch(handleError);
-      return;
-    }
-    if (sessions.length <= 1) return;
-    const idx = sessions.findIndex((s) => s.id === current.id);
-    const next = sessions.filter((s) => s.id !== current.id);
-    setSessions(next);
-    setActiveId(next[Math.min(idx, next.length - 1)].id);
+    if (live) void terminal.close().catch(handleError);
   };
 
   const handleRun = (e: React.FormEvent) => {
     e.preventDefault();
     const cmd = input.trim();
-    if (!cmd) return;
-    if (live) {
-      setInput('');
-      void terminal.run(cmd).catch(error => { setInput(value => value || cmd); handleError(error); });
-      return;
-    }
-    if (cmd === 'clear') {
-      setSessions((prev) =>
-        prev.map((s) => (s.id === current.id ? { ...s, lines: [] } : s))
-      );
-      setInput('');
-      return;
-    }
-    let out = '';
-    if (cmd.startsWith('git status')) {
-      out =
-        'On branch roppo/harness-tools-dev\n  modified:   src/listeners/slackSocket.ts\n  modified:   src/transport/reconnect.ts';
-    } else if (cmd.startsWith('ls')) {
-      out = WORKSPACE_FILES.map((f) => f.path).join('\n');
-    } else if (cmd === 'pwd') {
-      out = '/Users/alex/workspace/roppo';
-    } else if (cmd.startsWith('npm test') || cmd.startsWith('vitest')) {
-      out =
-        '✓ src/listeners/slackSocket.test.ts (4 tests) 22ms\n✓ src/transport/reconnect.test.ts (3 tests) 18ms\nTests  7 passed (7)';
-    } else if (cmd.startsWith('git log')) {
-      out =
-        'a4f92c1 feat(chat): add composer slash menu, model dial & context ring\n9e21b07 feat(workbench): wire checkpoints fork rail & commit trail\n5c83d44 fix(transport): reset reconnect backoff on pong heartbeat';
-    } else {
-      out = `${cmd}\nexit code 0`;
-    }
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === current.id
-          ? { ...s, lines: [...s.lines, { id: `ln-${Date.now()}`, cmd, out }] }
-          : s
-      )
-    );
+    if (!live || !cmd) return;
     setInput('');
+    void terminal.run(cmd).catch(error => { setInput(value => value || cmd); handleError(error); });
   };
 
   const matchCount = useMemo(() => {
@@ -609,7 +487,7 @@ export const RoppoTerminalView: React.FC<{
           {!historyMode && (
             <select
               value={current.id}
-              onChange={e => live ? void terminal.select(e.target.value).catch(handleError) : setActiveId(e.target.value)}
+              onChange={e => void terminal.select(e.target.value).catch(handleError)}
               style={{
                 height: 27,
                 padding: '0 9px',
@@ -1010,7 +888,7 @@ export const RoppoTerminalView: React.FC<{
 export const RoppoFileDiffView: React.FC<{
   diffs?: FileDiffSummary[];
   onInsertReference: (text: string) => void;
-}> = ({ diffs = WORKSPACE_DIFFS, onInsertReference }) => {
+}> = ({ diffs = [], onInsertReference }) => {
   const live = useWorkspaceData();
   const [splitMap, setSplitMap] = useState<Record<string, boolean>>({});
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
@@ -2350,34 +2228,22 @@ export const RoppoContextUsageView: React.FC<{
 export const RoppoCommitTrailView: React.FC = () => {
   const live = useWorkspaceData();
   const history = useCommitTrail(live?.selected);
-  const [selectedRepo, setSelectedRepo] = useState('roppo');
-  const [selectedBranch, setSelectedBranch] = useState(
-    'roppo/harness-tools-dev'
-  );
-  const [expandedHash, setExpandedHash] = useState<string | null>('a4f92c1');
+  const [expandedHash, setExpandedHash] = useState<string | null>(null);
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const repositories = live ? history.trail?.repositories ?? [] : Object.keys(REPO_COMMITS).map(id => ({ id, label: id }));
-  const repoBranches = live ? history.trail?.branches ?? [] : Object.keys(REPO_COMMITS[selectedRepo] ?? {});
-  const commits: Array<CommitRecord & { body?: string; commits?: HistoryEntry[] }> = live ? (history.trail?.commits ?? []).map(item => ({
+  const repositories = history.trail?.repositories ?? [];
+  const repoBranches = history.trail?.branches ?? [];
+  const commits: Array<CommitRecord & { body?: string; commits?: HistoryEntry[] }> = (history.trail?.commits ?? []).map(item => ({
     hash: item.id, title: item.message, author: item.author.name, at: item.at, body: item.body,
     files: [], commits: item.commits,
-  })) : REPO_COMMITS[selectedRepo]?.[selectedBranch] ?? REPO_COMMITS[selectedRepo]?.[repoBranches[0]] ?? [];
-  const isRefreshing = live ? history.loading : refreshing;
+  }));
+  const isRefreshing = history.loading;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <select
-          value={live ? history.trail?.repository ?? '' : selectedRepo}
-          onChange={(e) => {
-            const next = e.target.value;
-            if (live) { history.selectRepository(next); return; }
-            setSelectedRepo(next);
-            const b = Object.keys(REPO_COMMITS[next] ?? {})[0];
-            if (b) setSelectedBranch(b);
-          }}
+          value={history.trail?.repository ?? ''}
+          onChange={e => history.selectRepository(e.target.value)}
           style={{
             flex: 1,
             height: 30,
@@ -2397,8 +2263,8 @@ export const RoppoCommitTrailView: React.FC = () => {
         </select>
 
         <select
-          value={live ? history.trail?.branch ?? '' : selectedBranch}
-          onChange={e => live ? history.selectBranch(e.target.value) : setSelectedBranch(e.target.value)}
+          value={history.trail?.branch ?? ''}
+          onChange={e => history.selectBranch(e.target.value)}
           style={{
             flex: 1,
             height: 30,
@@ -2420,13 +2286,7 @@ export const RoppoCommitTrailView: React.FC = () => {
         <button
           type="button"
           title="刷新提交记录"
-          onClick={() => {
-            if (live) history.refresh();
-            else {
-              setRefreshing(true);
-              window.setTimeout(() => setRefreshing(false), 450);
-            }
-          }}
+          onClick={() => history.refresh()}
           style={{
             width: 30,
             height: 30,

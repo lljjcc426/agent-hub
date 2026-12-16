@@ -173,17 +173,17 @@ export function ModelConnectionCreator({config, applied, conflict, onCancel}: {
     const result = await command<ModelConnectionCheck & {verifiedPlan?:{id:string;expiresAt:number}}>(
       '/model-connections/opencode/test',{revision, model:apiModel, name:apiName});
     const failure = result.checks.find(item=>item.status!=='ok');
-    if (!result.remoteVerified) throw Error(failure?.code==='api_rate_limited'?'OpenCode 额度或频率受限（429），可先保存连接，稍后再试。'
+    if (!result.remoteVerified) throw Error(failure?.code==='api_rate_limited'?'OpenCode 额度或频率受限（429）'
       : failure?.detail ?? '模型未能回复，请检查本机 OpenCode 的连接及额度。');
     if(result.verifiedPlan)setVerifiedPlan({...result.verifiedPlan, model:apiModel, name:apiName, revision});
-    setVerification('模型已响应，可保存连接。');
+    setVerification('模型已响应');
   }, conflict);
   const fetchModels = () => void listing.run(async () => {
     setVerification('');
     const catalog = await command<{models:string[];verified?:boolean}>('/model-connections/models', endpoint);
     if (!catalog.models.length) throw new Error('服务未返回模型，请填写模型 ID');
     setModels(catalog.models);
-    if(catalog.verified)setVerification('密钥已验证 · '+catalog.models.length+' 个可用模型，保存时将测试生成。');
+    if(catalog.verified)setVerification('密钥已验证 · '+catalog.models.length+' 个模型');
     if (!apiModel || !catalog.models.includes(apiModel)) setApiModel(catalog.models[0]);
   });
   return (
@@ -208,14 +208,7 @@ export function ModelConnectionCreator({config, applied, conflict, onCancel}: {
           flexWrap: 'wrap',
         }}
       >
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 650, color: 'var(--settings-ink)' }}>
-            新建模型连接
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--settings-muted)', marginTop: 1 }}>
-            选择接入方式与预设服务商，保存后立即在模型列表中可用
-          </div>
-        </div>
+        <div style={{ fontSize: 13, fontWeight: 650, color: 'var(--settings-ink)' }}>新建模型连接</div>
         <RoppoSegmented
           id="new-model-conn-kind"
           value={kind}
@@ -277,16 +270,9 @@ export function ModelConnectionCreator({config, applied, conflict, onCancel}: {
             items={[{value:'login',label:'登录授权'},{value:'manual',label:'API Key'}]}/>}
           {routerLogin ? <OpenRouterLogin revision={config.current.revision} applied={applied} conflict={conflict}
             onCancel={onCancel} busy={busy} run={action.run}/> : <>
-          {openCode && <>
-            <RoppoSegmented id="opencode-source" ariaLabel="OpenCode 来源" value={openCodeMode}
+          {openCode && <RoppoSegmented id="opencode-source" ariaLabel="OpenCode 来源" value={openCodeMode}
               disabled={busy} onChange={v=>selectOpenCode(v as OpenCodeMode)}
-              items={[{value:'local',label:'本机'},{value:'console',label:'Console'},{value:'go',label:'Go'}]} />
-            <div className="settings-drawer-note">
-              {local ? '复用本机 OpenCode 2.x 登录。仅支持文本，工具由 Roppo 解析和审批。可先验证生成，也可直接保存。验证会发送一条短请求，可能消耗额度。'
-                : openCodeMode==='go' ? '使用 OpenCode Go 订阅和 API Key，按订阅额度计费。'
-                : '使用 OpenCode Console API Key，按量计费。免费模型请选择本机。'}
-            </div>
-          </>}
+              items={[{value:'local',label:'本机'},{value:'console',label:'Console'},{value:'go',label:'Go'}]} />}
           <div
             style={{
               display: 'grid',

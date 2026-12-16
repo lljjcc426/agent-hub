@@ -42,8 +42,7 @@ export function CliConnection({ save, busy }: SaveProps) {
     event.preventDefault();
     save({ kind: 'codex', ...(commandPath.trim() ? { command: commandPath.trim() } : {}), ...(model.trim() ? { model: model.trim() } : {}) });
   }}>
-    <div className="settings-drawer-note">Codex CLI · 使用宿主上的安装和登录状态</div>
-    <SettingsField label="可执行文件">
+    <SettingsField label="Codex CLI 可执行文件">
       <SettingsInput label="Codex 可执行文件" value={commandPath} placeholder="使用宿主默认命令" onChange={setCommandPath} disabled={busy} />
     </SettingsField>
     <SettingsField label="模型（选填）">

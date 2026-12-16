@@ -95,12 +95,11 @@ export function OpenRouterLogin({revision, applied, conflict, onCancel, busy, ru
     setModels([]);setModel('');setError('');
   };
   return <>
-    {!attempt && <div className="settings-drawer-note">在 OpenRouter 官网授权，回来后选择模型。不会更改当前默认模型。</div>}
     {attempt && !connected && <div role="status" className="settings-drawer-note">
-      等待授权，完成后请回到此页。<a href={attempt.url} target="_blank" rel="noreferrer">重新打开授权页</a>
+      等待授权 · <a href={attempt.url} target="_blank" rel="noreferrer">重新打开授权页</a>
     </div>}
     {connected && <>
-      <div className="settings-drawer-note" role="status">已授权 · {listing.busy?'正在读取模型…':'免费模型优先显示，测试选中的模型可能产生费用。'}</div>
+      {listing.busy && <div role="status">正在读取模型…</div>}
       <SettingsField label="连接名称"><SettingsInput label="OpenRouter 连接名称" value={name} onChange={setName} maxLength={100} disabled={pending}/></SettingsField>
       {!!models.length && <SettingsField label="默认模型"><SettingsSelect ariaLabel="OpenRouter 模型" value={model}
         disabled={pending} onChange={setModel} options={[...(!model?[{value:'',label:'请选择模型'}]:[]),...models.map(value=>({value,label:value}))]}/></SettingsField>}
@@ -111,7 +110,9 @@ export function OpenRouterLogin({revision, applied, conflict, onCancel, busy, ru
       {attempt && <SettingsButton type="button" disabled={pending} onClick={restart}>重新登录</SettingsButton>}
       <SettingsButton type="button" disabled={busy} onClick={onCancel}>取消</SettingsButton>
       {!attempt && <SettingsButton type="button" disabled={busy} variant="primary" onClick={start}>登录 OpenRouter</SettingsButton>}
-      {connected && <SettingsButton type="button" variant="primary" disabled={pending||!model} onClick={save}>测试并保存</SettingsButton>}
+      {connected && <SettingsButton type="button" variant="primary" disabled={pending||!model} onClick={save}>
+        {model && !model.endsWith(':free') ? '测试并保存（可能计费）' : '测试并保存'}
+      </SettingsButton>}
     </div>
   </>;
 }

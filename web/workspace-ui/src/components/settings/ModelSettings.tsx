@@ -130,7 +130,7 @@ export function ModelSettings() {
             const localOpenCode = definition.baseUrl === 'opencode://local';
             let status = '尚未测试';
             if (check?.ok) {
-              status = check.remoteVerified ? '模型已响应' : localOpenCode ? '已读取本机模型，未确认生成' : '连接检查通过';
+              status = check.remoteVerified ? '模型已响应' : localOpenCode ? '已读取模型' : '连接检查通过';
             } else if (check) {
               status = failed?.detail || failed?.code || '连接检查未通过';
               if (localOpenCode && failed?.code === 'api_rate_limited') status = 'OpenCode 额度或频率受限（429），请稍后重试';

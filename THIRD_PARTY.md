@@ -4,6 +4,11 @@ Original Roppo code is distributed under Apache-2.0; this does not relicense
 the following components. Package versions and integrity hashes are pinned in
 `package-lock.json`. Preserve their notices when redistributing.
 
+## Hugging Face
+
+The [Hugging Face logo](https://huggingface.co/front/assets/huggingface_logo-noborder.svg)
+identifies the Hugging Face connector. See [Hugging Face Brand Assets](https://huggingface.co/brand).
+
 ## DeepSeek domain core
 
 The files in src/vendor/dsh-core are copied without changes from

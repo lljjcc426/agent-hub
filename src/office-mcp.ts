@@ -3,7 +3,7 @@ import { lstatSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { auth, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { OAuthClientInformationSchema, OAuthTokensSchema, type OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { InvalidGrantError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
@@ -12,31 +12,40 @@ import { atomicPrivateFile } from './managed-config.ts'
 import { OnboardingError } from './onboarding.ts'
 import type { Store } from './store.ts'
 import type { ToolConnection } from './connector-config.ts'
+import { checkHfAccount, fetchHf, hfBinding, hfEndpoint, hfRead, hfToken, hfTool, hfUrl, type HfBinding, type HfSetup } from './huggingface-mcp.ts'
 
-export const officeAppKinds = ['linear', 'notion'] as const
+export const officeAppKinds = ['linear', 'notion', 'huggingface'] as const
 export type OfficeAppKind = typeof officeAppKinds[number]
 const apps = {
   linear: { label: 'Linear', url: 'https://mcp.linear.app/mcp', scope: 'read write' },
   notion: { label: 'Notion', url: 'https://mcp.notion.com/mcp', scope: 'default' },
+  huggingface: { label: 'Hugging Face', url: hfEndpoint, scope: 'openid profile read-mcp read-repos' },
 }
 const application = (kind: OfficeAppKind) => ({ kind, label: apps[kind].label })
-const metadata = (redirect: string) => ({
+const metadata = (redirect: string, hf?: HfBinding) => ({
   client_name: 'Roppo', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'],
-  response_types: ['code'], token_endpoint_auth_method: 'none',
+  response_types: ['code'], token_endpoint_auth_method: hf ? 'client_secret_post' : 'none',
 })
 
-const grantSchema = z.object({
-  id: z.string().uuid(), redirect: z.string().url(), client: OAuthClientInformationSchema,
-  tokens: OAuthTokensSchema, expiresAt: z.number().optional(), checkedAt: z.number(),
+const catalogSchema = z.object({
+  id: z.string().uuid(), checkedAt: z.number(),
   tools: z.array(z.string().min(1).max(200)).min(1).max(2000),
 }).strict()
+const oauthGrant = catalogSchema.extend({
+  redirect: z.string().url(), client: OAuthClientInformationSchema, tokens: OAuthTokensSchema,
+  expiresAt: z.number().optional(), hf: hfBinding.optional(),
+})
+const manualGrant = catalogSchema.extend({ hf: hfBinding, token: hfToken.optional() })
+const grantSchema = z.union([oauthGrant, manualGrant])
+type OAuthGrant = z.infer<typeof oauthGrant>
+type Authorization = Omit<OAuthGrant, 'id'> | Omit<z.infer<typeof manualGrant>, 'id'>
 type Grant = z.infer<typeof grantSchema>
 type SavedGrant = { id: string; toolCount: number; checkedAt: number }
 const savedGrant = z.object({ id: z.string().uuid(), toolCount: z.number().int().positive(), checkedAt: z.number() })
 type Attempt = {
   state: string; redirect: string; deadline: number; controller: AbortController; authorize: () => void
   stage: 'preparing' | 'authorize' | 'checking' | 'failed'
-  url?: string; code?: string; verifier?: string; client?: Grant['client']; tokens?: OAuthTokens;
+  url?: string; code?: string; verifier?: string; client?: OAuthGrant['client']; tokens?: OAuthTokens; hf?: HfBinding
   discovery?: Awaited<ReturnType<NonNullable<OAuthClientProvider['discoveryState']>>>
 }
 export type OfficeAppView =
@@ -44,7 +53,8 @@ export type OfficeAppView =
   | { status: 'preparing' | 'checking' }
   | { status: 'authorize'; url: string }
   | { status: 'failed'; code: string }
-  | { status: 'connected' | 'auth_required'; toolCount: number; checkedAt: number }
+  | { status: 'connected' | 'auth_required'; toolCount: number; checkedAt: number
+      hf?: { method: 'public' | 'oauth' | 'token'; profile: HfBinding['profile']; tools: ReturnType<typeof hfTool>[] } }
 export type AppToolGrant = { kind: OfficeAppKind; id: string; config: ToolConnection }
 
 const unavailable = () => new OnboardingError('office_oauth_unavailable', 'office_oauth_unavailable', 409)
@@ -60,19 +70,57 @@ function providerUrl(kind: OfficeAppKind, input: string | URL) {
   if (url.origin !== new URL(apps[kind].url).origin || url.username || url.password || url.hash) throw unavailable()
   return url
 }
-function providerFetch(kind: OfficeAppKind, signal: AbortSignal): FetchLike {
+function serverUrl(kind: OfficeAppKind, grant: Grant) {
+  return grant.hf ? hfUrl(grant.hf, 'tokens' in grant || !!grant.token) : apps[kind].url
+}
+function providerFetch(kind: OfficeAppKind, signal: AbortSignal, timeoutMs = 15_000, checkAccess?: () => void): FetchLike {
   return (input, init) => {
-    providerUrl(kind, input instanceof Request ? input.url : input)
-    return fetch(input, { ...init, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(15_000), ...(init?.signal ? [init.signal] : [])]) })
+    const url = providerUrl(kind, input instanceof Request ? input.url : input)
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs), ...(init?.signal ? [init.signal] : [])])
+    const send = (requestSignal: AbortSignal) => {
+      checkAccess?.()
+      return fetch(input, { ...init, redirect: 'error', signal: requestSignal })
+    }
+    return kind === 'huggingface' ? fetchHf(url, init, deadline, send) : send(deadline)
   }
 }
-function oauthOptions(kind: OfficeAppKind, signal: AbortSignal) {
-  return { serverUrl: apps[kind].url, scope: apps[kind].scope, fetchFn: providerFetch(kind, signal) }
+function oauthOptions(kind: OfficeAppKind, signal: AbortSignal, hf?: HfBinding) {
+  const scope = apps[kind].scope + (hf?.write ? ' contribute-repos write-repos' : '') + (hf?.jobs ? ' jobs' : '')
+  return { serverUrl: apps[kind].url, scope, fetchFn: providerFetch(kind, signal) }
 }
 function validateTokens(kind: OfficeAppKind, tokens: OAuthTokens) {
   if (tokens.issuer && providerUrl(kind, tokens.issuer).pathname !== '/' ||
     tokens.token_type.toLowerCase() !== 'bearer' || !/^[^\x00-\x20\x7f]{1,16000}$/.test(tokens.access_token)) throw unavailable()
   return tokens
+}
+
+async function inspectTools(transport: StreamableHTTPClientTransport, signal: AbortSignal, checkIdentity: boolean) {
+  const client = new Client({ name: 'Roppo', version: '1' })
+  try {
+    await client.connect(transport, { signal, timeout: 15_000 })
+    const tools = new Set<string>(), cursors = new Set<string>()
+    let cursor: string | undefined
+    do {
+      const page = await client.listTools(cursor ? { cursor } : {}, { signal, timeout: 15_000 })
+      for (const tool of page.tools) if (tool.name.length && tool.name.length <= 200 && tool.execution?.taskSupport !== 'required') tools.add(tool.name)
+      cursor = page.nextCursor
+      if (tools.size > 2000 || cursor && (cursors.size >= 50 || cursors.has(cursor))) throw unavailable()
+      if (cursor) cursors.add(cursor)
+    } while (cursor)
+    if (!tools.size) throw unavailable()
+    if (checkIdentity) await checkHfAccount(client, signal)
+    return [...tools]
+  } finally { await client.close().catch(() => {}) }
+}
+
+function hfError(error: unknown) {
+  if (error instanceof OnboardingError && error.code === 'hf_auth_required') return error
+  if (error instanceof StreamableHTTPError && error.code === 429)
+    return new OnboardingError('hf_rate_limited', 'Hugging Face 请求过于频繁，请稍后重试。', 429)
+  if (error instanceof StreamableHTTPError && (error.code === 401 || error.code === 403) ||
+    error instanceof OnboardingError && error.code === 'office_oauth_required')
+    return new OnboardingError('hf_auth_required', 'Hugging Face 拒绝访问，请检查令牌权限或重新授权。')
+  return new OnboardingError('hf_mcp_unavailable', '无法读取 Hugging Face 工具列表，请检查网络后重试。', 502)
 }
 
 /** Local OAuth grants for official hosted apps. Task tools use the same MCP
@@ -90,8 +138,12 @@ export class OfficeMcp {
         const path = this.file(kind, saved.id)
         if (!lstatSync(path).isFile()) continue
         const grant = grantSchema.parse(JSON.parse(readFileSync(path, 'utf8')))
-        validateTokens(kind, grant.tokens)
-        if (grant.id === saved.id && isCallback(kind, grant.redirect)) this.grants.set(kind, grant)
+        if (grant.id !== saved.id || (kind === 'huggingface') !== !!grant.hf) continue
+        if ('tokens' in grant) {
+          validateTokens(kind, grant.tokens)
+          if (!isCallback(kind, grant.redirect)) continue
+        }
+        this.grants.set(kind, grant)
       } catch { /* A fresh authorization repairs a missing or unreadable grant. */ }
     }
   }
@@ -106,27 +158,32 @@ export class OfficeMcp {
   private write(kind: OfficeAppKind, grant: Grant) {
     const previous = this.saved(kind)
     atomicPrivateFile(this.file(kind, grant.id), JSON.stringify(grantSchema.parse(grant)))
-    if (previous?.id !== grant.id) {
+    if (previous?.id !== grant.id || previous.checkedAt !== grant.checkedAt) {
       try {
         this.store.put('office-app-connection', kind, { id: grant.id, toolCount: grant.tools.length, checkedAt: grant.checkedAt } satisfies SavedGrant)
-      } catch (error) { this.remove(kind, grant.id); throw error }
-      if (previous) this.remove(kind, previous.id)
+      } catch (error) { if (previous?.id !== grant.id) this.remove(kind, grant.id); throw error }
+      if (previous && previous.id !== grant.id) this.remove(kind, previous.id)
     }
     this.grants.set(kind, grant)
   }
   inventory() { return officeAppKinds.map(kind => ({ ...application(kind), ...this.status(kind) })) }
+  private active(kind: OfficeAppKind, grant: Grant, saved = this.saved(kind)) {
+    return saved?.id === grant.id && !this.blocked.has(kind) && !this.shutdown.signal.aborted &&
+      (!('tokens' in grant) || grant.expiresAt === undefined || grant.expiresAt > Date.now() || !!grant.tokens.refresh_token)
+  }
   status(kind: OfficeAppKind): OfficeAppView {
     const saved = this.saved(kind), grant = this.grants.get(kind)
     if (!saved) return { status: 'disconnected' }
-    const reconnect = !grant || saved.id !== grant.id || this.blocked.has(kind) ||
-      grant.expiresAt !== undefined && grant.expiresAt <= Date.now() && !grant.tokens.refresh_token
-    return { status: reconnect ? 'auth_required' : 'connected', toolCount: saved.toolCount, checkedAt: saved.checkedAt }
+    return { status: grant && this.active(kind, grant, saved) ? 'connected' : 'auth_required', toolCount: saved.toolCount, checkedAt: saved.checkedAt,
+      ...(grant?.hf && { hf: { method: 'tokens' in grant ? 'oauth' : grant.token ? 'token' : 'public',
+        profile: grant.hf.profile, tools: grant.tools.map(hfTool) } }) }
   }
-  clientRegistration(kind: OfficeAppKind, redirect: string) {
+  clientRegistration(kind: OfficeAppKind, redirect: string, hf?: HfBinding) {
     const grant = this.grants.get(kind)
-    return grant?.redirect === redirect ? grant.client : undefined
+    if (grant?.hf?.write !== hf?.write || grant?.hf?.jobs !== hf?.jobs) return
+    return grant && 'client' in grant && grant.redirect === redirect ? grant.client : undefined
   }
-  saveAuthorization(kind: OfficeAppKind, authorization: Omit<Grant, 'id'>) {
+  saveAuthorization(kind: OfficeAppKind, authorization: Authorization) {
     this.shutdown.signal.throwIfAborted()
     const previous = this.grants.get(kind)
     this.write(kind, { ...authorization, id: randomUUID() })
@@ -142,20 +199,42 @@ export class OfficeMcp {
     return this.status(kind)
   }
 
-  access(kind: OfficeAppKind): AppToolGrant | undefined {
+  access(kind: OfficeAppKind, owner?: string): AppToolGrant | undefined {
     const grant = this.grants.get(kind)
-    if (!grant || this.status(kind).status !== 'connected') return
-    const app = apps[kind]
-    return { kind, id: grant.id, config: { enabled: true, label: app.label, allowedTools: grant.tools, timeoutMs: 30_000,
-      transport: { kind: 'http', url: app.url, headerEnv: {} } } }
+    if (!grant || grant.hf && grant.hf.owner !== owner || !this.active(kind, grant)) return
+    const reads = grant.hf && grant.tools.filter(hfRead)
+    return { kind, id: grant.id, config: { enabled: true, label: apps[kind].label, allowedTools: grant.tools,
+      timeoutMs: grant.hf ? 120_000 : 30_000, ...(reads && { readOnlyTools: reads, assistantReadTools: reads }),
+      transport: { kind: 'http', url: serverUrl(kind, grant), headerEnv: {} } } }
   }
   private current(access: AppToolGrant) {
     const grant = this.grants.get(access.kind)
-    if (!grant || grant.id !== access.id || this.saved(access.kind)?.id !== access.id || this.blocked.has(access.kind) || this.shutdown.signal.aborted) throw reauthorize()
+    if (!grant || grant.id !== access.id || !this.active(access.kind, grant)) throw reauthorize()
     return grant
   }
 
-  private refresh(access: AppToolGrant, previous: Grant) {
+  async testHuggingFace(owner: string, authorize: () => void) {
+    const access = this.access('huggingface', owner)
+    if (!access) throw new OnboardingError('hf_auth_required', '请先连接 Hugging Face。')
+    const previous = this.current(access)
+    const tools = await inspectTools(this.transport(access), AbortSignal.timeout(30_000),
+      previous.hf?.profile === 'ptc' && ('tokens' in previous || !!previous.token))
+      .catch(error => {
+        const failure = hfError(error)
+        if (failure.code === 'hf_auth_required' && this.grants.get(access.kind)?.id === access.id)
+          this.blocked.add(access.kind)
+        throw failure
+      })
+    authorize()
+    const grant = this.current(access)
+    const updated = { ...grant, checkedAt: Date.now() }
+    if (grant.tools.length === tools.length && tools.every(name => grant.tools.includes(name)))
+      this.write('huggingface', updated)
+    else this.saveAuthorization('huggingface', { ...updated, tools })
+    return this.status('huggingface')
+  }
+
+  private refresh(access: AppToolGrant, previous: OAuthGrant) {
     const current = this.current(access)
     if (current !== previous) return Promise.resolve(current)
     const inflight = this.refreshing.get(access.kind)
@@ -165,17 +244,17 @@ export class OfficeMcp {
     return promise
   }
 
-  private async exchange(access: AppToolGrant, previous: Grant) {
+  private async exchange(access: AppToolGrant, previous: OAuthGrant) {
     const { kind } = access
     try {
       if (!previous.tokens.refresh_token) throw reauthorize()
       let next: OAuthTokens | undefined
       const provider: OAuthClientProvider = {
-        redirectUrl: previous.redirect, clientMetadata: metadata(previous.redirect), clientInformation: () => previous.client,
+        redirectUrl: previous.redirect, clientMetadata: metadata(previous.redirect, previous.hf), clientInformation: () => previous.client,
         tokens: () => previous.tokens, saveTokens: value => { next = validateTokens(kind, value) },
         redirectToAuthorization: () => { throw reauthorize() }, saveCodeVerifier() {}, codeVerifier: () => '',
       }
-      const result = await auth(provider, oauthOptions(kind, this.shutdown.signal))
+      const result = await auth(provider, oauthOptions(kind, this.shutdown.signal, previous.hf))
       this.current(access)
       if (result !== 'AUTHORIZED' || !next) throw reauthorize()
       const grant = { ...previous, tokens: { ...next, refresh_token: next.refresh_token ?? previous.tokens.refresh_token }, expiresAt: expiration(next) }
@@ -190,20 +269,25 @@ export class OfficeMcp {
   }
 
   transport(access: AppToolGrant) {
-    const { kind } = access, url = new URL(apps[kind].url)
-    const fetchMcp = providerFetch(kind, this.shutdown.signal)
+    const { kind } = access, url = new URL(serverUrl(kind, this.current(access)))
+    const fetchMcp = providerFetch(kind, this.shutdown.signal, kind === 'huggingface' ? access.config.timeoutMs : undefined,
+      () => this.current(access))
     return new StreamableHTTPClientTransport(url, { fetch: async (input, init) => {
       if (providerUrl(kind, input instanceof Request ? input.url : input).href !== url.href) throw unavailable()
       const send = (value: Grant) => {
-        this.current(access)
         const headers = new Headers(init?.headers)
-        headers.set('authorization', 'Bearer ' + value.tokens.access_token)
+        const token = 'tokens' in value ? value.tokens.access_token : value.token
+        if (token) headers.set('authorization', 'Bearer ' + token)
         return fetchMcp(input, { ...init, headers })
       }
       let grant = this.current(access)
-      if (grant.expiresAt !== undefined && grant.expiresAt <= Date.now() + 15_000) grant = await this.refresh(access, grant)
+      if ('tokens' in grant && grant.expiresAt !== undefined && grant.expiresAt <= Date.now() + 15_000) grant = await this.refresh(access, grant)
       const response = await send(grant)
       if (response.status !== 401) return response
+      if (!('tokens' in grant)) {
+        if (grant.token && this.grants.get(kind)?.id === grant.id) this.blocked.add(kind)
+        return response
+      }
       await response.body?.cancel()
       return send(await this.refresh(access, grant))
     } })
@@ -233,24 +317,30 @@ export class OfficeAuthorization {
     return { status: attempt.stage }
   }
 
-  start(kind: OfficeAppKind, origin: string, authorize: () => void) {
+  start(kind: OfficeAppKind, origin: string, authorize: () => void, setup?: HfSetup) {
     authorize()
     this.shutdown.signal.throwIfAborted()
+    const hf: HfBinding | undefined = setup && {
+      owner: setup.owner, profile: setup.method === 'public' ? 'ptc' : setup.profile,
+      ...(setup.method === 'oauth' && { write: setup.write, jobs: setup.jobs }),
+    }
+    const manual = setup && setup.method !== 'oauth'
     const redirect = origin + '/api/connectors/' + kind + '/callback'
-    if (!isCallback(kind, redirect)) throw unavailable()
+    if (!manual && !isCallback(kind, redirect)) throw unavailable()
     this.attempts.get(kind)?.controller.abort()
     const attempt: Attempt = {
-      state: randomBytes(32).toString('base64url'), redirect, authorize, stage: 'preparing',
-      deadline: Date.now() + 10 * 60_000, controller: new AbortController(), client: this.host().clientRegistration(kind, redirect),
+      state: randomBytes(32).toString('base64url'), redirect, authorize, stage: manual ? 'checking' : 'preparing', hf,
+      deadline: Date.now() + 10 * 60_000, controller: new AbortController(), client: this.host().clientRegistration(kind, redirect, hf),
     }
     this.attempts.set(kind, attempt)
-    void this.begin(kind, attempt)
+    if (manual) void this.complete(kind, attempt, setup.method === 'token' ? { token: setup.token } : {})
+    else void this.begin(kind, attempt)
     return this.status(kind)
   }
 
   private provider(kind: OfficeAppKind, attempt: Attempt): OAuthClientProvider {
     return {
-      redirectUrl: attempt.redirect, clientMetadata: metadata(attempt.redirect), state: () => attempt.state,
+      redirectUrl: attempt.redirect, clientMetadata: metadata(attempt.redirect, attempt.hf), state: () => attempt.state,
       clientInformation: () => attempt.client, saveClientInformation: value => { attempt.client = value },
       tokens: () => attempt.tokens, saveTokens: value => { attempt.tokens = validateTokens(kind, value) },
       saveDiscoveryState: value => { attempt.discovery = value }, discoveryState: () => attempt.discovery,
@@ -260,7 +350,7 @@ export class OfficeAuthorization {
   }
   private async begin(kind: OfficeAppKind, attempt: Attempt) {
     try {
-      const result = await auth(this.provider(kind, attempt), oauthOptions(kind, attempt.controller.signal))
+      const result = await auth(this.provider(kind, attempt), oauthOptions(kind, attempt.controller.signal, attempt.hf))
       attempt.controller.signal.throwIfAborted()
       if (result !== 'REDIRECT' || !attempt.url || !attempt.verifier || !attempt.client) throw unavailable()
       attempt.stage = 'authorize'
@@ -294,46 +384,45 @@ export class OfficeAuthorization {
     return true
   }
 
-  private async complete(kind: OfficeAppKind, attempt: Attempt, code: string) {
+  private async complete(kind: OfficeAppKind, attempt: Attempt, input: string | { token?: string }) {
     const signal = AbortSignal.any([attempt.controller.signal, AbortSignal.timeout(Math.max(0, attempt.deadline - Date.now()))])
-    const client = new Client({ name: 'Roppo', version: '1' })
     try {
       attempt.authorize()
-      const result = await auth(this.provider(kind, attempt), { ...oauthOptions(kind, signal), authorizationCode: code })
-      const registration = attempt.client, tokens = attempt.tokens
-      if (result !== 'AUTHORIZED' || !registration || !tokens) throw unavailable()
-      const expiresAt = expiration(tokens)
-      const transport = new StreamableHTTPClientTransport(new URL(apps[kind].url), {
-        fetch: providerFetch(kind, signal), requestInit: { headers: { authorization: 'Bearer ' + tokens.access_token } },
+      const hf = attempt.hf
+      let credential: Omit<OAuthGrant, 'id' | 'checkedAt' | 'tools'> | { hf: HfBinding; token?: string }
+      if (typeof input === 'string') {
+        const result = await auth(this.provider(kind, attempt), { ...oauthOptions(kind, signal, hf), authorizationCode: input })
+        const registration = attempt.client, tokens = attempt.tokens
+        if (result !== 'AUTHORIZED' || !registration || !tokens) throw unavailable()
+        credential = { redirect: attempt.redirect, client: registration, tokens, expiresAt: expiration(tokens), hf }
+      } else {
+        if (!hf) throw unavailable()
+        credential = { hf, token: input.token }
+      }
+      const token = 'tokens' in credential ? credential.tokens.access_token : credential.token
+      const url = hf ? hfUrl(hf, !!token) : apps[kind].url
+      const transport = new StreamableHTTPClientTransport(new URL(url), {
+        fetch: providerFetch(kind, signal), requestInit: token ? { headers: { authorization: 'Bearer ' + token } } : undefined,
       })
-      await client.connect(transport, { signal, timeout: 15_000 })
-      const tools = new Set<string>(), cursors = new Set<string>()
-      let cursor: string | undefined
-      do {
-        const page = await client.listTools(cursor ? { cursor } : {}, { signal, timeout: 15_000 })
-        for (const tool of page.tools) if (tool.name.length && tool.name.length <= 200 && tool.execution?.taskSupport !== 'required') tools.add(tool.name)
-        cursor = page.nextCursor
-        if (tools.size > 2000 || cursor && (cursors.size >= 50 || cursors.has(cursor))) throw unavailable()
-        if (cursor) cursors.add(cursor)
-      } while (cursor)
-      if (!tools.size) throw unavailable()
+      const tools = await inspectTools(transport, signal, hf?.profile === 'ptc' && !!token)
       await this.commit(signal, host => {
         signal.throwIfAborted()
         attempt.authorize()
         if (this.attempts.get(kind) !== attempt || attempt.deadline <= Date.now()) throw unavailable()
-        host.saveAuthorization(kind, { redirect: attempt.redirect, client: registration, tokens, expiresAt,
-          checkedAt: Date.now(), tools: [...tools] })
+        host.saveAuthorization(kind, { ...credential, checkedAt: Date.now(), tools })
         this.attempts.delete(kind)
       })
-    } catch { this.fail(kind, attempt, 'office_oauth_unavailable') }
-    finally { await client.close().catch(() => {}) }
+    } catch (error) { this.fail(kind, attempt, attempt.hf ? hfError(error).code : 'office_oauth_unavailable') }
   }
 
-  disconnect(kind: OfficeAppKind) {
-    const result = this.host().disconnect(kind)
+  cancel(kind: OfficeAppKind) {
     this.attempts.get(kind)?.controller.abort()
     this.attempts.delete(kind)
-    return result
+    return this.host().status(kind)
+  }
+  disconnect(kind: OfficeAppKind) {
+    this.cancel(kind)
+    return this.host().disconnect(kind)
   }
   close() {
     this.shutdown.abort()

@@ -5,6 +5,7 @@ import { responsesInstructions } from '../src/backends/direct-instructions.ts'
 import { directAssistantInstructions } from '../src/direct-instructions.ts'
 import { withTeamPrompt, type TeamNode } from '../src/direct-team-template.ts'
 import { withDirectToolSurface } from '../src/direct-tool-surface.ts'
+import { observeDirectAccess } from '../src/direct-tool-results.ts'
 import { webEvidenceKind, webIndex } from '../src/direct-web-results.ts'
 import { messageInput } from '../src/direct-assistant-tools.ts'
 import { recordWebActivity } from '../src/web-activity.ts'
@@ -73,6 +74,7 @@ function fixture(
     },
     onTool: async (_, args) => {
       inputs.push(args)
+      observeDirectAccess({ connection, tool, revision: 'fixture' })
       recordWebActivity(connection, tool, raw)
       return operationResult(raw)
     },
@@ -81,6 +83,19 @@ function fixture(
   return { req, call, inputs, saved }
 }
 const value = (r: ToolResult) => JSON.parse(r.contentItems[0]!.text!)
+
+it.each([
+  ['direct_connector_read', 'hf_papers_search', { uri: 'hf://papers/2405.04434', title: 'Paper' }],
+  ['connector_tool_call', 'hf_repo_fulltext_search', { uri: 'hf://models/org/repo', fileUri: 'hf://models/org/repo/README.md' }],
+] as const)('keeps Hugging Face search hits visible to %s and retains the original', async (name, tool, hit) => {
+  const raw = wrap({ returnedCount: 1, items: [{ ...hit, excerpt: 'x'.repeat(4096) }] })
+  const f = fixture(raw, tool, '@huggingface', 65536, name)
+  expect(value(await f.call())).toMatchObject({
+    status: 'retained', resultSuccess: true, resource: 'model-tool-receipt/c1', returnedCount: 1, preview: [hit],
+  })
+  expect(f.saved).toEqual([raw])
+  expect(value(await fixture(raw, tool, 'other', 65536, name).call())).not.toHaveProperty('preview')
+})
 
 describe('Direct web observations', () => {
   it.each(['direct_connector_read', 'connector_tool_call'])(

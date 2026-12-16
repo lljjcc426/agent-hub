@@ -11,6 +11,8 @@ import {
   type ToolContext,
 } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
+import type { AppToolGrant } from './office-mcp.ts'
+import { hfConnection } from './huggingface-mcp.ts'
 import type { WorkOwner } from './work.ts'
 import { environmentRevision, configuredMcpTransport } from './connector-transport.ts'
 import type { ToolResult } from './chat-permissions.ts'
@@ -72,7 +74,8 @@ function present(row: DirectReceipt): ToolResult {
       return { type: 'inputImage', imageUrl: 'data:' + block.mimeType + ';base64,' + block.data }
     return { type: 'inputText', text: JSON.stringify(block) }
   })
-  if (result.structuredContent)
+  if (result.structuredContent && !(row.connection === hfConnection && contentItems.length === 1 &&
+    contentItems[0]?.text === JSON.stringify(result.structuredContent)))
     contentItems.push({
       type: 'inputText',
       text: JSON.stringify({ structuredContent: result.structuredContent }),
@@ -84,13 +87,21 @@ function present(row: DirectReceipt): ToolResult {
 /** One Direct activation owns its MCP sessions. The host supplies trusted configuration, principal and storage. */
 export class DirectMcp {
   private readonly sessions = new McpSessionPool<ScopedMcp & { sshRelease?: string }>()
+  private readonly hf?: AppToolGrant
   constructor(
     private readonly host: Runtime,
     private readonly root: WorkOwner,
     private readonly principal: string,
     private readonly receipts: ConnectorReceipts<DirectReceipt>,
     private readonly lifetime: AbortSignal,
-  ) {}
+  ) {
+    if (root.network !== false && host.config.work.network) this.hf = host.officeMcp.access('huggingface', principal)
+  }
+
+  get huggingFace() {
+    if (this.hf && this.host.config.work.network && this.host.officeMcp.access('huggingface', this.principal)?.id === this.hf.id)
+      return this.hf
+  }
 
   private receiptId(owner: WorkOwner, requestId: string) {
     return bodyDigest([owner.ticketId, owner.agentId ?? '', requestId])
@@ -101,7 +112,9 @@ export class DirectMcp {
   }
   private configuration(id: string) {
     this.lifetime.throwIfAborted()
-    const config = sshWorkspaceConnection(this.host, this.principal, id) ?? this.host.config.toolConnections[id]
+    const config = id === hfConnection && this.hf
+      ? { ...this.hf.config, grantId: this.hf.id }
+      : sshWorkspaceConnection(this.host, this.principal, id) ?? this.host.config.toolConnections[id]
     if (!config?.enabled || !this.host.direct.connections(this.root).includes(id))
       throw new ToolNotExecutedError('MCP connection was not granted')
     return config
@@ -125,6 +138,8 @@ export class DirectMcp {
         }
         const prepared = 'sshWorkspace' in config
           ? await openManagedSshWorkspace(config.sshWorkspace, lifetime)
+          : id === hfConnection && this.hf
+          ? { transport: () => this.host.officeMcp.transport(this.hf!), release: undefined }
           : { transport: configuredMcpTransport(config), release: undefined }
         if (!current()) throw new ToolNotExecutedError('MCP binding changed during initialization')
         const session = await openScopedMcp({
@@ -157,6 +172,7 @@ export class DirectMcp {
       id.startsWith('app:') && apps ? apps.catalog(id) : this.session(id,this.lifetime), id => {
         const device = deviceFor(id)
         if (device) return [device.name, device.purpose, ...device.tags].join(' ')
+        if (id === hfConnection) return 'Hugging Face Hub HF 模型 数据集 论文 文档 Spaces'
       })
     return rows.map(row=>{
       const target = sshWorkspaceTarget(this.host, this.principal, row.connection)

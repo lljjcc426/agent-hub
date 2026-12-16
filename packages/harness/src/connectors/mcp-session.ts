@@ -43,6 +43,20 @@ export interface McpCatalog {
 
 const defaultWireBytes = 4 * 1024 * 1024
 
+// The SDK keeps its abort listener after a reply. Disconnect it when the request settles
+// so closing a session doesn't send cancellation notices for every completed call.
+async function withRequestSignal<T>(signal: AbortSignal, run: (pending: AbortSignal) => Promise<T>) {
+  signal.throwIfAborted()
+  const controller = new AbortController()
+  const abort = () => controller.abort(signal.reason)
+  signal.addEventListener('abort', abort)
+  try {
+    return await run(controller.signal)
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
+
 // Apply the cap before the SDK buffers JSON or assembles a call's SSE response.
 function boundResponse(response: Response, maxWireBytes: number): Response {
   if (!response.body) return response
@@ -154,7 +168,7 @@ async function openCatalog(options: McpCatalogOptions, listing?: Set<string>): P
   ])
   let phase: 'catalog' | 'initialize' = 'initialize'
   try {
-    await client.connect(transport, { signal: discovery, timeout })
+    await withRequestSignal(discovery, signal => client.connect(transport, { signal, timeout }))
     phase = 'catalog'
     const actions = new Map<string, McpAction>()
     let advertised = 0
@@ -185,10 +199,9 @@ async function openCatalog(options: McpCatalogOptions, listing?: Set<string>): P
     let cursor: string | undefined
     do {
       // Pin schemas for granted tools across all pages; SDK listTools() resets its metadata cache per page.
-      const page = await client.request({ method: 'tools/list', params: { cursor } }, ListToolsResultSchema, {
-        signal: discovery,
-        timeout,
-      })
+      const page = await withRequestSignal(discovery, signal =>
+        client.request({ method: 'tools/list', params: { cursor } }, ListToolsResultSchema, { signal, timeout }),
+      )
       for (const tool of page.tools) {
         if (++advertised > 20_000) throw new Error('MCP catalog exceeds the tool limit')
         if (listing) {
@@ -218,10 +231,12 @@ async function openCatalog(options: McpCatalogOptions, listing?: Set<string>): P
             if (!validateInput(args)) throw new ToolNotExecutedError('Invalid MCP tool arguments')
             let result: CallToolResult
             try {
-              result = await client.request(
-                { method: 'tools/call', params: { name: tool.name, arguments: args } },
-                CallToolResultSchema,
-                { signal, timeout: callTimeout },
+              result = await withRequestSignal(signal, pending =>
+                client.request(
+                  { method: 'tools/call', params: { name: tool.name, arguments: args } },
+                  CallToolResultSchema,
+                  { signal: pending, timeout: callTimeout },
+                ),
               )
             } catch {
               throw new Error('MCP call ended without a confirmed tool result')

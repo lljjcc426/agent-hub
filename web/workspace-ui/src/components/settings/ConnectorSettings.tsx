@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BrandMark, resolveBrandKey } from './BrandMark';
+import { HuggingFaceSettings, type HuggingFaceAccess } from './HuggingFaceSettings';
 import { ConnectorPairing } from './ConnectorPairing';
 import { command, request } from '../../live/api';
 import { SettingsButton, SettingsDisclosure, SettingsField, SettingsInput, SettingsNotice, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from './SettingsControls';
@@ -16,8 +17,8 @@ type OfficeAppView =
   | {status: 'disconnected' | 'preparing' | 'checking'}
   | {status: 'authorize'; url: string}
   | {status: 'failed'; code: string}
-  | {status: 'connected' | 'auth_required'; toolCount: number};
-type OfficeApp = { kind: 'linear' | 'notion'; label: string } & OfficeAppView;
+  | {status: 'connected' | 'auth_required'; toolCount: number; hf?: HuggingFaceAccess};
+type OfficeApp = { kind: 'linear' | 'notion' | 'huggingface'; label: string } & OfficeAppView;
 interface GithubState { status: string; oauthConfigured?: boolean; account?: string; taskAccess?: string }
 interface ConnectorDefinition {
   kind: string;
@@ -93,7 +94,8 @@ export function ConnectorSettings({ openMcp }: { openMcp: (addSearch: boolean) =
               subtitle={found.instances.some(item => item.kind === kind && item.enabled) ? '已启用' : '未连接'}
               onPair={() => setPairing({ kind })} />)}
           {found.officeApps?.map(app => <ConnectorRow key={app.kind} kind={app.kind} title={app.label} subtitle={labelFor(app.status)}>
-            <OfficeConnector app={app} reload={connectors.reload} />
+            <OfficeConnector app={app} reload={connectors.reload} network={current?.config.work.network}
+              enableNetwork={async () => { await command('/api/connected-apps/network', { revision: found.revision }); finishPairing(); }} />
           </ConnectorRow>)}
           {pairing && <div className="settings-drawer">
             <ConnectorPairing key={pairing.kind + pairing.id} kind={pairing.kind} sourceId={pairing.id}
@@ -119,6 +121,7 @@ export function ConnectorSettings({ openMcp }: { openMcp: (addSearch: boolean) =
 }
 
 const categories: Record<string, string> = {
+  huggingface: '模型、数据集、论文与 Spaces',
   github: '代码与 Issue', gitlab: '代码与 MR', feishu: '文档与审批', slack: '消息协作',
   notion: '知识库与文档', linear: '项目与任务', dingtalk: '消息与群聊', wecom: '消息与群聊',
 };
@@ -127,21 +130,23 @@ function ConnectorRow({ kind, title, subtitle, children, onPair }: {
   kind: string; title: string; subtitle: string; children?: React.ReactNode; onPair?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
   const active = ['已连接', '已启用'].includes(subtitle);
-  return <div>
+  return <div ref={row}>
     <div className="settings-provider">
       <BrandMark brand={resolveBrandKey(kind)} size={17} />
       <div className="settings-row-copy">
         <div className="settings-provider-name"><strong>{title}</strong><span className="settings-badge" data-active={active}>{subtitle}</span></div>
-        <div className="settings-row-description">{categories[kind] ?? kind} · {subtitle}</div>
+        <div className="settings-row-description">{categories[kind] ?? kind}{kind !== 'huggingface' && ' · ' + subtitle}</div>
       </div>
       <SettingsButton variant={active || expanded ? 'outline' : 'primary'} aria-expanded={onPair ? undefined : expanded}
         onClick={onPair ?? (() => setExpanded(value => !value))}>
-        {onPair ? '扫码连接' : expanded ? '收起' : active ? '配置' : '授权连接'}
+        {onPair ? '扫码连接' : expanded ? '收起' : active ? '配置' : kind === 'huggingface' ? '连接' : '授权连接'}
       </SettingsButton>
     </div>
     <AnimatePresence initial={false}>
       {expanded && <motion.div key="configuration" initial={{height:0,opacity:0}} animate={{height:'auto',opacity:1}}
+        onAnimationComplete={() => { if (kind === 'huggingface' && expanded) row.current?.scrollIntoView({ block: 'nearest' }); }}
         exit={{height:0,opacity:0}} transition={{height:{type:'spring',stiffness:420,damping:35},opacity:{duration:0.15}}} style={{overflow:'hidden'}}>
         <div className="settings-drawer">{children}</div>
       </motion.div>}
@@ -209,13 +214,27 @@ function GithubConnector({ github: connection, revision, reload }: { github?: Gi
   </div>;
 }
 
-function OfficeConnector({ app, reload }: { app: OfficeApp; reload: () => void }) {
+function OfficeConnector({ app, reload, network, enableNetwork }: {
+  app: OfficeApp; reload: () => void; network?: boolean; enableNetwork: () => Promise<void>;
+}) {
   const path = '/api/connectors/' + app.kind + '/setup';
+  const hf = app.kind === 'huggingface';
   const [view, setView] = useState<OfficeAppView>(app);
   const [polling, setPolling] = useState(false);
   const [problem, setProblem] = useState<string>();
   const action = useSettingsAction();
-  useEffect(() => { setView(app); }, [app]);
+  useEffect(() => { if (!polling) setView(app); }, [app]);
+  useEffect(() => {
+    if (!hf) return;
+    const controller = new AbortController();
+    void request<OfficeAppView>(path, { signal: controller.signal }).then(next => {
+      if (['preparing', 'checking', 'authorize'].includes(next.status)) {
+        setView(next);
+        setPolling(true);
+      }
+    }).catch(error => { if (!controller.signal.aborted) setProblem(error.message); });
+    return () => controller.abort();
+  }, [path, hf]);
   useEffect(() => {
     if (!polling) return;
     const controller = new AbortController();
@@ -235,24 +254,47 @@ function OfficeConnector({ app, reload }: { app: OfficeApp; reload: () => void }
     timer = window.setTimeout(refresh, 1300);
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [path, polling, reload]);
+  const start = (data: object) => void action.run(async () => {
+    setProblem(undefined);
+    const next = await command<OfficeAppView>(path + '/start', data);
+    setView(next);
+    setPolling(['preparing', 'checking', 'authorize'].includes(next.status));
+  });
+  const disconnect = () => void action.run(async () => {
+    setView(await command<OfficeAppView>('/api/connectors/' + app.kind + '/disconnect', {}));
+    reload();
+  });
+  const error = view.status === 'failed' ? ({
+    hf_auth_required: 'Hugging Face 未确认登录，请检查令牌权限或重新授权。',
+    hf_rate_limited: 'Hugging Face 请求过于频繁，请稍后重试。',
+    hf_mcp_unavailable: '无法读取 Hugging Face 工具，请检查网络后重试。',
+    office_oauth_unavailable: '无法发起授权，请检查网络和本机回调地址。',
+    office_oauth_denied: '已取消授权。', office_oauth_expired: '授权链接已过期，请重新连接。',
+  }[view.code] ?? view.code) : undefined;
   return <div className="settings-form">
+    {hf && <HuggingFaceSettings key={'hf' in app ? app.hf?.method + '/' + app.hf?.profile : 'new'}
+      access={'hf' in app ? app.hf : undefined} connected={app.status === 'connected'}
+      pending={polling} clearError={() => { setView(app); setProblem(undefined); }}
+      network={network} enableNetwork={enableNetwork} start={start} disconnect={disconnect} busy={action.busy}
+      verify={async () => { try { await command(path + '/verify', {}); } finally { reload(); } }} />}
+    {(!hf || polling) && <>
     <p role="status">{labelFor(view.status)}{'toolCount' in view ? ' · ' + view.toolCount + ' 个工具' : ''}</p>
     <div className="settings-form-footer">
       {view.status === 'authorize' && <a className="settings-button" href={view.url} target="_blank" rel="noopener noreferrer">
         在 {app.label} 确认授权
       </a>}
-      {!polling && <SettingsButton disabled={action.busy} onClick={() => void action.run(async () => {
-        setProblem(undefined);
-        const next = await command<OfficeAppView>(path + '/start', {});
-        setView(next);
-        setPolling(['preparing', 'checking', 'authorize'].includes(next.status));
-      })}>{app.status === 'connected' ? '重新授权' : '连接 ' + app.label}</SettingsButton>}
+      {hf && polling && <SettingsButton disabled={action.busy} onClick={() => void action.run(async () => {
+        setView(await command<OfficeAppView>(path + '/cancel', {}));
+        setPolling(false);
+        reload();
+      })}>取消连接</SettingsButton>}
+      {!polling && <SettingsButton disabled={action.busy} onClick={() => start({})}>{app.status === 'connected' ? '重新授权' : '连接 ' + app.label}</SettingsButton>}
       {!polling && (app.status === 'connected' || app.status === 'auth_required') && <SettingsButton disabled={action.busy}
-        onClick={() => void action.run(async () => { await command('/api/connectors/' + app.kind + '/disconnect', {}); reload(); })}>
+        onClick={disconnect}>
         断开连接
       </SettingsButton>}
-    </div>
-    <SettingsNotice error={action.error ?? problem ?? (view.status === 'failed' ? view.code : undefined)} />
+    </div></>}
+    <SettingsNotice error={action.error ?? problem ?? error} />
   </div>;
 }
 

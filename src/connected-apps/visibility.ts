@@ -8,6 +8,7 @@ export function containsAppAccess(
     proofs?.some(
       (proof) =>
         proof.connection.startsWith('app:') ||
+        proof.connection === '@huggingface' ||
         (proof.connection === 'github' && proof.tool === 'issue_get' && proof.resource !== undefined),
     ) === true
   )

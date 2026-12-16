@@ -3,10 +3,12 @@ import {
   createHostedToolSurface,
   fitResourcePage,
   projectHostedResult,
+  resultMetadata,
   type Json,
   type ToolDefinition,
 } from '#roppo-harness'
 import type { ModelRequest } from './model.ts'
+import type { ToolResult } from './chat-permissions.ts'
 import { isParallelRead } from './tool-dispatch.ts'
 import { modelToolCalls } from './execution-limits.ts'
 import { delegationArguments, delegationRejection } from './delegation-arguments.ts'
@@ -15,7 +17,8 @@ import { DirectWebReads } from './direct-web-reuse.ts'
 import { shellPreview } from './shell-preview.ts'
 import { webPreview } from './direct-web-results.ts'
 import { webReadTools } from './connector-read-grants.ts'
-import { collectDirectAccess, receiptInput, withDirectSignal } from './direct-tool-results.ts'
+import { collectDirectAccess, directAccess, receiptInput, withDirectSignal } from './direct-tool-results.ts'
+import { hfConnection } from './huggingface-mcp.ts'
 
 type Result = Awaited<ReturnType<NonNullable<ModelRequest['onTool']>>>
 type ObserveControl = (name:string,args:unknown,run:()=>Promise<Result>)=>Promise<Result>
@@ -58,6 +61,26 @@ const explicitPages = new Set([
   'job_control',
   'read_artifact',
 ])
+
+// Keep identifying links visible when long abstracts or excerpts require a retained result.
+function hfSearchPreview(result: ToolResult) {
+  if (!result.success || result.permission ||
+    !directAccess().some(p => p.connection === hfConnection && p.tool.endsWith('_search'))) return
+  return (resource: string, reader: string): Result | undefined => {
+    const text = result.contentItems[0]?.text
+    if (!text) return
+    let data
+    try { data = JSON.parse(text) } catch { return }
+    if (!Array.isArray(data?.items) || data.errorCount || !data.items[0]?.uri) return
+    const preview = data.items.slice(0, 3).map(({ id, title, uri, fileUri }: Record<string, unknown>) =>
+      ({ id, title, uri, fileUri }))
+    return { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify({
+      status: 'retained', resultSuccess: true, resource, ...resultMetadata(JSON.stringify(result)),
+      returnedCount: data.returnedCount, preview,
+      notice: 'Read the original with ' + reader + ' using resource, offset and limit. Continue from nextOffset.',
+    }) }] }
+  }
+}
 
 /** Direct owns grants, durable history and presentation; the Harness owns the provider-facing tool surface. */
 export function withDirectToolSurface(
@@ -169,9 +192,10 @@ export function withDirectToolSurface(
               let ref: string | undefined
               const retain = async () => (ref ??= await retainResource(id, raw))
               const limit = raw.contentItems.some(b => b.type === 'inputImage') ? budget : Math.min(3072, budget)
-              const present = webPreview(raw, budget, view)
+              const web = webPreview(raw, budget, view)
+              const present = web ?? hfSearchPreview(raw)
               const shown = await projectHostedResult(raw, limit, retain, reader,
-                present ? { maxBytes: budget, present } : undefined)
+                present ? { maxBytes: web ? budget : limit, present } : undefined)
               return { raw, shown, retain }
             })
           }

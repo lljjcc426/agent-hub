@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { openMcpCatalog } from '#roppo-harness'
 import { afterEach, expect, it, vi } from 'vitest'
 import { configSchema, type Config } from '../src/config.ts'
 import { Runtime } from '../src/runtime.ts'
 import { serve } from '../src/server.ts'
 import { chinaBindingId, chinaConnection } from '../src/connected-apps/china.ts'
 import { OfficeMcp } from '../src/office-mcp.ts'
+import { hfTool } from '../src/huggingface-mcp.ts'
 import { managedSecrets } from '../src/managed-config.ts'
 import type { Trigger } from '../src/vendor/dsh-core/index.ts'
 import type { WorkOwner } from '../src/work.ts'
@@ -275,20 +277,25 @@ function stubAppService(teams?:{id:string;name:string;key:string}[]) {
   const codes = new Map<string, string>(), refresh = vi.fn(), invoke = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input)), domain = url.origin
-    if (!['https://mcp.linear.app', 'https://mcp.notion.com'].includes(domain)) return nativeFetch(input, init)
+    const hf = domain === 'https://huggingface.co'
+    if (!hf && !['https://mcp.linear.app', 'https://mcp.notion.com'].includes(domain)) return nativeFetch(input, init)
+    const authMethod = hf ? 'client_secret_post' : 'none'
     const json = (value: unknown, status = 200) => Response.json(value, { status })
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json({ resource: domain + '/mcp', authorization_servers: [domain] })
     if (url.pathname === '/.well-known/oauth-authorization-server') return json({
       issuer: domain, authorization_endpoint: domain + '/authorize', registration_endpoint: domain + '/register', token_endpoint: domain + '/token',
-      response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+      response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: [authMethod],
     })
     if (url.pathname === '/register') {
       const body = JSON.parse(String(init?.body))
       expect(body.client_name).toBe('Roppo')
-      return json({ client_id: 'fixture-id', redirect_uris: body.redirect_uris, token_endpoint_auth_method: 'none' })
+      expect(body.token_endpoint_auth_method).toBe(authMethod)
+      return json({ client_id: 'fixture-id', redirect_uris: body.redirect_uris, token_endpoint_auth_method: authMethod,
+        ...(hf && { client_secret: 'fixture-secret' }) })
     }
     if (url.pathname === '/token') {
       const form = new URLSearchParams(String(init?.body))
+      if (hf) expect(form.get('client_secret')).toBe('fixture-secret')
       if (form.get('grant_type') === 'refresh_token') {
         refresh(domain)
         expect(form.get('refresh_token')).toBe('fixture-refresh-token')
@@ -302,10 +309,16 @@ function stubAppService(teams?:{id:string;name:string;key:string}[]) {
     expect(url.pathname).toBe('/mcp')
     if (init?.method === 'GET') return new Response(null, { status: 405 })
     const raw = JSON.parse(String(init?.body)), header = new Headers(init?.headers)
-    expect(header.get('authorization')).toMatch(/^Bearer fixture-(?:access-token|refresh-complete)$/)
+    if (hf) expect(url.searchParams.has('login')).toBe(header.has('authorization'))
+    else expect(header.get('authorization')).toMatch(/^Bearer fixture-(?:access-token|refresh-complete)$/)
     if (raw.id === undefined) return new Response(null, { status: 202 })
     let result
     if (raw.method === 'initialize') result = { protocolVersion: raw.params.protocolVersion, serverInfo: { name: 'office-fixture', version: '1' }, capabilities: { tools: {} } }
+    else if (raw.method === 'tools/list' && hf) result = { tools: url.searchParams.has('bouquet') ? [
+      { name: 'hf_whoami', inputSchema: { type: 'object' } },
+      { name: 'hf_models_search', inputSchema: schemas },
+      { name: 'hf_space_invoke', inputSchema: schemas, annotations: { readOnlyHint: true } },
+    ] : [{ name: 'personal_space', inputSchema: schemas }] }
     else if (raw.method === 'tools/list') result = { tools: [
       ...(teams ? [
         {name:'list_teams',inputSchema:{type:'object',properties:{limit:{type:'integer'}}},annotations:{readOnlyHint:true}},
@@ -314,6 +327,8 @@ function stubAppService(teams?:{id:string;name:string;key:string}[]) {
       { name: 'find', description: 'Find an item', inputSchema: schemas, annotations: { readOnlyHint: true } },
       { name: 'update', description: 'Update an item', inputSchema: schemas },
     ] }
+    else if (raw.method === 'tools/call' && raw.params.name === 'hf_whoami')
+      result = { content: [], structuredContent: { signedIn: ['Bearer hf_valid', 'Bearer fixture-access-token'].includes(header.get('authorization')!) } }
     else if (raw.method === 'tools/call') {
       invoke(raw.params.name)
       if (raw.params.name==='list_teams') expect(raw.params.arguments).toEqual({limit:50})
@@ -324,13 +339,14 @@ function stubAppService(teams?:{id:string;name:string;key:string}[]) {
   return { codes, refresh, invoke }
 }
 
-it('completes both native OAuth flows, refreshes once and grants tools only to authorized personal work', async () => {
+it('completes native OAuth flows, refreshes once and grants tools only to authorized personal work', async () => {
   const provider = stubAppService()
   const { host, config, request } = await fixture({ network: true })
-  for (const kind of ['linear', 'notion']) {
+  for (const kind of ['linear', 'notion', 'huggingface']) {
     const path = '/api/connectors/' + kind
     expect((await request(path + '/setup/start', {}, false)).status).toBe(401)
-    await request(path + '/setup/start', {})
+    const hf = kind === 'huggingface'
+    await request(path + '/setup/start', hf ? { method: 'oauth', profile: 'ptc', write: false, jobs: true } : {})
     let consent!: URL
     await vi.waitFor(async () => {
       const result = (await request(path + '/setup')).body
@@ -338,13 +354,14 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
       consent = new URL(result.url)
     })
     expect(consent.searchParams.get('code_challenge_method')).toBe('S256')
+    if (hf) expect(consent.searchParams.get('scope')).toBe('openid profile read-mcp read-repos jobs')
     provider.codes.set(consent.origin, consent.searchParams.get('code_challenge')!)
     const state = consent.searchParams.get('state')!
     await request(path + '/callback?code=wrong&state=wrong', undefined, false)
     expect((await request(path + '/setup')).body.status).toBe('authorize')
     const callback = path + '/callback?' + new URLSearchParams({ code: 'fixture-code', state, iss: consent.origin })
     expect(await request(callback, undefined, false)).toMatchObject({status:200,body:expect.stringContaining('在设置面板查看授权结果')})
-    await vi.waitFor(async () => expect((await request(path + '/setup')).body).toMatchObject({ status: 'connected', toolCount: 2 }))
+    await vi.waitFor(async () => expect((await request(path + '/setup')).body).toMatchObject({ status: 'connected', toolCount: hf ? 3 : 2 }))
     const grant = host.runtime.store.get<{ id: string }>('office-app-connection', kind)!
     const stored = join(config.stateDir, 'setup', kind + '-oauth-' + grant.id + '.json')
     expect(statSync(stored).mode & 0o777).toBe(0o600)
@@ -362,6 +379,11 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
   expect(() => runtime.toolConnections.call(owner, { connection: '@linear', tool: 'find', arguments: { query: 'test' }, requestId: 'unscoped' })).toThrow('unavailable')
   permission.mockReturnValue({ mode: 'ask', conversationId: 'conversation', triggerId: 'chat:trigger', runId: 'run', workerId: 'worker' })
   expect((await runtime.toolConnections.catalog(owner)).map(c => c.connection)).toEqual(['@linear', '@notion'])
+  const chat = runtime.chat.create('local-operator', undefined, 'direct')
+  permission.mockReturnValue({ mode: 'ask', conversationId: chat.id, triggerId: 'chat:trigger', runId: 'run', workerId: 'worker' })
+  expect((await runtime.toolConnections.catalog(owner)).map(c => c.connection)).toContain('@huggingface')
+  expect((await runtime.toolConnections.permission(owner, '@huggingface', 'hf_models_search')).readOnly).toBe(true)
+  expect((await runtime.toolConnections.permission(owner, '@huggingface', 'hf_space_invoke')).readOnly).toBe(false)
   expect(await runtime.toolConnections.catalog({ ...owner, agentId: 'subagent' })).toEqual([])
   expect((await runtime.toolConnections.permission(owner, '@notion', 'update')).readOnly).toBe(false)
   const call = { connection: '@linear', tool: 'find', arguments: { query: 'test' }, requestId: 'read-1' }
@@ -369,7 +391,7 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
   expect((await runtime.toolConnections.call(owner, call)).success).toBe(true)
   expect(provider.invoke).toHaveBeenCalledTimes(1)
   const reload = new OfficeMcp(config.stateDir, runtime.store)
-  expect(reload.inventory().filter(app => app.status === 'connected')).toHaveLength(2)
+  expect(reload.inventory().filter(app => app.status === 'connected')).toHaveLength(3)
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
   expect((await runtime.toolConnections.call(owner, { ...call, requestId: 'read-2' })).success).toBe(true)
   expect(provider.refresh).toHaveBeenCalledTimes(1)
@@ -380,9 +402,77 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
   reload.close()
 }, 15_000)
 
+it('connects the public Hub, preserves it on failed login, and refreshes or revokes personal Hugging Face tools', async () => {
+  stubAppService()
+  const { host, config, request } = await fixture({ network: true })
+  const path = '/api/connectors/huggingface', office = host.runtime.officeMcp
+  const setup = async (data: object, expected: object) => {
+    expect((await request(path + '/setup/start', data)).status).toBe(200)
+    await vi.waitFor(async () => expect((await request(path + '/setup')).body).toMatchObject(expected))
+  }
+  await setup({ method: 'public' }, { status: 'connected', hf: { method: 'public', tools: [
+    { name: 'hf_whoami', readOnly: true }, { name: 'hf_models_search', readOnly: true }, { name: 'hf_space_invoke', readOnly: false },
+  ] } })
+  const original = office.access('huggingface', 'local-operator')!
+  await setup({ method: 'token', profile: 'ptc', token: 'hf_invalid' }, { status: 'failed', code: 'hf_auth_required' })
+  expect(office.access('huggingface', 'local-operator')?.id).toBe(original.id)
+  await setup({ method: 'token', profile: 'ptc', token: 'hf_valid' }, { status: 'connected', hf: { method: 'token' } })
+  expect(() => office.transport(original)).toThrow()
+  await setup({ method: 'token', profile: 'personal', token: 'hf_valid' }, { status: 'connected', hf: { tools: [{ name: 'personal_space', readOnly: false }] } })
+  expect(JSON.stringify((await request('/api/connectors')).body)).not.toContain('hf_valid')
+  expect((await request(path + '/setup/verify', {})).body).toMatchObject({ status: 'connected', toolCount: 1 })
+  const restored = new OfficeMcp(config.stateDir, host.runtime.store)
+  expect(restored.access('huggingface', 'local-operator')?.config.allowedTools).toEqual(['personal_space'])
+  expect(restored.access('huggingface', 'another-user')).toBeUndefined()
+  await request(path + '/disconnect', {})
+  expect(restored.access('huggingface', 'local-operator')).toBeUndefined()
+  restored.close()
+})
+
+it('recovers Hugging Face discovery and reads without replaying a Space invocation', async () => {
+  stubAppService()
+  const provider = globalThis.fetch, calls: Record<string, number> = {}
+  vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
+    if (init.method === 'POST' && String(input).startsWith('https://huggingface.co/mcp')) {
+      const { method, params } = JSON.parse(String(init.body))
+      const op = method === 'tools/call' ? params.name : method
+      calls[op] = (calls[op] ?? 0) + 1
+      if (op === 'initialize' && calls[op] === 1) throw new TypeError('fetch failed')
+      if (op === 'tools/list' && calls[op] === 2 || op === 'hf_space_invoke')
+        return new Response(null, { status: 503 })
+      if (op === 'hf_models_search' && calls[op] === 1)
+        return new Response(null, { status: 429, headers: { 'Retry-After': '1' } })
+      if (op === 'initialize' && calls[op] === 5)
+        return new Response(null, { status: 429, headers: { 'Retry-After': '60' } })
+    }
+    return provider(input, init)
+  })
+  const { host, request } = await fixture({ network: true })
+  const path = '/api/connectors/huggingface/setup', office = host.runtime.officeMcp
+  await request(path + '/start', { method: 'public' })
+  await vi.waitFor(() => expect(office.status('huggingface').status).toBe('connected'), { timeout: 3000 })
+  expect((await request(path + '/verify', {})).body.status).toBe('connected')
+  const access = office.access('huggingface', 'local-operator')!
+  const catalog = await openMcpCatalog({ transport: () => office.transport(access), allowTools: access.config.allowedTools })
+  const caller = new AbortController()
+  await expect(catalog.actions.get('hf_models_search')!.invoke({ query: 'test' }, caller.signal)).resolves.toHaveProperty('content')
+  await expect(catalog.actions.get('hf_space_invoke')!.invoke({ query: 'test' }, caller.signal)).rejects.toThrow()
+  caller.abort()
+  await catalog.close()
+  expect(calls).toMatchObject({ initialize: 4, 'tools/list': 4, hf_models_search: 2, hf_space_invoke: 1 })
+  expect(calls['notifications/cancelled']).toBeUndefined()
+  expect((await request(path + '/verify', {})).body.code).toBe('hf_rate_limited')
+  expect(office.status('huggingface').status).toBe('connected')
+})
+
+it('labels personal Hugging Face actions without granting read permissions', () => {
+  for (const name of ['create_repo', 'hf_fs_write', 'dynamic_space', 'hfnlweb', 'gr2_z_image_turbo_generate', 'gr3_custom'])
+    expect(hfTool(name)).toMatchObject({ name, readOnly: false, label: expect.stringMatching(/[\u4e00-\u9fff]/) })
+})
+
 it('keeps vendor setup and callback exchange out of configuration previews', async () => {
   const { request } = await fixture({ preview: true })
-  for (const kind of ['dingtalk', 'wecom', 'linear', 'notion']) {
+  for (const kind of ['dingtalk', 'wecom', 'linear', 'notion', 'huggingface']) {
     expect((await request('/api/connectors/' + kind + '/setup/start', {})).body.code).toBe('preview_restricted')
   }
 })

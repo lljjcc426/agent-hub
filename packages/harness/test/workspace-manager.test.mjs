@@ -90,6 +90,7 @@ for(const repository of [true,false])test('integrates pinned results, checks sta
   put(one.cwd,'shared','worker one\n');put(two.cwd,'shared','worker two\n')
   put(one.cwd,'binary',Buffer.from([0,255,17,232]))
   const change=await m.submit('chat',one.id,signal);await m.submit('chat',two.id,signal)
+  assert.deepEqual(change.changes,{count:2,files:[{path:'binary',status:'A'},{path:'shared',status:'M'}]})
   const ok=()=>Promise.resolve(true),guard=()=>{}
   put(parent.cwd,'parent-only','still here')
   assert.equal((await m.integrate('chat',one.id,async cwd=>{

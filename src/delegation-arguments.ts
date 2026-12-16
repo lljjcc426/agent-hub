@@ -43,7 +43,7 @@ export function delegationRejection(args: unknown, schema: unknown): string | un
     if ('workspaceTask' in task)
       return failure('unsupported_workspace_mode','workspaceTask is not a delegation parameter.',
         'Remove workspaceTask. Permissions are inherited. Use only the fields in the current tool definition.')
-    for (const key of ['commands','startingPaths','localFileAccess','createFiles','proposeEdits','browser','sharedWord','requires','connectorReads']) {
+    for (const key of ['commands','inputs','snapshotOnly','startingPaths','localFileAccess','createFiles','proposeEdits','browser','sharedWord','requires','connectorReads']) {
       if (key in task && !Object.hasOwn(properties,key))
         return failure('delegation_grant_unavailable',key+' is unavailable under the current grant.',
           'Do not retry or redelegate for more permissions. Return available work and the missing capability to the parent or user.')
@@ -55,4 +55,17 @@ export function delegationReceipt(call:{name:string;arguments:string},text:strin
   if (call.name!=='direct_delegate' || !text.includes('invalid_arguments')) return text
   try { return delegationRejection(delegationArguments(JSON.parse(call.arguments)),schema) ?? text }
   catch { return text }
+}
+
+// Older templates may still use startingPaths/files. Accept the aliases at
+// admission only when the advertised tool already grants project inputs.
+// Direct still validates the full grant, including mutual exclusion.
+export function delegationValidationSchema<T>(schema:T):T {
+  const props=(schema as any)?.properties?.tasks?.items?.properties
+  if(!props?.inputs || !props.snapshotOnly)return schema
+  const copy=structuredClone(schema)
+  const fields=(copy as any).properties.tasks.items.properties
+  fields.startingPaths??=fields.inputs
+  fields.files??=fields.inputs
+  return copy
 }

@@ -1478,7 +1478,7 @@ it.runIf(process.platform==='darwin')('checks out staged and unstaged parent edi
     }
     if(task==='parent'){
       const schema=JSON.stringify(req.tools?.find(t=>t.name==='direct_delegate')?.inputSchema)
-      for(const field of ['createFiles','startingPaths','after'])expect(schema).toContain('"'+field+'"')
+      for(const field of ['createFiles','inputs','snapshotOnly','after'])expect(schema).toContain('"'+field+'"')
       expect(schema).toContain('"localFileAccess"')
       expect(schema).not.toContain('workspaceTask')
     }
@@ -1728,11 +1728,11 @@ it('explains how to delegate without files in the tool description and missing-f
   const f = fixture(async request => {
     if (request.role === 'subagent') return 'Ready'
     const tool = request.tools?.find(tool => tool.name === 'direct_delegate')
-    expect(tool?.description).toContain('"files": []')
+    expect(tool?.description).toContain('"inputs": [], "snapshotOnly": true')
     const args = (files: string[]) => ({ tasks: [{ task: 'Confirm readiness', files }] })
     const rejected = await request.onTool!('direct_delegate', args(['missing.txt']), randomUUID())
     expect(rejected.success).toBe(false)
-    expect(rejected.contentItems[0]?.text).toMatch(/This workspace file is unavailable\..*"files": \[\]/)
+    expect(rejected.contentItems[0]?.text).toMatch(/This workspace file is unavailable\..*"inputs": \[\], "snapshotOnly": true/)
     const [assistant] = await use(request, 'direct_delegate', args([]))
     expect(assistant.result.report).toBe('Ready')
     return 'Done'
@@ -5664,7 +5664,7 @@ it.skipIf(process.platform === 'win32')('keeps explicit file grants within scope
     }
     const terminal=await use(request,'workspace_terminal',{action:'open',label:'parent'})
     await expect(use(request,'direct_delegate',{tasks:[{task:'requires shell',files:['allowed.txt'],commands:true}]}))
-      .rejects.toThrow('startingPaths')
+      .rejects.toThrow('inputs without snapshotOnly')
     const [job]=await use(request,'direct_delegate',{tasks:[{task:'check only the snapshot',files:['allowed.txt']}]})
     expect(job.state).toBe('completed')
     expect((await use(request,'workspace_terminal',{action:'list'})).sessions.map((t:{id:string})=>t.id)).toEqual([terminal.id])
@@ -6030,6 +6030,7 @@ it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests th
       expect(existsSync(join(f.cwd,'worker.txt'))).toBe(false)
       const result=await use(r,'job_control',{action:'integrate',id:changeId,testCommand:'test "$(cat worker.txt)" = "$(printf \'parent\\nworker\')" && test -f parent-only && node -e "process.exit(require(\'fixture-module\') === 42 ? 0 : 1)"'})
       expect(result.status).toBe('integrated')
+      expect(result.verification).toMatchObject({attempts:2,passed:true,unresolvedChecks:1})
       expect((await use(r,'direct_read',{path:'worker.txt'})).text).toBe('parent\nworker\n')
       published=true
     }else{
@@ -8494,3 +8495,27 @@ it.runIf(process.platform==='darwin')('inherits desktop access only for authoriz
   await f.settle(runId)
   expect(access).toHaveBeenCalledTimes(1)
 })
+
+it('passes a requested runtime and versioned inputs only to authorized project helpers',async()=>{
+  const checked:string[]=[]
+  const f=projectFixture(async req=>{
+    const input=JSON.parse(req.input)
+    if(req.role==='subagent'){
+      if(input.task==='project'){
+        expect(input.executionProfile).toMatchObject({source:'requested',executable:'/usr/bin/python3',dependencies:{PYTHONPATH:'/opt/site'}})
+        expect(input.startingPaths).toEqual(['shared'])
+        expect(input.baseCheckpoint).toMatch(/^[a-f0-9]{64}$/)
+      }else expect(input.executionProfile).toBeUndefined()
+      checked.push(input.task)
+      return 'done'
+    }
+    const jobs=await use(req,'direct_delegate',{tasks:[{task:'project',inputs:['shared']},
+      {task:'restricted',inputs:[],localFileAccess:false},{task:'snapshot',inputs:[],snapshotOnly:true}]})
+    expect(jobs.map((j:any)=>j.state)).toEqual(['completed','completed','completed'])
+    expect(jobs[0].result.workspace.checkpoint).toMatch(/^[a-f0-9]{64}$/)
+    return 'ok'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('Use PYTHONPATH=/opt/site /usr/bin/python3 -B',true),20000)
+  expect(checked.sort()).toEqual(['project','restricted','snapshot'])
+},30000)

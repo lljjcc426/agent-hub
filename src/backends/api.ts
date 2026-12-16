@@ -1,4 +1,4 @@
-import { delegationReceipt, delegationWireArguments } from '../delegation-arguments.ts'
+import { delegationReceipt, delegationWireArguments, delegationValidationSchema } from '../delegation-arguments.ts'
 import { StreamFailure } from './stream-failure.ts'
 import { hasToolImages, omitToolImages, type ImageSupport } from './image-input.ts'
 import { responsesInstructions } from './direct-instructions.ts'
@@ -161,7 +161,7 @@ export class ApiModel implements Model {
  }
  private historyWindow(r:ModelRequest,historyBytes=Infinity){
   const d=this.definition
-  const boundResponsesTurn=r.directTurn && r.role==='subagent' && d.kind==='openai-responses' && r.directHistory!=='full'
+  const boundResponsesTurn=r.directTurn && (r.role==='subagent' || r.role==='worker') && d.kind==='openai-responses' && r.directHistory!=='full'
   const historyLimit=Math.min(historyBytes,Math.floor(Math.min(d.maxContextBytes,r.contextBudget?.maxBytes??d.maxContextBytes)/2),
     boundResponsesTurn ? directResponsesHistoryBytes : Infinity)
   return {historyLimit,boundResponsesTurn}
@@ -654,7 +654,8 @@ export class ApiModel implements Model {
       const tools: HarnessTool[] = (r.tools ?? []).map((spec) => ({
         name: artifactBindings.get(spec.name) ?? spec.name,
         description: spec.description,
-        inputSchema: spec.inputSchema as JsonObject,
+        inputSchema: (r.directTurn && spec.name==='direct_delegate'
+          ? delegationValidationSchema(spec.inputSchema) : spec.inputSchema) as JsonObject,
         effect: isParallelRead(spec.name) ? 'read' : 'write',
         execute: async (args, context) => {
           const call = calls.get(context.callId!)

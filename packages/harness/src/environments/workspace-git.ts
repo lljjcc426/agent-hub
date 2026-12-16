@@ -55,6 +55,16 @@ export class WorkspaceGit {
     return version
   }
   repo(version:WorkspaceVersion) {return join(this.versions,version.id,'repo')}
+  async changes(base:string,submitted:WorkspaceVersion,signal:AbortSignal) {
+    const before=await this.version(base)
+    const result=await git(this.state,['--git-dir='+this.repo(submitted),'diff','--no-renames','--no-ext-diff',
+      '--no-textconv','--name-status','-z',before.tree,submitted.tree,'--'],signal,
+      {GIT_ALTERNATE_OBJECT_DIRECTORIES:join(this.repo(before),'objects')})
+    const fields=result.split('\0')
+    const files:{path:string;status:string}[]=[]
+    for(let i=0;i+1<fields.length;i+=2)files.push({path:fields[i+1]!,status:fields[i]!})
+    return files
+  }
   private async shareObjects(repo:string){
     // Only sealed versions hardlink objects. Editable checkouts always get independent
     // files (copy-on-write where available), so a task cannot corrupt another version.

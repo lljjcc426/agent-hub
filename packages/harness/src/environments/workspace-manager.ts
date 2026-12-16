@@ -8,6 +8,7 @@ type State='preparing'|'active'|'retained'|'submitted'|'integrating'|'conflict'|
 export interface WorkspaceRecord {
   id:string; session:string; parent?:string; source:string; cwd:string; base:string; checkpoint:string; seed?:string
   generation:number; status:State; submitted?:string
+  changes?:{count:number;files:{path:string;status:string}[]}
   publication?:{target:string; before:string; afterTree:string; area:string}
   dependencies?:string[]; conflicts?:string[]; checkpointError?:string
 }
@@ -128,7 +129,11 @@ export class WorkspaceManager {
       const record=this.child(session,id)
       if(record.submitted)return record
       const version=await this.gitFor(session).capture(this.checkedPath(id,true),signal)
-      return this.save({...record,checkpoint:version.id,submitted:version.id,status:'submitted'})
+      // The manifest is advisory. Failure to enumerate a very large diff must not lose a checkpoint.
+      const files=await this.gitFor(session).changes(record.seed ?? record.base,version,signal)
+        .catch(()=>{signal.throwIfAborted();return undefined})
+      const changes=files && {count:files.length,files:files.filter(f=>f.path.length<=240).slice(0,12)}
+      return this.save({...record,checkpoint:version.id,submitted:version.id,changes,status:'submitted'})
     })
   }
   async retain(session:string,id:string,signal:AbortSignal){

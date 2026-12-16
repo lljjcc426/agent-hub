@@ -1,5 +1,6 @@
+import { projectEvidence } from './working-evidence.ts'
 import { toolMessageId, webHistory, type EvidenceEffect, type WebHistoryMode } from './web-history.ts'
-import { responsesWorkingWindow } from './responses-window.ts'
+import { responsesWorkingWindow, workingBytes } from './responses-window.ts'
 import {EvidenceIndex,passages,type EvidencePassage} from '#roppo-harness'
 import {resourcePage} from '../execution-limits.ts'
 import {textPage,fitResourcePage} from '../context-budget.ts'
@@ -21,7 +22,10 @@ export function contextProjection(history:History,budgetBytes:number,query?:stri
   const preview=Math.min(4096,Math.floor(inlineBytes/8))
   return value.slice(0,preview)+'\n['+notice+']\n'+value.slice(-Math.floor(preview/4))
  }
- const projected=history.messages.map(m=>{
+ const current=history.turns.at(-1)
+ const working=boundResponsesTurn && mode!=='full' && current?.responseStarts?.length
+   ? projectEvidence(history.messages,history.effects,current.wireStart,current.responseStarts) : undefined
+ const projected=(working?.messages ?? history.messages).map(m=>{
   if(m.role==='tool'&&typeof m.content==='string'){
    const id=toolMessageId(m)
    return id?{...m,content:clipped(m.content,id)}:m
@@ -35,10 +39,9 @@ export function contextProjection(history:History,budgetBytes:number,query?:stri
  // Old records without boundaries are retained until a later, known-safe boundary is available.
  const boundaries=history.turns.map(t=>t.wireStart).filter((n:unknown):n is number=>Number.isSafeInteger(n)&&Number(n)>0&&Number(n)<projected.length)
  let messages=projected
- for(const boundary of boundaries){if(Buffer.byteLength(JSON.stringify(messages))<=budgetBytes)break;start=boundary;messages=projected.slice(start)}
- const current=history.turns.at(-1)
+ for(const boundary of boundaries){if(workingBytes(messages,working?.index)<=budgetBytes)break;start=boundary;messages=projected.slice(start)}
  if(boundResponsesTurn && mode!=='full' && current){
-  const window=responsesWorkingWindow(projected,current,budgetBytes)
+  const window=responsesWorkingWindow(projected,current,budgetBytes,working?.index)
   if(window){messages=window;start=current.wireStart}
  }
  const archived=history.turns.filter(t=>Number.isSafeInteger(t.wireStart)&&t.wireStart<start).map(t=>t.id)

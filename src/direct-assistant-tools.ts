@@ -40,6 +40,8 @@ export const delegateInput = z
             browser: z.boolean().optional().describe('Inherit browser access in an isolated Space. Set false to disable.'),
             restrictions: z.array(restriction).max(4).optional().describe('Additional limits inherited by all descendants.'),
             tools: z.array(z.string().trim().min(1).max(128)).max(128).optional().describe('Optional tool allowlist intersected with parent and role.'),
+            inputs: z.array(pathInput).max(24).optional().describe('Workspace inputs, or exact file list with snapshotOnly.'),
+            snapshotOnly: z.boolean().optional().describe('Restrict to exact inputs without shell.'),
             startingPaths: z.array(pathInput).max(24).optional().describe('Starting points for project discovery.'),
             files: z.array(pathInput).max(24).optional().describe('Exact snapshots. Exclusive with startingPaths.'),
             sharedWord: absoluteFilePath.optional().describe('Exact absolute path returned by word_create_copy. Grants only Word reads and edits on that shared copy.'),
@@ -89,6 +91,7 @@ export const boardInput=z.strictObject({since:z.number().int().nonnegative().opt
 export const boardTool=spec('team_status','Read team stages, blockers and deliverable references. Pass the last cursor as since for changes only.',boardInput)
 export const planReads=new Set(['direct_list','direct_read','direct_search','direct_attachment','view_image','resource_read','direct_delegate','assistant_message','assistant_progress','report_checkpoint','team_status'])
 export const reportCheckpointTool=spec('report_checkpoint',checkpointDescription,reportCheckpointInput)
+export const noInputsHint = 'Use "inputs": [], "snapshotOnly": true if the task needs no workspace files.'
 export const delegateFilesHint = 'Use "files": [] if the task needs no workspace files.'
 interface DelegationGrant {
   nested?: boolean
@@ -104,14 +107,14 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
   const commands = !planning && project && (grant?.commands ?? true)
   const web = grant?.web ?? webReadTools
   const task=delegateInput.shape.tasks.element.shape
-  const {template:_template,todoId,parentTodoId,connectorReads,requires:_requires,browser,commands:commandField,startingPaths,localFileAccess,createFiles,proposeEdits,sharedWord,...common}=task
+  const {template:_template,todoId,parentTodoId,connectorReads,requires:_requires,browser,commands:commandField,inputs,snapshotOnly,startingPaths,localFileAccess,createFiles,proposeEdits,sharedWord,...common}=task
   const reads = assistantReads
     ? connectorReads.describe('Use a fixed arguments object or arguments="assistant" for a listed tool the child can call with its own arguments.')
     : z.array(delegatedRead).max(8).optional()
   const fields={
     ...common,
     files:project ? task.files : task.files.describe('Select only from your assigned files.'),
-    ...(project && {startingPaths}),
+    ...(project && {startingPaths,inputs,snapshotOnly}),
     ...(!planning && {
       todoId, ...(team && {parentTodoId}),
       ...(egoBrowser && {browser}),
@@ -130,12 +133,12 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
   const envelope = grant?.nested || planning ? available.omit({wakeOnCompletion:true}) : available
   const description = [
     'Start up to '+maxSubagents+' assistants. Use continueFrom to reuse evidence and budget.',
-    delegateFilesHint,
+    project ? 'Use inputs for project paths. Set snapshotOnly=true to restrict to exact inputs without shell. '+noInputsHint : delegateFilesHint,
     planning ? 'Read-only investigation only.' : grant?.writable === false ? 'Inherit the current workspace limits.'
       : 'Private writable copies by default.',
-    project ? 'Use startingPaths for project inputs. files restricts to exact snapshots without shell.'
+    project ? 'Private project by default. Omit snapshotOnly for builds and tests.'
       : 'Only assigned files are available. Descendants cannot gain project access.',
-    commands ? 'Shell inherited. For builds, plots or tests use startingPaths and omit files. commands=true requires shell, false disables it.'
+    commands ? 'Shell inherited. commands=true requires shell, false disables it.'
       : 'No shell for descendants. Report missing execution capability to the parent instead of delegating it again.',
     team==='staged' && 'Use one task per stage with its template and parentTodoId. Omit readers for stages. For additional helpers omit both role fields.',
     !grant?.nested && !planning && 'Use wakeOnCompletion only with background=true.',
@@ -147,8 +150,11 @@ export function delegateTool(templates: readonly { id: string }[], connectors=fa
   const modelRead = delegatedRead.extend({
     arguments: assistantReads ? z.union([modelReadArguments,z.literal('assistant')]) : modelReadArguments,
   })
+  // Keep legacy fields on the host for saved tasks. Advertise one path list.
+  const {files:legacyFiles,startingPaths:_legacyPaths,...current}=fields
   const modelTask = z.strictObject({
-    ...fields,
+    ...current,
+    ...(!project && {files:legacyFiles}),
     ...(connectors && {connectorReads:z.array(modelRead).max(8).optional()}),
     ...(roleIds.length > 0 && {
       template: Buffer.byteLength(JSON.stringify(roleIds)) <= 256 ? z.enum(roleIds).optional() : task.template,

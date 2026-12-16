@@ -40,19 +40,21 @@ export function planRanges(index, manifest, available) {
 
 export async function fetchRanges(ranges, read, save) {
   let failure
-  const queue = ranges.values()
-  async function worker() {
+  const pending = new Set(ranges)
+  const queue = pending.values()
+  async function worker(iterator, serial) {
     try {
       while (!failure) {
-        const {value: range, done} = queue.next()
+        const {value: range, done} = iterator.next()
         if (done) return
-        const body = await read(range)
+        const body = await read(range, serial)
         if (body.length !== range.end - range.start) throw Error('Unexpected Tectonic range length')
         for (const file of range.files) {
           const data = body.subarray(file.start - range.start, file.end - range.start)
           if (sha256(data) !== file.digest) throw Error('Tectonic checksum mismatch: ' + file.name)
           save(file.name, data)
         }
+        pending.delete(range)
       }
     } catch (error) {
       // A concurrent transport failure must not mask a bad digest or disk error.
@@ -60,7 +62,13 @@ export async function fetchRanges(ranges, read, save) {
     }
   }
   // Drain active writers before the staging directory can be removed.
-  await Promise.all(Array.from({length:4}, worker))
+  await Promise.all(Array.from({length:4}, () => worker(queue, false)))
+  if (failure instanceof DownloadError) {
+    // After curl exhausts its retries, give a flaky connection one serial
+    // recovery pass. Never reschedule verified ranges or retry bad content.
+    failure = undefined
+    await worker(pending.values(), true)
+  }
   if (failure) throw failure
 }
 
@@ -80,7 +88,7 @@ export async function prepareBundle(stage, cache, destination) {
     writeFileSync(join(target, name), hit)
     return true
   })
-  await fetchRanges(ranges, ({start,end}) => download(archive, stage, {range:start+'-'+(end-1), limit:end-start}),
+  await fetchRanges(ranges, ({start,end}, serial) => download(archive, stage, {serial, range:start+'-'+(end-1), limit:end-start}),
     (name, bytes) => {
       publish(join(files, name), bytes)
       writeFileSync(join(target, name), bytes)

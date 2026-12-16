@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { fetchRanges, planRanges } from '../bin/latex/bundle.mjs'
-import { cached, publish, sha256 } from '../bin/latex/download.mjs'
+import { cached, DownloadError, publish, sha256 } from '../bin/latex/download.mjs'
 
 const roots = []
 function fixture() {
@@ -70,3 +70,30 @@ it.skipIf(!['darwin','linux'].includes(process.platform) || !['x64','arm64'].inc
     expect(readdirSync(join(root,'dist','tectonic'))).toEqual([])
     expect(existsSync(join(root,'downloads'))).toBe(false)
   })
+
+it('retries only unfinished ranges with a single worker after a transport failure', async () => {
+  const calls = []
+  const ranges = planRanges(index, manifest, name => name === 'b.tex')
+  const saved = []
+  await fetchRanges(ranges, async (range, serial) => {
+    calls.push([range.start,serial])
+    if (range.start === 900000 && !serial) throw new DownloadError('reset')
+    return Buffer.from(range.start === 512 ? 'aaa' : 'ccc')
+  }, name => saved.push(name))
+  expect(calls).toEqual([[512,false],[900000,false],[900000,true]])
+  expect(saved).toEqual(['a.tex','c.tex'])
+  let attempts = 0
+  await expect(fetchRanges(ranges.slice(0,1), async () => {
+    attempts++
+    throw new DownloadError('unavailable')
+  }, () => {})).rejects.toThrow('unavailable')
+  expect(attempts).toBe(2)
+})
+
+it('keeps integrity failures fatal when another worker loses its connection', async () => {
+  const ranges = planRanges(index, manifest, name => name === 'b.tex')
+  await expect(fetchRanges(ranges, async range => {
+    if (range.start === 512) throw new DownloadError('reset')
+    return Buffer.from('bad')
+  }, () => {})).rejects.toThrow('checksum')
+})

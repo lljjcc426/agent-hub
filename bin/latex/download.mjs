@@ -27,12 +27,12 @@ export function publish(path, data) {
   } finally { rmSync(tmp, {force:true}) }
 }
 
-export async function download(url, stage, {range, limit}) {
+export async function download(url, stage, {range, limit, serial = false}) {
   const tmp = join(stage, randomUUID())
   try {
     await exec('curl', ['-q', '--fail', '--location', '--silent', '--show-error',
       '--proto', '=https', '--connect-timeout', '10', '--max-time', '90',
-      '--retry', '3', '--retry-delay', '1', '--retry-max-time', '90', '--retry-all-errors',
+      '--retry', '3', ...(serial ? ['--http1.1'] : []), '--retry-max-time', '90', '--retry-all-errors',
       '--max-filesize', String(limit), ...(range ? ['--range', range] : []), '--output', tmp, url],
       {timeout: 120_000})
     return readFileSync(tmp)

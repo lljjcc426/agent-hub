@@ -173,8 +173,10 @@ export const App: React.FC = () => {
   }, [privateRoom, activeBot.id, bots, selectConversation]);
   const computerModalBot = bots.find(bot => bot.id === computerModalBotId) ?? null;
   const backendId = workspace.selectedRow?.backend ?? workspace.modelCatalog[0]?.id ?? '';
-  const modelId = workspace.selectedRow?.model ?? workspace.modelCatalog[0]?.defaultModel ?? '';
-  const effort = workspace.effort;
+  const missingConnection = workspace.selectedRow?.executionMode === 'direct' && workspace.modelCatalog.length > 0 &&
+    !workspace.modelCatalog.some(item => item.id === backendId);
+  const modelId = missingConnection ? '请重新选择模型' : workspace.selectedRow?.model ?? workspace.modelCatalog[0]?.defaultModel ?? '';
+  const effort = missingConnection ? null : workspace.effort;
   const { approvalMode, attachments, checkpoints: currentCheckpoints, usage: currentUsage, schedules, connectors } = workspace;
   const isStreaming = workspace.isRunning;
   const requesting = workspace.requestingConversations.has(activeBot.id);

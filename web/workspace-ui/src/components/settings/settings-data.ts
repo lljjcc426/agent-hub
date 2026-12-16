@@ -159,7 +159,7 @@ export function useSettingsAction() {
       setBusy(false);
     }
   };
-  return { busy, error, run };
+  return { busy, error, run, clearError: () => setError(undefined) };
 }
 
 export function useConfiguration() {

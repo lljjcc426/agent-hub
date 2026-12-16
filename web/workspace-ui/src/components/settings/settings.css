@@ -385,6 +385,7 @@
 .settings-card > .settings-compact-row { padding: 10px 16px; }
 .settings-pad textarea { min-height: 104px; resize: vertical; border: 1px solid var(--settings-line); border-radius: 12px; padding: 10px 12px; background: var(--settings-rail); font-size: 12.5px; line-height: 1.6; }
 .settings-provider { min-height: 70px; padding: 12px 16px; gap: 11px; }
+.settings-delete-spacer { width: 28px; flex: none; }
 .settings-provider-name { font-size: 13px; flex-wrap: wrap; }
 .settings-provider-name strong { font-weight: 500; }
 .settings-badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; background: var(--settings-track); color: var(--settings-muted); padding: 4px 8px; font-size: 11px; }
@@ -478,6 +479,7 @@
   .settings-drawer { padding-inline: 12px; }
   .settings-provider { flex-wrap: wrap; padding: 12px; gap: 7px; }
   .settings-provider .settings-row-copy { min-width: 110px; }
+  .settings-delete-spacer { display: none; }
   .settings-approval { grid-template-columns: 1fr; }
   .settings-section-head h3 { min-width: 100px; }
   .settings-creator [style*="grid-template-columns"] { grid-template-columns: 1fr !important; }

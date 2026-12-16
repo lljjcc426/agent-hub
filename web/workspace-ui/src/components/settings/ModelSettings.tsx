@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, RefreshCw, X } from 'lucide-react';
+import { Plus, Pencil, RefreshCw, Trash2, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BrandMark, ConnectionTypeBadge, resolveBrandKey } from './BrandMark';
 import { ModelConnectionCreator } from './ModelConnectionCreator';
@@ -25,7 +25,8 @@ export function ModelSettings() {
   const backend = conversation?.backend ?? connection?.id;
   const model = conversation?.model ?? connection?.defaultModel ?? '';
   const effort = workspace?.effort ?? null;
-  const selectedModel = connection?.models.find(option => option.id === model);
+  const unavailable = !!backend && connection?.id !== backend;
+  const selectedModel = unavailable ? undefined : connection?.models.find(option => option.id === model);
   const supported = selectedModel?.efforts ?? [];
   const budget = typeof conversation?.reasoningControl === 'number' ? String(conversation.reasoningControl) : '';
   const [tokens, setTokens] = useState(budget);
@@ -61,6 +62,18 @@ export function ModelSettings() {
 
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState('');
+  const [removing, setRemoving] = useState<{id:string;revision:number}>();
+  const removal = useSettingsAction();
+  const busy = edit.busy || test.busy || removal.busy;
+  const remove = () => {
+    if (!removing || busy) return;
+    void removal.run(async () => {
+      await command('/model-connections/remove', removing);
+      setRemoving(undefined);
+      setEditing(open => open === removing.id ? '' : open);
+      await refresh();
+    }, () => { setRemoving(undefined); void refresh().catch(error => workspace?.report(error.message)); });
+  };
   const menu = catalog.flatMap(item => {
     const ids = [...new Set([...(item.id === backend ? [model] : []), item.defaultModel,
       ...item.models.map(option=>option.id)].filter(Boolean))];
@@ -77,17 +90,17 @@ export function ModelSettings() {
       <SettingsSection title="默认路由（与输入框模型选择实时同步）">
         {connection && backend ? <>
           <SettingsRow title="主助理默认模型" description="与当前会话输入框的模型选择同步">
-            <div className="settings-model-menu"><SettingsSelect ariaLabel="主助理默认模型" options={menu}
-              disabled={selection.busy} value={JSON.stringify([backend,model])}
+            <div className="settings-model-menu"><SettingsSelect ariaLabel="主助理默认模型" options={menu} placeholder="请重新选择模型"
+              disabled={selection.busy || removal.busy} value={JSON.stringify([backend,model])}
               onChange={value=>{const [id,name] = JSON.parse(value); choose(id,name,null);}} /></div>
           </SettingsRow>
-          <SettingsRow title={supported.includes('enabled') ? '思考' : '默认思考强度'}
+          {!unavailable && <SettingsRow title={supported.includes('enabled') ? '思考' : '默认思考强度'}
             description={supported.includes('enabled') ? '此模型只提供开关，开启后由模型决定强度' : '复杂规划与调试时分配的推理预算'}>
             {efforts.length ? <SettingsSegments label="思考强度" value={effort ?? 'default'}
               choices={[[ 'default', '默认'], ...efforts.map(value=>[value,EFFORT_LABELS[value]] as const)]}
               disabled={selection.busy} onChange={value=>choose(backend,model,value === 'default'?null:value)} />
               : <span className="settings-value">{selectedModel?.mandatory ? '始终开启' : '模型默认'}</span>}
-          </SettingsRow>
+          </SettingsRow>}
           {selectedModel?.supportsMaxTokens && backend && <SettingsRow title="自定义思考上限"
             description="按 token 设置，需低于输出上限。选择其他强度可取消上限。">
             <SettingsInput label="思考 token 上限" value={tokens} onChange={setTokens} placeholder="输入正整数" maxLength={9} />
@@ -138,23 +151,36 @@ export function ModelSettings() {
             }
 
             const opened = editing===item.id;
+            const confirming = removing?.id === item.id && removing.revision === current.revision;
             return <div key={item.id}>
               <div className="settings-provider">
                 <BrandMark brand={resolveBrandKey(label+' '+item.kind)} size={17} />
                 <div className="settings-row-copy">
                   <div className="settings-provider-name"><strong>{label}</strong>
                     {item.kind!=='plugin' && <ConnectionTypeBadge kind={definition.subscription?'subscription':item.kind==='codex'||localOpenCode?'cli':'api'} />}</div>
-                  <div className="settings-row-description">{[item.model,status].filter(Boolean).join(' · ')}</div>
+                  <div className="settings-row-description">{confirming ? '删除此连接？历史消息将保留。' : [item.model,status].filter(Boolean).join(' · ')}</div>
                 </div>
-                <SettingsButton variant="ghost" icon={<Pencil size={12}/>} aria-expanded={opened}
-                  onClick={()=>setEditing(opened?'':item.id)}>{opened?'收起':'编辑'}</SettingsButton>
-                <SettingsButton icon={<RefreshCw size={12}/>} disabled={test.busy || edit.busy} onClick={()=>runTest(item.id)}>
-                  {testingId===item.id?'测试中…':'测试'}
-                </SettingsButton>
+                {confirming ? <>
+                  <SettingsButton variant="ghost" disabled={removal.busy} onClick={()=>{removal.clearError(); setRemoving(undefined);}}>取消</SettingsButton>
+                  <SettingsButton variant="danger" disabled={busy} onClick={remove}>{removal.busy?'删除中…':'确认删除'}</SettingsButton>
+                </> : <>
+                  <SettingsButton variant="ghost" disabled={removal.busy} icon={<Pencil size={12}/>} aria-expanded={opened}
+                    onClick={()=>setEditing(opened?'':item.id)}>{opened?'收起':'编辑'}</SettingsButton>
+                  <SettingsButton icon={<RefreshCw size={12}/>} disabled={busy} onClick={()=>runTest(item.id)}>
+                    {testingId===item.id?'测试中…':'测试'}
+                  </SettingsButton>
+                  {item.id==='codex' || item.kind==='plugin' ? <span className="settings-delete-spacer" aria-hidden="true"/> : <SettingsButton variant="ghost" title={'删除连接「'+label+'」'}
+                    icon={<Trash2 size={14}/>} style={{padding:6,color:'var(--settings-muted)'}} disabled={busy || config.refreshing}
+                    onClick={()=>{
+                      removal.clearError();
+                      setRemoving({id:item.id,revision:current.revision});
+                    }} />}
+                </>}
               </div>
+              {confirming && <SettingsNotice error={removal.error} />}
               <AnimatePresence initial={false}>{opened && <motion.div initial={{height:0,opacity:0}} animate={{height:'auto',opacity:1}}
                 exit={{height:0,opacity:0}} transition={{height:{type:'spring',stiffness:420,damping:35},opacity:{duration:0.15}}} style={{overflow:'hidden'}}><div className="settings-drawer">
-              <ExistingModelConnection key={current.revision} id={item.id} label={label} definition={definition} busy={edit.busy || test.busy}
+              <ExistingModelConnection key={current.revision} id={item.id} label={label} definition={definition} busy={busy || confirming}
                 save={value => void edit.run(async () => {
                   await saveConfiguration(current.revision, { backends: { ...current.config.backends, [item.id]: value } });
                   await refresh();
@@ -169,7 +195,7 @@ export function ModelSettings() {
           })}
         </>}
         </div>
-        <SettingsNotice error={test.error ?? edit.error} />
+        <SettingsNotice error={test.error ?? edit.error ?? (!removing ? removal.error : undefined)} />
       </section>
     </>
   );

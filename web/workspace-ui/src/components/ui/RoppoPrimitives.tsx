@@ -1396,10 +1396,11 @@ export const RoppoSelect: React.FC<{
   value: string;
   onChange: (val: string) => void;
   prefixLabel?: string;
+  placeholder?: string;
   ariaLabel?: string;
   disabled?: boolean;
   fitDialog?: boolean;
-}> = ({ options, value, onChange, prefixLabel, ariaLabel, disabled, fitDialog }) => {
+}> = ({ options, value, onChange, prefixLabel, placeholder, ariaLabel, disabled, fitDialog }) => {
   const [open, setOpen] = useState(false);
   const [hoveredVal, setHoveredVal] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1471,7 +1472,7 @@ export const RoppoSelect: React.FC<{
     return () => window.removeEventListener('mousedown', onDocClick);
   }, [open]);
 
-  const current = options.find((o) => o.value === value) ?? options[0];
+  const current = options.find((o) => o.value === value) ?? (placeholder ? undefined : options[0]);
   const dropdown = (
     <div aria-hidden={!open} ref={element => { if (element) element.inert = !open; }}>
       <AnimatePresence>
@@ -1626,7 +1627,7 @@ export const RoppoSelect: React.FC<{
       >
         <span style={{ color: 'var(--roppo-ink, #18181B)', fontWeight: 500 }}>
           {prefixLabel ? `${prefixLabel}：` : ''}
-          {current?.label}
+          {current?.label ?? placeholder}
         </span>
         <motion.span
           animate={{ rotate: open ? 180 : 0 }}

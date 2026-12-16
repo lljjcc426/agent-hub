@@ -281,3 +281,106 @@ it('reports exhausted reasoning output separately from authentication and hides 
  const result=await f.post('/entry-setup/model/check',{id:draft.body.id})
  expect(result.body.checks[0]).toEqual({id:'connection',status:'required',code:'api_key_rejected',detail:'HTTP 401'})
 })
+
+async function addRemovalFixture(){
+ const f=await fixture(),api=await provider()
+ const plan=await f.post('/entry-setup/model/plan',{revision:0,select:false,connection:{
+  kind:'api',protocol:'openai-chat',baseUrl:api.url,model:'fixture',apiKey:'synthetic-onboarding-key'
+ }})
+ expect((await f.post('/entry-setup/model/check',{id:plan.body.id})).body.ok).toBe(true)
+ const applied=await f.post('/entry-setup/model/apply',{id:plan.body.id})
+ expect(applied.status).toBe(200)
+ const id=applied.body.connection.id as string,host=f.host.runtime
+ const key=(host.config.backends[id] as {apiKeyEnv:string}).apiKeyEnv
+ envKeys.push(key)
+ return {...f,id,key,active:host,remove:(revision=1)=>f.post('/model-connections/remove',{id,revision})}
+}
+
+it('removes only the selected model connection, its verification and private key, including after restart',async()=>{
+ const f=await addRemovalFixture(),{active:host,id,key}=f
+ const files=managedFiles(host.config.stateDir)
+ expect((await f.remove(0)).body.code).toBe('settings_conflict')
+ expect(host.config.backends[id]).toBeDefined()
+ expect(host.store.get('connection-check',id)).toBeDefined()
+ const removed=await f.remove()
+ expect(removed).toEqual({status:200,body:{removed:id,revision:2}})
+ expect(host.config.backends[id]).toBeUndefined()
+ expect(host.store.get('connection-check',id)).toBeUndefined()
+ expect(managedConnections(host.config.stateDir).backends[id]).toBeUndefined()
+ expect(JSON.parse(readFileSync(files.secrets,'utf8'))[key]).toBeUndefined()
+ expect(process.env[key]).toBeUndefined()
+ expect(existsSync(files.journal)).toBe(false)
+ expect((await f.remove(2)).body.code).toBe('connection_missing')
+ await f.host.closeRuntime()
+ const restart=new Runtime(configSchema.parse(f.config))
+ try{expect(restart.config.backends[id]).toBeUndefined();expect(process.env[key]).toBeUndefined()}finally{await restart.close()}
+})
+
+it('retains a shared credential until the last model connection is removed',async()=>{
+ const f=await addRemovalFixture(),{active:host,id,key}=f
+ host.updateSettings(1,{backends:{...host.config.backends,other:host.config.backends[id]}})
+ expect((await f.remove(2)).status).toBe(200)
+ expect(process.env[key]).toBe('synthetic-onboarding-key')
+ expect((await f.post('/model-connections/check',{id:'other',revision:3})).body.ok).toBe(true)
+ expect((await f.post('/model-connections/remove',{id:'other',revision:3})).status).toBe(200)
+ expect(process.env[key]).toBeUndefined()
+})
+
+it('rolls back a model deletion if the final database write fails',async()=>{
+ const f=await addRemovalFixture(),{active:host,id,key}=f
+ host.store.db.exec("CREATE TRIGGER reject_removal BEFORE INSERT ON records WHEN NEW.kind='onboarding-deployment' BEGIN SELECT RAISE(ABORT,'injected failure'); END")
+ expect((await f.remove()).status).not.toBe(200)
+ expect(host.settings.current().revision).toBe(1)
+ expect(host.config.backends[id]).toBeDefined()
+ expect(managedConnections(host.config.stateDir).backends[id]).toBeDefined()
+ expect(host.store.get('connection-check',id)).toBeDefined()
+ expect(process.env[key]).toBe('synthetic-onboarding-key')
+ expect(existsSync(managedFiles(host.config.stateDir).journal)).toBe(false)
+ host.store.db.exec('DROP TRIGGER reject_removal')
+ expect((await f.remove()).status).toBe(200)
+})
+
+it('guards built-ins, fixed assignments and pending parent and child work',async()=>{
+ const f=await fixture(),h=f.runtime
+ const id='saved',remove=(revision:number)=>f.post('/model-connections/remove',{id,revision})
+ expect((await f.post('/model-connections/remove',{id:'codex',revision:0})).body.code).toBe('connection_protected')
+ h.updateSettings(0,{backends:{saved:{kind:'openai-chat',model:'m',baseUrl:'http://localhost/v1'}},execution:{roles:{subagent:id}}})
+ expect((await remove(1)).body.code).toBe('connection_assigned')
+ h.updateSettings(1,{execution:{roles:{}},decision:{mode:'shadow',provider:{kind:'backend',id}}})
+ expect((await remove(2)).body.code).toBe('connection_assigned')
+ h.updateSettings(2,{decision:{mode:'off'}})
+ h.pause(true)
+ h.store.put('chat-run','p',{router:{backendId:id}})
+ h.store.enqueue('direct:p','direct',{triggerId:'p'})
+ expect((await remove(3)).body.code).toBe('connection_busy')
+ h.store.db.prepare("UPDATE jobs SET state='done' WHERE id='direct:p'").run()
+ const child={id:'c',kind:'agent',state:'running',prompt:JSON.stringify({backendId:id})}
+ h.store.put('work','c',child)
+ expect((await remove(3)).body.code).toBe('connection_busy')
+ h.store.put('work','c',{...child,state:'completed'})
+ expect((await remove(3)).status).toBe(200)
+})
+
+it('keeps previous chats readable and allows explicit reselection without silently changing provider',async()=>{
+ const f=await fixture(),h=f.runtime
+ h.updateSettings(0,{backends:{local:{kind:'openai-chat',model:'opencode/demo',baseUrl:'opencode://local'}}})
+ const c=h.chat.create('owner',undefined,'direct',{backendId:'local',model:'opencode/demo'})
+ expect((await f.post('/model-connections/remove',{revision:1,id:'local'})).status).toBe(200)
+ expect(h.chat.view(c.id,'owner').readiness).toMatchObject({ready:false,code:'model_unavailable'})
+ expect(h.chat.directModels(c.id,'owner').map(item=>item.backend)).toEqual(['codex'])
+ expect(()=>h.chat.send(c.id,'owner',{clientMessageId:'test',text:'hi'})).toThrow('重新选择')
+ expect(h.chat.chooseDirectModel(c.id,'owner',{backendId:'codex'}).backend).toBe('codex')
+ expect(h.chat.view(c.id,'owner').readiness.ready).toBe(true)
+})
+
+it('does not remove an external environment credential or other connections',async()=>{
+ const f=await fixture(),h=f.runtime
+ const key='LIBRARY_EXTERNAL_CREDENTIAL'
+ envKeys.push(key);process.env[key]='external-fixture'
+ const backend={kind:'openai-chat',baseUrl:'https://example.test/v1',model:'fixture',apiKeyEnv:key}
+ h.updateSettings(0,{backends:{external:backend,other:{kind:'codex'}}})
+ expect((await f.post('/model-connections/remove',{id:'external',revision:1})).status).toBe(200)
+ expect(h.config.backends.other).toMatchObject({kind:'codex'})
+ expect(process.env[key]).toBe('external-fixture')
+ expect(existsSync(managedFiles(h.config.stateDir).secrets)).toBe(false)
+})

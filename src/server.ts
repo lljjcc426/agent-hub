@@ -69,6 +69,7 @@ import {configurationSnapshot} from './configuration.ts'
 import {SettingsError,patchSchema} from './settings.ts'
 import {checkMcpConnection,editMcpConnection,discoverMcpConnection,removeMcpConnection} from './mcp-settings.ts'
 import {OpenRouterSetup} from './openrouter-setup.ts'
+import {removeModelConnection} from './model-connection-removal.ts'
 import {Onboarding,OnboardingError} from './onboarding.ts'
 import {atomicPrivateFile} from './managed-config.ts'
 import {OperatorSessions} from './operator-session.ts'
@@ -1421,6 +1422,10 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
     }
     if(req.method==='POST'&&path==='/model-connections/opencode/test'){
       send(res,200,await onboarding.testLocalOpenCode(await operatorBody(req)));return
+    }
+    if(req.method==='POST'&&path==='/model-connections/remove'){
+      const input=await operatorBody(req)
+      send(res,200,removeModelConnection(runtime,input));return
     }
     if(req.method==='POST'&&path==='/model-connections/check'){send(res,200,await onboarding.checkConnection(await body(req)));return}
     if(req.method==='POST'&&path==='/model-connections/models'){send(res,200,await onboarding.models(await body(req)));return}

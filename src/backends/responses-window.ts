@@ -34,13 +34,20 @@ export function responsesWorkingWindow(messages: any[], turn: Turn, budget: numb
   if(starts.length<5 || workingBytes(messages.slice(turn.wireStart),index)<=budget)return
   const controls=messages.slice(turn.wireStart).flatMap((entry,index)=>
     entry.role==='user' ? [{entry,index:index+turn.wireStart}] : [])
+  // Reconstruct cut points from immutable response batches. Advance only on
+  // pressure, then leave headroom for further appends instead of moving the
+  // prefix on almost every step. Always preserve the newest pair of batches.
+  const controlsBytes=workingBytes(controls.map(c=>c.entry),index)
+  const sizes=starts.map((pos,i)=>workingBytes(messages.slice(pos,starts[i+1]),index))
+  let first=0, used=controlsBytes
+  for(let i=0;i<sizes.length;i++){
+    used+=sizes[i]!
+    if(used<=budget)continue
+    while(first<i-1 && used>budget*0.65)used-=sizes[first++]!
+  }
   let best: any[] | undefined
-  // Advance in blocks of four where possible. Retain the two newest responses
-  // even if an unusually large result takes the working view over budget.
-  const boundaries=starts.slice(3,-2).filter((_,index)=>index%4===0)
-  const latest=starts.at(-2)!
-  if(boundaries.at(-1)!==latest)boundaries.push(latest)
-  for(const start of boundaries){
+  for(let i=Math.max(1,first);i<=starts.length-2;i++){
+    const start=starts[i]!
     const archive=messages.slice(turn.wireStart,start)
     const calls=archive.filter(message=>message.type==='function_call')
     const handoffs=calls.filter(({name})=>name==='direct_delegate' || name==='assistant_message').slice(-6)

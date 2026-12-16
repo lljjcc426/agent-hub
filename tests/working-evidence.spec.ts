@@ -74,3 +74,64 @@ it('keeps text around recent large images and never edits the returned original'
   expect(view.filter(m=>m.type==='function_call')).toHaveLength(10)
   expect(view.at(-1).output[0].image_url).toEqual(image.image_url)
 })
+
+import { ReadAnchors } from '../src/read-anchors.ts'
+import { shellPreview } from '../src/shell-preview.ts'
+import { fileDigest, validateEdit } from '../src/direct-files.ts'
+import { planTextReplacements } from '#roppo-harness'
+
+it('keeps the active long document verbatim until a real archive boundary',()=>{
+  const h=fixture()
+  const value=JSON.stringify({path:'x',text:'line '.repeat(3000),revision:'a'.repeat(64)})
+  h.messages[4].output[0].text=value
+  const view=contextProjection(h,192*1024,'','auto',true)
+  expect(view.messages[4].output[0].text).toBe(value)
+})
+it('resolves a read into complete lines only and rejects a stale batch before writing',()=>{
+  const refs=new ReadAnchors()
+  const text='zero\r\n你好 🛠\r\ntwo\r\nthree'
+  const revision=fileDigest(text)
+  const page=refs.remember('worker',{path:'x',revision,text:'你好 🛠\r\ntwo\r\nthr',nextOffset:24,startLine:2},0) as any
+  expect(page.lastLine).toBe(3)
+  const args={sourceRef:page.sourceRef,path:'x',edits:[{startLine:2,endLine:3,newText:'changed'}]}
+  const edit=refs.resolve('worker',args)
+  expect(validateEdit(edit,{revision,text})).toBe('zero\r\nchanged\r\nthree')
+  expect(()=>refs.resolve('sibling',args)).toThrow(/expired/)
+  expect(()=>refs.resolve('worker',{...args,path:'another'})).toThrow(/expired/)
+  expect(()=>refs.resolve('worker',{...args,edits:[{startLine:4,newText:'a'}]})).toThrow(/complete lines/)
+  expect(()=>validateEdit(edit,{text,revision:fileDigest('new')})).toThrow(/Revision conflict/)
+})
+it('reports all missing anchors and collisions in the same original',()=>{
+  const text='one two three'
+  expect(()=>planTextReplacements(text,['ONE','two','two three','THREE'].map(oldText=>({oldText,newText:'x'})),fileDigest(text)))
+    .toThrow(expect.objectContaining({details:expect.objectContaining({conflicts:expect.arrayContaining(
+      [0,2,3].map(editIndex=>expect.objectContaining({editIndex})))})}))
+})
+it('previews large command results without discarding failure state, diagnostics or paging',()=>{
+  const preview=shellPreview({success:false,contentItems:[{type:'inputText',text:JSON.stringify({
+    state:'failed',exitCode:1,nextOffset:40000,output:'header\n'+'长'.repeat(5000)+'\nERROR: invalid\n'+'z'.repeat(9000)+'tail'
+  })}]},8192)!.present('receipt','reader')!
+  expect(Buffer.byteLength(JSON.stringify(preview))).toBeLessThanOrEqual(8192)
+  expect(preview.success).toBe(false)
+  expect(JSON.parse(preview.contentItems[0]!.text)).toMatchObject({exitCode:1,nextOffset:40000,resource:'receipt',
+    head:expect.stringContaining('header'),tail:expect.stringContaining('tail'),diagnostic:['ERROR: invalid']})
+})
+
+it('keeps a stable archived prefix across small appends and preserves the canonical turn',()=>{
+  const h=fixture()
+  const starts=h.turns[0]!.responseStarts
+  for(let j=0;j<18;j++){
+    const id='doc-'+j
+    starts.push(h.messages.length)
+    h.messages.push({type:'function_call',call_id:id,name:'direct_read',arguments:JSON.stringify({path:id})},
+      {type:'function_call_output',call_id:id,output:[{type:'input_text',text:id+'x'.repeat(16000)}]})
+    h.effects[id]={result:{success:true,contentItems:[]}}
+  }
+  const p=contextProjection(h,192*1024,'','auto',true)
+  expect(p.messages.some(m=>m.role==='developer')).toBe(true)
+  starts.push(h.messages.length)
+  h.messages.push({role:'assistant',content:'new'})
+  const q=contextProjection(h,192*1024,'','auto',true)
+  expect(q.messages.slice(0,-1)).toEqual(p.messages)
+  expect(h.messages[4].output[0].text.length).toBeGreaterThan(1000)
+})

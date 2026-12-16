@@ -29,6 +29,7 @@ import { stableDigest } from './sources.ts'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { AssistantPatches, privateWorkspaceProposal, applyArtifactInput, directArtifactReader, reviewDirectProposal, type DirectFileProposal } from './direct-proposals.ts'
+import { anchoredPatch, ReadAnchors } from './read-anchors.ts'
 import { HostedApprovalGate, TaskTeam, parseDelegation, scheduleDelegation, withDependencyProposals, InFlight, changeSchema, parseFileChange, fileChangeCommand, type JsonObject, applyTextReplacements, readReportText, ToolNotExecutedError } from '#roppo-harness'
 import type { Runtime } from './runtime.ts'
 import type { ChatConversation, ChatMessage, ChatRun } from './chat.ts'
@@ -159,10 +160,12 @@ const proposeTool = spec(
   'Stage a suggested edit to a supplied snapshot. The main agent reviews the proposal.',
   editInput
 )
-const patchTool = spec('file_patch',
+const snapshotPatchTool = spec('file_patch',
   'Replace exact spans at a file revision; startLine/endLine select repeated text. For a granted new path use revision new and one empty oldText.', patchInput)
 const changeTool: ToolSpec = { type: 'function', name: 'file_change', description: 'Move/rename or delete a file at its revision. Use two absolute paths for a local move. Set to for a move; destination must be absent.', inputSchema: changeSchema }
-const stagePatchTool = { ...patchTool, description: patchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
+const patchTool = spec('file_patch',
+  snapshotPatchTool.description + ' Or use sourceRef from direct_read instead of revision. For whole lines omit oldText and specify startLine and optional inclusive endLine. Leave out the final line break in newText.', anchoredPatch)
+const stagePatchTool = { ...snapshotPatchTool, description: snapshotPatchTool.description + ' This edits your private snapshot. Your parent receives a proposal ID when you finish.' }
 const readArtifactTool: ToolSpec = { type: 'function', ...directArtifactReader.definition }
 const applyArtifactTool = spec('apply_artifact', 'Apply a reviewed assistant proposal by ID to its original file version. Only the ID is needed.', applyArtifactInput)
 const directShellInput = shellInput.extend({
@@ -278,6 +281,7 @@ type ChildInput = {
   project?: true
   checkpointId?: string
   mergeBase?: string
+  updatedWorkspace?: {from:string; to:string; count?:number; files?:{path:string;status:string}[]}
   dependencies?: string[]
   startingPaths?: string[]
   adaptive?: true
@@ -335,6 +339,7 @@ function assistantResultPage(result: unknown, id: string, full: boolean, offset:
   }
 }
 type Active = {
+  anchors: ReadAnchors
   restrictions?: Restriction[]
   resources?: DirectSkillResources
   template?: TeamTemplate
@@ -1559,7 +1564,7 @@ export class DirectHarness {
     // Only infer a plain send to an exact sibling ID. Listing and child resumes stay explicit.
     const peers=this.active.get(run.id)!.peers
     const sender=parent ? peers.member(assistantIdentity(parent)) : undefined
-    const candidate=sender && !input.list && !input.history && !input.parentTodoId ? peers.member(input.id) : undefined
+    const candidate=sender && !input.list && !input.workspaceBase && !input.history && !input.parentTodoId ? peers.member(input.id) : undefined
     if(input.scope==='peer' || (sender && candidate && candidate.id!==sender.id && candidate.parent===sender.parent)){
       if(!parent)throw Error('Select a teammate from inside a delegated task')
       const room=peers,from=assistantIdentity(parent)
@@ -1594,6 +1599,7 @@ export class DirectHarness {
     if(role) {
       const slot=this.sessions.standby(conversation.id,parent ? assistantIdentity(parent) : undefined,role.id)
       if(!slot.assistantId) {
+        if(input.workspaceBase)throw new ToolNotExecutedError('workspaceBase is only for resuming an existing child.')
         // Binding the session for a standby launch must not expand its file grant.
         const unbound=!parent && owner.cwd===this.workspaces.modelDirectory() && run.delegationGrant?.scope!=='files'
         if(!parent && !unbound && this.workspaceFenced(conversation.id))throw Error('Workspace integration is in progress')
@@ -1652,6 +1658,7 @@ export class DirectHarness {
     }
     const active=this.actors.get(item.id)
     if(active && item.state==='running'){
+      if(input.workspaceBase)throw new ToolNotExecutedError('A running child keeps its workspace. Omit workspaceBase to steer it.')
       if(!active.control || active.control.supportsSteering===false)throw Error('Assistant cannot accept an in-flight message yet')
       const fingerprint=stableDigest(message)
       this.host.work.rememberAgentMessage(owner,key,item.id,fingerprint,'sending')
@@ -1661,7 +1668,7 @@ export class DirectHarness {
       return response({id:identity,state:'running',delivered:true})
     }
     if(!item.threadId || !['completed','failed','interrupted','cancelled'].includes(item.state))throw Error('Assistant has no available conversation to resume')
-    const next:ChildInput={...previous,task:message,resumeOf:item.id,peerWake:peerWake?true:undefined,history:input.history,binding:this.assistantBinding(owner),
+    const next:ChildInput={...previous,updatedWorkspace:undefined,task:message,resumeOf:item.id,peerWake:peerWake?true:undefined,history:input.history,binding:this.assistantBinding(owner),
       toolLimit:intersectTools(actor && [...actor.tools, ...(actor.reads.length ? [readAssigned.name] : [])],previous.toolLimit)}
     next.restrictions=combineLimits(previous.restrictions,this.limits(owner))
     if(restrictedTool('connector_tool_call',next.restrictions) && next.connectorReads?.length)
@@ -1669,6 +1676,8 @@ export class DirectHarness {
     if(next.browser&&(!this.browserAvailable(owner)||restrictedTool(directBrowserTool.name,next.restrictions)))delete next.browser
     if(actor && (next.localFileAccess && !actor.input.localFileAccess || next.workspaceTask && !actor.input.workspaceTask))
       throw new ToolNotExecutedError('The saved workspace exceeds the current parent grant.')
+    if(input.workspaceBase==='parent' && !(previous.workspaceTask && previous.project))
+      throw new ToolNotExecutedError('Latest parent files require a project workspace grant.')
     if(previous.workspaceTask && previous.project){
       const record=this.workspaces.manager.child(conversation.id,item.id)
       next.checkpointId=record.submitted ?? record.checkpoint
@@ -1685,6 +1694,23 @@ export class DirectHarness {
         branch=ancestor
       }
       next.dependencies=branch.parent===target ? branch.dependencies : undefined
+      // Only published changes are safe to supersede. Never transplant a child
+      // across parents, discard private edits, or promote a snapshot grant.
+      const canRefresh=record.status==='integrated' && record.parent===target &&
+        (!actor || actor.input.workspaceTask) && !peerWake
+      if(input.workspaceBase==='parent' && !canRefresh)
+        throw new ToolNotExecutedError('Only an integrated child of this workspace can refresh. Keep saved files or integrate pending work first.')
+      if(canRefresh && input.workspaceBase!=='saved'){
+        const from=next.checkpointId
+        const manager=this.workspaces.manager
+        const current=await manager.checkpoint(target,signal,owner.assignmentId+'/resume/'+callId)
+        const changes=await manager.gitFor(conversation.id).changes(from,current,signal)
+          .catch(()=>{signal.throwIfAborted();return undefined})
+        next.updatedWorkspace={from,to:current.id,...(changes && {count:changes.length,
+          files:changes.filter(f=>f.path.length<=240).slice(0,16)})}
+        next.mergeBase=next.checkpointId=current.id
+        next.dependencies=undefined
+      }
     }else if(!previous.project && item.fileProposals?.length){
       next.materials=previous.materials.map(file=>{
         const proposal=item.fileProposals!.find(p=>p.path===file.path)
@@ -2323,7 +2349,7 @@ export class DirectHarness {
         ...directTodoTools.filter(tool=>this.toolAllowed(owner,tool.name)),...workspaceReads,...officeTools,receiptTool,...(mount ? processTools : []),
         ...(egoBrowser?[directBrowserTool]:[]),
         ...(input.inheritExecution && this.desktopAvailable(owner)?[directDesktopTool]:[]),
-        ...(input.proposeEdits || writable ? [stagePatchTool,proposeTool].filter(tool=>this.toolAllowed(owner,tool.name)) : []),
+        ...(input.proposeEdits || writable ? [writable ? patchTool : stagePatchTool,proposeTool].filter(tool=>this.toolAllowed(owner,tool.name)) : []),
         ...(nested ? [delegateTool(this.sessions.roles(member),!!reads.length,{
           nested:true,project:!!input.project,localFileAccess:!!input.localFileAccess,writable,
           proposals:(writable || input.proposeEdits) && this.toolAllowed(owner,stagePatchTool.name) && (!input.toolLimit || input.toolLimit.includes(stagePatchTool.name)),
@@ -2447,7 +2473,7 @@ export class DirectHarness {
           (input.restrictions ? ' Task restrictions apply to every action and descendant: '+input.restrictions.join(', ')+'.' : '') +
           (!input.forkInstructions && this.host.config.prompts.shared.trim()
             ? '\n\nShared operator rules within the granted task permissions:\n'+this.host.config.prompts.shared.trim() : ''),
-        input: previous ? JSON.stringify({followup:input.task,...runtime,...handoff,workBudget,...(roster.length && {peers:roster}),
+        input: previous ? JSON.stringify({followup:input.task,updatedWorkspace:input.updatedWorkspace,...runtime,...handoff,workBudget,...(roster.length && {peers:roster}),
           ...(stages && {stages:stages.status()}),
           ...(retainedAttachments?.length && {
             retainedAttachments,
@@ -2520,12 +2546,12 @@ export class DirectHarness {
             if ((input.project || (writable && name!=='direct_search')) && [listTool,readTool,searchTool].some(tool=>tool.name===name))
               return await this.call(processOwner,name,args,callSignal,id)
             if(writable && name==='file_patch' && this.toolAllowed(owner,name)){
-              const change=patchInput.parse(args)
+              const change=this.active.get(owner.assignmentId)!.anchors.resolve(processOwner.agentId ?? '',args)
               if(!input.project && !input.materials.some(file=>file.path===change.path))throw Error('This path is outside the proposal grant')
               const current=change.revision==='new'?await newFileSnapshot(readRoot,change.path):await sourceText(readRoot,change.path)
               const next=validateEdit(change,current.revision==='new'?undefined:current)
               if(!projectPatches.has(change.path) && projectPatches.size>=12)throw Error('Assistant patch limit reached')
-              const applied=await this.call(processOwner,name,args,callSignal,id)
+              const applied=await this.call(processOwner,name,change,callSignal,id)
               if(!applied.success)return applied
               if(!projectPatches.has(change.path))projectPatches.set(change.path,current)
               return response({staged:true,path:change.path,revision:fileDigest(next)})
@@ -2941,8 +2967,10 @@ export class DirectHarness {
         }
         case 'direct_read': {
           const input=readInput.parse(args)
-          return response(isAbsolute(input.path) ? await this.localRead(owner,name,signal,()=>this.localAccess(owner).readPage('',input,signal)) :
-            await readPage(owner.cwd,input,signal))
+          const page=isAbsolute(input.path) ? await this.localRead(owner,name,signal,()=>this.localAccess(owner).readPage('',input,signal)) :
+            await readPage(owner.cwd,input,signal)
+          return response(owner.sandbox==='workspace-write' && this.toolAllowed(owner,'file_patch')
+            ? this.active.get(owner.assignmentId)!.anchors.remember(owner.agentId ?? '',page,input.offset) : page)
         }
         case 'direct_search': {
           const input=searchInput.parse(args)
@@ -3375,7 +3403,7 @@ export class DirectHarness {
         case 'file_patch':
         case 'direct_edit': {
           if (owner.sandbox !== 'workspace-write') throw Error('This workspace is read-only')
-          const input = name === 'file_patch' ? patchInput.parse(args) : editInput.parse(args)
+          const input = name === 'file_patch' ? this.active.get(owner.assignmentId)!.anchors.resolve(owner.agentId ?? '',args) : editInput.parse(args)
           const {run}=this.context(owner.assignmentId)
           const tracked=run.goalWake?.quiet&&!owner.agentId
           if (isAbsolute(input.path)) {
@@ -3489,6 +3517,7 @@ export class DirectHarness {
         wasObserved: (_parent, taskId) => this.host.store.get<WorkItem>('work',taskId)?.notify==='collected',
         observe: (parent, taskId) => this.host.work.observeAgent({...active.owner!,sandbox:'read-only',network:false,agentId:parent===id?undefined:parent},taskId),
       }),
+      anchors:new ReadAnchors(),
       commands: new Map(),
       peers:this.peers.attach(id), peerWakes:new Set(),
       wakeJobs: new Set(),
@@ -3780,6 +3809,20 @@ export class DirectHarness {
       const request: ModelRequest = {
         directTurn: true,
         ...this.taskBinding(conversationId, id),
+        // Notifications are facts, not command stdout or instructions. Failed
+        // and explicitly requested wakes retain their normal join semantics.
+        commandUpdates: () => {
+          const completed:string[]=[]
+          for(const jobId of active.commands.keys()){
+            if(active.wakeJobs.has(jobId))continue
+            const job=store.get<WorkItem>('work',jobId)
+            if(job?.kind!=='shell'||job.state!=='completed'||job.exitCode!==0)continue
+            const view=this.host.work.read(owner,jobId)
+            if(view.state==='completed' && view.exitCode===0)completed.push(jobId)
+          }
+          if(!completed.length)return
+          return {completed,ack:()=>{for(const jobId of completed)active.commands.delete(jobId)}}
+        },
         harnessQuestions: this.toolAllowed(owner,'ask_user'),
         directCodeMode: !run.startPlan && !roomTurn,
         readDirectPage: args => this.readReceipt(owner, args),
@@ -4036,7 +4079,8 @@ export class DirectHarness {
           allowSubagents: run.allowSubagents === true,
           completed,
           ...(active.team.pending(id).length ? { pendingAssistants: active.team.pending(id) } : {}),
-          ...(commands.length ? { commands } : {})
+          ...(commands.length ? { commands, priorResponse:result.text.slice(-1000),
+            continuation:'Check the completed jobs against the prior response. Reuse delivered work. Report new outcomes or corrections and avoid replaying unchanged work.' } : {})
         }
         result = await this.infer({ ...this.teamRequest(request), contextId:binding.contextId, threadId: result.threadId, input: JSON.stringify(update) })
       }

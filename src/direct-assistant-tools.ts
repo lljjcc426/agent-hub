@@ -61,6 +61,7 @@ export const delegateInput = z
   .strict()
 // Keep an object at the schema root for providers that reject top-level unions.
 const messageFields = z.strictObject({
+  workspaceBase:z.enum(['parent','saved']).optional().describe('Resume an integrated project child on the latest parent checkpoint (default) or its saved files.'),
   history: z.enum(['focused','full']).optional().describe('Resuming a child: focus on indexed evidence or keep full web history for close reading.'),
   scope: z.literal('peer').optional(),
   question: z.literal(true).optional(),
@@ -72,14 +73,14 @@ const messageFields = z.strictObject({
   offset: z.number().int().nonnegative().optional(),
 })
 export const messageInput=messageFields.transform((args,ctx)=>{
-  if (args.list && !args.history && !args.parentTodoId && !args.id && !args.message && !args.question && !args.replyTo) return {list:true as const,scope:args.scope,offset:args.offset ?? 0}
-  if (!args.list && (!args.history || !args.scope) && args.id && args.message && args.offset===undefined && ((!args.question && !args.replyTo) || args.scope==='peer' && !(args.question && args.replyTo)))
-    return {id:args.id,message:args.message,history:args.history,scope:args.scope,question:args.question,replyTo:args.replyTo,parentTodoId:args.parentTodoId}
+  if (args.list && !args.workspaceBase && !args.history && !args.parentTodoId && !args.id && !args.message && !args.question && !args.replyTo) return {list:true as const,scope:args.scope,offset:args.offset ?? 0}
+  if (!args.list && (!(args.history || args.workspaceBase) || !args.scope) && args.id && args.message && args.offset===undefined && ((!args.question && !args.replyTo) || args.scope==='peer' && !(args.question && args.replyTo)))
+    return {id:args.id,message:args.message,workspaceBase:args.workspaceBase,history:args.history,scope:args.scope,question:args.question,replyTo:args.replyTo,parentTodoId:args.parentTodoId}
   ctx.addIssue({code:'custom',message:'Supply id and message, or list=true and an optional offset.'})
   return z.NEVER
 })
 const standardMessage=messageFields.omit({parentTodoId:true}).extend({id:z.string().uuid().optional()})
-const rootMessage='Continue a previous child by id and message, or list your children with list=true.'
+const rootMessage='Continue a child by id and message (send just changes or corrections). Integrated project children reuse their thread and latest parent files, unpublished work stays private. Or list your children with list=true.'
 const peerMessage='Message a teammate with scope=peer, id and message. Add question=true for an answer or replyTo for the answer to a question. list=true with scope=peer lists teammates. Omit scope for your child. A plain message to an exact active sibling ID also routes to that peer.'
 const teamMessage=' A direct role ID wakes its standby member. Use an instance ID for a specific child.'
 const rootOnly={scope:true,replyTo:true,question:true} as const

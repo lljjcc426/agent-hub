@@ -723,6 +723,11 @@ export class ApiModel implements Model {
             const last = messages.at(-1)
             if ((step > 0 || reportOnly) && last?.role === 'user') appendUser(last.content)
             const incoming = queue.splice(0)
+            const updates=step>0 && !reportOnly && r.directTurn ? r.commandUpdates?.() : undefined
+            if(updates)incoming.push({
+              text:'Workspace commands finished with exit code 0. Use job_control for output if needed. Job IDs: '+JSON.stringify(updates.completed),
+              onRead:updates.ack,
+            })
             for (const item of incoming)
               appendUser(
                 (item.onRead

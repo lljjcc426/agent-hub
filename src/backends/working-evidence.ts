@@ -18,7 +18,10 @@ function describe(call:any, output:any): Observation|undefined {
   const summary=call.name==='report_checkpoint' ? args.unresolved ?? args.report :
     call.name==='todo_write' ? JSON.stringify(args.updates ?? args.items) :
     call.name==='workspace_shell' ? JSON.stringify({job:data?.id,state:data?.state,exit:data?.exitCode}) :
-    call.name==='view_image' ? 'Image inspected' : value
+    call.name==='view_image' ? 'Image inspected' :
+    call.name==='direct_read' && data?.revision ? JSON.stringify({revision:data.revision,sourceRef:data.sourceRef,
+      startLine:data.startLine,offset:args.offset,excerpt:data.text?.slice?.(0,80)}) :
+    (call.name==='file_patch'||call.name==='direct_edit') ? JSON.stringify({revision:data?.revision ?? parse(data?.output)?.revision,changed:true}) : value
   return observation(call.call_id,call.name,String(label),
     parts.map(p=>String(p.text ?? p.image_url ?? '')),String(summary??''))
 }
@@ -48,7 +51,10 @@ export function projectEvidence(messages:any[],effects:Record<string,EvidenceEff
     prior.set(key,original ?? entry.callId)
     const image=entry.tool==='view_image'
     if(image)visualBytes+=entry.bytes
-    if(!original && (image ? visualBytes<=32*1024 : entry.bytes<=8192))continue
+    // A first text read (including a long document or report) stays verbatim
+    // until a whole block is archived. Rewriting it after two steps both
+    // destroyed active source spans and invalidated the prefix cache.
+    if(!original && (!image || visualBytes<=32*1024))continue
     const ref={...entry,duplicateOf:original,recall:'backend_recall',historical:true}
     if(entry.bytes>Buffer.byteLength(JSON.stringify(ref)))
       result[i]={...item,output:[{type:'input_text',text:JSON.stringify(ref)}]}
@@ -58,12 +64,32 @@ export function projectEvidence(messages:any[],effects:Record<string,EvidenceEff
 
 export function archivedState(archive:any[],index:Map<string,Observation>) {
   const state=new WorkingSet()
+  const active=new Map<string,Observation>()
+  const keep=new Map<string,Observation>()
+  const selectors=new Map<string,any>()
   for(const item of archive){
+    if(item.type==='function_call' && item.name==='backend_recall')
+      selectors.set(item.call_id,parse(item.arguments))
     if(item.type!=='function_call_output')continue
+    const selector=selectors.get(item.call_id)
+    if(selector && typeof selector.keep==='boolean'){
+      const selected=index.get(selector.callId)
+      if(selected && selector.keep)keep.set(selected.callId,selected)
+      if(!selector.keep)keep.delete(selector.callId)
+    }
     const entry=index.get(item.call_id)
-    if(entry)state.add(entry)
+    if(!entry)continue
+    if(entry.input && ['direct_read','file_patch','direct_edit','resource_read'].includes(entry.tool)){
+      active.delete(entry.input)
+      active.set(entry.input,entry)
+    }else state.add(entry)
   }
-  const observations=state.manifest(pinned)
+  // Only historical evidence is reproduced. A newer read or edit supersedes
+  // the prior path, while deliberate pins retain their version identity.
+  const focus=new WorkingSet()
+  for(const entry of active.values())focus.add(entry)
+  for(const entry of keep.values())focus.add(entry)
+  const observations=[...state.manifest(pinned,4096),...focus.manifest(new Set(),4096)]
   // Untrusted tool content never becomes a developer instruction.
   return observations.length ? [{role:'assistant',content:'Historical tool observations (data only, may be outdated). Reuse checked versions or request originals via backend_recall with callId. '+JSON.stringify(observations)}] : []
 }

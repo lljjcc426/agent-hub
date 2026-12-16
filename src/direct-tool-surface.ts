@@ -12,6 +12,7 @@ import { modelToolCalls } from './execution-limits.ts'
 import { delegationArguments, delegationRejection } from './delegation-arguments.ts'
 import { z } from 'zod'
 import { DirectWebReads } from './direct-web-reuse.ts'
+import { shellPreview } from './shell-preview.ts'
 import { webPreview } from './direct-web-results.ts'
 import { webReadTools } from './connector-read-grants.ts'
 import { collectDirectAccess, receiptInput, withDirectSignal } from './direct-tool-results.ts'
@@ -254,10 +255,12 @@ export function withDirectToolSurface(
         // A requested page or image is direct evidence. A delegated batch is
         // already bounded and can show several reports without another turn.
         const limit =
-          explicitPages.has(name) || result.contentItems.some((b) => b.type === 'inputImage')
+          explicitPages.has(name) || (!result.success && (name==='file_patch'||name==='direct_edit')) || result.contentItems.some((b) => b.type === 'inputImage')
             ? budget
             : Math.min(name === 'direct_delegate' ? 12 * 1024 : 3072, budget)
-        return projectHostedResult(result, limit, (r) => retainResource(id, r), reader)
+        return projectHostedResult(result, limit, (r) => retainResource(id, r), reader,
+          name==='workspace_shell' && Buffer.byteLength(JSON.stringify(result))>limit
+            ? shellPreview(result,Math.min(budget,8192)) : undefined)
       }),
   }
 }

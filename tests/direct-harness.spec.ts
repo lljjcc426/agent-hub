@@ -8522,3 +8522,57 @@ it('passes a requested runtime and versioned inputs only to authorized project h
   await f.settle(f.send('Use PYTHONPATH=/opt/site /usr/bin/python3 -B',true),20000)
   expect(checked.sort()).toEqual(['project','restricted','snapshot'])
 },30000)
+
+it.runIf(process.platform==='darwin')('continues an integrated child with current parent files and anchored edits', async()=>{
+  let resumed=false
+  const f=projectFixture(async r=>{
+    if(r.role==='subagent'){
+      const body=JSON.parse(r.input)
+      if(body.followup){
+        expect(body.updatedWorkspace.files).toEqual(expect.arrayContaining([expect.objectContaining({path:'a.txt'})]))
+        const page=await use(r,'direct_read',{path:'a.txt'})
+        expect(page.text).toBe('parent changed\n')
+        expect(page.sourceRef).toBeTruthy()
+        await use(r,'file_patch',{path:'a.txt',sourceRef:page.sourceRef,edits:[{startLine:1,newText:'corrected'}]})
+        resumed=true
+      }else await use(r,'workspace_shell',{command:'echo first > a.txt'})
+      return 'ready'
+    }
+    const [child]=await use(r,'direct_delegate',{tasks:[{task:'create'}]})
+    const check=await use(r,'job_control',{action:'integrate',id:child.id,testCommand:'test -s a.txt'})
+    expect(check.status).toBe('integrated')
+    await use(r,'workspace_shell',{command:'echo parent changed > a.txt'})
+    const [revision]=await use(r,'assistant_message',{id:child.assistantId??child.id,message:'revise',workspaceBase:'parent'})
+    expect(revision.state,JSON.stringify(revision)).toBe('completed')
+    const approved=await use(r,'job_control',{action:'integrate',id:revision.id,testCommand:'grep -q corrected a.txt'})
+    expect(approved.status).toBe('integrated')
+    return 'ok'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  const id=f.send('integrate corrections')
+  await f.settle(id)
+  expect(f.state(id),JSON.stringify(f.state(id))).toMatchObject({state:'done'})
+  expect(resumed).toBe(true)
+  expect(readFileSync(join(f.cwd,'a.txt'),'utf8')).toBe('corrected\n')
+},60000)
+
+it('coalesces ordinary command success only after acknowledgement and keeps failed commands pending',async()=>{
+  const f=fixture(async r=>{
+    const payload=JSON.parse(r.input)
+    if(payload.commands){
+      expect(payload.commands.map((x:any)=>x.exitCode)).toEqual([7])
+      expect(payload.priorResponse).toBe('first delivery')
+      return 'failure reported'
+    }
+    const success=await use(r,'workspace_shell',{command:'sleep 0.3; echo OK',yieldMs:0})
+    await use(r,'workspace_shell',{command:'sleep 0.3; exit 7',yieldMs:0})
+    await vi.waitFor(()=>expect(r.commandUpdates?.()?.completed).toEqual([success.id]),{timeout:6000})
+    const update=r.commandUpdates!()!
+    update.ack()
+    expect(r.commandUpdates?.()).toBeUndefined()
+    return 'first delivery'
+  })
+  f.h.chat.setApprovalMode('owner','full')
+  await f.settle(f.send('check command completion'))
+  expect(f.calls).toHaveLength(2)
+},15000)

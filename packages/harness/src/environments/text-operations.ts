@@ -226,7 +226,9 @@ export function planTextReplacements(
   edits: readonly { oldText: string; newText: string; startLine?: number; endLine?: number }[],
   revision?: string,
 ) {
-  const ranges = edits.map(({ oldText, newText, startLine, endLine }, index) => {
+  // Diagnose the complete batch against the same source before any mutation.
+  const issues: ToolNotExecutedError[] = []
+  const ranges = edits.flatMap(({ oldText, newText, startLine, endLine }, index) => {
     let left = 0, right = text.length
     if (startLine !== undefined || endLine !== undefined) {
       if (!revision || !Number.isSafeInteger(startLine) || startLine! < 1 ||
@@ -238,18 +240,31 @@ export function planTextReplacements(
     }
     const at = text.indexOf(oldText, left), again = at < 0 ? -1 : text.indexOf(oldText, at + 1)
     if (!oldText || at < 0 || at + oldText.length > right || (again >= 0 && again + oldText.length <= right)) {
-      if (oldText && revision !== undefined) throw patchMismatch(text, oldText, index, revision, 'match-count', left, right)
+      if (oldText && revision !== undefined) {
+        issues.push(patchMismatch(text, oldText, index, revision, 'match-count', left, right))
+        return []
+      }
       throw new Error('Each oldText must match exactly once')
     }
-    return { at, end: at + oldText.length, text: newText, index }
+    return [{ at, end: at + oldText.length, text: newText, index }]
   }).sort((left, right) => left.at - right.at)
 
-  for (let i = 1; i < ranges.length; i++) {
-    const range = ranges[i]!
-    if (range.at >= ranges[i - 1]!.end) continue
-    if (revision !== undefined)
-      throw patchMismatch(text, edits[range.index]!.oldText, range.index, revision, 'overlap')
-    throw new Error('Replacements overlap in the original file')
+  let rightmost = ranges[0]
+  for (const range of ranges.slice(1)) {
+    if (range.at < rightmost!.end) {
+      if (revision === undefined) throw new Error('Replacements overlap in the original file')
+      issues.push(patchMismatch(text, edits[range.index]!.oldText, range.index, revision, 'overlap'))
+    }
+    if (range.end > rightmost!.end) rightmost = range
+  }
+  const first=issues[0]
+  if (first) {
+    if (issues.length===1) throw first
+    const conflicts=issues.map(({details})=>({
+      editIndex:details!.editIndex!,reason:details!.reason!,matchCount:details!.matchCount!,
+      ...(details!.candidateRanges ? {candidateRanges:details!.candidateRanges}:{}),
+    }))
+    throw new ToolNotExecutedError(first.message+' No changes applied. Check all conflicts.', {...first.details,conflicts})
   }
   // Direct persists these three fields in descending order and replays them across turns.
   return ranges.reverse().map(({ at, end, text }) => ({ at, end, text }))

@@ -6,7 +6,7 @@ import {resourcePage} from '../execution-limits.ts'
 import {textPage,fitResourcePage} from '../context-budget.ts'
 import type {ToolSpec,ToolContent} from '../model.ts'
 
-export const recallSpec:ToolSpec={type:'function',name:'backend_recall',description:'Read retained history from this API conversation. Omit IDs to list/search prior turns; turnId pages a complete turn; callId pages an original tool result or returns its original images. Archived/pruned context remains here. This tool cannot execute work.',inputSchema:{type:'object',properties:{turnId:{type:'string'},callId:{type:'string'},query:{type:'string',maxLength:2000},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:resourcePage.maxCharacters}},additionalProperties:false}}
+export const recallSpec:ToolSpec={type:'function',name:'backend_recall',description:'Read retained history from this API conversation. Omit IDs to list/search prior turns; turnId pages a complete turn; callId pages an original tool result or returns its original images. Use keep=true with callId to prioritize this evidence in the current working set, false to release it. Archived/pruned context remains here. This tool cannot execute work.',inputSchema:{type:'object',properties:{keep:{type:'boolean'},turnId:{type:'string'},callId:{type:'string'},query:{type:'string',maxLength:2000},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:resourcePage.maxCharacters}},additionalProperties:false}}
 interface History {messages:any[];turns:any[];effects:Record<string,EvidenceEffect>}
 export const inlineToolBytes=(historyBytes:number)=>Math.max(1024,Math.floor(historyBytes/2))
 /** A wire projection only: canonical messages, original results and tool receipts are never rewritten. */
@@ -64,13 +64,14 @@ export function contextProjection(history:History,budgetBytes:number,query?:stri
  return {messages,notice:start?'Earlier conversation blocks are archived, not forgotten or summarized. Use backend_recall to search/read them before relying on missing details. Recent archived turn IDs: '+archived.slice(-8).join(', '):''}
 }
 
-export function recall(history:History,input:{turnId?:string;callId?:string;query?:string;offset?:number;limit?:number},byteLimit?:number){
+export function recall(history:History,input:{keep?:boolean;turnId?:string;callId?:string;query?:string;offset?:number;limit?:number},byteLimit?:number){
  const page=(value:unknown,images:ToolContent[]=[])=>{
   const output=textPage(JSON.stringify(value),input.offset??0,input.limit??resourcePage.defaultCharacters)
   const result={success:true,contentItems:[{type:'inputText' as const,text:JSON.stringify(output)},...images]}
   return byteLimit===undefined?result:fitResourcePage(result,byteLimit)
  }
  let value:unknown
+ if(input.keep!==undefined && !input.callId)throw Error('keep requires a tool callId')
  if(input.callId){
   const result=history.effects[input.callId]?.result;if(!result)throw Error('Unknown retained tool result')
   const images=result.contentItems.filter(c=>c.type==='inputImage')

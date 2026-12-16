@@ -30,6 +30,7 @@ export interface ModelOutput {id:string;type:'start'|'delta'|'end'|'commit';text
 export interface ModelRequest {
   /** Chat owns this model turn and supplies its entire tool surface. */
   directTurn?:boolean
+  commandUpdates?:()=>{completed:string[]; ack:()=>void}|undefined
   /** Host-built instruction segments. Never persist these in a provider thread. */
   directLayout?: { source: string; stable: string; live: string }
   directHistory?: 'focused' | 'full'

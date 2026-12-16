@@ -1,6 +1,6 @@
 # Roppo agent portraits
 
-Selected visual target: [R-shaped identity concept](../../../../docs/images/agent-identity-concept.png), confirmed by the user on 2026-11-14.
+[Archived design reference](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/images/agent-identity-concept.png)
 
 Five separate transparent images were produced with the built-in ImageGen edit tool using that sheet as reference. Exact generation prompts are preserved in the adjacent `*.prompt.txt` files. Original outputs are square RGBA PNGs; production files are resized and encoded as 256 × 256 WebP with `cwebp -q 90 -m 6 -resize 256 256`, preserving alpha.
 

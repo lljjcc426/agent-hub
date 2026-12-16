@@ -35,9 +35,9 @@ versions and integrity hashes are retained in package-lock.json.
 - The free Affect UI Button and Segmented Control components were adapted to
   native DOM. Their MIT notice is in [src/vendor/affectui/LICENSE](src/vendor/affectui/LICENSE).
   No paid Affect UI component source is included.
-- Chat uses assistant-ui, React, Lucide, and Vite. Versions, attribution, and
+- Chat uses React, Lucide, and Vite. Versions, attribution, and
   bundled notices are recorded in [docs/THIRD_PARTY_CHAT.md](docs/THIRD_PARTY_CHAT.md).
-- Workspace terminals use xterm.js and its official addons for rendering, search and replay, and node-pty for the native PTY. Both projects distribute their MIT notices with the installed packages. [xterm.js](https://github.com/xtermjs/xterm.js) · [node-pty](https://github.com/microsoft/node-pty)
+- Workspace terminals use xterm.js headless and its serialization addon for terminal state and replay, and node-pty for the native PTY. Both projects distribute their MIT notices with the installed packages. [xterm.js](https://github.com/xtermjs/xterm.js) · [node-pty](https://github.com/microsoft/node-pty)
 - Browser execution uses agent-browser (Apache-2.0) and ws (MIT). See
   [docs/THIRD_PARTY_BROWSER.md](docs/THIRD_PARTY_BROWSER.md).
 - Ordinary-mode sandboxing uses [Anthropic Sandbox Runtime](https://github.com/anthropics/sandbox-runtime)

@@ -33,7 +33,7 @@ export async function probeSandbox(driver:SandboxDriver,codex:string){
   return {driver,commandsEnabled:true,verified:true,platform:process.platform}
  }catch(error:any){
   const stderr=String(error.stderr??'')
-  if(driver==='bubblewrap'&&/namespace|mount proc|Operation not permitted/.test(stderr))throw Error('Bubblewrap startup denied by namespace/proc policy. Check the Linux host or outer container policy; see docs/LINUX.md. No unrestricted fallback was used.')
+  if(driver==='bubblewrap'&&/namespace|mount proc|Operation not permitted/.test(stderr))throw Error('Bubblewrap startup denied by namespace/proc policy. Check the Linux host or outer container policy; see docs/operations/deploy.md. No unrestricted fallback was used.')
   throw Error('Sandbox process probe failed ('+driver+'): '+String(error.code??error.message).slice(0,160))
  }finally{rmSync(root,{recursive:true,force:true})}
 }

@@ -21,6 +21,8 @@
 git clone https://github.com/pythc/agent-hub.git
 cd agent-hub
 npm ci
+npm ci --prefix packages/harness
+npm run check:docs
 npm run check
 ```
 

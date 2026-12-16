@@ -21,6 +21,8 @@ Use Node.js 22.19+ and Git. API-backed development does not require Codex.
 git clone https://github.com/pythc/agent-hub.git
 cd agent-hub
 npm ci
+npm ci --prefix packages/harness
+npm run check:docs
 npm run check
 ```
 
@@ -34,8 +36,8 @@ For your own local deployment, run `./start.sh setup /path/to/private-directory`
 | `src/ui/` | Sign-in, setup, theme initialization and workspace assets |
 | `src/vendor/dsh-core/` | Fixed upstream domain core; preserve provenance |
 | `tests/` | Regression contracts and isolated browser checks |
-| `examples/` | Configuration examples, fixtures and opt-in live checks |
-| `docs/` | Usage, architecture, provenance and historical acceptance |
+| `examples/` | Configuration, team templates and runnable examples |
+| `docs/` | Guides, operations, development and attribution |
 
 ## Validate the behavior you change
 

@@ -136,6 +136,6 @@ async function main() {
     })
     console.log(JSON.stringify(await response.json(), null, 2))
     if (!response.ok) process.exitCode = 1
-  } else console.log('Commands: cli-mcp grant <cli> <profile> <server> <worker-id> <tool> [tool...], backend-plugins pack|inspect|stage|probe (see docs/EXECUTION_PLUGINS.md), setup [private-directory] [--no-open] (default), serve <config>, supervise <config>, watchdog <config> [--once], watch <url> <token-file> [--once], open <url> <token-file> [--no-open], mcp <url> <token-file>, router <url> <token-file> --prompt <message> [--resume <UUID>] [--json], request <url> <token-file> <source> <discussion> <request-id> <text>, status <url> <token-file>, action <url> <token-file> <pause|resume|stop|retry|takeover|return> [id]')
+  } else console.log('Commands: cli-mcp grant <cli> <profile> <server> <worker-id> <tool> [tool...], backend-plugins pack|inspect|stage|probe (see docs/development/plugins.md), setup [private-directory] [--no-open] (default), serve <config>, supervise <config>, watchdog <config> [--once], watch <url> <token-file> [--once], open <url> <token-file> [--no-open], mcp <url> <token-file>, router <url> <token-file> --prompt <message> [--resume <UUID>] [--json], request <url> <token-file> <source> <discussion> <request-id> <text>, status <url> <token-file>, action <url> <token-file> <pause|resume|stop|retry|takeover|return> [id]')
 }
 main().catch(error => { console.error(String(error)); process.exitCode = 1 })

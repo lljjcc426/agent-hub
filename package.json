@@ -12,6 +12,7 @@
     "start": "tsx src/cli.ts",
     "verify-recovery-package": "node --import tsx/esm src/recovery-package-cli.ts",
     "test": "vitest run",
+    "check:docs": "node tools/check-docs.mjs",
     "typecheck": "tsc --noEmit && npm run typecheck:ui",
     "test:harness": "npm --prefix packages/harness test",
     "check": "npm run typecheck && npm run test:harness && npm test",

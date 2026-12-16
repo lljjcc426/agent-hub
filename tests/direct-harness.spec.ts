@@ -6027,10 +6027,13 @@ it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests th
       }finally{f.h.config.work.network=true}
       const failed=await r.onTool!('job_control',{action:'integrate',id:changeId,testCommand:'exit 7'},randomUUID())
       expect(failed.success).toBe(false);expect(failed.contentItems[0]?.text).toContain('verification_failed')
+      const mutation=await r.onTool!('job_control',{action:'integrate',id:changeId,testCommand:'echo changed > worker.txt'},randomUUID())
+      expect(JSON.parse(mutation.contentItems[0]!.text!)).toMatchObject({status:'verification_failed',
+        verification:{passed:false,exit:0,reason:'candidate_changed',unresolvedChecks:2}})
       expect(existsSync(join(f.cwd,'worker.txt'))).toBe(false)
       const result=await use(r,'job_control',{action:'integrate',id:changeId,testCommand:'test "$(cat worker.txt)" = "$(printf \'parent\\nworker\')" && test -f parent-only && node -e "process.exit(require(\'fixture-module\') === 42 ? 0 : 1)"'})
       expect(result.status).toBe('integrated')
-      expect(result.verification).toMatchObject({attempts:2,passed:true,unresolvedChecks:1})
+      expect(result.verification).toMatchObject({attempts:3,passed:true,unresolvedChecks:2})
       expect((await use(r,'direct_read',{path:'worker.txt'})).text).toBe('parent\nworker\n')
       published=true
     }else{

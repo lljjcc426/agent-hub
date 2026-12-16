@@ -7,6 +7,7 @@ export interface VerificationAttempt {
   command:string
   exit:number
   passed?:boolean
+  reason?:string
   profile?:string
   output?:string
 }
@@ -20,9 +21,12 @@ export function verificationSummary(attempts:readonly VerificationAttempt[]){
     if(item.passed ?? item.exit===0)failed.delete(sameCheck)
     else failed.add(sameCheck)
   }
-  const listing=/^\s*(?:ls|dir|stat|find)(?:\s|$)/.test(last.command)
+  const listing=last.command.split(/&&|[;\n]/).every(part=>
+    /^\s*(?:(?:ls|dir|stat)(?:\s|$)|test\s+-[efds]\s)/.test(part) && !/[|<>$`]/.test(part))
   return {attempts:attempts.length,jobId:last.jobId,exit:last.exit,
     check:listing?'file_inspection':'command',passed:last.passed ?? last.exit===0,
     unresolvedChecks:failed.size,
-    ...(failed.size && {warning:'Earlier checks failed. A different check does not resolve them.'})}
+    ...(last.reason && {reason:last.reason}),
+    ...(last.reason==='candidate_changed' && {nextAction:'The command changed candidate inputs. Write generated outputs to a temporary directory and validate against the submitted files.'}),
+    ...(failed.size && {warning:'Unresolved checks remain. A different check does not resolve them.'})}
 }

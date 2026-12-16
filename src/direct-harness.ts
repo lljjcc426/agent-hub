@@ -2782,6 +2782,7 @@ export class DirectHarness {
       this.publishing.add(conversation.id)
       try{
         await guard()
+        let currentJob:string|undefined
         const result=await m.integrate(conversation.id,id,async(cwd,testSignal)=>{
           await this.workspaces.environment(workspace.settings,owner.cwd)?.(cwd,testSignal)
           const active=this.active.get(owner.assignmentId)!
@@ -2794,8 +2795,11 @@ export class DirectHarness {
             const receipt=await this.collect(testOwner,job,testSignal,'full')
             await this.workspaceJob(owner,id)
             const exit=receipt.exitCode??-1
+            // Even exit 0 is provisional until the workspace driver checks the tested tree.
+            currentJob=job.id
             const attempt:VerificationAttempt={exit,output:receipt.output,jobId:job.id,command,target:target.id,change:pinned,
-              passed:receipt.state==='completed' && exit===0,profile:executionProfile(command,'observed')?.version}
+              passed:false,reason:receipt.state==='completed' && exit===0?'pending_integrity':'command_failed',
+              profile:executionProfile(command,'observed')?.version}
             const history=attempts().filter(entry=>entry.jobId!==job.id)
             this.host.store.put('workspace-verification',id,{...attempt,conversationId:conversation.id,runId:run.id,taskId:id,
               attempts:[...history,attempt]})
@@ -2807,6 +2811,12 @@ export class DirectHarness {
           }
         },guard,signal,target.id,targetId)
         const test=verification()
+        if(test && currentJob && test.jobId===currentJob){
+          const passed=result.status==='integrated'
+          const outcome={passed,reason:passed?undefined:result.verificationFailure ?? result.status}
+          this.host.store.put('workspace-verification',id,{...test,...outcome,
+            attempts:attempts().map(v=>v.jobId===currentJob?{...v,...outcome}:v)})
+        }
         return response({id,status:result.status,verification:verificationSummary(attempts()),
           ...(result.status==='verification_failed' && test && {diagnostic:test.output?.slice(-640)}),...(result.files && {conflictCount:result.files.length,files:result.files.slice(0,12)})},result.status==='integrated')
       }finally{this.publishing.delete(conversation.id)}

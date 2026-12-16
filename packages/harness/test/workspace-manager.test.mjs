@@ -185,7 +185,7 @@ test('detects staged-only races and a test modifying candidate inputs before pub
   const p=await m.allocate('A',src,src,signal),w=await m.fork('A',randomUUID(),p.base,signal)
   put(w.cwd,'integrated','code');await m.submit('A',w.id,signal)
   const verify=check=>m.integrate('A',w.id,check,()=>{},signal)
-  assert.equal((await verify(async cwd=>{put(cwd,'integrated','modified by test');return true})).status,'verification_failed')
+  assert.deepEqual(await verify(async cwd=>{put(cwd,'integrated','modified by test');return true}),{status:'verification_failed',verificationFailure:'candidate_changed'})
   assert.equal((await verify(async()=>{git(p.cwd,'add','shared');return true})).status,'stale')
   assert.equal(existsSync(join(p.cwd,'integrated')),false)
   assert.equal(git(p.cwd,'show',':shared'),'working')

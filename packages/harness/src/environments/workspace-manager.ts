@@ -12,7 +12,7 @@ export interface WorkspaceRecord {
   publication?:{target:string; before:string; afterTree:string; area:string}
   dependencies?:string[]; conflicts?:string[]; checkpointError?:string
 }
-export interface WorkspaceIntegration {status:'integrated'|'conflict'|'stale'|'verification_failed'|'recovery_required'; files?:string[]}
+export interface WorkspaceIntegration {status:'integrated'|'conflict'|'stale'|'verification_failed'|'recovery_required'; files?:string[];verificationFailure?:'command_failed'|'candidate_changed'}
 type WorkspaceSetup=(cwd:string,signal:AbortSignal)=>Promise<void>
 export type WorkspaceVerification=(cwd:string,signal:AbortSignal)=>Promise<boolean>
 export function workspaceHistoryPaths(state:string,id:string,child:boolean){
@@ -237,8 +237,8 @@ export class WorkspaceManager {
         await git.checkout(before,candidate,signal)
         // Apply the tested working-file delta while preserving the parent's native index.
         await git.publish(merged.repo,candidate,before.tree,merged.tree,()=>{},signal)
-        if(!await verify(candidate,signal))return {status:'verification_failed'}
-        if(!await git.verifiedTree(merged.repo,before.tree,merged.tree,await git.capture(candidate,signal),signal))return {status:'verification_failed'}
+        if(!await verify(candidate,signal))return {status:'verification_failed',verificationFailure:'command_failed'}
+        if(!await git.verifiedTree(merged.repo,before.tree,merged.tree,await git.capture(candidate,signal),signal))return {status:'verification_failed',verificationFailure:'candidate_changed'}
         const current=await git.capture(cwd,signal)
         await guard()
         if(current.id!==before.id)return {status:'stale'}

@@ -25,7 +25,7 @@ function compile() {
   if (!file.startsWith(root.endsWith(sep) ? root : root + sep) || realpathSync(file) !== file ||
       !lstatSync(file).isFile() || !/\.tex$/i.test(input)) throw Error('Choose a regular .tex file inside the workspace.')
   const binary = join(runtimeDirectory, executable)
-  if (!existsSync(binary)) throw Error('The Roppo Tectonic runtime is missing. Re-run npm install on a supported host.')
+  if (!existsSync(binary)) throw Error('The Roppo Tectonic runtime is missing. Run npm run setup:latex in the Roppo installation directory on a supported host.')
   const offline = process.env.ROPPO_LATEX_OFFLINE === '1'
   const accountCache = process.env.ROPPO_LATEX_ACCOUNT_CACHE
   const cache = resources(accountCache, true)

@@ -5,7 +5,7 @@ WORKDIR /opt/roppo
 COPY package.json package-lock.json ./
 COPY bin/prepare-pty.mjs ./bin/
 COPY bin/latex/ ./bin/latex/
-RUN npm ci
+RUN --mount=type=cache,target=/opt/roppo/.local/tectonic npm ci && npm run setup:latex
 COPY tsconfig.json vitest.config.ts start.sh ./
 COPY src ./src
 COPY packages/harness ./packages/harness

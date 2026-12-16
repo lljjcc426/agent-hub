@@ -56,7 +56,7 @@ The [archived concept film](https://github.com/pythc/agent-hub/blob/399762573e38
 ## Tectonic and TeX resources
 
 Roppo installs Tectonic 0.17.0 from the official release for the host platform.
-Archive SHA-256 digests are pinned in bin/latex/install.mjs. The upstream project
+Archive SHA-256 digests are pinned in bin/latex/install.mjs. The resource index is pinned in bin/latex/bundle.mjs and the files needed by seed.tex and seed.bib are listed in bin/latex/seed.sha256. The upstream project
 license is in docs/licenses/TECTONIC-LICENSE. Tectonic includes third-party
 components under their respective licenses. The TeX Live macros and Fandol fonts
 downloaded from the Tectonic bundle retain their respective licenses. Fandol is

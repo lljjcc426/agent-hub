@@ -40,6 +40,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y bubblewrap socat
       - run: npm ci
+      - run: npm run setup:latex
       - run: npm ci --prefix packages/harness
       - run: npm run check:docs
       - run: npm run check

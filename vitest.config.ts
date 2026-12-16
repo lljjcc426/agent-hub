@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    include: ['tests/**/*.spec.ts', 'web/workspace-ui/test/**/*.spec.ts'],
+    include: ['tests/**/*.spec.ts', 'tests/**/*.spec.mjs', 'web/workspace-ui/test/**/*.spec.ts'],
     // Shared CI runners execute sandbox, Git, SQLite and provider fixtures concurrently.
     ...(process.env.CI === 'true' && {testTimeout:20000,hookTimeout:20000}),
   },

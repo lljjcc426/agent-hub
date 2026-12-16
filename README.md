@@ -8,7 +8,7 @@ Roppo is a local-first workspace for one assistant or a team. Ask an assistant t
 
 ## Quick start
 
-From a source checkout, use Node.js 22.19 or newer, npm, Git, curl and tar. Installation downloads Tectonic and typesetting resources.
+From a source checkout, use Node.js 22.19 or newer, npm, Git, curl 7.71+ and tar. If the optional LaTeX download is interrupted, chat can still start. Run `npm run setup:latex` to resume and verify typesetting. To reuse verified downloads, set `ROPPO_TECTONIC_CACHE` to a copy of `.local/tectonic` from the same platform.
 
 ```sh
 npm ci

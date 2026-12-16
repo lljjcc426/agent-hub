@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { prepareBundle } from './bundle.mjs'
+import { DownloadError, sha256, verifiedDownload } from './download.mjs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { executable, runtimeDirectory, version } from './runtime.mjs'
@@ -14,7 +15,8 @@ const assets = {
   'win32-x64': ['x86_64-pc-windows-msvc','f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f'],
 }
 
-function install([target, digest]) {
+async function install([target, digest]) {
+  const downloads = process.env.ROPPO_TECTONIC_CACHE || fileURLToPath(new URL('../../.local/tectonic/', import.meta.url))
   const parent = dirname(runtimeDirectory)
   mkdirSync(parent, { recursive: true })
   const stage = mkdtempSync(join(parent, '.install-'))
@@ -24,11 +26,12 @@ function install([target, digest]) {
     mkdirSync(sample)
     const archive = join(stage, 'release')
     const asset = 'tectonic-' + version + '-' + target + (process.platform === 'win32' ? '.zip' : '.tar.gz')
-    if (process.env.ROPPO_TECTONIC_ARCHIVE) copyFileSync(process.env.ROPPO_TECTONIC_ARCHIVE, archive)
-    else execFileSync('curl', ['--fail','--location','--silent','--show-error','--retry','3','--max-time','240','--output',archive,
-      'https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40' + version + '/' + asset], { stdio: 'inherit' })
-    if (createHash('sha256').update(readFileSync(archive)).digest('hex') !== digest)
-      throw Error('Tectonic archive checksum mismatch: ' + asset)
+    const source = process.env.ROPPO_TECTONIC_ARCHIVE
+    const bytes = source ? readFileSync(source) : await verifiedDownload(
+      'https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40' + version + '/' + asset,
+      stage, downloads, asset, digest, 80 * 1024 * 1024)
+    if (sha256(bytes) !== digest) throw Error('Tectonic archive checksum mismatch: ' + asset)
+    writeFileSync(archive, bytes)
     execFileSync('tar', ['-xf', archive, '-C', payload, executable])
     const binary = join(payload, executable)
     chmodSync(binary, 0o755)
@@ -36,8 +39,9 @@ function install([target, digest]) {
     copyFileSync(fileURLToPath(new URL('seed.bib', import.meta.url)), join(sample,'references.bib'))
     // Only trusted installation input warms this shared, read-only-at-runtime baseline.
     const options = {cwd: sample, env: {...process.env, TECTONIC_CACHE_DIR:join(payload,'cache')}, stdio:'inherit'}
-    execFileSync(binary, ['--untrusted','paper.tex'], options)
-    execFileSync(binary, ['--untrusted','--only-cached','paper.tex'], options)
+    const local = await prepareBundle(stage, downloads, options.env.TECTONIC_CACHE_DIR)
+    execFileSync(binary, ['--untrusted','--only-cached','--bundle',local,'paper.tex'], {...options,timeout:90_000})
+    if (!existsSync(join(sample,'paper.pdf'))) throw Error('Tectonic did not generate a sample PDF')
     // Tectonic creates the format image with mode 0600. A desktop installer or
     // container build may run as a different user from the eventual compiler.
     const cache = join(payload,'cache')
@@ -53,5 +57,14 @@ function install([target, digest]) {
 }
 
 const target = assets[process.platform + '-' + process.arch]
-if (!target) console.warn('Roppo: no managed Tectonic release for ' + process.platform + '-' + process.arch)
-else if (!existsSync(join(runtimeDirectory, executable))) install(target)
+const optional = process.argv.includes('--optional')
+if (!target) {
+  console.warn('Roppo: no managed Tectonic release for ' + process.platform + '-' + process.arch)
+  if (!optional) process.exitCode = 1
+} else if (!existsSync(join(runtimeDirectory, executable))) {
+  try { await install(target) }
+  catch (error) {
+    if (!(error instanceof DownloadError) || !optional) throw error
+    console.warn('Roppo: ' + error.message + '\nLaTeX setup deferred. Retry with npm run setup:latex.')
+  }
+}

@@ -2,6 +2,12 @@
 
 本机按[快速开始](../../README.zh-CN.md)启动。Linux 使用 Bubblewrap 的执行路径需要 bwrap、socat 和允许创建用户命名空间的内核策略。先用 `./start.sh check /path/to/config.json` 核对配置。若探测失败，检查系统策略与容器日志，保留原有权限边界。
 
+## LaTeX 排版资源
+
+在仓库根目录执行 `npm run setup:latex` 可补装排版资源。首次安装会从 GitHub 下载 Tectonic，并从上游取回中文、公式和参考文献所需的文件。安装器逐一校验，使用本地资源编译样稿，成功后才启用。网络故障可暂缓排版，校验失败会中止安装。CI 和 Docker 要求排版可用。
+
+下载缓存默认在 `.local/tectonic/`。如需离线准备排版，从同一版本、同一系统及架构的正常安装复制该目录，将 `ROPPO_TECTONIC_CACHE` 设为副本的绝对路径，再执行安装。缓存不含 npm 依赖，也不包含所有额外的 TeX 宏包。`ROPPO_TECTONIC_ARCHIVE` 可指定本地官方二进制压缩包，仍会校验摘要。安装完成后可删除下载缓存，保留 `dist/tectonic/`。
+
 ## Docker Compose 单实例
 
 这套入口启动 Linux 容器中的一个 Roppo 实例：`supervise` 管理宿主和独立 Watchdog，私有数据保存在专用命名卷。首版支持 API 模型、Worker 命令沙箱和内置 Chromium。现有 macOS 安装继续使用自己的 LaunchAgent。

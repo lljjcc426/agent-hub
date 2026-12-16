@@ -13,7 +13,7 @@ ENV npm_config_nodedir=/usr/local
 COPY package.json package-lock.json ./
 COPY bin/prepare-pty.mjs ./bin/
 COPY bin/latex/ ./bin/latex/
-RUN npm ci
+RUN --mount=type=cache,target=/opt/roppo/.local/tectonic npm ci && npm run setup:latex
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/roppo/browser-runtime
 RUN node node_modules/playwright-core/cli.js install --no-progress ffmpeg
 COPY tsconfig.json ./

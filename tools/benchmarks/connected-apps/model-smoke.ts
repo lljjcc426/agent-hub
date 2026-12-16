@@ -23,8 +23,7 @@ if (!['127.0.0.1', 'localhost', '[::1]'].includes(api.hostname)) throw Error('Se
 const network = globalThis.fetch
 const models = await (await network(api.origin + '/v1/models')).json()
 const model = String(models.data[0].id)
-const f = JSON.parse(readFileSync(new URL('./github-public-pr.json', import.meta.url), 'utf8')).results[1]
-  .facts
+const f = JSON.parse(readFileSync(new URL('./fixture-pr.json', import.meta.url), 'utf8'))
 const pr = { number: f.number, title: f.title, base: { sha: f.base }, head: { sha: f.head } }
 const root = mkdtempSync(join(tmpdir(), 'roppo-local-app-')),
   cwd = join(root, 'repo')
@@ -137,7 +136,7 @@ try {
         measuredAt: new Date().toISOString(),
         model,
         method:
-          'Actual local model generations through Direct. Only non-streaming replies supply per-call usage in this recorder. GitHub transport returns the same public PR facts as github-public-pr.json. No service account, remote write, competitor inference or cached-token estimate.',
+          'Actual local model generations through Direct. Only non-streaming replies supply per-call usage in this recorder. GitHub transport returns the same public PR facts as fixture-pr.json. No service account, remote write, competitor inference or cached-token estimate.',
         trials,
       },
       null,

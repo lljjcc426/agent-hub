@@ -17,9 +17,9 @@
 
 ## Product tour
 
-[![Watch the English Roppo product video](docs/images/product/english-tour.gif)](https://github.com/pythc/agent-hub/raw/refs/heads/main/docs/media/roppo-product-en.mp4)
+[![Watch the English Roppo product video](docs/images/product/english-tour.gif)](https://github.com/pythc/agent-hub/raw/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/media/roppo-product-en.mp4)
 
-**[Watch the English video · 2:57 · 1080p](https://github.com/pythc/agent-hub/raw/refs/heads/main/docs/media/roppo-product-en.mp4)** — English UI and captions, no voiceover. This concept film includes the broader product vision. The screenshots and interaction GIFs below show the running interface with isolated demo data. [Media notes](docs/images/README.md#product-tour-media).
+**[Watch the English video · 2:57 · 1080p](https://github.com/pythc/agent-hub/raw/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/media/roppo-product-en.mp4)** — English UI and captions, no voiceover. This concept film includes the broader product vision. The screenshots and interaction GIFs below show the running interface with isolated demo data. [Media notes](docs/images/README.md#product-tour-media).
 
 ## Your workspace
 
@@ -139,7 +139,7 @@ Roppo is **personal-first and under active development**, with one local persona
 | --- | --- |
 | [Chat](docs/CHAT.md) · [Models](docs/MODELS.md) | [Configuration](docs/CONFIGURATION.md) · [Execution backends](docs/BACKENDS.md) |
 | [Browser](docs/BROWSER.en.md) · [Plugins](docs/PLUGINS.md) | [Plugin development](docs/EXECUTION_PLUGINS.md) · [Webhooks](docs/WEBHOOKS.md) |
-| [Docker](docs/DOCKER.md) · [Operations](docs/OPERATIONS.md) | [Architecture and core provenance](docs/PARITY.md) · [Roadmap](docs/ROADMAP.md) |
+| [Docker](docs/DOCKER.md) · [Operations](docs/OPERATIONS.md) | [Architecture and core provenance](docs/PARITY.md) · [Roadmap](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/ROADMAP.md) |
 
 The standalone TypeScript runtime can run single-agent and delegated tasks from the CLI. [Harness SDK and CLI](packages/harness/README.md)
 

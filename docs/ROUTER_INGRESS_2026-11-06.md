@@ -57,7 +57,7 @@ Router 的准入记录与 Worker 的任务 accept Decision 是不同对象：进
 
 新增回归覆盖显式准入、未寻址后续请求、人类推断事件、机器人事件、全规则证据校验、observe/off、已有任务更新、授权撤回、排队回复撤回、规则变更/恢复、事件重放、重启、旧状态迁移以及 Router 失败后释放会话。
 
-真实回环 HTTP 验证：机器人事件经来源令牌认证进入宿主，由 Router 分派四个 Worker，四条结果进入内部收件箱，外部回调仅收到 Router 汇总，并保留原话题和消息引用。模型使用确定性替身；同时断言 Router 新会话选择 Terra/medium、Worker 选择 Sol/high、后续 Router 回合恢复同一会话。这不是新的真实模型验收。已有 Codex CLI 真实模型验证见 [此前记录](CLI_ROUTER_ACCEPTANCE_2026-11-06.md)。
+真实回环 HTTP 验证：机器人事件经来源令牌认证进入宿主，由 Router 分派四个 Worker，四条结果进入内部收件箱，外部回调仅收到 Router 汇总，并保留原话题和消息引用。模型使用确定性替身；同时断言 Router 新会话选择 Terra/medium、Worker 选择 Sol/high、后续 Router 回合恢复同一会话。这不是新的真实模型验收。已有 Codex CLI 真实模型验证见 [此前记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/CLI_ROUTER_ACCEPTANCE_2026-11-06.md)。
 
 原工作树 `agent-hub` 保持干净，HEAD 为 `eb0dabb4e0f65f48b175189df46b65319cf01421`。原实例只读回查仍为设置 revision 9、active 0、paused false。没有重启、修改其配置或提交/合并本轮代码。
 

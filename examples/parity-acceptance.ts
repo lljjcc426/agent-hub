@@ -1,7 +1,7 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
 import {dirname,resolve} from 'node:path'
 import {createHash} from 'node:crypto'
-const [input,output='docs/acceptance/parity-2026-11-04.json']=process.argv.slice(2)
+const [input,output='.local/acceptance/parity.json']=process.argv.slice(2)
 if(!input)throw Error('Provide the Linux acceptance report JSON')
 const report=JSON.parse(readFileSync(input,'utf8'))
 if(!report.passed||report.platform!=='linux'||report.failedTests||report.pendingTests)throw Error('Acceptance requires a passed, non-skipped Linux report')

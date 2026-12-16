@@ -32,3 +32,8 @@ __pycache__/
 *.py[cod]
 /docs/design/
 /docs/brand/
+
+# Local experiment reports and design tool state
+**/.impeccable/
+/tools/benchmarks/**/results/
+/packages/harness/bench/results/

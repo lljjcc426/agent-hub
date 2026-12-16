@@ -64,14 +64,14 @@ Slack、Gmail、Outlook 的登录凭据按 Roppo 账号保存。GitHub、Linear�
 
 本轮使用 Node 24。合入同分支的助手委派修改后，产品类型检查通过，运行 `npm test -- --maxWorkers=4` 得到 3,288 项通过、4 项跳过。独立 Harness 的 200 项测试及打包后的 9 项测试全部通过。
 
-Chrome 复测覆盖了普通会话 OAuth、Slack 成员搜索、翻页、关闭时清除正文，以及 Outlook 只授权日历的流程。本地 Qwen3.8-27B 从合成的 Slack 搜索结果答对了日期和时间。连接器回归覆盖授权撤销、降权刷新、审批、重复提交、日程冲突与跨账号游标拒绝。Slack 和 Microsoft 上游使用受控响应，真实租户的授权成功率与延迟仍待验证。[Slack 回归](../tests/slack-live-search.spec.ts) · [Outlook 日历回归](../tests/outlook-calendar.spec.ts) · [普通会话回归](../tests/direct-harness.spec.ts) · [日历 token 记录](../tools/benchmarks/connected-apps/calendar-context.json)
+Chrome 复测覆盖了普通会话 OAuth、Slack 成员搜索、翻页、关闭时清除正文，以及 Outlook 只授权日历的流程。本地 Qwen3.8-27B 从合成的 Slack 搜索结果答对了日期和时间。连接器回归覆盖授权撤销、降权刷新、审批、重复提交、日程冲突与跨账号游标拒绝。Slack 和 Microsoft 上游使用受控响应，真实租户的授权成功率与延迟仍待验证。[Slack 回归](../tests/slack-live-search.spec.ts) · [Outlook 日历回归](../tests/outlook-calendar.spec.ts) · [普通会话回归](../tests/direct-harness.spec.ts) · [日历 token 记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/calendar-context.json)
 
-- [九个平台公开目录横向对照](./CONNECTED_APPS_COMPARISON.md)以 Composio 与 Activepieces 对照动作、触发器和认证，区分国内飞书与国际 Lark。上表实现了选定工作流，竞品支持的完整动作和触发器目录仍然更广。
-- [官方 GitHub MCP 目录](../tools/benchmarks/connected-apps/github-catalog.json)记录了版本、二进制摘要、Qwen3-8B 分词器和三种配置。[公开 PR 对照](../tools/benchmarks/connected-apps/github-public-pr.json)读取同一条真实 PR，两边返回的 PR 号、标题、base SHA 和 head SHA 完全一致。官方结果为 6,776 tokens，Roppo 默认投影为 219 tokens。官方同时返回更多字段；这项统计只计算该次结果文本。
-- [累计输入成本](../tools/benchmarks/connected-apps/direct-team.json)使用相同任务、结果及非连接器工具逐轮计数，包含主 Agent 与所有子 Agent。全量目录、完整发现、搜索并返回 schema、宿主直接识别资源、预先知道准确动作均有独立记录。主动预告和上游核验都有成本，详细表格应以该文件为准。
-- [实际模型冒烟](../tools/benchmarks/connected-apps/model-smoke.json)通过正常 Direct 入口让本机 Qwen3-8B 获取 PR 标题和完整 head SHA，单模型与双助手均检查答案，双助手还必须各自有成功读取回执。该试验使用固定 GitHub 响应。
-- [第一轮 20 对延迟与首试结果](../tools/benchmarks/connected-apps/github-latency.json)与[条件请求复测](../tools/benchmarks/connected-apps/github-latency-conditional.json)记录同一公开 PR 的逐次结果和 P50/P95。同一台机器和代理下，前两轮官方调用分别成功 20/20、20/20，Roppo 分别成功 19/20、17/20。
-- [65 对分阶段诊断](../tools/benchmarks/connected-apps/github-read-diagnostics.json)中，6 次 Roppo 失败均在响应头之前收到连接重置。针对该错误，已授权 GET 可在原 9 秒预算内复核权限并重试一次。[修复后 20 对实测](../tools/benchmarks/connected-apps/github-latency-read-retry.json)中，Roppo 首次网络请求成功 16/20，4 次重试恢复 3 次，19 次调用返回完整一致的字段。官方调用成功 20/20。按所有调用计算，Roppo P50/P95 为 1.42/8.08 秒，官方为 0.72/1.51 秒。该样本仍有明显尾延迟差距。
+- [九个平台公开目录横向对照](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/CONNECTED_APPS_COMPARISON.md)以 Composio 与 Activepieces 对照动作、触发器和认证，区分国内飞书与国际 Lark。上表实现了选定工作流，竞品支持的完整动作和触发器目录仍然更广。
+- [官方 GitHub MCP 目录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/github-catalog.json)记录了版本、二进制摘要、Qwen3-8B 分词器和三种配置。[公开 PR 对照](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/github-public-pr.json)读取同一条真实 PR，两边返回的 PR 号、标题、base SHA 和 head SHA 完全一致。官方结果为 6,776 tokens，Roppo 默认投影为 219 tokens。官方同时返回更多字段；这项统计只计算该次结果文本。
+- [累计输入成本](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/direct-team.json)使用相同任务、结果及非连接器工具逐轮计数，包含主 Agent 与所有子 Agent。全量目录、完整发现、搜索并返回 schema、宿主直接识别资源、预先知道准确动作均有独立记录。主动预告和上游核验都有成本，详细表格应以该文件为准。
+- [实际模型冒烟](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/model-smoke.json)通过正常 Direct 入口让本机 Qwen3-8B 获取 PR 标题和完整 head SHA，单模型与双助手均检查答案，双助手还必须各自有成功读取回执。该试验使用固定 GitHub 响应。
+- [第一轮 20 对延迟与首试结果](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/github-latency.json)与[条件请求复测](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/github-latency-conditional.json)记录同一公开 PR 的逐次结果和 P50/P95。同一台机器和代理下，前两轮官方调用分别成功 20/20、20/20，Roppo 分别成功 19/20、17/20。
+- [65 对分阶段诊断](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/github-read-diagnostics.json)中，6 次 Roppo 失败均在响应头之前收到连接重置。针对该错误，已授权 GET 可在原 9 秒预算内复核权限并重试一次。[修复后 20 对实测](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/github-latency-read-retry.json)中，Roppo 首次网络请求成功 16/20，4 次重试恢复 3 次，19 次调用返回完整一致的字段。官方调用成功 20/20。按所有调用计算，Roppo P50/P95 为 1.42/8.08 秒，官方为 0.72/1.51 秒。该样本仍有明显尾延迟差距。
 - 浏览器验收覆盖九张设置卡、宿主网络开关、管理员注册 Gmail OAuth 应用、浏览器授权回调、自动启用、移除权限、窄屏 Slack 设置，以及 Linear 按团队名称提示并提交 UUID。OAuth 提供方和团队列表使用受控响应。GitHub 已有真实公共只读调用，其他八家的厂商协议及读写使用受控响应，尚需真实租户做最终验收。
 
 九个连接器首次交付时使用 Node 24。类型检查通过，独立 Harness 测试 200/200，打包后的 Harness 测试 9/9。主仓完整测试在默认并行度下有 8 项超过原有 5 秒时限。保持同一代码和测试时限，以 `npm test -- --maxWorkers=4` 重跑完整套件，3,274 项通过、4 项跳过。
@@ -87,6 +87,6 @@ Chrome 复测覆盖了普通会话 OAuth、Slack 成员搜索、翻页、关闭�
 | 四应用，单 Agent | 14,973 | 10,401 | 6,698 | 6,325 |
 | 四应用，主 Agent 和两个助手 | 21,042 | 16,995 | 12,480 | 12,394 |
 
-四应用下，直接识别资源相对全量注册分别减少 55.27% 和 40.69%。双助手比事先知道正确动作的基线多用 86 tokens。拆成先搜再查 schema 的两轮，在相同的四应用双助手任务中要用 21,376 tokens。本机实际模型另外运行单 Agent 和双助手各三次，六次都返回了正确标题和完整 head SHA；三个双助手任务都获得两个不同助手的读取回执。[逐轮分词记录](../tools/benchmarks/connected-apps/direct-team.json) · [实际模型记录](../tools/benchmarks/connected-apps/model-smoke.json)
+四应用下，直接识别资源相对全量注册分别减少 55.27% 和 40.69%。双助手比事先知道正确动作的基线多用 86 tokens。拆成先搜再查 schema 的两轮，在相同的四应用双助手任务中要用 21,376 tokens。本机实际模型另外运行单 Agent 和双助手各三次，六次都返回了正确标题和完整 head SHA；三个双助手任务都获得两个不同助手的读取回执。[逐轮分词记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/direct-team.json) · [实际模型记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/tools/benchmarks/connected-apps/model-smoke.json)
 
 模型首次可见的是平台和授权标识。宿主依照连接器的保留规则交付结果。可保留的长结果按回执分页读取，Slack 工作区搜索依照上文的实时视图流程打开。部分提供方动作默认只取元数据或摘要，需要正文、补丁或附件时另行读取。只能按提供方当前版本重新抓取的字段，在版本变化后会要求重新读取。

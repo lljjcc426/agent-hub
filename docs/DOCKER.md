@@ -119,4 +119,4 @@ docker cp "$(docker compose ps --all -q roppo):/data/state/backups/<实际文件
 
 AMD64 构建、裸 Linux / 不同 AppArmor 配置、Windows 宿主及真实模型提供商的容器端到端验收尚未完成。不能外推到所有 Docker 环境。原有 macOS 常驻实例未升级或迁移到容器。
 
-本轮检查数量、故障注入与私有证据索引见[实现与验收记录](DOCKER_ACCEPTANCE_2026-11-09.md)。
+本轮检查数量、故障注入与私有证据索引见[实现与验收记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/DOCKER_ACCEPTANCE_2026-11-09.md)。

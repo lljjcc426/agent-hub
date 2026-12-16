@@ -1,12 +1,6 @@
-# 原型逐项对照与验收 — AgentHub 0.7.0
+# Upstream domain reference
 
-2026-11-07：Host Router 的主动判断已合入常驻会话，补齐候选合批、按需证据读取、实施意图校验、原任务跟进和 API 历史归档读取。行为、成本和与上游不同的身份边界见 [主动 Router 说明](PROACTIVE_ROUTER.md)。此项针对公开原型 `8c32a9d`；不代表 DeepSeek 内部产品的完整实现。
-
-2026-11-06 对 0.10.0 重新审查后，修复了失败通知、同轮输入投递、出箱排序、提问渠道、Issue/PR 绑定、关闭 PR 跟进和 API 重试七项宿主适配缺陷。当前修复及验证范围见 [专项记录](ACCEPTANCE_PARITY_2026-11-06.md)；下表为历史映射，不能替代该记录中的边界说明。
-
-基线为 2026-11-04 下载的官方原型文档 51 个二级章节。47 个功能章节均有对应实现和下列验收证据，另有 4 个说明章节。**这是实现映射，不是“51/51 实机测试通过”，也不是对所有模型行为和平台环境的等价证明。**
-
-沿用 0.4.0 的逐项实现核对。下列历史实机记录保留在本机，未随源码发布；源码中的自动化用例可重新执行。0.5.0 的客户端实机结果见 [客户端验收](clients/ACCEPTANCE.md)。
+The table records the 51 upstream sections mapped by the original compatibility suite. It is historical evidence and is read by the parity check. For current product support see the [README](../README.md).
 
 | ID | 原型章节 | 实现 | 行为/范围 | 验收层级 | 证据 |
 |---|---|---|---|---|---|
@@ -62,9 +56,9 @@
 | P50 | [007-architecture.md](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/007-architecture.md) / Open questions | 说明 | 保留原型的信任与独立部署问题，不以单机测试证明团队隔离。 | 文档/范围说明 | README.md |
 | P51 | [008-cookbook.md](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/008-cookbook.md) / Add a Source | 实现完成 | 新来源通过 Source 接口实现身份、线程、投递、上下文、轮询与可选去重，不改核心。 | 见所列测试或真实记录，不代表所有边界均已实测 | tests/runtime.spec.ts; src/sources.ts |
 
-0.6.0 新增三个直接 API 执行后端；各后端验收层级独立记录在 [后端验收](BACKEND_ACCEPTANCE.md)。API 能力不能从历史 Codex 实测推定。
+0.6.0 新增三个直接 API 执行后端；各后端验收层级独立记录在 [后端验收](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/BACKEND_ACCEPTANCE.md)。API 能力不能从历史 Codex 实测推定。
 
-0.7.0 重新核对了原仓库当前提交，15 个核心文件未变化。逐章节的当前测试名称与实机边界见 [结构化验收索引](acceptance/parity-2026-11-04.json)，新增真实 Linux、企微 SDK、办公成员确认及搜索验收见 [0.7.0 记录](ACCEPTANCE_0.7.md)。
+0.7.0 重新核对了原仓库当前提交，15 个核心文件未变化。逐章节的当前测试名称与实机边界见 [结构化验收索引](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/acceptance/parity-2026-11-04.json)，新增真实 Linux、企微 SDK、办公成员确认及搜索验收见 [0.7.0 记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/ACCEPTANCE_0.7.md)。
 
 ## 适配差异
 
@@ -83,7 +77,3 @@
 - 跨机器/AMD64 裸机发行版/Windows/长期运行/专用 OS 账户；Linux ARM64 VM 的真实沙箱已验收。
 - 新增企微真实创建/收发：当前企业拒绝创建，用户选择暂缓。
 - 插件包内 MCP 独立自动激活；当前有效入口为原生 MCP 注册。
-
-## 2026-11-07 主动 Router 扩展说明
-
-新增范围职责、批次研判、绑定原任务的 attach、持久定时来源与管理界面。核心 Ticket/Assignment、规则授权、observe、人工停止、结果外发与不确定效果边界继续沿用，15 个 vendor 核心文件哈希未变。定时事件为宿主生成的非真人来源，不把订阅或记忆当作授权。此项属于 AgentHub 宿主扩展，不把 Codex/dots 的所有能力或最新 DeepSeek 全部实现标记为已复现。详见 [实现与使用](ROUTER_PROACTIVE_2026-11-07.md)、[review](ROUTER_PROACTIVE_REVIEW_2026-11-07.md) 与 [验收](ROUTER_PROACTIVE_ACCEPTANCE_2026-11-07.md)。

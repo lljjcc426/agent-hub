@@ -1,6 +1,6 @@
 /**
  * From the repository root: node --import tsx tools/benchmarks/connected-apps/direct-team.ts
- * --tokenizer http://127.0.0.1:19272 --output tools/benchmarks/connected-apps/direct-team.json
+ * --tokenizer http://127.0.0.1:19272 --output .local/direct-team.json
  * The benchmark only submits requests to the local template renderer and tokenizer.
  */
 import assert from 'node:assert/strict'
@@ -22,9 +22,7 @@ const options = parseArgs({
   options: { tokenizer: { type: 'string', default: 'http://127.0.0.1:19272' }, output: { type: 'string' } },
 }).values
 const { tokenizer } = await openTokenizer(options.tokenizer!)
-const source = JSON.parse(readFileSync(new URL('./github-public-pr.json', import.meta.url), 'utf8'))
-assert.equal(source.sameFacts, true)
-const facts = source.results[1].facts
+const facts = JSON.parse(readFileSync(new URL('./fixture-pr.json', import.meta.url), 'utf8'))
 const repository = 'github/github-mcp-server',
   number = Number(facts.number)
 const grant = { connection: 'app:github', tool: 'pull_get', arguments: { number } }
@@ -374,7 +372,7 @@ const report = {
   tokenizer: { ...tokenizer, parseSpecial: true },
   method:
     'Controlled tool-call replay. Real ordinary-mode host and Harness run the scripted catalog, combined-search and adaptive calls to completion on a fixed four-field projection of public PR 4017. Each alternative retains the same nonconnector tools, role instructions, task, evidence and reports. Eager rewrites only the connector call and removes both discovery turns. Eager authorized exposes all actions granted to the primary including all its granted writes; both eager children receive exactly their single fixed read. Eager exact gives the primary an oracle-selected pull_get schema. Host enforcement and write approvals are unchanged. Reports include every full prompt prior to a model step, including the final answer step, across every actor. No generation, cached-token discount, billing, latency or quality inference. Host temp paths and v4 UUIDs are normalized across all arms. Adaptive requires the real host to supply and validate suggestedRead. The other arms remove that per-task hint and its instruction before measuring the template. Combined search uses one actual query with includeSchema. The three host routes execute fixture reads; eager counts are counterfactual token measurements.',
-  source: { publicRead: 'github-public-pr.json', fixtureSha256: digest(JSON.stringify(fixture)) },
+  source: { publicRead: 'fixture-pr.json', fixtureSha256: digest(JSON.stringify(fixture)) },
   tasks,
 }
 const out = JSON.stringify(report, null, 2) + '\n'

@@ -51,7 +51,7 @@ isolated local fixture. They are not screenshots copied from another product.
 
 ## Product demonstration
 
-The optional `demos/roppo-concept-video` project uses Remotion 4.0.541. Its license is preserved in [docs/licenses/remotion-LICENSE.md](docs/licenses/remotion-LICENSE.md); the repository Apache-2.0 license does not relicense Remotion. React and other packages retain their installed notices and are pinned in the demo lockfile. Feishu branding identifies a staged integration and does not imply endorsement.
+The [archived concept film](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/demos/roppo-concept-video/README.md) used Remotion 4.0.541. Its [license](docs/licenses/remotion-LICENSE.md) is preserved separately.
 
 ## Tectonic and TeX resources
 

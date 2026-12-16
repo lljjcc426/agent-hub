@@ -30,7 +30,7 @@ Installing a connector does not authorize every group or grant every Worker its 
 
 The default source is `pythc/agent-hub/plugins/catalog.json`. It indexes published Slack and Linear packages. See [GitHub releases](https://github.com/pythc/agent-hub/releases). Bundled descriptions are discovery hints, **not proof of availability**: a fresh host resolves the remote catalog before offering installation. Source-only directories have no install action.
 
-The [first release acceptance](PLUGIN-MARKETPLACE-RELEASE-2026-11-09.md) records real GitHub downloads and Agent board install, update, rollback and restart verification on an existing host.
+The [first release acceptance](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/PLUGIN-MARKETPLACE-RELEASE-2026-11-09.md) records real GitHub downloads and Agent board install, update, rollback and restart verification on an existing host.
 
 The schema is in `src/plugin-market-contract.ts`. Each published version includes:
 

@@ -2,7 +2,7 @@
 
 [English](BROWSER.en.md) · [简体中文](BROWSER.md)
 
-[本轮改造验收记录](BROWSER_ACCEPTANCE_2026-11-15.md)
+[本轮改造验收记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/BROWSER_ACCEPTANCE_2026-11-15.md)
 
 浏览器位于会话右侧，与“文件”和“团队动态”共用标签面板。右上角按钮可以收起或打开面板；左侧不再提供独立的浏览器入口。Router 继续负责沟通和分派，Worker 通过宿主工具操作各自的浏览器；没有引入第二套模型规划循环。
 
@@ -64,7 +64,7 @@ Chat Worker 使用 `browser_control` 和 `desktop_control`。受管 OpenCode 通
 - Cua Driver 的 `get_window_state` 可截指定窗口，`get_desktop_state` 可截主屏。录制工具输出主屏的无声 MP4，同一时间只能进行一条桌面录像。
 - 文件作为任务附件返回，可在 Chat 下载。可写任务也会收到工作区路径。文本模型截图时使用 `inlineImage:false`。录制在达到设定时长或任务结束时停止。
 
-历史验收范围见[验收记录](BROWSER_ACCEPTANCE_2026-11-07.md)。运行时依赖见[开源许可](THIRD_PARTY_BROWSER.md)。
+历史验收范围见[验收记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/BROWSER_ACCEPTANCE_2026-11-07.md)。运行时依赖见[开源许可](THIRD_PARTY_BROWSER.md)。
 
 Chat 侧栏可观看实时页面，支持原有的接管、交还和全屏操作。
 

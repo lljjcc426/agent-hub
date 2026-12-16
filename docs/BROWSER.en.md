@@ -2,7 +2,7 @@
 
 [English](BROWSER.en.md) · [简体中文](BROWSER.md)
 
-[Browser experience acceptance, 2026-11-15 (Chinese)](BROWSER_ACCEPTANCE_2026-11-15.md)
+[Browser experience acceptance, 2026-11-15 (Chinese)](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/BROWSER_ACCEPTANCE_2026-11-15.md)
 
 The browser lives on the right side of the session and shares the tab panel with **Files** and **Team activity**. The button in the top-right corner collapses or reopens the panel; the left side no longer has a separate browser entry. The Router keeps handling communication and dispatch, and Workers operate their own browsers through host tools; no second model planning loop is introduced.
 
@@ -58,7 +58,7 @@ The tools page in a Worker's configuration can turn off browser access and set a
 
 Browser data lives under `<stateDir>/browser`. The existing database backup command does not include the whole Chrome profile: when migrating or backing up, stop the host and save the database, this directory, and the external key together. Restoring only the database does not restore logins, and a lost key cannot be used to recover saved passwords. Website session lifetime, cross-site SSO, device binding, and two-factor authentication remain decided by each website; permanent logins or unconditional migration across machines are not promised.
 
-See the [historical acceptance record](BROWSER_ACCEPTANCE_2026-11-07.md) and the [runtime licenses](THIRD_PARTY_BROWSER.md).
+See the [historical acceptance record](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/BROWSER_ACCEPTANCE_2026-11-07.md) and the [runtime licenses](THIRD_PARTY_BROWSER.md).
 
 ### Screenshots and recordings
 

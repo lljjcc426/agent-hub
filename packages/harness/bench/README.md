@@ -109,6 +109,23 @@ python3 -B score_swe.py --instance "$TRIAL_DIR/instances.json" --instance-id "$I
 
 Run the controls and scoring commands for each instance. `IMAGE_DIGEST` is the `sha256:…` component. In the public run the host restores original visible tests from the base image. In the final run the official grader applies its regression tests in an independent container. An empty submission is recorded as unresolved. Compare final file correctness and clean CLI completion separately. Each wall time covers a single attempt, and usage coverage indicates how many model requests returned token counts.
 
-The paired Qwen measurements, frozen revisions, public suites, image digests and failure traces are recorded in the [repair-feedback comparison](../experiments/2026-12-03-repair-feedback/README.md).
+The paired Qwen measurements, frozen revisions, public suites, image digests and failure traces are recorded in the [repair-feedback comparison](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/packages/harness/experiments/2026-12-03-repair-feedback/README.md).
 
-The [four-client Qwen comparison](../experiments/2026-12-03-qwen-clients/README.md) includes the full HumanEval run and normalized HTTP receipts. Both datasets are listed in the [experiment index](../experiments/README.md).
+The [four-client Qwen comparison](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/packages/harness/experiments/2026-12-03-qwen-clients/README.md) includes the full HumanEval run and normalized HTTP receipts. Both datasets are listed in the [experiment index](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/packages/harness/experiments/README.md).
+
+## Deterministic workspace and connector checks
+
+Run from this package after `npm run build`. Each command writes JSON to stdout.
+Redirect output to a temporary directory outside the checkout.
+
+```sh
+node bench/snapshot.mjs
+node bench/proposals.mjs
+node bench/connectors.mjs --offline
+```
+
+The first measures snapshot reuse. The second checks concurrent proposals,
+conflicts, and denied writes. The last compares upstream reads and tool calls
+with fixed traces. Offline input token counts are unavailable. To measure
+them, point `ROPPO_TOKEN_URL` at a local llama.cpp tokenizer and omit
+`--offline`. Adding `--live` also submits model requests.

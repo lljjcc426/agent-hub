@@ -5,7 +5,7 @@
  * On Node 24 behind an HTTP proxy, add --use-env-proxy.
  * Use --diagnostics for redacted phase timings, and --idle-ms N to investigate gaps between pairs.
  * Add --samples 20 for interleaved single-attempt latency measurements with warm bindings.
- * Save that run to a separate file, e.g. --output tools/benchmarks/connected-apps/github-latency.json.
+ * Save that run to a separate file, e.g. --output .local/github-latency.json.
  * Use --output PATH to save the report. The report contains only public fields and aggregate sizes.
  */
 import { execFileSync } from 'node:child_process'
@@ -39,9 +39,8 @@ const samples = values.samples === undefined ? undefined : Number(values.samples
 if (samples !== undefined && (!Number.isSafeInteger(samples) || samples < 1 || samples > 100))
   throw Error('--samples must be an integer between 1 and 100')
 if (
-  samples !== undefined &&
   values.output &&
-  resolve(values.output) === resolve('tools/benchmarks/connected-apps/github-public-pr.json')
+  resolve(values.output) === resolve('tools/benchmarks/connected-apps/fixture-pr.json')
 )
   throw Error('Choose a separate output file for latency measurements')
 const idleMs = Number(values['idle-ms'] ?? 0)

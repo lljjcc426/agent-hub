@@ -28,7 +28,7 @@ Organizational collaboration is a product direction, not a claim of implemented 
 - Concise bilingual controls, a white default theme and a switchable dark theme.
 - No decorative activity, unsupported metrics or simulated success.
 
-The [design reference](DESIGN.md) records visual conventions and dated interface changes. The [roadmap](ROADMAP.md) separates discussion priorities from implemented scope.
+The [design reference](DESIGN.md) records visual conventions and dated interface changes. The [roadmap](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/ROADMAP.md) separates discussion priorities from implemented scope.
 
 ## Implementation lineage
 

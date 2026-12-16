@@ -28,4 +28,4 @@ API keys belong in host-side credentials or configured environment variables, no
 
 The direct subscription adapter is a separate authentication path, not an API key conversion. It checks the configured source and owner, requires explicit background authorization, and does not silently fall back to paid API access. Provider eligibility, model availability, and billing remain provider-controlled. Roppo does not currently show a verified remaining subscription quota.
 
-For full configuration examples, see [BACKENDS.md](BACKENDS.md) and [independent agent configuration](AGENT_CAPABILITIES_2026-11-06.md) (中文). Live provider tests must be run with your own authorized test account.
+For full configuration examples, see [BACKENDS.md](BACKENDS.md) and [independent agent configuration](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/AGENT_CAPABILITIES_2026-11-06.md) (中文). Live provider tests must be run with your own authorized test account.

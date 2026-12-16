@@ -29,11 +29,11 @@ Additional existing captures:
   UI at `a07e026` (2026-11-13), using isolated memory fixtures.
 - [automation-workspace-light.jpg](automation-workspace-light.jpg): the shared
   automation workspace at `db9738d` (2026-11-15). See the
-  [automation acceptance record](../AUTOMATION_WORKSPACE_ACCEPTANCE.md).
+  [automation acceptance record](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/AUTOMATION_WORKSPACE_ACCEPTANCE.md).
 
 [english-tour.gif](product/english-tour.gif) is a 4-second, 960 × 540, 8 fps
 excerpt of the English concept film. Its authored scenes are separate from the
-runtime screenshots. See [video provenance and specifications](../media/README.md).
+runtime screenshots. See [video provenance and specifications](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/media/README.md).
 
 For model execution evidence, see the separate
 [native file-task acceptance](../CHAT_FILES_MATH_ACCEPTANCE.md#native-autonomous-task).

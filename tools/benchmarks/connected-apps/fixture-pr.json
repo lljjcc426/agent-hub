@@ -1,0 +1,6 @@
+{
+  "number": 4017,
+  "title": "build(deps): bump cross-spawn from 7.0.6 to 7.1.2 in /ui",
+  "base": "9b7b2007fe2062f6ecc4e39b25404eac60f5f5da",
+  "head": "75433e24adc91eea11c97350c49a7cf1682546e5"
+}

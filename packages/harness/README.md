@@ -213,7 +213,7 @@ roppo-harness artifact RUN_ID --id ARTIFACT_ID
 | `src/executors` | 可选的原生 Codex／Claude CLI 任务。宿主显式指定可执行文件、授权、状态目录和模型。模型步数和费用由原生 CLI 管理 |
 | `src/storage` | SQLite WAL、写入者身份、请求去重、执行检查点、会话与选择性重试 |
 | `src/cli`、`test`、`bench` | CLI、协议与故障测试、真实模型工作流及公开基准驱动 |
-| [`experiments`](experiments/README.md) | 历史实验的背景、逐次观察值、失败样本、结论与推送留档方法 |
+| [`experiments`](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/packages/harness/experiments/README.md) | 历史实验的背景、逐次观察值、失败样本、结论与推送留档方法 |
 
 新增工具时，参数错误优先返回出错字段和一种可执行的修正方式。批量读取将预期的单项错误留在对应项里，同一错误的提示只返回一次。成功回执保持精简。
 
@@ -263,4 +263,4 @@ CLI 的测试命令在指定工作区直接执行固定 argv，默认限时 60 �
 
 The projection keeps task instructions, the current request, user control messages and complete call/result groups. Older material enters as ranked verbatim passages. An oversized result keeps its call ID and can be searched or paged with `context_recall`. The runtime allows two successive recall rounds before returning the decision to the model. `context.compacted` records the local input/output bytes, selected references and archived session revision. SQLite indexes earlier committed turns under the session principal and binding. Short sessions stay inline. Database schema 5 upgrades schemas 1–4 transactionally.
 
-A child can cite a local passage such as `m3.0` or a tool receipt that produced a visible passage in its final report. Its direct parent receives up to four cited originals with the child task ID, inline when they fit or through `task_result` with `section: "evidence"`. A dependent sibling receives the declared upstream report. Read the [paired local evaluations](experiments/2026-12-03-context-memory/README.md) for the measured scope and failure cases.
+A child can cite a local passage such as `m3.0` or a tool receipt that produced a visible passage in its final report. Its direct parent receives up to four cited originals with the child task ID, inline when they fit or through `task_result` with `section: "evidence"`. A dependent sibling receives the declared upstream report. Read the [paired local evaluations](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/packages/harness/experiments/2026-12-03-context-memory/README.md) for the measured scope and failure cases.

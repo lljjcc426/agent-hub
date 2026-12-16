@@ -1,6 +1,6 @@
 # 同机实例与子团队委派
 
-当前已实现同一所有者管理的两个独立 Roppo 实例，A Router → B Router → B Worker → 实际产物 → A 核对，并接入 [结构化目标与独立验收](DELEGATION_GOALS_2026-11-09.md)。它采用独立的宿主任务协议，未实现 A2A 或 MCP Tasks 标准兼容。首期历史验收见 [验收记录](DELEGATION_ACCEPTANCE_2026-11-09.md)，历史设计见 [改造方案](DEPLOYMENT_AND_DELEGATION_PLAN_2026-11-09.md)。
+当前已实现同一所有者管理的两个独立 Roppo 实例，A Router → B Router → B Worker → 实际产物 → A 核对，并接入 [结构化目标与独立验收](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/DELEGATION_GOALS_2026-11-09.md)。它采用独立的宿主任务协议，未实现 A2A 或 MCP Tasks 标准兼容。首期历史验收见 [验收记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/DELEGATION_ACCEPTANCE_2026-11-09.md)，历史设计见 [改造方案](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/DEPLOYMENT_AND_DELEGATION_PLAN_2026-11-09.md)。
 
 ## 启动两个实例
 
@@ -137,4 +137,4 @@ Python 环境需要 Playwright 与本机 Chrome。脚本仅操作隔离账号，
 
 按 2026-11-09 的最新决定，跨机器部署与 `delegated-coordinator`（当前 Worker 直接统筹另一实例的 Workers）已取消，不再列为后续待办。本轮固定为同一所有者、同一台机器、一跳 `managed-team`：A Router → B Router → B Workers → A 独立验收。界面中的“远端”指另一个同机实例。
 
-已有 Linux 单实例运行支持保留；正式容器打包、多跳、跨组织、HA 和完整实例运维不属于本轮交付。收尾基线、修复及验证见 [收尾记录](DELEGATION_CLOSEOUT_2026-11-09.md)，部署、升级与备份方法见 [运维指南](OPERATIONS.md)。
+已有 Linux 单实例运行支持保留；正式容器打包、多跳、跨组织、HA 和完整实例运维不属于本轮交付。收尾基线、修复及验证见 [收尾记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/DELEGATION_CLOSEOUT_2026-11-09.md)，部署、升级与备份方法见 [运维指南](OPERATIONS.md)。

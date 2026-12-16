@@ -177,7 +177,7 @@ Settings pages share a draft and check its base revision before saving. Configur
 
 Entry and model deployment pauses at an idle boundary, persists private managed files with a reversible journal, and keeps the HTTP address. A failed rebuild restores the previous deployment. Interrupted changes recover against their database commit marker.
 
-Backups include SQLite, effective configuration and managed API/bot credentials. Keep backups private. Work files, cached attachments, external credentials, native client profiles and already sent messages are outside database rollback. Client installs return private backups; restoration refuses to overwrite later user edits. Schema stays at 5. A previous build cannot parse explicit Worker-pool settings; rolling back requires the verified pre-change backup and matching source. See [configuration acceptance and rollback](CONTROL_CENTER_2026-11-05.md) and [earlier entry acceptance](ACCEPTANCE_0.10.md).
+Backups include SQLite, effective configuration and managed API/bot credentials. Keep backups private. Work files, cached attachments, external credentials, native client profiles and already sent messages are outside database rollback. Client installs return private backups; restoration refuses to overwrite later user edits. Schema stays at 5. A previous build cannot parse explicit Worker-pool settings; rolling back requires the verified pre-change backup and matching source. See [configuration acceptance and rollback](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/CONTROL_CENTER_2026-11-05.md) and [earlier entry acceptance](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/ACCEPTANCE_0.10.md).
 
 ## 中文上手
 
@@ -189,4 +189,4 @@ Backups include SQLite, effective configuration and managed API/bot credentials.
 
 ## Execution and recorded calls
 
-Execution opens on **Calls**. Select a Router or Worker to put it at the center of the call map. Connections flow during recorded running calls. Click a tool or count for recorded status, duration and actual model. Switch to **Configuration** for independent Router/Worker settings, the Worker limit, new connections/services and instructions. See [the execution UI and acceptance record](EXECUTION_UI_2026-11-05.md) for prompt scope, retained drafts and validation boundaries.
+Execution opens on **Calls**. Select a Router or Worker to put it at the center of the call map. Connections flow during recorded running calls. Click a tool or count for recorded status, duration and actual model. Switch to **Configuration** for independent Router/Worker settings, the Worker limit, new connections/services and instructions. See [the execution UI and acceptance record](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/EXECUTION_UI_2026-11-05.md) for prompt scope, retained drafts and validation boundaries.

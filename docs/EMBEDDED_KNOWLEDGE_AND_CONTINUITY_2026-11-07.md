@@ -1,6 +1,6 @@
 # AgentHub 内嵌知识与长程目标
 
-更新：Wiki 已于 2026-11-09 按用户要求移除，见 [Wiki 移除说明](WIKI_REMOVAL_2026-11-09.md)。本文其他机制描述为原交付时点记录，后续 Agent 记忆和目标调度改进以对应专项文档为准。
+更新：Wiki 已于 2026-11-09 按用户要求移除，见 [Wiki 移除说明](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/WIKI_REMOVAL_2026-11-09.md)。本文其他机制描述为原交付时点记录，后续 Agent 记忆和目标调度改进以对应专项文档为准。
 
 本次按「将 WeKnora 的一部分融入 AgentHub」实现，不连接知序的 WeKnora 实例，也不要求用户再运行一套 WeKnora 服务。本文描述实现契约；测试结果另见验收记录，代码存在不等于验收通过。
 

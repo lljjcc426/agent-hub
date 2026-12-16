@@ -17,9 +17,9 @@
 
 ## 产品演示
 
-[![观看 Roppo 英文宣传视频](docs/images/product/english-tour.gif)](https://github.com/pythc/agent-hub/raw/refs/heads/main/docs/media/roppo-product-en.mp4)
+[![观看 Roppo 英文宣传视频](docs/images/product/english-tour.gif)](https://github.com/pythc/agent-hub/raw/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/media/roppo-product-en.mp4)
 
-**[观看英文版 · 2 分 57 秒 · 1080p](https://github.com/pythc/agent-hub/raw/refs/heads/main/docs/media/roppo-product-en.mp4)** — 英文界面与字幕，无旁白。这支概念视频也包含产品的长期愿景；下方截图和交互动图来自运行中的界面，使用隔离演示数据。[素材说明](docs/images/README.md#product-tour-media)。
+**[观看英文版 · 2 分 57 秒 · 1080p](https://github.com/pythc/agent-hub/raw/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/media/roppo-product-en.mp4)** — 英文界面与字幕，无旁白。这支概念视频也包含产品的长期愿景；下方截图和交互动图来自运行中的界面，使用隔离演示数据。[素材说明](docs/images/README.md#product-tour-media)。
 
 ## 你的工作空间
 
@@ -141,7 +141,7 @@ Roppo **面向个人使用，仍在持续开发**，每个部署支持一个本�
 | --- | --- |
 | [Chat](docs/CHAT.md) · [模型](docs/MODELS.md) | [配置](docs/CONFIGURATION.md) · [执行后端](docs/BACKENDS.md) |
 | [浏览器](docs/BROWSER.en.md) · [插件](docs/PLUGINS.md) | [插件开发](docs/EXECUTION_PLUGINS.md) · [Webhooks](docs/WEBHOOKS.md) |
-| [Docker](docs/DOCKER.md) · [运行维护](docs/OPERATIONS.md) | [架构与核心来源](docs/PARITY.md) · [路线图](docs/ROADMAP.md) |
+| [Docker](docs/DOCKER.md) · [运行维护](docs/OPERATIONS.md) | [架构与核心来源](docs/PARITY.md) · [路线图](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/ROADMAP.md) |
 
 独立 TypeScript 运行时支持从命令行执行单 Agent 任务和多助手协作。[Harness SDK 与 CLI](packages/harness/README.md)
 

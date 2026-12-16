@@ -31,7 +31,7 @@ Connector Manager 与 Harness 运行时边界独立，随同一个 npm 包交付
 
 **飞书。** 飞书来源读取已准入的消息时，通过 Connector Manager 绑定原消息。产品出站队列通过同一框架提交固定收件目标和已批准的正文，在发送前再次校验账号与回复权限。队列 ID 派生稳定 UUID，服务商返回的消息 ID 随队列确认一并写入 SQLite。受控服务测试覆盖真实产品队列的成功回执、确认丢失及重启后的状态。普通会话的对话入口仍要求本地来源。[飞书回复消息接口](https://open.feishu.cn/document/server-docs/im-v1/message/reply)
 
-已有产品的入站事件、租户 OAuth、凭据存储和投递队列继续由宿主管理。团队 Worker 保留已有业务工具和授权入口，普通会话使用独立的 Harness 调用路径。SDK 和 CLI 配置示例见[独立包说明](../packages/harness/README.md)，实测口径和原始记录见[对照实验](../packages/harness/experiments/2026-12-03-connector-manager/README.md)。
+已有产品的入站事件、租户 OAuth、凭据存储和投递队列继续由宿主管理。团队 Worker 保留已有业务工具和授权入口，普通会话使用独立的 Harness 调用路径。SDK 和 CLI 配置示例见[独立包说明](../packages/harness/README.md)，实测口径和原始记录见[对照实验](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/packages/harness/experiments/2026-12-03-connector-manager/README.md)。
 
 ## 普通模式产品验证
 

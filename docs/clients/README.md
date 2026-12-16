@@ -63,7 +63,7 @@ VS Code：只信任自己的测试目录。命令面板运行 MCP: List Servers�
 
 WorkBuddy：专家·技能·连接器 → 连接器 → 自定义连接器，搜索 roppo。首次连接必须在管理器中点击“信任”；仅写 JSON 或重启不会代替信任。确认启用和工具可见，再回到新建的合成工作区聊天调用。客户端可能缓存工具列表；修改配置后重新启动或新开会话。
 
-未安装的客户端完成配置适配不等于产品实测。安装后先检查 MCP 状态，再在界面发送真实请求、等后台结束、读回结果。本轮 Codex、Cursor、VS Code、WorkBuddy 实机均取回并显示了真实后台回复；完整路径、首次失败和修复见 [0.10 验收记录](../ACCEPTANCE_0.10.md)。
+未安装的客户端完成配置适配不等于产品实测。安装后先检查 MCP 状态，再在界面发送真实请求、等后台结束、读回结果。本轮 Codex、Cursor、VS Code、WorkBuddy 实机均取回并显示了真实后台回复；完整路径、首次失败和修复见 [0.10 验收记录](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/ACCEPTANCE_0.10.md)。
 
 `agent_request` 自动选择本机操作员来源并生成请求标识。`agent_status(discussion=..., requestId=...)` 返回有限的工作摘要及回复，避免长历史占满客户端上下文。完整结果、历史和附件通过 `agent_read` 的资源接口读取；生成配置和 MCP 连通本身不等于真实任务验收。
 

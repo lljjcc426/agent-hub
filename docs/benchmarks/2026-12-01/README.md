@@ -15,12 +15,12 @@
 
 | 文件 | 记录内容 |
 |---|---|
-| [逐步用量](model-usage.csv) | 普通 Chat、丢件与恢复、受控验收、补充需求及产品体验的实际模型计量。每个样本单独编号调用和步骤。空白用量表示未收到计量。产品体验中 initial、recovery、settled 等是可能重叠的观察窗口。 |
-| [验收对照](verification-cases.csv) | 七个场景各跑新旧两版，两种整项缺件场景各额外重复一次，共十八次。固定 Worker 的产物，只计真实验收模型。 |
-| [编程中补充需求](coding-followups.csv) | `a` 是基线，`b` 是首轮修改，`final` 是保留授权及审批出处后的版本。编号 1 在固定时间补充需求，编号 2 在首次写入待批时补充。保留了首轮修改中未交付的 `b1`。 |
-| [补充消息用量](clarification-usage.csv) | 用户在执行中补充要求与工单结束后另发消息的模型消耗。按各行的提交和观察窗口解释。 |
-| [后台 shell 等待期间的补充要求](background-followups.csv) | 记录消息送达、Worker 读取、采纳回执、审批次数、结果审查恢复和计量。 |
-| [独立工具读取](worker-read-trials.csv) | 分列模型步、外层工具调用、宿主实际操作和用量。同一次外层工具调用可以完成两次独立读取。 |
+| [逐步用量](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/benchmarks/2026-12-01/model-usage.csv) | 普通 Chat、丢件与恢复、受控验收、补充需求及产品体验的实际模型计量。每个样本单独编号调用和步骤。空白用量表示未收到计量。产品体验中 initial、recovery、settled 等是可能重叠的观察窗口。 |
+| [验收对照](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/benchmarks/2026-12-01/verification-cases.csv) | 七个场景各跑新旧两版，两种整项缺件场景各额外重复一次，共十八次。固定 Worker 的产物，只计真实验收模型。 |
+| [编程中补充需求](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/benchmarks/2026-12-01/coding-followups.csv) | `a` 是基线，`b` 是首轮修改，`final` 是保留授权及审批出处后的版本。编号 1 在固定时间补充需求，编号 2 在首次写入待批时补充。保留了首轮修改中未交付的 `b1`。 |
+| [补充消息用量](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/benchmarks/2026-12-01/clarification-usage.csv) | 用户在执行中补充要求与工单结束后另发消息的模型消耗。按各行的提交和观察窗口解释。 |
+| [后台 shell 等待期间的补充要求](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/benchmarks/2026-12-01/background-followups.csv) | 记录消息送达、Worker 读取、采纳回执、审批次数、结果审查恢复和计量。 |
+| [独立工具读取](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/benchmarks/2026-12-01/worker-read-trials.csv) | 分列模型步、外层工具调用、宿主实际操作和用量。同一次外层工具调用可以完成两次独立读取。 |
 
 未缓存输入等于输入减去已缓存输入。推理输出已包含在输出 Token 中。逐步表可以按 `experiment` 和 `sample` 复算单个样本，其他表与它存在重叠。后台记忆的 `purpose` 为 `memory`。
 

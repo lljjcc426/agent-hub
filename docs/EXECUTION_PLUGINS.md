@@ -95,7 +95,7 @@ not reclassified as safely retryable. The Codex reference package is `1.0.1`,
 with the existing state protocol and session pinning retained.
 
 The real external-package GitHub lifecycle is recorded in
-[the 2026-11-09 follow-up acceptance](EXTERNAL_CLI_ACCEPTANCE_2026-11-09.md).
+[the 2026-11-09 follow-up acceptance](https://github.com/pythc/agent-hub/blob/399762573e388f42f9a2b9dbb4d0e9df8e597fa8/docs/EXTERNAL_CLI_ACCEPTANCE_2026-11-09.md).
 
 ## Upgrade and rollback
 

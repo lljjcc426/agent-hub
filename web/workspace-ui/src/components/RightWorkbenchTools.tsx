@@ -1213,146 +1213,35 @@ export const RoppoFileDiffView: React.FC<{
 // ============================================================================
 // 4. EMBEDDED BROWSER (browser.tsx — Multi-Tab + Nav Controls + Take Control)
 // ============================================================================
-const BROWSER_PAGES: Record<
-  string,
-  { title: string; summary: string; bullets: string[]; links: Array<{ label: string; url: string }> }
-> = {
-  'https://api.slack.com/events/app_mention': {
-    title: 'Slack Events API — app_mention',
-    summary:
-      '订阅 app_mention 事件后，仅当频道成员显式 @bot 时向 Socket Mode 推送事件负载，空闲期间零轮询、零 Token 消耗。',
-    bullets: [
-      '事件字段包含 user、channel、text、ts 与 thread_ts，可直接原线程回复。',
-      '建议配合 allowlist 过滤指定发送者，避免频道杂音触发上下文调用。',
-    ],
-    links: [
-      {
-        label: '查看 Roppo 分支源码',
-        url: 'https://github.com/pythc/agent-hub',
-      },
-      {
-        label: '查看 WebSocket 心跳重连规范',
-        url: 'https://developer.mozilla.org/en-US/docs/Web/API/WebSocket',
-      },
-    ],
-  },
-  'https://github.com/pythc/agent-hub': {
-    title: 'Roppo · roppo/harness-tools-dev',
-    summary:
-      '包含 Roppo 工作台侧栏、检查点分叉轨道、多智能体协作时间线、上下文用量与 Slash 命令面板的完整实现。',
-    bullets: [
-      'web/chat/lumina/AgentCheckpoints.tsx — SVG 分支轨道与检查点分叉',
-      'web/chat/lumina/AgentBranches.tsx — 多泳道协作时间线与上下文隔离',
-      'web/chat/lumina/ContextUsageInspector.tsx — 分段构成与宿主预算检验器',
-    ],
-    links: [
-      {
-        label: '返回 Slack Events API 文档',
-        url: 'https://api.slack.com/events/app_mention',
-      },
-    ],
-  },
-  'https://developer.mozilla.org/en-US/docs/Web/API/WebSocket': {
-    title: 'WebSocket API — MDN Web Docs',
-    summary:
-      '心跳 pong 响应是判定链路恢复健康的核心信号，应在收到 pong 时重置指数退避计数 backoffAttempt = 0。',
-    bullets: [
-      '指数退避上限建议设为 30s，避免弱网抖动后产生重连风暴。',
-      '断线期间缓存待发送心跳，重连后立即核对会话状态。',
-    ],
-    links: [
-      {
-        label: '前往 Roppo 仓库',
-        url: 'https://github.com/pythc/agent-hub',
-      },
-    ],
-  },
-};
-
 export const RoppoBrowserView: React.FC<{
   onInsertReference: (text: string) => void;
 }> = ({ onInsertReference }) => {
   const live = useWorkspaceData();
   const browser = useBrowserWorkbench(live?.selected, live?.ensureThread, live?.report);
-  const [demoPages, setPages] = useState([
-    {
-      id: 'bp-1',
-      history: ['https://api.slack.com/events/app_mention'],
-      idx: 0,
-    },
-  ]);
-  const [activeId, setActiveId] = useState('bp-1');
-  const [urlDraft, setUrlDraft] = useState(
-    'https://api.slack.com/events/app_mention'
-  );
-  const [demoControl, setUserControl] = useState(false);
-  const pages = live ? (browser.session?.tabs ?? []).map(tab => ({
-    id: tab.id, history: [tab.url], idx: 0,
-  })) : demoPages;
-  const activePage = browser.session?.tabs.find(tab => tab.active);
-  const cur = pages.find(page => page.id === (live ? activePage?.id : activeId)) ??
-    pages[0] ?? { id: '', history: [''], idx: 0 };
-  const currentUrl = cur.history[cur.idx];
-  const userControl = live ? !!browser.session?.controlledByYou : demoControl;
-  useEffect(() => { if (live) setUrlDraft(currentUrl); }, [!!live, currentUrl]);
-  const demoPage = BROWSER_PAGES[currentUrl] ?? {
-    title: currentUrl,
-    summary: '已加载目标网页内容，可接管页面交互或引用当前链接到对话。',
-    bullets: ['支持在内置沙箱浏览器中继续浏览并同步会话上下文。'],
-    links: [
-      {
-        label: '返回 Slack Events API 文档',
-        url: 'https://api.slack.com/events/app_mention',
-      },
-    ],
-  };
-
-  const pageData = live ? {
+  const pages = browser.session?.tabs ?? [];
+  const activePage = pages.find(tab => tab.active) ?? pages[0];
+  const currentUrl = activePage?.url ?? '';
+  const [urlDraft, setUrlDraft] = useState(currentUrl);
+  const userControl = !!browser.session?.controlledByYou;
+  useEffect(() => setUrlDraft(currentUrl), [currentUrl]);
+  const pageData = {
     title: activePage?.title || browser.session?.title || currentUrl || '内置浏览器',
     summary: browser.enabled === false ? '浏览器未启用。'
       : browser.session ? '' : '输入网址或新建浏览器标签页。',
-    bullets: [], links: [],
-  } : demoPage;
+  };
   const navigate = (nextUrl: string) => {
     const clean = nextUrl.trim();
-    if (!clean) return;
-    if (live) {
-      const url = /^[a-z][a-z0-9+.-]*:/i.test(clean) ? clean : 'https://' + clean;
-      void browser.perform({ action: 'navigate', url });
-      return;
-    }
-    setPages((prev) =>
-      prev.map((p) => {
-        if (p.id !== cur.id) return p;
-        const nextHistory = [...p.history.slice(0, p.idx + 1), clean];
-        return { ...p, history: nextHistory, idx: nextHistory.length - 1 };
-      })
-    );
-    setUrlDraft(clean);
+    if (!live || !clean) return;
+    const url = /^[a-z][a-z0-9+.-]*:/i.test(clean) ? clean : 'https://' + clean;
+    void browser.perform({ action: 'navigate', url });
   };
 
   const goStep = (delta: -1 | 1) => {
-    if (live) {
-      void browser.perform({ action: delta === -1 ? 'back' : 'forward' });
-      return;
-    }
-    const nextIdx = cur.idx + delta;
-    if (nextIdx < 0 || nextIdx >= cur.history.length) return;
-    setPages((prev) =>
-      prev.map((p) => (p.id === cur.id ? { ...p, idx: nextIdx } : p))
-    );
-    setUrlDraft(cur.history[nextIdx]);
+    if (live) void browser.perform({ action: delta === -1 ? 'back' : 'forward' });
   };
 
-  // Reload refreshes the current entry in place; unlike navigate() it must not
-  // grow history or discard the forward entries
   const reload = () => {
-    if (live) {
-      if (browser.session) void browser.perform({ action: 'reload' });
-      return;
-    }
-    setPages((prev) => prev.map((p) => (p.id === cur.id ? { ...p } : p)));
-    setUrlDraft(currentUrl);
+    if (live && browser.session) void browser.perform({ action: 'reload' });
   };
 
   return (
@@ -1360,16 +1249,12 @@ export const RoppoBrowserView: React.FC<{
       {/* Browser page tabs */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
         {pages.map((p, i) => {
-          const active = p.id === cur.id;
+          const active = p.id === activePage?.id;
           return (
             <div
               key={p.id}
               onClick={() => {
                 if (live) void browser.perform({ action: 'select_tab', tab: p.id });
-                else {
-                  setActiveId(p.id);
-                  setUrlDraft(p.history[p.idx]);
-                }
               }}
               style={{
                 height: 25,
@@ -1392,16 +1277,7 @@ export const RoppoBrowserView: React.FC<{
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (live) {
-                      void browser.perform({ action: 'close_tab', tab: p.id });
-                      return;
-                    }
-                    const rest = pages.filter((x) => x.id !== p.id);
-                    setPages(rest);
-                    if (active) {
-                      setActiveId(rest[0].id);
-                      setUrlDraft(rest[0].history[rest[0].idx]);
-                    }
+                    if (live) void browser.perform({ action: 'close_tab', tab: p.id });
                   }}
                   style={{ color: 'var(--workspace-subtle, #9A9AA3)', display: 'inline-flex' }}
                 >
@@ -1415,15 +1291,7 @@ export const RoppoBrowserView: React.FC<{
           type="button"
           title="新建浏览器标签页"
           onClick={() => {
-            if (live) {
-              void browser.perform({ action: 'new_tab', url: 'about:blank' });
-              return;
-            }
-            const id = `bp-${Date.now()}`;
-            const url = 'https://github.com/pythc/agent-hub';
-            setPages((prev) => [...prev, { id, history: [url], idx: 0 }]);
-            setActiveId(id);
-            setUrlDraft(url);
+            if (live) void browser.perform({ action: 'new_tab', url: 'about:blank' });
           }}
           style={{
             width: 24,
@@ -1450,14 +1318,14 @@ export const RoppoBrowserView: React.FC<{
       >
         <button
           type="button"
-          disabled={live ? !browser.session : cur.idx === 0}
+          disabled={!browser.session}
           onClick={() => goStep(-1)}
           style={{
             width: 26,
             height: 26,
             borderRadius: 999,
             background: 'var(--workspace-control-hover, #F4F4F6)',
-            color: (live ? !browser.session : cur.idx === 0) ? 'var(--workspace-border-strong, #C4C4CC)' : 'var(--workspace-control-ink, #3F3F46)',
+            color: (!browser.session) ? 'var(--workspace-border-strong, #C4C4CC)' : 'var(--workspace-control-ink, #3F3F46)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1467,14 +1335,14 @@ export const RoppoBrowserView: React.FC<{
         </button>
         <button
           type="button"
-          disabled={live ? !browser.session : cur.idx >= cur.history.length - 1}
+          disabled={!browser.session}
           onClick={() => goStep(1)}
           style={{
             width: 26,
             height: 26,
             borderRadius: 999,
             background: 'var(--workspace-control-hover, #F4F4F6)',
-            color: (live ? !browser.session : cur.idx >= cur.history.length - 1) ? 'var(--workspace-border-strong, #C4C4CC)' : 'var(--workspace-control-ink, #3F3F46)',
+            color: (!browser.session) ? 'var(--workspace-border-strong, #C4C4CC)' : 'var(--workspace-control-ink, #3F3F46)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -1499,6 +1367,7 @@ export const RoppoBrowserView: React.FC<{
           <RotateCw size={12.5} />
         </button>
         <input
+          aria-label="浏览器地址"
           value={urlDraft}
           onChange={(e) => setUrlDraft(e.target.value)}
           style={{
@@ -1514,7 +1383,7 @@ export const RoppoBrowserView: React.FC<{
         />
         <button
           type="button"
-          onClick={() => live ? void browser.toggleControl() : setUserControl(value => !value)}
+          onClick={() => void browser.toggleControl()}
           style={{
             height: 28,
             padding: '0 10px',
@@ -1549,8 +1418,7 @@ export const RoppoBrowserView: React.FC<{
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 11, color: 'var(--workspace-subtle, #8E8E95)' }}>
-            {live ? userControl ? '手动接管中' : browser.connected ? '沙箱浏览器已连接' : '尚未连接'
-              : userControl ? '手动接管中 · 可直接点击页面链接' : '沙箱浏览器已连接'}
+            {userControl ? '手动接管中' : browser.connected ? '沙箱浏览器已连接' : '尚未连接'}
           </span>
           <button
             type="button"
@@ -1615,46 +1483,6 @@ export const RoppoBrowserView: React.FC<{
         {pageData.summary && <p style={{ margin: 0, fontSize: 12.6, color: 'var(--workspace-subtle, #52525B)', lineHeight: 1.6 }}>
           {pageData.summary}
         </p>}
-        <ul
-          style={{
-            margin: 0,
-            paddingLeft: 18,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 5,
-            fontSize: 12.2,
-            color: 'var(--workspace-control-ink, #3F3F46)',
-            lineHeight: 1.55,
-          }}
-        >
-          {pageData.bullets.map((b, i) => (
-            <li key={i}>{b}</li>
-          ))}
-        </ul>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-          {pageData.links.map((lk) => (
-            <button
-              key={lk.url}
-              type="button"
-              onClick={() => navigate(lk.url)}
-              style={{
-                padding: '5px 11px',
-                borderRadius: 999,
-                border: '1px solid var(--workspace-border, #E4E4EA)',
-                background: 'var(--workspace-control-hover, #FAFAFB)',
-                fontSize: 11.6,
-                color: 'var(--workspace-control-ink, #18181B)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <span>{lk.label}</span>
-              <ArrowUpRight size={12} />
-            </button>
-          ))}
-        </div>
       </div>
     </div>
   );
@@ -2204,7 +2032,7 @@ export const RoppoContextUsageView: React.FC<{
           type="button"
           whileTap={{ scale: 0.97 }}
           onClick={onCompactContext}
-          disabled={live ? !live.selected : !displayUsed || displayUsed < 12000}
+          disabled={!live?.selected}
           style={{
             height: 32,
             borderRadius: 999,
@@ -2212,10 +2040,10 @@ export const RoppoContextUsageView: React.FC<{
             color: 'var(--roppo-on-active, #FFFFFF)',
             fontSize: 12,
             fontWeight: 500,
-            opacity: (live ? !live.selected : !displayUsed || displayUsed < 12000) ? 0.35 : 1,
+            opacity: (!live?.selected) ? 0.35 : 1,
           }}
         >
-          {live ? '刷新上下文用量' : '压缩对话历史（释放 ~35% Token）'}
+          刷新上下文用量
         </motion.button>
       </div>
     </div>

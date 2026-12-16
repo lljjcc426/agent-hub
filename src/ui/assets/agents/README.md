@@ -18,4 +18,4 @@ All five files were visually checked after browser compositing at small sizes on
 
 ## Animated Chat companion
 
-`roppo-body.webp` is a 512 × 512 transparent body layer, generated with the built-in ImageGen edit tool from `router.webp`. Its exact prompt is in `roppo-body.prompt.txt`. FFmpeg resized the selected RGBA PNG and encoded WebP at quality 95. Eyes, hands, laptop and review sheet are independent UI layers in `web/chat/companion.tsx` / `companion.css`; continuous CSS motion keeps the body outline stable between frames. Dark mode follows the existing Router inversion convention, with dark eyes and light hands. The original portraits remain unchanged.
+`roppo-body.webp` is a 512 × 512 transparent body layer, generated with the built-in ImageGen edit tool from `router.webp`. Its exact prompt is in `roppo-body.prompt.txt`. FFmpeg resized the selected RGBA PNG and encoded WebP at quality 95.

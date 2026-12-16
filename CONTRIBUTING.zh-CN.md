@@ -31,14 +31,14 @@ npm run check
 `npm run check` 会检查宿主与前端类型、构建页面并执行 Vitest。编辑时可以先运行相关用例：
 
 ```sh
-npm test -- tests/chat.spec.ts tests/resource-state.spec.ts
+npm test -- tests/chat.spec.ts tests/resources.spec.ts
 ```
 
 界面测试可以在独立终端启动隔离 fixture：
 
 ```sh
 npm run build:workspace
-npx tsx tests/acceptance/chat-acceptance.ts fixture .local/contributor-chat
+npx tsx tests/acceptance/chat-acceptance.ts workspace .local/contributor-chat
 ```
 
 它使用固定模型响应，不调用付费模型。生成的 `browser.json` 含测试登录信息，不能提交。Python 浏览器脚本需要在虚拟环境安装 Playwright 和 Chromium；执行前阅读各脚本参数。截图与报告放入 `.local/`，不要公开账号恢复码页面。
@@ -47,7 +47,7 @@ npx tsx tests/acceptance/chat-acceptance.ts fixture .local/contributor-chat
 
 ## 需要保持的行为
 
-- 用户与 Router 对话，Worker 向 Router 汇报。
+- 普通会话沿用 Harness 调用链，既有托管流程保留 Router 与 Worker 的交接约定。
 - 保留来源身份、任务所有权与版本校验；读取上下文不等于获得执行授权。
 - 已有会话固定后端身份，不静默换账号或替换不支持的思考参数。
 - 不确定的外部写入先核对，不在重启后盲目重放。

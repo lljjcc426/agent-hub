@@ -6,7 +6,7 @@ import type { MethodReceipt } from '../live/contracts';
 import type { ChatMessageAttachment, ChatMessageItem, ChoiceOption } from '../data/bots';
 import type { QuotedMessageRef } from '../data/harness';
 import { useWorkspaceFile } from '../live/workbench';
-import { RoppoApprovalCard } from './agent/RoppoAgentExecutionUnits';
+import { RoppoApprovalCard } from './RoppoApprovalCard';
 import { BlobMascot, type MascotVariant } from './BlobMascot';
 import { QuestionForm } from './QuestionForm';
 import { InlineChoiceCard } from './InlineChoiceCard';

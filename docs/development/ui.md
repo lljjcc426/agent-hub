@@ -19,6 +19,8 @@ python3 tests/browser/chat-send-shortcuts.py .local/ui-chat
 python3 tests/browser/workspace-sidebar.py .local/ui-chat .local/sidebar
 ```
 
+要检查空白浏览器面板和团队模板加载，另起一个空白的 `workspace` 实例，使用 `python3 tests/browser/workspace-team.py .local/ui-team`。该用例只验证模板、首轮消息和刷新，不评估团队的研究质量。
+
 连接删除使用独立服务，并会更改测试账户的模型连接。用新目录单独运行。
 
 ```sh

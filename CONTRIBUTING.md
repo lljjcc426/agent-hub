@@ -44,14 +44,14 @@ For your own local deployment, run `./start.sh setup /path/to/private-directory`
 `npm run check` type-checks both host and frontend, builds workspace assets, and runs Vitest. A focused run is useful while editing:
 
 ```sh
-npm test -- tests/chat.spec.ts tests/resource-state.spec.ts
+npm test -- tests/chat.spec.ts tests/resources.spec.ts
 ```
 
 For browser work, start an isolated fixture in one terminal:
 
 ```sh
 npm run build:workspace
-npx tsx tests/acceptance/chat-acceptance.ts fixture .local/contributor-chat
+npx tsx tests/acceptance/chat-acceptance.ts workspace .local/contributor-chat
 ```
 
 This fixture uses deterministic model replies, not a paid model. Its private `browser.json` contains test login material. Do not publish that file. For Python browser checks, install Playwright in a virtual environment, install Chromium, and read each script's arguments before running it. Store screenshots and reports under `.local/`; never use a real account recovery screen as public evidence.
@@ -62,7 +62,7 @@ Verify light and dark themes, a narrow viewport, keyboard focus, reduced motion,
 
 ## Keep the runtime contracts intact
 
-- Users converse with the Router. Worker results return through it; do not create a second competing conversation flow.
+- Keep the ordinary chat on the Harness path. Preserve the Router and Worker handoff for existing managed workflows.
 - Preserve source identity, assignment ownership, and revision checks. Context access is not permission to perform new actions.
 - Keep backend identity stable for existing sessions. Do not silently switch credentials or reinterpret unsupported reasoning options.
 - Preserve uncertain delivery states. Reconcile ambiguous external writes instead of blindly replaying them after a restart.

@@ -9,7 +9,7 @@ RUN --mount=type=cache,target=/opt/roppo/.local/tectonic npm ci && npm run setup
 COPY tsconfig.json vitest.config.ts start.sh ./
 COPY src ./src
 COPY packages/harness ./packages/harness
-COPY bin/roppo.mjs bin/prepare-workspace.mjs bin/build-ssh-workspace.mjs ./bin/
+COPY bin/roppo.mjs bin/prepare-workspace.mjs bin/build-ssh-workspace.mjs bin/download-node.mjs ./bin/
 COPY web ./web
 COPY tests ./tests
 COPY plugins ./plugins

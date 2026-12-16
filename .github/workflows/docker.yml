@@ -7,7 +7,7 @@ on:
       - '.dockerignore'
       - 'compose.yaml'
       - 'deployment/**'
-      - 'bin/latex/**'
+      - 'bin/**'
       - 'src/**'
       - 'packages/harness/**'
       - 'web/**'

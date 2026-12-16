@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 import { createGzip } from 'node:zlib'
 import { build } from 'esbuild'
+import { downloadNode } from './download-node.mjs'
 
 const exec = promisify(execFile)
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -40,20 +41,7 @@ async function nodeArchive(platform, stage) {
   }
 
   const transient = join(stage, name)
-  const signal = AbortSignal.timeout(180_000)
-  const response = await fetch('https://nodejs.org/dist/' + version + '/' + name, { signal, redirect: 'error' })
-  if (!response.ok || !response.body) {
-    await response.body?.cancel()
-    throw new Error('Could not download ' + name + ' (HTTP ' + response.status + ')')
-  }
-  await pipeline(response.body, async function* (chunks) {
-    let size = 0
-    for await (const chunk of chunks) {
-      size += chunk.length
-      if (size > archiveLimit) throw new Error('Node.js archive exceeds the size limit')
-      yield chunk
-    }
-  }, createWriteStream(transient, { mode: 0o600 }), { signal })
+  await downloadNode('https://nodejs.org/dist/' + version + '/' + name, transient, archiveLimit)
   if (await sha256(transient) !== expected) throw new Error('Node.js archive failed SHA-256 verification: ' + name)
   // Copy on the cache filesystem before publishing so custom cache and output paths can be on separate volumes.
   const cacheStage = await mkdtemp(join(cache, '.download-'))

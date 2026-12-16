@@ -21,6 +21,7 @@
 !bin/roppo.mjs
 !bin/prepare-pty.mjs
 !bin/build-ssh-workspace.mjs
+!bin/download-node.mjs
 !bin/prepare-workspace.mjs
 !bin/latex/
 !bin/latex/**

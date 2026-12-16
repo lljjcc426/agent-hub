@@ -1,4 +1,4 @@
-"""Run after building Chat, against examples/chat-acceptance.ts in fixture mode."""
+"""Run after building Chat, against tests/acceptance/chat-acceptance.ts in fixture mode."""
 import json
 import re
 import sys

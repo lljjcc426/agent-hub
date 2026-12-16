@@ -123,19 +123,19 @@ There is no automatic hot upgrade, marketplace signing, plugin data migration la
 ```sh
 npm run typecheck
 npm test -- --maxWorkers=2 --testTimeout=15000 --hookTimeout=15000
-ROPPO_SMOKE_DIR=/absolute/fresh/evidence node --import tsx examples/plugin-goal-smoke.ts
-node --import tsx examples/plugin-lifecycle-smoke.ts /absolute/fresh/evidence
+ROPPO_SMOKE_DIR=/absolute/fresh/evidence node --import tsx tests/acceptance/plugin-goal-smoke.ts
+node --import tsx tests/acceptance/plugin-lifecycle-smoke.ts /absolute/fresh/evidence
 ```
 
 The model example uses a real Router and two real Workers, a third-party-shaped checkpoint package, four dependent tasks, controlled bad output, independent rejection, repair and two host restarts. It preserves an offline unfinished checkpoint for the activation refusal test; the lifecycle example upgrades and rolls back only after the real goal drains.
 
-`examples/plugin-live-feishu.ts` additionally requires explicit `ROPPO_TEST_FEISHU_CHATS`, `ROPPO_TEST_FEISHU_BOT_ID`, the two credential environment variables and opt-in `ROPPO_LIVE_SEND=1`. It writes marked bot test messages, reads them back independently and restarts the plugin process. Existing `sending` receipts must be reconciled; rerunning does not blindly resend them. Never point live examples at conversations without permission. Local protocol tests, real-model execution, real-platform I/O and production deployment are separate evidence categories.
+`tests/acceptance/plugin-live-feishu.ts` additionally requires explicit `ROPPO_TEST_FEISHU_CHATS`, `ROPPO_TEST_FEISHU_BOT_ID`, the two credential environment variables and opt-in `ROPPO_LIVE_SEND=1`. It writes marked bot test messages, reads them back independently and restarts the plugin process. Existing `sending` receipts must be reconciled; rerunning does not blindly resend them. Never point live examples at conversations without permission. Local protocol tests, real-model execution, real-platform I/O and production deployment are separate evidence categories.
 
-`examples/plugin-live-slack.ts` is a two-process live acceptance harness. It requires `ROPPO_LIVE_SEND=1`, an explicitly authorized `ROPPO_TEST_SLACK_CHANNEL` / `ROPPO_TEST_SLACK_TEAM`, and the `ROPPO_SLACK_BOT_TOKEN` / `ROPPO_SLACK_APP_TOKEN` credentials in the environment. The bot must already be installed and invited to that channel. Keep the evidence directory and credentials private.
+`tests/acceptance/plugin-live-slack.ts` is a two-process live acceptance harness. It requires `ROPPO_LIVE_SEND=1`, an explicitly authorized `ROPPO_TEST_SLACK_CHANNEL` / `ROPPO_TEST_SLACK_TEAM`, and the `ROPPO_SLACK_BOT_TOKEN` / `ROPPO_SLACK_APP_TOKEN` credentials in the environment. The bot must already be installed and invited to that channel. Keep the evidence directory and credentials private.
 
-1. Run `node --import tsx examples/plugin-live-slack.ts listen /absolute/fresh/slack-evidence`. After `ready.json` appears, post its exact `liveMarker` through another authorized Slack identity. The harness accepts the Slack connector's visible `发送工具` attribution suffix, but still verifies the full original message text. It waits for a real Socket Mode event, reads its message through the isolated plugin, replies as the bot and independently reads back that reply. A started directory cannot be reused for `listen`; preserve an incomplete run and use a fresh directory.
+1. Run `node --import tsx tests/acceptance/plugin-live-slack.ts listen /absolute/fresh/slack-evidence`. After `ready.json` appears, post its exact `liveMarker` through another authorized Slack identity. The harness accepts the Slack connector's visible `发送工具` attribution suffix, but still verifies the full original message text. It waits for a real Socket Mode event, reads its message through the isolated plugin, replies as the bot and independently reads back that reply. A started directory cannot be reused for `listen`; preserve an incomplete run and use a fresh directory.
 2. Wait for that process to exit and `restart-ready.json` to appear. Post its exact `offlineMarker` in the same Slack thread while the harness is stopped. Do not post it during step 1.
-3. Run `node --import tsx examples/plugin-live-slack.ts resume /absolute/fresh/slack-evidence` with the same environment. It checks persisted identity, event, cursor and delivery receipt, recovers the offline reply through REST before reopening Socket Mode, then checks repeat-poll deduplication and reply readback.
+3. Run `node --import tsx tests/acceptance/plugin-live-slack.ts resume /absolute/fresh/slack-evidence` with the same environment. It checks persisted identity, event, cursor and delivery receipt, recovers the offline reply through REST before reopening Socket Mode, then checks repeat-poll deduplication and reply readback.
 
 Only `evidence.json` with `ok: true` establishes completion. A `ready.json` file proves readiness only. A failed/uncertain send requires reconciliation; the harness does not blindly retry it. These phases verify real transport and process recovery, not a production Router deployment or a new real-model task run.
 

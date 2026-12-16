@@ -58,9 +58,9 @@ Recommendation: keep any future auxiliary model advisory until it passes a repre
 After installing project dependencies and authenticating the native CLI:
 
 ```sh
-node --import tsx examples/router-cost-acceptance.ts .local/cost-before /absolute/path/to/baseline
-node --import tsx examples/router-cost-acceptance.ts .local/cost-after
-node --import tsx examples/router-cost-acceptance.ts .local/cost-stop . stop
+node --import tsx tests/acceptance/router-cost-acceptance.ts .local/cost-before /absolute/path/to/baseline
+node --import tsx tests/acceptance/router-cost-acceptance.ts .local/cost-after
+node --import tsx tests/acceptance/router-cost-acceptance.ts .local/cost-stop . stop
 ```
 
 Use fresh directories. These commands use the real configured Codex subscription and consume tokens. They create isolated state and synthetic local messages; no external messaging connector is opened. The stop case needs the platform's managed process sandbox (Seatbelt on macOS, bubblewrap on Linux).

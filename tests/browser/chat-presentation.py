@@ -1,4 +1,4 @@
-"""Run against a fresh CHAT_PRESENTATION_FIXTURE=1 examples/chat-space-browser.ts host.
+"""Run against a fresh CHAT_PRESENTATION_FIXTURE=1 tests/fixtures/chat-space-browser.ts host.
 
 Pass its CHAT_BROWSER_DIR as the argument. Set CHROME_PATH to use a system browser.
 """

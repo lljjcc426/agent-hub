@@ -1,4 +1,4 @@
-import {acceptedExampleMethod} from '../examples/fixtures/accepted-method-source.ts'
+import {acceptedExampleMethod} from './fixtures/accepted-method-source.ts'
 import {appendFileSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'

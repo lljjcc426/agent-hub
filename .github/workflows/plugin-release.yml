@@ -33,7 +33,7 @@ jobs:
       - run: npm run typecheck
       - run: npx vitest run tests/plugin-market.spec.ts tests/plugin-packages.spec.ts tests/workspace-view.spec.ts tests/slack-plugin.spec.ts tests/linear-plugin.spec.ts tests/plugin-protocol.spec.ts --maxWorkers=2
       - name: Build immutable package
-        run: npx tsx examples/release-plugin.ts prepare "$PLUGIN_ID" .local/plugin-release
+        run: npx tsx tools/release/release-plugin.ts prepare "$PLUGIN_ID" .local/plugin-release
       - name: Publish release asset
         shell: bash
         run: |
@@ -44,7 +44,7 @@ jobs:
           gh release edit "$tag" --draft=false
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > .local/plugin-release/remote-release.json
           jq --arg name "$file" '.assets[] | select(.name == $name)' .local/plugin-release/remote-release.json > .local/plugin-release/asset.json
-          npx tsx examples/release-plugin.ts index "$PLUGIN_ID" .local/plugin-release .local/plugin-release/asset.json
+          npx tsx tools/release/release-plugin.ts index "$PLUGIN_ID" .local/plugin-release .local/plugin-release/asset.json
       - name: Propose catalog update
         shell: bash
         run: |

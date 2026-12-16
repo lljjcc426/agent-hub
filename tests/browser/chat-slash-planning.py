@@ -1,4 +1,4 @@
-"""Exercise the slash commands using examples/chat-acceptance.ts in workflow mode."""
+"""Exercise the slash commands using tests/acceptance/chat-acceptance.ts in workflow mode."""
 import json
 import sys
 from pathlib import Path

@@ -31,7 +31,7 @@ For workbooks, `xlsx_cell_equals` verifies the stored cell value in the named wo
 Run the matched local XLSX evaluation with a signed-in native Codex backend and a fresh output directory.
 
 ```sh
-node --import tsx examples/personal-workflow-eval.ts /absolute/new/eval-directory
+node --import tsx tests/acceptance/personal-workflow-eval.ts /absolute/new/eval-directory
 ```
 
 Both runs use the same workbook, model and workspace permissions. The benchmark checks all 900 input rows, the computed total, the JSON output and the final reply to the local requester. `comparison.json` records time to acceptance, time through delivery, reported token coverage, human follow-ups and public replies.

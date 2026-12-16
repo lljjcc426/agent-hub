@@ -41,7 +41,7 @@ The schema is in `src/plugin-market-contract.ts`. Each published version include
 Local package preparation (does not publish):
 
 ```sh
-npx tsx examples/release-plugin.ts prepare agenthub-slack .local/agenthub-slack-release
+npx tsx tools/release/release-plugin.ts prepare agenthub-slack .local/agenthub-slack-release
 ```
 
 After the code is pushed, use the **Publish a plugin** workflow. It validates the code, builds the package, creates a draft release, uploads the asset, publishes it, verifies GitHub's asset digest and opens a PR updating the catalog. The PR must be merged before the default market discovers that release. The repository must permit Actions to open pull requests. Enable GitHub immutable releases for asset/tag immutability; local checksum checks still apply either way. A failed release is not silently overwritten; inspect the draft/release before retrying.

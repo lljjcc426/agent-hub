@@ -1,4 +1,4 @@
-"""Real settings and probe acceptance on the isolated examples/decision-acceptance.ts host."""
+"""Real settings and probe acceptance on the isolated tests/acceptance/decision-acceptance.ts host."""
 import json
 import sys
 from pathlib import Path

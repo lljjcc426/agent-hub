@@ -1,4 +1,4 @@
-"""Drive the skill workbench against examples/webhook-workbench-fixture.ts (WEBHOOK_UI_WAIT=0)."""
+"""Drive the skill workbench against tests/fixtures/webhook-workbench-fixture.ts (WEBHOOK_UI_WAIT=0)."""
 import base64
 import hashlib
 import hmac

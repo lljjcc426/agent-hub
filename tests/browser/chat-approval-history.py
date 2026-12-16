@@ -1,4 +1,4 @@
-"""Use a fresh, isolated examples/chat-acceptance.ts workflow host."""
+"""Use a fresh, isolated tests/acceptance/chat-acceptance.ts workflow host."""
 import json
 import sqlite3
 import sys

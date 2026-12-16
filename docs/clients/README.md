@@ -74,4 +74,4 @@ WorkBuddy：专家·技能·连接器 → 连接器 → 自定义连接器，搜
 - App Server `invalid transport`：不要给不存在的 MCP 服务只写 `enabled=false`。Roppo 现在只在 managed thread 内关闭实际配置中的服务器。
 - 原生 writer 冲突：结束人工接管会话，或在 Codex 桌面归档该 worker 后再重试，保留原 thread ID。
 
-配置/协议复验：`node --import tsx examples/client-profile-acceptance.ts HOST_URL TOKEN_FILE`。报告仅标识 stdio 协议结果，界面验收单独记录。
+配置/协议复验：`node --import tsx tests/acceptance/client-profile-acceptance.ts HOST_URL TOKEN_FILE`。报告仅标识 stdio 协议结果，界面验收单独记录。

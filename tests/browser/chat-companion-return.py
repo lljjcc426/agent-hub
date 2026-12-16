@@ -1,4 +1,4 @@
-"""Pass url.txt from an isolated examples/studio-preview.ts host."""
+"""Pass url.txt from an isolated tests/fixtures/studio-preview.ts host."""
 import json
 import sys
 from pathlib import Path

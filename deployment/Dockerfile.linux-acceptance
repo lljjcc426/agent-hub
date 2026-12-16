@@ -9,11 +9,11 @@ RUN npm ci
 COPY tsconfig.json vitest.config.ts start.sh ./
 COPY src ./src
 COPY packages/harness ./packages/harness
-COPY bin/roppo.mjs ./bin/roppo.mjs
+COPY bin/roppo.mjs bin/prepare-workspace.mjs bin/build-ssh-workspace.mjs ./bin/
 COPY web ./web
 COPY tests ./tests
 COPY plugins ./plugins
-COPY examples/linux-container-check.ts ./examples/linux-container-check.ts
+COPY examples/teams ./examples/teams
 COPY examples/plugins ./examples/plugins
 RUN chown -R node:node /opt/roppo
 USER node

@@ -62,7 +62,7 @@ Existing deployments without an explicit pool derive Workers from their previous
 
 ### Let a Worker commit a local fix for review
 
-For a Feishu or local entry that handles repository tasks, set its `cwd` to the source repository and apply these fields to the entry once. Use the absolute path of the [preparation script](../examples/prepare-git-repo.sh) in your Roppo installation.
+For a Feishu or local entry that handles repository tasks, set its `cwd` to the source repository and apply these fields to the entry once. Use the absolute path of the [preparation script](../tests/fixtures/prepare-git-repo.sh) in your Roppo installation.
 
 ```json
 {
@@ -71,7 +71,7 @@ For a Feishu or local entry that handles repository tasks, set its `cwd` to the 
     "mode": "directory",
     "prepare": {
       "command": "/bin/sh",
-      "args": ["/absolute/path/to/roppo/examples/prepare-git-repo.sh"]
+      "args": ["/absolute/path/to/roppo/tests/fixtures/prepare-git-repo.sh"]
     }
   }
 }

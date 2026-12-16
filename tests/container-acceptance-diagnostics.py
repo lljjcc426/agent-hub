@@ -11,7 +11,7 @@ import tempfile
 import types
 import unittest
 
-SOURCE = Path(__file__).resolve().parents[1] / 'examples/container-acceptance.py'
+SOURCE = Path(__file__).resolve().parents[1] / 'tests/acceptance/container-acceptance.py'
 FUNCTION = next(node for node in ast.parse(SOURCE.read_text()).body if isinstance(node, ast.FunctionDef) and node.name == 'startup_diagnostics')
 
 class DiagnosticsTest(unittest.TestCase):

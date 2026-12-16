@@ -11,6 +11,7 @@
 !packages/harness/src/
 !packages/harness/src/**
 !packages/harness/package.json
+!packages/harness/package-lock.json
 !packages/harness/LICENSE
 !packages/harness/NOTICE
 !packages/harness/tsconfig.json
@@ -33,7 +34,8 @@ web/workspace-ui/dist/
 !plugins/**
 plugins/backend-opencode/
 !examples/
-!examples/linux-container-check.ts
+!examples/teams/
+!examples/teams/**
 !examples/plugins/
 !examples/plugins/**
 plugins/codex/.mcp.json

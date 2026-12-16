@@ -1,4 +1,4 @@
-"""Check workspace navigation on an isolated examples/chat-acceptance.ts fixture.
+"""Check workspace navigation on an isolated tests/acceptance/chat-acceptance.ts fixture.
 
 Pass the fixture directory. Set CHROME_PATH to use an installed Chromium browser.
 """

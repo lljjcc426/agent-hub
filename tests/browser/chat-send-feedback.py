@@ -1,4 +1,4 @@
-"""Check optimistic sends against a fresh examples/chat-acceptance.ts workflow host."""
+"""Check optimistic sends against a fresh tests/acceptance/chat-acceptance.ts workflow host."""
 
 import asyncio
 import json

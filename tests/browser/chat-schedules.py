@@ -1,4 +1,4 @@
-"""Run against examples/chat-acceptance.ts schedule-fixture with a fresh state directory."""
+"""Run against tests/acceptance/chat-acceptance.ts schedule-fixture with a fresh state directory."""
 import json
 import sys
 from datetime import datetime, timedelta

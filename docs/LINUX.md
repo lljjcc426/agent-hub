@@ -22,7 +22,7 @@ Linux 的 `/tmp` 是独立 tmpfs；在里面创建同名临时文件不等于改
 在源码根目录，Docker 已启动且 Node 依赖已安装时：
 
 ```sh
-node --import tsx examples/linux-acceptance.ts
+node --import tsx tests/acceptance/linux-acceptance.ts
 ```
 
 脚本只复制白名单中的源码、测试和锁文件，不复制 `.local`、状态库、访问令牌、工作目录或客户端 MCP 凭据。构建和验收日志及报告保存在 `.local/linux-acceptance-*`。镜像留在本机缓存；测试容器自动移除，不推送镜像。

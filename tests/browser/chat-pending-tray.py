@@ -1,4 +1,4 @@
-"""Run against a fresh examples/chat-acceptance.ts workflow host."""
+"""Run against a fresh tests/acceptance/chat-acceptance.ts workflow host."""
 import json
 import sys
 from urllib.parse import quote, unquote

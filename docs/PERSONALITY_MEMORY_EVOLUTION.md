@@ -82,7 +82,7 @@ SKILL.md 导出用于阅读和交流，包含版本、参数、步骤与验收�
 
 验证记录见本次实现的 design-qa.md 与独立浏览器 fixture 的 evidence.json。
 
-复现浏览器检查时，用 `MEMORY_BROWSER_DIR` 指定独立目录，运行 `npx tsx examples/agent-memory-browser.ts`，再用同一目录运行 `tests/browser/agent-memory.py`。该 fixture 的任务和验收数据用于界面检查；实际 Worker 执行与最终验收流程由自动化测试覆盖。
+复现浏览器检查时，用 `MEMORY_BROWSER_DIR` 指定独立目录，运行 `npx tsx tests/fixtures/agent-memory-browser.ts`，再用同一目录运行 `tests/browser/agent-memory.py`。该 fixture 的任务和验收数据用于界面检查；实际 Worker 执行与最终验收流程由自动化测试覆盖。
 
 ## 重置个人记忆
 

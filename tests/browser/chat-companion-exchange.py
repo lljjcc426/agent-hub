@@ -1,4 +1,4 @@
-"""Run with examples/chat-acceptance.ts exchange, its browser.json and an output directory."""
+"""Run with tests/acceptance/chat-acceptance.ts exchange, its browser.json and an output directory."""
 import json
 import re
 import sys

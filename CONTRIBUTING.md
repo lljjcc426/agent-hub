@@ -49,7 +49,7 @@ For browser work, start an isolated fixture in one terminal:
 
 ```sh
 npm run build:workspace
-npx tsx examples/chat-acceptance.ts fixture .local/contributor-chat
+npx tsx tests/acceptance/chat-acceptance.ts fixture .local/contributor-chat
 ```
 
 This fixture uses deterministic model replies, not a paid model. Its private `browser.json` contains test login material. Do not publish that file. For Python browser checks, install Playwright in a virtual environment, install Chromium, and read each script's arguments before running it. Store screenshots and reports under `.local/`; never use a real account recovery screen as public evidence.

@@ -33,8 +33,8 @@
 
 ```sh
 npm run check
-node --import tsx examples/personal-memory-acceptance.ts /tmp/roppo-personal-memory-fresh
-MEMORY_BROWSER_DIR=/tmp/roppo-memory-browser node --import tsx examples/agent-memory-browser.ts
+node --import tsx tests/acceptance/personal-memory-acceptance.ts /tmp/roppo-personal-memory-fresh
+MEMORY_BROWSER_DIR=/tmp/roppo-memory-browser node --import tsx tests/fixtures/agent-memory-browser.ts
 # 另一个终端；需要 Playwright Python 与 Chromium。
 MEMORY_BROWSER_DIR=/tmp/roppo-memory-browser python tests/browser/agent-memory.py
 ```

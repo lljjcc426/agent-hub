@@ -92,10 +92,10 @@ npm run typecheck
 npx vitest run tests/linear-plugin.spec.ts tests/personal-workflows.spec.ts
 ```
 
-`examples/plugin-live-linear.ts` runs against one selected test issue. Supply `ROPPO_LIVE_SEND=1`, `ROPPO_LINEAR_TOKEN`, optional `ROPPO_LINEAR_AUTH_TYPE`, and the three explicit UUIDs `ROPPO_TEST_LINEAR_WORKSPACE`, `ROPPO_TEST_LINEAR_TEAM`, `ROPPO_TEST_LINEAR_ISSUE`.
+`tests/acceptance/plugin-live-linear.ts` runs against one selected test issue. Supply `ROPPO_LIVE_SEND=1`, `ROPPO_LINEAR_TOKEN`, optional `ROPPO_LINEAR_AUTH_TYPE`, and the three explicit UUIDs `ROPPO_TEST_LINEAR_WORKSPACE`, `ROPPO_TEST_LINEAR_TEAM`, `ROPPO_TEST_LINEAR_ISSUE`.
 
-1. Run `node --import tsx examples/plugin-live-linear.ts listen /absolute/fresh/evidence`. Post `ready.json`'s `liveMarker` as a new comment using another authorized connection.
+1. Run `node --import tsx tests/acceptance/plugin-live-linear.ts listen /absolute/fresh/evidence`. Post `ready.json`'s `liveMarker` as a new comment using another authorized connection.
 2. Wait for the process to exit and `restart-ready.json` to appear. Post its `offlineMarker` on the same issue while the process is stopped.
-3. Run `node --import tsx examples/plugin-live-linear.ts resume /absolute/fresh/evidence` with the same private environment. Only `evidence.json` with `ok: true` counts as real platform acceptance.
+3. Run `node --import tsx tests/acceptance/plugin-live-linear.ts resume /absolute/fresh/evidence` with the same private environment. Only `evidence.json` with `ok: true` counts as real platform acceptance.
 
 The harness verifies identity, source/issue reads, comment delivery, independent GraphQL readback, full process restart, durable cursor/receipt recovery, offline comments and deduplication. A partial or uncertain run needs reconciliation and a fresh listen directory; do not reset its state to force a pass. This is transport acceptance, distinct from a production deployment or a model-driven task.

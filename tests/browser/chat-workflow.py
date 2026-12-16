@@ -1,4 +1,4 @@
-"""Exercise the built-in Chat against a fresh examples/chat-acceptance.ts workflow host."""
+"""Exercise the built-in Chat against a fresh tests/acceptance/chat-acceptance.ts workflow host."""
 import json
 import re
 import sys

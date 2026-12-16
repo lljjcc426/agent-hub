@@ -1,4 +1,4 @@
-"""Exercise inline message actions against a fresh examples/chat-space-browser.ts fixture."""
+"""Exercise inline message actions against a fresh tests/fixtures/chat-space-browser.ts fixture."""
 import json
 import os
 import re

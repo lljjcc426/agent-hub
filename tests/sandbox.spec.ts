@@ -57,7 +57,7 @@ it.skipIf(!supported)('prepares one Git checkout per ticket and lets the offline
  git(f.cwd,'config','user.name','Project Owner')
  git(f.cwd,'config','user.email','owner@example.test')
  source.sandbox='workspace-write'
- source.workspace={mode:'directory',prepare:{command:'/bin/sh',args:[fileURLToPath(new URL('../examples/prepare-git-repo.sh',import.meta.url))]}}
+ source.workspace={mode:'directory',prepare:{command:'/bin/sh',args:[fileURLToPath(new URL('./fixtures/prepare-git-repo.sh',import.meta.url))]}}
  const cwd=await prepareWorkspace(f.config,source,f.owner.ticketId),owner={...f.owner,cwd}
  const job=await f.manager.shell(owner,[
   'set -e','cd repo','git rev-parse HEAD','printf "patched\\n" > version.txt','git diff --check','git diff -- version.txt',

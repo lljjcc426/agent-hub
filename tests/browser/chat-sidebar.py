@@ -1,4 +1,4 @@
-"""Check the conversation sidebar against an isolated examples/browser-acceptance.ts host."""
+"""Check the conversation sidebar against an isolated tests/acceptance/browser-acceptance.ts host."""
 import json
 import re
 import subprocess

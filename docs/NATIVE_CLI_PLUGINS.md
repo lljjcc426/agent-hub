@@ -162,7 +162,7 @@ artifact corruption, independently rejects it, reopens the host database and ask
 the same native session to repair against the unchanged criterion. Only a file
 readback passes validation. This is CLI acceptance, not production Router/office
 acceptance. Full host-goal checks remain available through the existing
-`examples/goal-verification-smoke.ts` and `examples/goal-replanning-smoke.ts` with
+`tests/acceptance/goal-verification-smoke.ts` and `tests/acceptance/goal-replanning-smoke.ts` with
 an authenticated managed backend.
 
 Protocol references: [Claude CLI](https://code.claude.com/docs/en/cli-reference),

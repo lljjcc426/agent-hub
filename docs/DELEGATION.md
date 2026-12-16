@@ -122,7 +122,7 @@ B Worker 可以调用 `artifact_capture` 捕获已声明文件。宿主读取实
 ```sh
 npm run typecheck
 npm test -- --maxWorkers=2
-node --import tsx examples/delegation-acceptance.ts .local/new-fixture --keep
+node --import tsx tests/acceptance/delegation-acceptance.ts .local/new-fixture --keep
 ```
 
 该脚本必须使用一个尚不存在的私有证据目录，启动两个独立 OS 进程。默认是明确标记的模型夹具；添加 `--real-model` 才调用真实 Codex，消耗对应认证的模型额度。浏览器检查读取夹具生成的私有 `browser.json`，例如：

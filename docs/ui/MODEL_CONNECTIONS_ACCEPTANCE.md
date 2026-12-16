@@ -19,7 +19,7 @@ Rows, provider buttons and component pickers share centered frames. Optical scal
 
 ## Verification
 
-The reproducible fixture is `examples/connection-library-acceptance.ts`; the browser script is `tests/browser/model-connections.py`. Run against a fresh fixture directory. It uses a local HTTP provider, a synthetic account and an isolated CLI executable. No paid provider inference or live OAuth login is claimed.
+The reproducible fixture is `tests/acceptance/connection-library-acceptance.ts`; the browser script is `tests/browser/model-connections.py`. Run against a fresh fixture directory. It uses a local HTTP provider, a synthetic account and an isolated CLI executable. No paid provider inference or live OAuth login is claimed.
 
 Seven browser groups cover search/empty states, persisted testing, API failure recovery and creation, optional CLI arguments and invalidation, subscription identity/consent/model discovery, component picking/Router decision settings, deletion, light/dark themes and 390px layouts. No browser page errors, external browser requests or horizontal page overflow were observed.
 

@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright, expect
 output = Path('.local/integration-browser-evidence'); output.mkdir(parents=True, exist_ok=True)
 checks = []; errors = []; writes = []; reads = []
 with tempfile.TemporaryDirectory(prefix='roppo-integration-ui-') as root:
-    server = subprocess.Popen(['node', '--import', 'tsx', 'examples/frontend-integrated-preview.ts', root, '0'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    server = subprocess.Popen(['node', '--import', 'tsx', 'tests/fixtures/frontend-integrated-preview.ts', root, '0'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         line = server.stdout.readline()
         if not line: raise RuntimeError(server.stderr.read())

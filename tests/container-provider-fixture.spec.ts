@@ -8,7 +8,7 @@ import {reportSchema} from '../src/schemas.ts'
 async function request(input:unknown){
  let handler:any,type='',body=''
  // Execute the actual deterministic fixture without opening a port or writing its log.
- const source=readFileSync(new URL('../examples/container-provider-fixture.mjs',import.meta.url),'utf8').replace(/^import .*$/gm,'')
+ const source=readFileSync(new URL('./fixtures/container-provider-fixture.mjs',import.meta.url),'utf8').replace(/^import .*$/gm,'')
  runInNewContext(source,{Buffer,createHash,createServer:(fn:any)=>{handler=fn;return {listen(){}}},appendFileSync(){},readFileSync:()=> '1'})
  await handler({async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(input))}},{
   writeHead(_status:number,headers:Record<string,string>){type=headers['content-type']!},

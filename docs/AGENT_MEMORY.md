@@ -67,11 +67,11 @@ npm test -- --maxWorkers=4
 # 使用真实配置的 Codex CLI；每次指定全新目录。
 ROPPO_CODEX=/path/to/codex \
 MEMORY_ACCEPTANCE_DIR=/tmp/roppo-memory-native \
-node --import tsx examples/agent-memory-smoke.ts
+node --import tsx tests/acceptance/agent-memory-smoke.ts
 
 # 启动隔离的真实 HTTP/SQLite 应用壳与记忆设置，再在另一终端跑浏览器脚本。
 MEMORY_BROWSER_DIR=/tmp/roppo-memory-browser \
-node --import tsx examples/agent-memory-browser.ts
+node --import tsx tests/fixtures/agent-memory-browser.ts
 MEMORY_BROWSER_DIR=/tmp/roppo-memory-browser \
 python3 tests/browser/agent-memory.py
 ```
@@ -87,12 +87,12 @@ python3 tests/browser/agent-memory.py
 ```sh
 MEMORY_CONSOLIDATION_DIR=/tmp/roppo-consolidation-acceptance \
   ROPPO_CODEX=/path/to/codex \
-  node --import tsx examples/agent-memory-consolidation.ts
+  node --import tsx tests/acceptance/agent-memory-consolidation.ts
 
 MEMORY_SEMANTIC_DIR=/tmp/roppo-semantic-acceptance \
   MEMORY_EMBEDDING_PYTHON=/path/to/isolated/python \
   MEMORY_EMBEDDING_SNAPSHOT=/path/to/cached/potion/snapshot \
-  node --import tsx examples/agent-memory-semantic.ts
+  node --import tsx tests/acceptance/agent-memory-semantic.ts
 ```
 
 第二条默认需要 Model2Vec 0.10.0 与 Potion 权重。BGE 复跑时设置 `MEMORY_EMBEDDING_ENGINE=transformers`、`MEMORY_EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`，并选择装有 Transformers / PyTorch 的解释器与对应权重目录。适配器仅用于合成数据验收，绑定 loopback；其统计及故障注入接口没有鉴权，不应作为生产 embedding 服务。原生模型崩溃脚本使用 POSIX 进程组。

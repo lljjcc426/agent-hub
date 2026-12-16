@@ -51,7 +51,7 @@ npm ci
 
 ```sh
 npm run build:workspace
-npx tsx examples/personal-account-preview.ts .local/account-check
+npx tsx tests/fixtures/personal-account-preview.ts .local/account-check
 .local/browser-venv/bin/python tests/browser/personal_account.py .local/account-check .local/account-evidence
 ```
 

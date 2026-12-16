@@ -10,7 +10,7 @@
 
 ## Browser verification
 
-`examples/chat-files-acceptance.ts` runs a separate host/account. Default mode supplies an explicitly labeled model fixture for deterministic UI checks; it is not native model evidence.
+`tests/acceptance/chat-files-acceptance.ts` runs a separate host/account. Default mode supplies an explicitly labeled model fixture for deterministic UI checks; it is not native model evidence.
 
 Observed through the in-app browser:
 

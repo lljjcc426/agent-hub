@@ -130,7 +130,7 @@ steer 在下一次模型请求追加操作员说明，提示词刷新也在下�
 可用两套源码重演：
 
 ```sh
-node --import tsx examples/upgrade-backends-acceptance.ts /absolute/path/to/agent-hub-0.5.0
+node --import tsx tests/acceptance/upgrade-backends-acceptance.ts /absolute/path/to/agent-hub-0.5.0
 ```
 
 数据库备份包含 API 消息与工具回执。它不包含工作文件、Codex 用户目录、环境变量密钥，也不会撤销消息、推送或合并。历史与备份含任务内容，应与宿主状态一起妥善保管。
@@ -140,9 +140,9 @@ node --import tsx examples/upgrade-backends-acceptance.ts /absolute/path/to/agen
 设置服务的密钥环境变量、地址与支持工具的模型后，可逐个运行：
 
 ```sh
-node --import tsx examples/backend-smoke.ts examples/config.backends.json responses
-node --import tsx examples/backend-smoke.ts examples/config.backends.json chat
-node --import tsx examples/backend-smoke.ts examples/config.backends.json anthropic
+node --import tsx tests/acceptance/backend-smoke.ts examples/config.backends.json responses
+node --import tsx tests/acceptance/backend-smoke.ts examples/config.backends.json chat
+node --import tsx tests/acceptance/backend-smoke.ts examples/config.backends.json anthropic
 ```
 
 脚本会产生实际 API 费用。它使用独立合成文件和数据库，不启动配置中的外部来源；要求真实路由、文件工具、结果发送及第二轮同会话接续全部成功才通过。报告保留在 `.local/provider-smoke-*`，失败时保留状态供核查。

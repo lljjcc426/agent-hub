@@ -133,7 +133,7 @@ class PinnedComposeTest(unittest.TestCase):
         workflow=(ROOT/'.github/workflows/docker.yml').read_text()
         self.assertLess(workflow.index('apparmor_control.py verify-docker'), workflow.index('install_compose.py'))
         self.assertLess(workflow.index('install_compose.py'), workflow.index('run: docker compose build'))
-        source=(ROOT/'examples/container-acceptance.py').read_text()
+        source=(ROOT/'tests/acceptance/container-acceptance.py').read_text()
         self.assertLess(source.index('outer_controls(controls)'), source.index("print('CI retained boundaries: '"))
         self.assertLess(source.index("print('CI retained boundaries: '"), source.index("run(['./deployment/compose.sh', 'backup']"))
 

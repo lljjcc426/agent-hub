@@ -1,5 +1,5 @@
 """Browser acceptance for the isolated model-fixture host, never a user deployment.
-Run after examples/chat-acceptance.ts fixture. All requests use that host's synthetic account.
+Run after tests/acceptance/chat-acceptance.ts fixture. All requests use that host's synthetic account.
 """
 import json,sys
 from pathlib import Path

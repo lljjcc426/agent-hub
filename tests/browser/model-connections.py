@@ -1,4 +1,4 @@
-"""Run against examples/connection-library-acceptance.ts; all provider traffic stays local."""
+"""Run against tests/acceptance/connection-library-acceptance.ts; all provider traffic stays local."""
 import json
 import sys
 from pathlib import Path

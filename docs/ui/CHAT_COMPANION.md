@@ -27,7 +27,7 @@ Rebased onto main `37091a2`, retaining its Chat model picker, model-switch histo
 - `npm run typecheck` passed, including Chat and plugin views.
 - `npm run build:chat` passed.
 - 110 tests passed across Chat, companion state, execution activity, Chat assets and delegation regression suites.
-- `examples/chat-companion-acceptance.ts` is an isolated deterministic model fixture. `tests/browser/chat-companion.py` exercises the real HTTP/SSE and task lifecycle without external model calls.
+- `tests/acceptance/chat-companion-acceptance.ts` is an isolated deterministic model fixture. `tests/browser/chat-companion.py` exercises the real HTTP/SSE and task lifecycle without external model calls.
 - Browser checks covered 1440, 1024, 800, 700, 390 and 320px widths; exact content/composer alignment and original computed font sizes; IME, Shift+Enter, file upload/send, model status, working motion, completion, cancellation, failure, Worker waiting, reconnect, resource panel, focus return, scroll position and reduced motion. No page errors were observed.
 - Additional browser checks covered the main model/reasoning picker and its draft/focus preservation, multi-line height limits, expanded navigation, dark-theme contrast, selected Worker isolation, draft preservation and a simulated visibility-change event.
 - The expression update passed Chat typechecking, the production Chat build, 11 companion/assets tests and the HTTP/SSE browser suite again. Dedicated rendered-component checks verified smile/sway and counter-rotating spirals in both themes, 18 rapid pose changes, interrupted eye crossfades, pause/resume, reduced motion, completion settling and unmount cleanup; results are in `.local/companion-motion/checks.json` and `.local/companion-expression-evidence/`.
@@ -36,7 +36,7 @@ Rebased onto main `37091a2`, retaining its Chat model picker, model-switch histo
 Run the fixture in one terminal, then the browser test using a Python environment with Playwright installed:
 
 ```sh
-npx tsx examples/chat-companion-acceptance.ts .local/companion-check
+npx tsx tests/acceptance/chat-companion-acceptance.ts .local/companion-check
 python tests/browser/chat-companion.py .local/companion-check .local/companion-check-evidence
 ```
 

@@ -36,7 +36,7 @@ npm test -- tests/chat.spec.ts tests/resource-state.spec.ts
 
 ```sh
 npm run build:workspace
-npx tsx examples/chat-acceptance.ts fixture .local/contributor-chat
+npx tsx tests/acceptance/chat-acceptance.ts fixture .local/contributor-chat
 ```
 
 它使用固定模型响应，不调用付费模型。生成的 `browser.json` 含测试登录信息，不能提交。Python 浏览器脚本需要在虚拟环境安装 Playwright 和 Chromium；执行前阅读各脚本参数。截图与报告放入 `.local/`，不要公开账号恢复码页面。

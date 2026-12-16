@@ -52,10 +52,10 @@ npm run check
 
 页面源码位于 `web/workspace-ui/`，构建产物位于忽略提交的 `dist/workspace-ui/`，由现有宿主提供。核心集成是 `src/chat.ts`、`src/server.ts`、`src/runtime.ts`；回归在 `tests/chat.spec.ts`。
 
-隔离验收宿主：`npx tsx examples/chat-acceptance.ts fixture` 使用明确的模型 fixture；`npx tsx examples/chat-acceptance.ts native` 使用本机真实 Codex 登录，可能消耗订阅额度。两者使用 `.local/` 中独立状态和专用测试账号，不覆盖用户实例。测试登录信息只保存在各自 `browser.json` 中，不提交仓库。
+隔离验收宿主：`npx tsx tests/acceptance/chat-acceptance.ts fixture` 使用明确的模型 fixture；`npx tsx tests/acceptance/chat-acceptance.ts native` 使用本机真实 Codex 登录，可能消耗订阅额度。两者使用 `.local/` 中独立状态和专用测试账号，不覆盖用户实例。测试登录信息只保存在各自 `browser.json` 中，不提交仓库。
 
-当前单空间回归包括 `tests/chat.spec.ts`、`tests/model-stream.spec.ts` 与 `tests/browser/chat-space.py`。使用 `CHAT_BROWSER_DIR=/tmp/roppo-chat-review npx tsx examples/chat-space-browser.ts` 启动隔离宿主，再用相同环境变量运行浏览器脚本。它使用真实 HTTP、SQLite 和执行工具流，以及明确的确定性模型 fixture，不代表真实模型修复验收。真实 Codex 流式验收脚本为 `tests/browser/chat-native-stream.py`，需另外配置并有意执行。开源依赖见 [许可记录](THIRD_PARTY_CHAT.md)。
+当前单空间回归包括 `tests/chat.spec.ts`、`tests/model-stream.spec.ts` 与 `tests/browser/chat-space.py`。使用 `CHAT_BROWSER_DIR=/tmp/roppo-chat-review npx tsx tests/fixtures/chat-space-browser.ts` 启动隔离宿主，再用相同环境变量运行浏览器脚本。它使用真实 HTTP、SQLite 和执行工具流，以及明确的确定性模型 fixture，不代表真实模型修复验收。真实 Codex 流式验收脚本为 `tests/browser/chat-native-stream.py`，需另外配置并有意执行。开源依赖见 [许可记录](THIRD_PARTY_CHAT.md)。
 
-Agent 管理浏览器回归：先启动独立 `examples/chat-acceptance.ts fixture`，再运行 `python tests/browser/agent-management.py <fixture目录> <证据目录>`。脚本会修改和删除测试 Worker，仅用于专用测试实例。
+Agent 管理浏览器回归：先启动独立 `tests/acceptance/chat-acceptance.ts fixture`，再运行 `python tests/browser/agent-management.py <fixture目录> <证据目录>`。脚本会修改和删除测试 Worker，仅用于专用测试实例。
 
 兼容性：空 Worker 团队持久化为 `execution.workers: []` 和 `concurrency: 0`。早期版本要求至少一个 Worker；如需回退到这类版本，须先在当前版本添加一个新 Worker。不要通过恢复旧数据库撤销删除，否则会混淆任务历史与外部执行结果。

@@ -1,5 +1,5 @@
 """Real local Chromium + Roppo UI acceptance. Only synthetic local accounts.
-Run against examples/browser-acceptance.ts fixture, never a user's workspace.
+Run against tests/acceptance/browser-acceptance.ts fixture, never a user's workspace.
 """
 import asyncio,json,sys,uuid
 from pathlib import Path

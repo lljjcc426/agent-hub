@@ -1,4 +1,4 @@
-import {acceptedMethodSource} from '../examples/fixtures/accepted-method-source.ts'
+import {acceptedMethodSource} from './fixtures/accepted-method-source.ts'
 import {afterEach,expect,it,vi} from 'vitest'
 import {mkdtempSync,rmSync,readFileSync,writeFileSync,mkdirSync,symlinkSync,existsSync,realpathSync} from 'node:fs'
 import {Readable} from 'node:stream'

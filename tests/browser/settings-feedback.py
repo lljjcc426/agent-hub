@@ -126,7 +126,7 @@ async def main():
             port = sock.getsockname()[1]
         base = f'http://127.0.0.1:{port}'
         host = await asyncio.create_subprocess_exec(
-            'node', '--import', 'tsx', 'examples/studio-preview.ts', directory,
+            'node', '--import', 'tsx', 'tests/fixtures/studio-preview.ts', directory,
             env={**os.environ, 'ROPPO_PREVIEW_PORT': str(port)}, stdout=asyncio.subprocess.PIPE,
         )
         try:

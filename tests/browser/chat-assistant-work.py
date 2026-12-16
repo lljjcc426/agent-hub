@@ -1,4 +1,4 @@
-"""Run with the CHAT_PRESENTATION_FIXTURE=1 examples/chat-space-browser.ts fixture.
+"""Run with the CHAT_PRESENTATION_FIXTURE=1 tests/fixtures/chat-space-browser.ts fixture.
 
 The real workspace, conversation and focus handling are exercised in Chromium.
 Intercept experience data to force conflicts, long code, empty states and many rows.

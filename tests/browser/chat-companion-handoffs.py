@@ -1,4 +1,4 @@
-"""Run against a fresh examples/chat-space-browser.ts host with CHAT_CREW_WAIT=1."""
+"""Run against a fresh tests/fixtures/chat-space-browser.ts host with CHAT_CREW_WAIT=1."""
 import json
 import os
 import time

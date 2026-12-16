@@ -1,4 +1,4 @@
-"""Check the single workspace and retired bookmarks using examples/chat-acceptance.ts fixture."""
+"""Check the single workspace and retired bookmarks using tests/acceptance/chat-acceptance.ts fixture."""
 import json
 import os
 from pathlib import Path

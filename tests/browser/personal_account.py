@@ -1,4 +1,4 @@
-"""Real local account flow. Run against examples/personal-account-preview.ts, never a user host.
+"""Real local account flow. Run against tests/fixtures/personal-account-preview.ts, never a user host.
 Usage: .local/browser-venv/bin/python tests/browser/personal_account.py <fixture-root> <evidence-dir>
 The fixture must have no owner on its first run. All credentials below are synthetic.
 """

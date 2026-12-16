@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='roppo-themes-') as root:
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
-    server=subprocess.Popen(['node','--import','tsx','examples/studio-preview.ts',root],env={**os.environ,'ROPPO_PREVIEW_PORT':str(port)},stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    server=subprocess.Popen(['node','--import','tsx','tests/fixtures/studio-preview.ts',root],env={**os.environ,'ROPPO_PREVIEW_PORT':str(port)},stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     try:
         ready=server.stdout.readline().strip()
         assert ready.startswith('Workspace preview ready on '), ready

@@ -155,7 +155,7 @@ P1 不自动删除收件去重记录或死信，避免晚到重试生成第二�
 自动回归：`npx vitest run tests/webhooks.spec.ts`。真实模型与 HTTP 验收：
 
 ```sh
-WEBHOOK_ACCEPTANCE_DIR=/absolute/fresh/evidence-dir node --import tsx examples/webhook-acceptance.ts
+WEBHOOK_ACCEPTANCE_DIR=/absolute/fresh/evidence-dir node --import tsx tests/acceptance/webhook-acceptance.ts
 ```
 
 该脚本隔离 state/workspace，启动真实 Router、Worker 和独立 verifier，执行 30 行/18 唯一记录的三阶段任务；显式注入一次错误产物和假 ready 报告。四个宿主进程间进行三次真实 SIGKILL：收件落盘后、错误验收后、接收端已提交但尚未回应时。接收端下一次返回 503，随后 204。结果证据验证一次业务效果、同 ID 三次投递、原合同保持、原任务返工、回调不重跑任务，以及只有获准文件出现在结果中。失败注入是受控测试条件，不冒称自然发生的模型错误。

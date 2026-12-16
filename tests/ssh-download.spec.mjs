@@ -15,6 +15,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   rmSync(root, {recursive:true,force:true})
 })
 
@@ -38,4 +39,25 @@ it('gives up after three attempts and fails immediately on permanent errors', as
   request.mockClear().mockResolvedValueOnce(new Response('oversized'))
   await expect(downloadNode(url,path,5)).rejects.toThrow('size limit')
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it.skipIf(process.platform === 'win32')('uses curl only on persistent transport failures and rejects redirects', async () => {
+  const {writeFileSync} = await import('node:fs')
+  const shim = join(root,'curl')
+  writeFileSync(shim, `#!/bin/sh
+case " $* " in *" --location "*) exit 2;; esac
+while test "$1" != "--output"; do shift; done
+printf valid > "$2"
+test "$5" = "${url}" || exit 3
+printf %s "$STATUS"
+`, {mode:0o755})
+  vi.stubEnv('PATH',root)
+  vi.stubEnv('STATUS','200')
+  request.mockRejectedValue(new TypeError('fetch failed', {cause:{code:'ECONNRESET'}}))
+  await downloadNode(url,path,5)
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(readFileSync(path,'utf8')).toBe('valid')
+  await expect(downloadNode(url,path,4)).rejects.toThrow('size limit')
+  vi.stubEnv('STATUS','302')
+  await expect(downloadNode(url,path,5)).rejects.toThrow('302')
 })

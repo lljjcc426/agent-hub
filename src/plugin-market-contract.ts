@@ -40,7 +40,7 @@ export interface MarketPlan {
   plugin?:CatalogPlugin;origin?:MarketOrigin;target?:MarketRelease;permissionsAdded:string[];restart:boolean;connections:string[];sourceCompatibility?:SourceCompatibility;
 }
 export interface MarketOperation {id:string;planId:string;pluginId:string;action:MarketAction;state:'downloading'|'verifying'|'installed'|'activating'|'complete'|'failed'|'interrupted';at:number;error?:string}
-export const HOST_VERSION='0.10.0'
+export const HOST_VERSION='0.11.0'
 export function compareVersion(a:string,b:string){
   const parse=(v:string)=>{const [core,...rest]=v.split('-');return {core:core!.split('.').map(Number),pre:rest.join('-')}}
   const x=parse(a),y=parse(b)

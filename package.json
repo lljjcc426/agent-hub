@@ -1,6 +1,6 @@
 {
   "name": "roppo",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": "Roppo: a local-first multi-agent workspace with a coordinating Router, independent Workers, and an embedded browser.",

@@ -15,7 +15,7 @@ export function createRecoveryPackage(task:TraceTask):RecoveryPackage {
  if(!recovery)throw Error('Recovery diagnostic unavailable')
  const unknownEffects=task.unknownEffects||task.status.effects.state==='unknown'||task.status.delivery.state==='uncertain'
  const payload=recoveryPayloadSchema.parse({
-  format:'roppo-recovery-diagnostic',schema:1,application:'0.10.0',taskAlias:randomUUID(),
+  format:'roppo-recovery-diagnostic',schema:1,application:'0.11.0',taskAlias:randomUUID(),
   execution:['ended','cancelled'].includes(task.state)?'stopped':['running','starting','background','queued'].includes(task.state)?'active':'unknown',
   unknownEffects,session:recovery.session,nextSafeAction:unknownEffects?'reconcile_effects':recovery.nextSafeAction,
   checkpoints:recovery.checkpoints.map(c=>({stage:c.stage,origin:c.origin})),

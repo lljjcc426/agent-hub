@@ -36,7 +36,7 @@ export function inspectContainer(root='/data'){
    schemas[relative]=schema
   }finally{db.close()}
  }
- return {format:1,version:'0.10.0',maxSchema:MAX_DB_SCHEMA,schemas,compatible:true}
+ return {format:1,version:'0.11.0',maxSchema:MAX_DB_SCHEMA,schemas,compatible:true}
 }
 export async function initContainer(root='/data',origin=process.env.ROPPO_PUBLIC_ORIGIN??'http://127.0.0.1:4337',probe=true){
  const publicOrigin=publicOriginSchema.parse(origin),layout=containerLayout(root)

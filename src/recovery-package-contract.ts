@@ -2,7 +2,7 @@ import {z} from 'zod'
 
 export const RECOVERY_PACKAGE_MAX_BYTES=16384
 export const recoveryPayloadSchema=z.object({
- format:z.enum(['roppo-recovery-diagnostic','agent-hub-recovery-diagnostic']),schema:z.literal(1),application:z.literal('0.10.0'),
+ format:z.enum(['roppo-recovery-diagnostic','agent-hub-recovery-diagnostic']),schema:z.literal(1),application:z.enum(['0.10.0','0.11.0']),
  taskAlias:z.string().uuid(),execution:z.enum(['active','stopped','unknown']),unknownEffects:z.boolean(),
  session:z.enum(['original_inspectable','unavailable']),
  nextSafeAction:z.enum(['reconcile_effects','wait_for_current_work','answer_approval','review_context','repair_blocker','review_result','inspect_original_session','inspect_state']),

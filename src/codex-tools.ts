@@ -21,7 +21,7 @@ export async function codexToolBridge(tools:ToolSpec[],invoke:NonNullable<ModelR
   for await(const part of req){bytes+=part.length;if(bytes>maxToolArgumentBytes){res.writeHead(413).end();return}chunks.push(part)}
   let body:unknown
   try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{res.writeHead(400).end();return}
-  const server=new Server({name,version:'0.10.0'},{capabilities:{tools:{}}})
+  const server=new Server({name,version:'0.11.0'},{capabilities:{tools:{}}})
   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
   servers.add(server)
   res.once('close',()=>{servers.delete(server);void server.close().catch(()=>{})})

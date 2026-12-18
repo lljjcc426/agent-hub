@@ -49,7 +49,7 @@ export const nativeContextProfile=1
 export async function probeCodexAccount(binary:string,args:string[]=[]){
  const client=new AppServer(binary,args,process.cwd())
  const timer=setTimeout(()=>client.fail(new BackendAdapterError('transient',{operation:'probe',reason:'timeout'})),60000)
- try{await client.call('initialize',{clientInfo:{name:'roppo',version:'0.10.0'}});client.notify('initialized');return await client.call('account/read',{refreshToken:false})}
+ try{await client.call('initialize',{clientInfo:{name:'roppo',version:'0.11.0'}});client.notify('initialized');return await client.call('account/read',{refreshToken:false})}
  finally{clearTimeout(timer);await client.close()}
 }
 
@@ -69,7 +69,7 @@ export class CodexModel implements Model {
     const client=new AppServer(this.config.codex,this.extraArgs,cwd,undefined,undefined,undefined,this.environment)
     const timer=setTimeout(()=>client.fail(Error('Expose deadline exceeded')),20000)
     try{
-      await client.call('initialize',{clientInfo:{name:'roppo',version:'0.10.0'}})
+      await client.call('initialize',{clientInfo:{name:'roppo',version:'0.11.0'}})
       client.notify('initialized')
       await client.call('thread/unarchive',{threadId})
     }finally{clearTimeout(timer);await client.close()}
@@ -77,14 +77,14 @@ export class CodexModel implements Model {
   async history(threadId:string,cwd:string):Promise<any>{
     const client=new AppServer(this.config.codex,this.extraArgs,cwd,undefined,undefined,undefined,this.environment)
     const timer=setTimeout(()=>client.fail(Error('History deadline exceeded')),20000)
-    try{await client.call('initialize',{clientInfo:{name:'roppo',version:'0.10.0'}});client.notify('initialized');return (await client.call('thread/read',{threadId,includeTurns:true})).thread}
+    try{await client.call('initialize',{clientInfo:{name:'roppo',version:'0.11.0'}});client.notify('initialized');return (await client.call('thread/read',{threadId,includeTurns:true})).thread}
     finally{clearTimeout(timer);await client.close()}
   }
   async purge(threadId:string,cwd:string){
     const client=new AppServer(this.config.codex,this.extraArgs,cwd,undefined,undefined,undefined,this.environment)
     const timer=setTimeout(()=>client.fail(Error('History deletion deadline exceeded')),20000)
     try{
-      await client.call('initialize',{clientInfo:{name:'roppo',version:'0.10.0'},capabilities:{experimentalApi:true}});client.notify('initialized')
+      await client.call('initialize',{clientInfo:{name:'roppo',version:'0.11.0'},capabilities:{experimentalApi:true}});client.notify('initialized')
       let path:string|undefined
       try{path=(await client.call('thread/read',{threadId,includeTurns:false})).thread.path}catch(error){if(!/not found|no rollout|does not exist|thread not loaded/i.test(String(error)))throw error}
       try{await client.call('thread/delete',{threadId})}catch(error){if(path||!/no rollout found for thread id|thread not found/i.test(String(error)))throw error}
@@ -99,7 +99,7 @@ export class CodexModel implements Model {
     const client=new AppServer(this.config.codex,this.extraArgs,process.cwd(),undefined,undefined,undefined,this.environment)
     const timer=setTimeout(()=>client.fail(Error('Model catalog deadline exceeded')),20000)
     try{
-      await client.call('initialize',{clientInfo:{name:'roppo',version:'0.10.0'}});client.notify('initialized')
+      await client.call('initialize',{clientInfo:{name:'roppo',version:'0.11.0'}});client.notify('initialized')
       const current=(await client.call('config/read',{includeLayers:false})).config.model_provider??'openai'
       if(provider&&!['codex',current].includes(provider))throw Error('Only the configured Codex provider catalog is available: '+current)
       return {...await client.call('model/list',{}),provider:current}
@@ -172,7 +172,7 @@ export class CodexModel implements Model {
       if (request.signal?.aborted) throw new Error('Cancelled')
       if(request.contextBudget&&request.workerMcp)throw Error('Legacy MCP history cannot enforce the complete context budget; explicitly rebuild the Worker with host tools')
       check('initial')
-      await client.call('initialize', { clientInfo: { name: 'roppo', version: '0.10.0' },capabilities:{experimentalApi:true} })
+      await client.call('initialize', { clientInfo: { name: 'roppo', version: '0.11.0' },capabilities:{experimentalApi:true} })
       client.notify('initialized')
       const options=request.options??{},custom=options.parameters??{}
       for(const key of Object.keys(custom))if(!['thread','turn','config'].includes(key))throw Error('Codex parameters require thread, turn or config namespaces: '+key)

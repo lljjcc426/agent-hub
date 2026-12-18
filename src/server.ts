@@ -294,7 +294,7 @@ export async function serve(runtime: Runtime,options:{configurationPreview?:bool
       res.setHeader('content-type','text/html; charset=utf-8')
       res.end(req.method==='HEAD'?undefined:page);return
     }
-    if ((req.method === 'GET' || req.method === 'HEAD') && path === '/health') { send(res, 200, { ok: !unavailable, version: '0.10.0',...(changing?{restarting:true}:{}) }); return }
+    if ((req.method === 'GET' || req.method === 'HEAD') && path === '/health') { send(res, 200, { ok: !unavailable, version: '0.11.0',...(changing?{restarting:true}:{}) }); return }
     if(req.method==='GET'&&path==='/connect-info'){
       if(account.configured&&!browserOperator&&!authorized(req)){send(res,401,{code:'account_login_required'});return}
       send(res,200,{connectionFile,preview:options.configurationPreview===true});return

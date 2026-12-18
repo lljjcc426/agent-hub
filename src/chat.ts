@@ -164,7 +164,8 @@ interface ChatRun {
   peerTeamId?:string
   backgroundWork?:string[]
   foregroundEndedAt?:number
-  directCheckpoint?:{binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
+  teamDelivery?:{id:string;manifest:string;reports:[string,string][]}
+  directCheckpoint?:{team?:import('./direct-team-recovery.ts').TeamCheckpoint;binding:string;retried:boolean;effect?:string;turn?:{threadId:string;turnId:string}}
   directReplyIndex?:number
   localUi?:true
   executionMode?:ChatExecutionMode;allowSubagents?:true;workerTargets?:import('./chat-worker-steering.ts').ChatWorkerTarget[];workerReceipt?:import('./chat-worker-steering.ts').ChatWorkerReceipt;beforeWork?:true;resumedAt?:number;namedParticipants?:import('./chat-supplied-evidence.ts').EvidenceGroup;suppliedEvidence?:import('./chat-supplied-evidence.ts').EvidenceGroup;interjection?:ChatInterjection;inquiryIds?:string[];textReplyAttempt?:{jobId:string;threadId:string;turnId:string};openingLocale?:'zh-CN'|'en';permissionEpoch?:number;directApprovalMode?:ApprovalMode;decisionTicketId?:string;id:string; conversationId:string; triggerId:string; clientMessageId:string; locale?:string; timeZone?:string; createdAt:number; cancelRequested?:boolean; cancelled?:boolean;feedback?:ReactionChange[];skill?:SelectedChatSkill;router?:ChatRouterBinding;recovery?:import('./chat-status.ts').ChatRecovery;planningId?:string;startPlan?:true;planApproval?:PlanApproval}

@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
+import { decideTeam, emptyTeam, assertTeamReady, readCursor, recoverTeam, type TeamState, type TeamCommand } from '#roppo-harness'
+import { stableDigest } from './sources.ts'
 import { formOption, questionForm, type JsonObject } from '#roppo-harness'
 import type { BudgetLimit, StageSelection } from './team-confirmation-types.ts'
 import { planRemovals, type PlanBase, type ReportBinding } from './team-checks.ts'
@@ -14,6 +16,7 @@ export const teamStage = z.strictObject({
   after: z.array(id).max(32).optional(),
   append: z.boolean().optional(),
   requireApproval: z.boolean().optional(),
+  independentReview: z.boolean().optional(),
   // Read older snapshots without scheduling a question on acceptance.
   userReview: z.enum(['topic','experiment']).optional(),
   readInputs: z.boolean().optional(),
@@ -23,13 +26,14 @@ type Stage = z.infer<typeof teamStage>
 // Earlier choice cards used append for log lookup. They should not take
 // control of the lead's answer, including for saved team snapshots.
 export function publishesStageReports(stages: readonly Stage[]) {
-  return stages.some(s=>s.requireApproval || (s.append && !s.userReview))
+  return stages.some(s=>s.requireApproval || s.independentReview || (s.append && !s.userReview))
 }
 
 // Declaration order is a topological ordering, not a scheduling constraint.
 export function stageProblem(node: TeamNode) {
   const roles = new Set<string>(), todos = new Set<string>()
-  for (const {role, todo, after = [], readInputs} of node.stages ?? []) {
+  for (const {role, todo, after = [], readInputs, independentReview} of node.stages ?? []) {
+    if (independentReview && !after.length) return 'Independent review requires at least one predecessor'
     if (readInputs && !after.length) return 'Stage readInputs requires at least one predecessor'
     if (!node.children.some(child => child.id === role) || roles.has(role))
       return 'Stage requires a distinct direct child: ' + role
@@ -80,44 +84,60 @@ export const userReviewTool = {
   modelInputSchema: spec('team_review', reviewDescription, reviewFields).inputSchema as JsonObject,
 }
 
-// Independent resource_read calls can complete out of order. Never count a hole or
-// a repeated page as coverage of the report's missing prefix.
-class ReadCoverage {
-  private ranges = new Map<number,number>()
-  cursor = 0
-  add(offset: number, size: number) {
-    if (size < 1) return
-    this.ranges.set(offset,Math.max(this.ranges.get(offset) ?? 0,offset+size))
-    for (const start of [...this.ranges.keys()].sort((a,b)=>a-b)) {
-      if (start > this.cursor) break
-      this.cursor = Math.max(this.cursor,this.ranges.get(start)!)
-      this.ranges.delete(start)
-    }
-  }
-}
-
-interface Entry {
-  id: string
-  read: ReadCoverage
-  inputs: Map<string,ReadCoverage>
-  predecessor?: string
-  review?: z.infer<typeof reviewInput>
-  selection?: StageSelection
+export type StageReview = z.infer<typeof reviewInput>
+export type StageSnapshot = {
+  state: TeamState<StageReview, StageSelection>
+  plans: [string,PlanBase][]
+  budgetLimit?: BudgetLimit
+  scopedExperiment: boolean
 }
 
 type Task = { template?: string; parentTodoId?: string; todoId?: string }
 
 // One ledger per parent identity in a single turn. No acceptance carries to a new user request.
 export class StageLedger {
-  private jobs = new Map<string, Entry>()
-  stopped = false
+  private state: StageSnapshot['state']
+  private get jobs(){return new Map(this.state.entries)}
+  get stopped(){return this.state.stopped}
+  snapshot():StageSnapshot {
+    return {state:this.state,plans:[...this.plans],budgetLimit:this.budgetLimit,scopedExperiment:this.scopedExperiment}
+  }
+  restore(snapshot:StageSnapshot) {
+    this.state=snapshot.state
+    this.plans=new Map(snapshot.plans)
+    this.budgetLimit=snapshot.budgetLimit
+    this.scopedExperiment=snapshot.scopedExperiment
+  }
+  marksChanged(previous:StageSnapshot){
+    const before=previous.state
+    return before.stopped!==this.state.stopped || before.entries.length!==this.state.entries.length ||
+      before.entries.some(([,saved],index)=>{
+        const current=this.state.entries[index]?.[1]
+        return saved.id!==current?.id || saved.review!==current.review
+      })
+  }
+  resetIncompleteReads(pendingId?:string){
+    this.state={...this.state,entries:this.state.entries.map(([role,entry])=>[role,
+      entry.review || entry.id===pendingId ? entry : {...entry,read:[],inputs:[]}])}
+  }
+  recovery(){return recoverTeam(this.state,this.stages)}
+  private apply(command:TeamCommand<StageReview,StageSelection>){
+    const {state,marks}=decideTeam(this.state,this.stages,command)
+    for(const [id,mark] of marks)this.mark?.(id,mark)
+    this.state=state
+  }
+  private version(id:string) {
+    const job=this.load(id)
+    const report=(job?.result as {report?:string}|undefined)?.report
+    if(job?.state!=='completed' || typeof report!=='string')throw Error('A completed report is required.')
+    return {digest:stableDigest(report),length:report.length}
+  }
   budgetLimit?: BudgetLimit
   // A user-selected scope cannot silently expand when the plan changes.
   scopedExperiment = false
 
   stop(id:string) {
-    this.stopped=true
-    this.mark?.(id,'stopped')
+    this.apply({type:'stop',id})
     return {decision:'stop'}
   }
 
@@ -131,13 +151,13 @@ export class StageLedger {
 
   // Invalidation removes approval, but must not erase what the reviewer last approved.
   private plans = new Map<string, PlanBase>()
-  private lastJob = new Map<string,string>()
+  private get lastJob(){return new Map(this.state.last)}
   constructor(
     readonly stages: Stage[],
     private load: (id: string) => WorkItem | undefined,
-    private started = false,
+    started = false,
     private mark?: (id: string, state: NonNullable<WorkItem['stageReview']>) => void,
-  ) {}
+  ) {this.state=emptyTeam(started || stages.some(s=>s.independentReview))}
 
   bindBatch(tasks: Task[], readers?: number) {
     // A helper can share the stage's Todo without taking the role explicitly
@@ -160,11 +180,7 @@ export class StageLedger {
   }
 
   private ready(stage: Stage) {
-    if (this.stopped) throw Error('The user stopped this assignment.')
-    for (const role of stage.after ?? []) {
-      if (this.jobs.get(role)?.review?.decision !== 'accept')
-        throw Error('Before assigning ' + stage.role + ', read and accept ' + role + ' with team_review.')
-    }
+    assertTeamReady(this.state,stage)
   }
 
   // Check again after asynchronous material capture, inside the reservation transaction.
@@ -187,34 +203,15 @@ export class StageLedger {
 
   start(role: string | undefined, id: string) {
     if (!role || !this.stages.some(s => s.role === role)) return
-    this.started = true
-    const old = this.jobs.get(role)
-    if (old) this.mark?.(old.id,'superseded')
-    this.jobs.set(role, {id, read: new ReadCoverage(), inputs: new Map(), predecessor:this.lastJob.get(role)})
-    this.lastJob.set(role,id)
-    this.mark?.(id,'pending')
-    const changed = new Set([role])
-    for (const stage of this.stages) {
-      if (stage.after?.some(name => changed.has(name))) {
-        changed.add(stage.role)
-        const stale = this.jobs.get(stage.role)
-        if (stale) this.mark?.(stale.id,'superseded')
-        this.jobs.delete(stage.role)
-      }
-    }
+    const item=this.load(id)
+    this.apply({type:'start',role,id,actor:item?.assistantId??item?.id})
   }
 
   // A revised lead report must not silently republish its original attachments.
   // The lead can reaffirm an unchanged file or replace it via its original role.
   reopenAttachments() {
     const ids = this.accepted()
-    for (const id of ids) {
-      const entry = this.find(id)![1]
-      entry.review = undefined
-      entry.selection = undefined
-      entry.read = new ReadCoverage()
-      this.mark?.(id,'pending')
-    }
+    if(ids.length)this.apply({type:'reopen',ids})
     return ids
   }
 
@@ -236,22 +233,22 @@ export class StageLedger {
 
   page(id: string, offset: number, size: number) {
     const entry = this.find(id)?.[1]
-    if (entry && this.load(id)?.state === 'completed') entry.read.add(offset,size)
+    if (entry && size>0 && !this.stopped && this.load(id)?.state === 'completed') {
+      const version=this.version(id)
+      if(offset+size<=version.length)this.apply({type:'read',id,offset,size,version})
+    }
   }
 
   inputPage(reader: string, source: string, offset: number, size: number) {
-    const entry = this.find(reader)?.[1]
-    if (!entry || !this.sources(reader).some(r=>r.id===source)) return
-    const coverage = entry.inputs.get(source) ?? new ReadCoverage()
-    coverage.add(offset,size)
-    entry.inputs.set(source,coverage)
+    if (size>0 && !this.stopped && this.sources(reader).some(r=>r.id===source))
+      this.apply({type:'read',reader,id:source,offset,size,version:this.version(source)})
   }
 
   requiredReads(reader: string) {
     const row = this.find(reader)
     if (!row || !this.stages.find(s=>s.role===row[0])?.readInputs) return []
     return this.sources(reader).flatMap(({id})=>{
-      const offset = row[1].inputs.get(id)?.cursor ?? 0
+      const offset = readCursor(new Map(row[1].inputs).get(id) ?? [])
       const source = this.load(id)?.result as {report?:string} | undefined
       return !source?.report || offset < source.report.length ? [{resource:'job/'+id+'/report',offset}] : []
     })
@@ -276,11 +273,15 @@ export class StageLedger {
     if (input.decision === 'accept') {
       const stage = this.stages.find(s => s.role === role)!
       this.ready(stage)
+      if (stage.independentReview && stage.after?.some(source=>{
+        const author=this.jobs.get(source)?.actor
+        return !author || author===(job.assistantId??job.id)
+      }))throw Error('An independent reviewer must be distinct from each source author.')
       if (stage.requireApproval && !/^APPROVE(?:\r?\n|$)/.test(result.report.trim()))
         throw Error('Explicit APPROVE is missing. Resolve the review findings and request a new report.')
       if (result.attention) throw Error('Resolve outstanding ' + result.attention + ' before acceptance.')
-      if (entry.read.cursor < result.report.length)
-        throw Error('Read resource_read job/' + entry.id + '/report from offset ' + entry.read.cursor + ' before acceptance.')
+      if (readCursor(entry.read) < result.report.length)
+        throw Error('Read resource_read job/' + entry.id + '/report from offset ' + readCursor(entry.read) + ' before acceptance.')
     }
     if (entry.review && entry.review.decision !== input.decision)
       throw Error('Request a new revision with assistant_message before changing this decision.')
@@ -310,27 +311,22 @@ export class StageLedger {
   userRevision(id:string,feedback:string) {
     const row=this.find(id)
     if (!row) throw Error('The reviewed stage has changed.')
-    const [role,entry]=row
-    entry.review={id,decision:'revise',summary:feedback.slice(0,1800)}
-    entry.selection=undefined
-    this.mark?.(id,'revise')
-    return {role,decision:entry.review.decision,stages:this.status()}
+    const [role]=row
+    this.apply({type:'review',review:{id,decision:'revise',summary:feedback.slice(0,1800)},version:this.version(id),userRevision:true})
+    return {role,decision:'revise',stages:this.status()}
   }
 
   review(input: z.infer<typeof reviewInput>, binding?:ReportBinding, selection?:StageSelection) {
     const {role,entry,required}=this.checkReview(input,binding)
     if (required && (selection?.jobId !== entry.id || !!required.execution !== !!selection.execution))
       throw Error('Wait for the user to approve this version.')
+    const review=required && selection ? {...input,summary:selection.summary+'\n'+input.summary} : entry.review ?? input
+    const selected=required ? selection : entry.selection
+    this.apply({type:'review',review,selection:selected,version:this.version(entry.id),approved:true})
     if (binding && input.decision==='accept' && !entry.review)
       this.plans.set(role,{id:entry.id,binding})
-    if (required && selection) {
-      entry.selection=selection
-      if (selection.execution) this.scopedExperiment=true
-      entry.review={...input,summary:selection.summary+'\n'+input.summary}
-    }
-    entry.review ??= input
-    this.mark?.(entry.id,input.decision)
-    return {role, decision: entry.review.decision, stages: this.status(), ...(entry.selection && {userSelection:entry.selection})}
+    if (selected?.execution) this.scopedExperiment=true
+    return {role, decision:review.decision, stages: this.status(), ...(selected && {userSelection:selected})}
   }
 
   sources(id: string) {
@@ -355,7 +351,7 @@ export class StageLedger {
   }
 
   pending() {
-    return !this.stopped && this.started && this.stages.some(s => this.jobs.get(s.role)?.review?.decision !== 'accept')
+    return !this.stopped && this.state.started && this.stages.some(s => this.jobs.get(s.role)?.review?.decision !== 'accept')
   }
 
   incomplete(zh: boolean, timedOut = false) {

@@ -12,6 +12,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./team": {
+      "types": "./dist/team/index.d.ts",
+      "import": "./dist/team/index.js"
+    },
     "./native": {
       "types": "./dist/executors/native.d.ts",
       "import": "./dist/executors/native.js"

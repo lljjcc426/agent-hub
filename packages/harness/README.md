@@ -180,6 +180,29 @@ const result = todoReceipt(board, true) // ready 为 ['chart', 'summary']
 - `--steps`、`--max-children`、`--concurrency`、`--timeout-ms` 管理整次运行的资源。SDK 可限制工具调用数和角色模型轮数。模型步骤、工具调用和失败尝试均有记录。跨层等待会释放推理槽。角色还可指定 `outputSchema`，上游报告通过校验后才会交给依赖任务。
 - 需要严格 token 或金额上限时，模型适配器须提供每次推理的保证上界。已知部署上限可用 `meteredProvider` 或 CLI 的 `HARNESS_CONTEXT_TOKENS`、`HARNESS_MAX_OUTPUT_TOKENS` 绑定。金额还须配置输入和输出每百万 token 的价格，单位为货币最小计量的百万分之一（例如美元的 microdollar），用 `HARNESS_INPUT_MICROS_PER_MILLION`、`HARNESS_OUTPUT_MICROS_PER_MILLION` 指定。`--max-tokens` 与 `--max-cost-micros` 在并发推理前预留额度。缺失用量的请求消耗预留额。模型端的上下文和输出上限须与宿主声明相符。
 
+## 可选的阶段记录与恢复
+
+宿主可按需加载 `@roppo/harness/team`。`decideTeam` 是纯函数，只处理显式传入的派工、阅读、验收、重开和停止记录。它不会创建 Todo、调用模型或安排助手。下例使用已有的 SQLite 连接 `db`，记录宿主已分配的任务。
+
+```js
+import { SqliteTeamJournal, recoverTeam } from '@roppo/harness/team'
+
+const roles = [{ role: 'author' }]
+const journal = new SqliteTeamJournal(db, {
+  principal: 'demo', conversationId: 'c', runId: 'r', parentInstanceId: 'lead', generation: 1
+}, roles)
+journal.apply({
+  commandId: 'reserve-a', expectedRevision: 0,
+  command: { type: 'start', role: 'author', id: 'job-a', actor: 'instance-a' }
+})
+const progress = recoverTeam(journal.read(), roles)
+```
+
+- 把任务预留和 `apply` 放在同一连接的外层事务里，提交后再启动任务。重复命令沿用原 ID，同 ID 不同内容会被拒绝。不同父实例或代次使用不同作用域。内存状态本身无法跨进程恢复。
+- 宿主负责核实身份、报告摘要、权限和执行结果。阅读偏移是 UTF-16 半开区间。显式设置 `independentReview: true` 时，须通过 `after` 指定来源，并为双方提供稳定的助手身份 `actor`。复核者必须与每个直接来源的作者不同。
+- Roppo Direct 使用同一套状态转换，把记录保存在原会话数据库。部署配置 `execution.direct.teamRecovery` 默认 `off`。显式设置 `read-only` 可恢复能核验的团队工作，`review` 还支持阶段确认卡，`reconcile` 额外核对已保存的连接器回执和已结束的命令。未知写入不会自动重发。该开关控制新请求的恢复能力，不授予工具权限。
+- 首个启用恢复的 Direct 团队请求会把宿主数据库升至版本 30。请先停止旧写进程并备份。关闭开关仅影响新请求，在途请求仍使用创建时的模式。旧版宿主无法打开升级后的数据库。不要通过修改版本号降级。
+
 ## 运行记录与恢复
 
 CLI 默认使用 `$XDG_STATE_HOME/roppo-harness/runs.sqlite` 或 `~/.local/state/roppo-harness/runs.sqlite`。每条命令均可用 `--db PATH` 选择数据库，数据库须位于模型工作区之外。它包含执行所需的模型记录和工具回执，应按工作数据管理。CLI 领取运行后立即在 stderr 给出 run ID。相同主体和请求键重复提交会返回原运行。改变绑定或输入时会拒绝复用。

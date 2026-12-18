@@ -125,7 +125,12 @@ function applyTodos(previous: TodoBoard | undefined, args: unknown, legacy: bool
   }
   let tail = [...byId.keys()].at(-1)
   for (const item of items) {
-    if (byId.has(item.id)) throw new ToolArgumentError('Duplicate todo ' + item.id + '. Use updates.')
+    const existing = byId.get(item.id)
+    if (existing) {
+      const example = { revision: current, updates: [{ id: item.id, status: item.status ?? existing.status }] }
+      throw new ToolArgumentError('Duplicate todo ' + JSON.stringify(item.id) + ' (current status: ' + existing.status +
+        '). Omit unchanged items. To edit this ID use updates, e.g. ' + JSON.stringify(example))
+    }
     byId.set(item.id, {
       id: item.id, title: item.title, status: item.status ?? 'pending',
       after: item.after ?? (legacy && tail ? [tail] : []), revision,

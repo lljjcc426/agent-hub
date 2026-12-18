@@ -75,6 +75,14 @@ export class TaskTeam {
     }
     return ids.map(taskId => ({ taskId }))
   }
+  /** Rebind a verified terminal receipt after restart, without replaying its executor. */
+  restore(owner:string,id:string) {
+    if(this.owners.has(id) && !this.owns(owner,id))throw Error('Task is already bound to another parent')
+    if(!['completed','failed','cancelled','interrupted'].includes(String(this.store.report(id).status)))
+      throw Error('Cannot restore a live task as a completed receipt')
+    this.owners.set(id,owner)
+    this.groups.set(JSON.stringify([owner,'recovered',id]),{owner,ids:[id],work:Promise.resolve()})
+  }
   owns(owner: string, id: string) { return this.owners.get(id) === owner }
   result(owner: string, id: string): JsonObject {
     if (!this.owns(owner, id)) throw new Error('Task is not a direct child of this parent')

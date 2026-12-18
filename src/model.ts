@@ -43,7 +43,7 @@ export interface ModelRequest {
   onHarnessCardsChanged?:()=>void
   onHarnessActivation?:(activation:import('./backends/harness-turn-store.ts').HarnessActivation)=>void
   directCodeMode?:boolean
-  onReportPage?:(id:string,offset:number,size:number)=>void
+  onReportPage?:(id:string,offset:number,text:string,unit:'utf16'|'codepoint')=>void
   /** A previously claimed ID must go through the connector journal for replay or conflict checks. */
   hasDirectConnectorReceipt?:(requestId:string)=>boolean
   readDirectPage?:(args:unknown)=>Promise<{success:boolean;contentItems:ToolContent[]}>
@@ -81,7 +81,9 @@ export interface ModelRequest {
   tools?:ToolSpec[]
   onTool?:(name:string,args:unknown,callId:string)=>Promise<{contentItems:ToolContent[];success:boolean}>
   /** Persist a replay barrier before dispatching an operation with possible side effects. */
-  beforeToolEffect?:(name:string)=>void
+  beforeToolEffect?:(name:string,args?:unknown)=>void
+  /** Carries the interrupted lead's API activation limits across a new provider turn. */
+  teamAdmission?:(steps:number,calls:number,maxSteps:number,maxToolCalls:number)=>void
   /** Host classification for calls whose failure cannot leave an unknown write. */
   isReadOnlyTool?:(name:string,args?:unknown)=>boolean
   workerMcp?:{command:string;args:string[]}

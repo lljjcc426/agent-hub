@@ -821,6 +821,7 @@ export class ApiModel implements Model {
               sent = admitted
               return this.infer(t, request, admitted, activeSignal, usageId)
             }
+            r.teamAdmission?.(1,0,this.definition.maxSteps,this.definition.maxToolCalls)
             const accepted = await infer().catch(error => {
               // Some compatible endpoints publish no modalities. Only an explicit image
               // rejection can retry the same inference with text, never rerun tools.
@@ -854,6 +855,7 @@ export class ApiModel implements Model {
             r.workerInputAccepted?.()
             activeSignal.throwIfAborted()
             if (accepted.providerModel) Object.assign(turn, { providerModel: accepted.providerModel })
+            if(accepted.calls.length)r.teamAdmission?.(0,accepted.calls.length,this.definition.maxSteps,this.definition.maxToolCalls)
             if ((toolCalls += accepted.calls.length) > this.definition.maxToolCalls)
               throw Error('Backend tool call budget exceeded')
             for (const call of accepted.calls) {

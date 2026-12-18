@@ -49,7 +49,7 @@ function readFailure(tool: string, reason: string): Json {
   return { isError: true, content: [{ type: 'text', text }] }
 }
 
-function present(row: DirectReceipt): ToolResult {
+export function presentMcpReceipt(row: DirectReceipt): ToolResult {
   const result = row.result as CallToolResult | undefined
   if (row.state !== 'complete' || !result || result.withheld)
     return {
@@ -268,7 +268,7 @@ export class DirectMcp {
       }
     if (receipt.state === 'uncertain' && readOnly && receipt.revision === revision) {
       this.configuration(input.connection)
-      return present({ ...receipt, state: 'complete', result: readFailure(input.tool, 'unconfirmed_read') })
+      return presentMcpReceipt({ ...receipt, state: 'complete', result: readFailure(input.tool, 'unconfirmed_read') })
     }
     if (receipt.state === 'uncertain') {
       // No provider content to disclose. A disconnected transport must still report the lost acknowledgement.
@@ -276,7 +276,7 @@ export class DirectMcp {
     } else {
       await scope.check(action.name, input.arguments, ctx)
     }
-    return present(receipt)
+    return presentMcpReceipt(receipt)
   }
   close() {
     return this.sessions.close()

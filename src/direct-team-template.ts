@@ -69,7 +69,7 @@ export function parseTeamTemplate(raw: string): TeamTemplate {
 
 /** Same instructions for every activation. Only the first one needs the seed.
  * A saved board with zero items was deliberately cleared and must stay empty. */
-function promptParts(node: TeamNode | undefined, board: TodoBoard | undefined, hasTodos: boolean) {
+function promptParts(node: TeamNode | undefined, board: TodoBoard | undefined, hasTodos: boolean, committed=false) {
   const guide = hasTodos && (node?.stages
     ? 'Keep the stage Todo IDs. Use todo_write to reflect actual progress. Stage acceptance is recorded separately by team_review.'
     : 'Maintain your own Todo with todo_write. You can set active items to running on creation, combine status changes and start independent reads in the same reply. Use todo_read as needed. Adjust steps and dependencies freely and verify before completion. Todo never gates tools, delegation or handoff.')
@@ -88,10 +88,12 @@ function promptParts(node: TeamNode | undefined, board: TodoBoard | undefined, h
       'A child with a validator must supply structured data. The host renders its checked data as a table. Correct the underlying values and the related prose, never request deletion of a required table. If the same issue recurs, verify your assumption against the input before retrying.',
     node?.stages
       ? 'Required stages for this assignment: ' + JSON.stringify(node.stages) +
+        (committed ? '\nThese stages have already been accepted. Reuse their evidence or request revisions as needed. ' :
         '\nRun the preset roles for their assigned stages. Use direct_delegate with template=role and parentTodoId=todo for each. Add temporary assistants as useful by omitting template and the stage Todo ID. ' +
-        'For each completed preset stage, read job/<id>/report via resource_read from offset 0 through nextOffset, then call team_review({id,decision:"accept",summary:"key findings, evidence, constraints and gaps"}). ' +
+        'For each completed preset stage, read job/<id>/report via resource_read from offset 0 through nextOffset, then call team_review({id,decision:"accept",summary:"key findings, evidence, constraints and gaps"}). ') +
         'For defects use decision="revise", then assistant_message the instance for a corrected full report and review the new job ID. ' +
         'Only accepted predecessors unlock dependent roles. Give successors matching source grants to read priorReports. Delegate with the relevant facts, not references outside that child’s own priorReports. A requireApproval stage must return APPROVE alone on its first line. ' +
+        (node.stages.some(s=>s.independentReview) ? 'An independentReview stage needs a different assistant from every direct source author. ' : '') +
         'A plain team_review does not ask the user. Any member can use ask_user to ask a question at any time. ' +
         (publishesStageReports(node.stages)
           ? 'Accepted reports marked append are attached by the host. Do not copy them into your reply. Finalize only after all required stages pass.'
@@ -110,7 +112,7 @@ export function teamPrompt(node: TeamNode | undefined, board: TodoBoard | undefi
   return promptParts(node, board, hasTodos).source
 }
 
-export function withTeamPrompt(request: ModelRequest, node: TeamNode | undefined, board: TodoBoard | undefined, hasTodos: boolean): ModelRequest {
-  const layout = promptParts(node, board, hasTodos)
+export function withTeamPrompt(request: ModelRequest, node: TeamNode | undefined, board: TodoBoard | undefined, hasTodos: boolean, committed=false): ModelRequest {
+  const layout = promptParts(node, board, hasTodos, committed)
   return { ...request, directLayout: layout, instructions: layout.source + '\n' + request.instructions }
 }

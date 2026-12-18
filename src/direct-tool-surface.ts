@@ -101,6 +101,22 @@ export function withDirectToolSurface(
       }) as ToolDefinition['inputSchema'],
     })
   const programTools = definitions.map((t) => t.name).filter((name) => name !== 'chat_opening')
+  // Associate pages only with real tool invocations. A program's own output
+  // can contain arbitrary JSON, and cannot count as an authenticated page.
+  const reportPages = new WeakMap<Result,{id:string;unit:'utf16'|'codepoint'}>()
+  const account=<T extends Result>(raw:Result,shown:T):T=>{
+    const ref=reportPages.get(raw)
+    if(ref && request.onReportPage && shown.success){
+      let receipt
+      try{receipt=JSON.parse(shown.contentItems[0]?.text??'')}catch{return shown}
+      const page=ref.unit==='utf16'
+        ? receipt?.resource==='job/'+ref.id+'/report' && receipt
+        : receipt?.id===ref.id && receipt.result
+      if(typeof page?.text==='string' && Number.isSafeInteger(page.offset))
+        request.onReportPage(ref.id,page.offset,page.text,ref.unit)
+    }
+    return shown
+  }
   const surface = createHostedToolSurface<Result>({
     tools: definitions,
     inline: [...inline, reader],
@@ -179,25 +195,19 @@ export function withDirectToolSurface(
           reads.invalidate(name, args)
         }
         const result = await execute()
-        if (name !== 'resource_read' || !request.onReportPage || !result.success) return result
-        const resource = (args as {resource?:string}).resource
-        if (!resource?.startsWith('job/')) return result
-        // Account for the bytes actually returned, not the requested page size.
-        const fitted = fitResourcePage(result, Math.min(budget, 16 * 1024))
-        if (fitted.success) {
-          const page = JSON.parse(fitted.contentItems[0]!.text!)
-          if (page.resource === resource && typeof page.text === 'string' && Number.isSafeInteger(page.offset))
-            request.onReportPage(resource.split('/')[1]!, page.offset, page.text.length)
-        }
+        if(!request.onReportPage || !result.success)return result
+        if(name==='job_control' && args.action==='report' && typeof args.id==='string')
+          reportPages.set(result,{id:args.id,unit:'codepoint'})
+        if(name!=='resource_read' || typeof args.resource!=='string')return result
+        const report=/^job\/([^/]+)\/report$/.exec(args.resource)
+        if(!report)return result
+        const fitted=fitResourcePage(result,Math.min(budget,16*1024))
+        reportPages.set(fitted,{id:report[1]!,unit:'utf16'})
         return fitted
       }),
-    programInput: async (result, id) =>
-      (await projectHostedResult(
-        result,
-        Math.min(128 * 1024, budget),
-        (r) => retainResource(id, r),
-        reader,
-      )) as Json,
+    programInput: async (result, id) => account(result,await projectHostedResult(
+      result,Math.min(128 * 1024, budget),(r) => retainResource(id, r),reader,
+    )) as Json,
   })
   const guidance = [surface.guidance, surface.tools.some((t) => t.name === codeTool.name) && helps,
     !tools.some(t=>t.name==='team_review') && surface.tools.some(t => t.name === 'direct_delegate') &&
@@ -251,16 +261,17 @@ export function withDirectToolSurface(
         }
         const observed = activityControls.has(name) || !!scopedReader && name===reader
         const result = await (observeControl && observed ? observeControl(name,args,call) : call())
-        if (name === reader) return fitResourcePage(result, Math.min(16 * 1024, budget))
+        if (name === reader) return account(result,fitResourcePage(result, Math.min(16 * 1024, budget)))
         // A requested page or image is direct evidence. A delegated batch is
         // already bounded and can show several reports without another turn.
         const limit =
           explicitPages.has(name) || (!result.success && (name==='file_patch'||name==='direct_edit')) || result.contentItems.some((b) => b.type === 'inputImage')
             ? budget
             : Math.min(name === 'direct_delegate' ? 12 * 1024 : 3072, budget)
-        return projectHostedResult(result, limit, (r) => retainResource(id, r), reader,
+        const shown=await projectHostedResult(result, limit, (r) => retainResource(id, r), reader,
           name==='workspace_shell' && Buffer.byteLength(JSON.stringify(result))>limit
             ? shellPreview(result,Math.min(budget,8192)) : undefined)
+        return account(result,shown)
       }),
   }
 }

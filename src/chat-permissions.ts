@@ -2,6 +2,7 @@ import { storedToolIdentity, currentToolName } from './tool-names.ts'
 import { HostedApprovalGate, type HostedApproval } from '#roppo-harness'
 import { stableDigest } from './sources.ts'
 import { terminalFacts, terminalInput } from './terminal-contract.ts'
+import type { ToolConnection } from './connector-config.ts'
 import type { Store } from './store.ts'
 import type { ToolContent } from './model.ts'
 import type { ApprovalOrigin } from './approvals.ts'
@@ -37,6 +38,10 @@ export interface PermissionAction {
   supersededByInput?: string
   /** Latest authorized local invocation with these exact arguments, including the first one. */
   latestShellAction?: string
+  /** Logical Direct team operation, independent of which assistant holds permission. */
+  effectId?:string
+  effectTarget?:string
+  connectorReceiptId?:string
 }
 export const permissionInstructions =
   'The host enforces the permission mode. A pending approval defers only that operation. Continue independent steps within your role while the action awaits a decision. Return waiting only when the remaining work depends on a decision. Never poll or resubmit a pending operation. After denial do not perform the operation another way. For Chat tools with pendingNotice, author the notice with the operation before requesting it; the host displays it only if a decision is needed. For native requests give a concise user-facing reason or question in their language and use the appropriate word for approval or answer in that sentence. Do not repeat the notice in a second message. On your next user-facing reply after an approval decision, mention its observed outcome once, in one natural sentence in the user’s language. Approval alone does not establish execution success. If denied, failed, pending or unconfirmed, accurately state that result. Use the actual execution receipt. Explicit requests to review a file or make a user choice still apply.'
@@ -76,6 +81,31 @@ export function operationResult(value: ToolResult): ToolResult {
   return 'permission' in value ? operation : value
 }
 
+type TeamClaim = {scope:string; previousEffects:ReadonlySet<string>; writePartitions?:ToolConnection['writePartitions']}
+
+function independentTargets(prior:PermissionAction, tool:string, args:Record<string,unknown>,
+  facts:Record<string,string>, rules:TeamClaim['writePartitions']) {
+  if(!rules || tool!=='connector_tool_call' || prior.tool!==tool || prior.args.connection!==args.connection ||
+      prior.args.tool!==args.tool || !facts.version || facts.version!==prior.facts.version)return false
+  const rule=rules.find(r=>r.tool===args.tool)
+  if(!rule)return false
+  const partition=(input:unknown)=>{
+    if(!input || typeof input!=='object' || Array.isArray(input) || !Object.hasOwn(input,rule.argument))return
+    const key=(input as Record<string,unknown>)[rule.argument]
+    if(typeof key==='string' && rule.values.includes(key))return key
+  }
+  const first=partition(prior.args.arguments),second=partition(args.arguments)
+  return first!==undefined && second!==undefined && first!==second
+}
+
+// This attempt did not dispatch. Keep the other operation's uncertainty
+// separate, including in full-access mode where approval receipts are hidden.
+function notSent(prior:PermissionAction,same:boolean):ToolResult {
+  return {success:false,...(same && {permission:'uncertain' as const}),contentItems:[{type:'inputText',
+    text:JSON.stringify({status:'not_sent',executed:false,priorOperation:prior.effectId,priorState:prior.phase,
+      sameOperation:same,message:'This attempt was not sent. Only the prior operation is unresolved. Continue independent work.'})}]}
+}
+
 /** Retry IDs and display-only facts are excluded from the durable identity of a Chat operation. */
 export function permissionActionId(actor: PermissionActor, tool: string, args: Record<string,unknown>, facts: Record<string,string>) {
   const {requestId, operationId, yieldMs, ...effect} = args
@@ -94,6 +124,19 @@ export class ChatPermissions {
   constructor(private store: Store) {
     for (const action of store.list<PermissionAction>(kind))
       if (action.phase === 'executing') this.save({ ...action, phase: 'uncertain' })
+  }
+  bindConnectorReceipt(id:string,connectorReceiptId:string) {
+    this.store.atomic(()=>{
+      const action=this.get(id)
+      if(!action?.effectId || action.phase!=='executing' || action.tool!=='connector_tool_call' ||
+          action.connectorReceiptId && action.connectorReceiptId!==connectorReceiptId)
+        throw Error('Connector intent is no longer current')
+      this.save({...action,connectorReceiptId})
+    })
+  }
+  teamEffects(runId:string) {
+    return this.store.db.prepare("SELECT body FROM records WHERE kind='chat-permission' AND json_extract(body,'$.actor.runId')=? AND json_type(body,'$.effectId')='text'")
+      .all(runId).map(row=>JSON.parse(String(row.body)) as PermissionAction)
   }
   private save(action: PermissionAction) {
     this.store.put(kind, action.id, action)
@@ -218,7 +261,8 @@ export class ChatPermissions {
     expectedId?: string,
     notice?: string,
     shellCallId?: string,
-    readShell?: (id: string) => ToolResult | Promise<ToolResult>
+    readShell?: (id: string) => ToolResult | Promise<ToolResult>,
+    team?:TeamClaim
   ): HostedApproval<ToolResult> {
     const claimAction = () => {
       const actor = currentActor()
@@ -247,6 +291,35 @@ export class ChatPermissions {
           return { reply: result('cancelled', expectedId, 'The target or revision changed; request a new decision.') }
         }
         const automatic=actor.mode==='full'
+        // Permission is still actor-bound. This separate key only fences an outstanding
+        // effect. Never hand another assistant the previous actor's private receipt.
+        let identity:Pick<PermissionAction,'effectId'|'effectTarget'>|undefined
+        if(team){
+          const {requestId,operationId,yieldMs,...effect}=args
+          const target=typeof args.connection==='string'?args.connection:'workspace'
+          const effectTarget=stableDigest([team.scope,target])
+          // Retry-specific log paths must not turn the same logged task into a new submission.
+          const logical=tool==='workspace_shell' && facts.taskId && facts.command
+            ? {taskId:facts.taskId,command:facts.command,cwd:facts.cwd} : effect
+          const effectId=stableDigest([effectTarget,storedToolIdentity(tool),logical])
+          identity={effectId,effectTarget}
+          const conflict=this.teamEffects(actor.runId).find(prior=>{
+            if(prior.id===id)return false
+            const same=prior.effectId===effectId
+            if(prior.phase==='uncertain'){
+              if(same || target==='workspace' || prior.effectTarget===stableDigest([team.scope,'workspace']))return true
+              return prior.effectTarget===effectTarget && !independentTargets(prior,tool,args,facts,team.writePartitions)
+            }
+            if(!same)return false
+            return prior.phase==='executing' || prior.phase==='denied' || prior.phase==='pending' ||
+              (team.previousEffects.has(prior.id) && prior.phase==='complete' && prior.receipt?.success)
+          })
+          if(conflict?.phase==='complete')return {reply:{success:false,contentItems:[{type:'inputText' as const,
+            text:'This operation already completed before restart. Use the original receipt. Nothing was repeated.'}]}}
+          if(conflict)return {reply:conflict.phase==='denied' ? result('denied',conflict.id)
+            : notSent(conflict,conflict.effectId===effectId)}
+          if(action?.phase==='uncertain')return {reply:notSent(action,true)}
+        }
         if (!action) {
           action = this.save({
             id,
@@ -254,6 +327,7 @@ export class ChatPermissions {
             tool,
             args,
             facts,
+            ...identity,
             ...(notice&&!automatic ? {notice} : {}),
             phase: automatic ? 'approved' : 'pending',
             ...(retryTrigger?{retryTrigger}:{}),

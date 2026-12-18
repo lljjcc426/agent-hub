@@ -112,3 +112,5 @@ export { workspaceGitPath } from './environments/workspace-git.js'
 export { type WorkspaceVersion } from './environments/workspace-git.js'
 export { WorkingSet, observation, type Observation } from './context/working-set.js'
 export { verificationSummary, type VerificationAttempt } from './environments/verification.js'
+
+export * from './team/state.js'

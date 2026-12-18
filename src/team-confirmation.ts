@@ -127,7 +127,7 @@ const answer=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('revise'),values:z.record(z.string(),z.unknown())}),
   z.strictObject({action:z.literal('submit'),values:z.record(z.string(),z.unknown())}),
 ])
-type Outcome = {action:'stop'} | {action:'revise'; feedback:string; limit?:BudgetLimit} | {action:'accept'; selection:StageSelection}
+export type Outcome = {action:'stop'} | {action:'revise'; feedback:string; limit?:BudgetLimit} | {action:'accept'; selection:StageSelection}
 
 function summarize(fields: FormField[], values: FormAnswers) {
   return fields.flatMap(field=>{
@@ -169,7 +169,8 @@ function resolveAnswer(jobId:string,prompt:StagePrompt,value:string):Outcome {
 export class StageQuestion {
   readonly id=randomBytes(32).toString('hex')
   private finish?: (value:Outcome)=>void
-  constructor(readonly jobId:string,readonly prompt:StagePrompt) {}
+  constructor(readonly jobId:string,readonly prompt:StagePrompt,
+    private readonly persist?:(answer:Outcome)=>void) {}
   card(runId:string) {
     return {kind:'question' as const,id:this.id,runId,answered:false,
       request:{question:this.prompt.question,form:this.prompt.form,allowCustom:false}}
@@ -188,6 +189,8 @@ export class StageQuestion {
   }
   answer(value:string) {
     if (!this.finish) throw Error('This review is no longer pending.')
-    this.finish(resolveAnswer(this.jobId,this.prompt,value))
+    const answer=resolveAnswer(this.jobId,this.prompt,value)
+    this.persist?.(answer)
+    this.finish(answer)
   }
 }

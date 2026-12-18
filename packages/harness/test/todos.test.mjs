@@ -163,3 +163,21 @@ test('recovery rebuilds only committed patches, without replaying model calls or
   assert.equal(events.filter(e => e.type === 'tool.completed' && e.data.name === 'todo_write').length,2)
   await assert.rejects(runHarness({...opts, todos:false}), /different request/)
 })
+
+test('duplicate todos suggest a valid edit without mutating progress or exposing titles', () => {
+  const id = 'read"item'
+  const board = writeTodos(undefined, { items: [{ id, title: 'private note', status: 'running' }] })
+  for (let i = 0; i < 2; i++) {
+    assert.throws(() => writeTodos(board, { items: [{ id, title: 'again', status: 'completed' }] }), error => {
+      assert.match(error.message, /Duplicate todo .*current status: running/)
+      assert.doesNotMatch(error.message, /private note|again/)
+      const input = JSON.parse(error.message.split('e.g. ')[1])
+      assert.deepEqual(input, { revision: 1, updates: [{ id, status: 'completed' }] })
+      assert.equal(writeTodos(board, input).items[0].status, 'completed')
+      return true
+    })
+  }
+  assert.equal(board.revision, 1)
+  assert.equal(board.items[0].status, 'running')
+  assert.throws(() => writeTodos(board, { revision: 0, items: [item(id)] }), /Stale/)
+})

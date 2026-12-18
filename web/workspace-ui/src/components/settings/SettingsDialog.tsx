@@ -24,7 +24,7 @@ const groups = [
   { id: 'safety', title: '安全与边界', description: '审批策略、沙盒隔离、子代理并发与执行时限', terms: '审批 权限 沙箱 隔离 并发 运行 网络', Icon: ShieldCheck },
   { id: 'git', title: 'Git 与交付', description: '分支前缀、Worktree 隔离、提交规范与 PR 合并策略', terms: '分支 worktree 提交 commit 合并 pr squash rebase', Icon: GitBranch },
   { id: 'memory', title: '记忆与规则', description: '长期偏好记忆与对所有助理生效的全局行为规则', terms: '记忆 学习 提示词 规则 markdown', Icon: Brain },
-  { id: 'connectors', title: '连接器', description: '内置浏览器、网页检索与外部应用和会话渠道授权', terms: '浏览器 网页 检索 github gitlab slack 飞书 钉钉 企业微信 notion linear', Icon: Plug },
+  { id: 'connectors', title: '连接器', description: '内置浏览器、网页检索与外部应用和会话渠道授权', terms: '浏览器 网页 检索 github gitlab slack 飞书 钉钉 企业微信 notion linear kaggle 数据集 竞赛 比赛 notebook 排行榜', Icon: Plug },
   { id: 'devices', title: '设备连接', description: '通过 SSH 连接远程机器，AI 可以按用途和标签查找已授权的设备', terms: '设备 远程 主机 服务器 用户名 端口 ssh gpu remote server tags', Icon: Server },
   { id: 'mcp', title: 'MCP 服务', description: 'Model Context Protocol 扩展服务器管理与单工具授权', terms: 'mcp stdio http sse 插件 服务 授权 工具', Icon: Blocks },
   { id: 'usage', title: '用量', description: 'Token 活动热力图、连续活跃统计、调用趋势与模型分布', terms: 'token 缓存 统计 消耗 调用 用量', Icon: BarChart3 },

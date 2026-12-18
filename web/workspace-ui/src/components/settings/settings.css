@@ -388,6 +388,14 @@
 .settings-delete-spacer { width: 28px; flex: none; }
 .settings-provider-name { font-size: 13px; flex-wrap: wrap; }
 .settings-provider-name strong { font-weight: 500; }
+.kaggle-footer { scroll-margin-block-end: 16px; }
+.kaggle-catalog { font-size: 12px; }
+.kaggle-catalog summary { cursor: pointer; font-weight: 500; }
+.kaggle-catalog > div { max-height: 196px; overflow-y: auto; margin-top: 8px; overscroll-behavior: contain; }
+.kaggle-tool { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-top: 1px solid var(--settings-line); }
+.kaggle-tool > div { min-width: 0; }
+.kaggle-catalog code { overflow-wrap: anywhere; margin-left: 4px; color: var(--settings-muted); }
+.kaggle-tool span { color: var(--settings-muted); flex: none; }
 .settings-badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 20px; background: var(--settings-track); color: var(--settings-muted); padding: 4px 8px; font-size: 11px; }
 .settings-badge[data-active='true'] { background: #22c55e16; color: var(--settings-success); }
 .settings-badge[data-active='true']::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #24ce71; }

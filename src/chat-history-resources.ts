@@ -101,7 +101,7 @@ export class ChatHistoryResources {
     const {target,action,branch,sha}=a.facts
     return {tool:a.tool,action,target,branch,sha,ticketId:a.actor.ticketId,at:a.createdAt,
       state:a.phase==='complete'&&a.receipt?(a.receipt.success?'succeeded':'failed'):a.phase,
-      ...(includeResult&&a.receipt&&!a.facts.connection?.startsWith('app:')?{result:operationResult(a.receipt)}:{})}
+      ...(includeResult&&a.receipt&&!containsAppAccess([{connection:a.facts.connection??''}])?{result:operationResult(a.receipt)}:{})}
   }
   private call(c:Access,id:string,call=this.host.store.get<ToolCall>('chat-call',id)){
     if(!call||call.kind!=='tool'||call.conversationId!==c.chat.id||!this.runAllowed(c,call.runId)||

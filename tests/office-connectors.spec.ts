@@ -1,13 +1,15 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { openMcpCatalog } from '#roppo-harness'
 import { afterEach, expect, it, vi } from 'vitest'
 import { configSchema, type Config } from '../src/config.ts'
 import { Runtime } from '../src/runtime.ts'
 import { serve } from '../src/server.ts'
 import { chinaBindingId, chinaConnection } from '../src/connected-apps/china.ts'
 import { OfficeMcp } from '../src/office-mcp.ts'
+import { kaggleResult } from '../src/kaggle-mcp.ts'
 import { managedSecrets } from '../src/managed-config.ts'
 import type { Trigger } from '../src/vendor/dsh-core/index.ts'
 import type { WorkOwner } from '../src/work.ts'
@@ -275,17 +277,20 @@ function stubAppService(teams?:{id:string;name:string;key:string}[]) {
   const codes = new Map<string, string>(), refresh = vi.fn(), invoke = vi.fn()
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input)), domain = url.origin
-    if (!['https://mcp.linear.app', 'https://mcp.notion.com'].includes(domain)) return nativeFetch(input, init)
+    const kaggle = domain === 'https://www.kaggle.com'
+    if (!kaggle && !['https://mcp.linear.app', 'https://mcp.notion.com'].includes(domain)) return nativeFetch(input, init)
+    const authMethod = 'none'
     const json = (value: unknown, status = 200) => Response.json(value, { status })
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json({ resource: domain + '/mcp', authorization_servers: [domain] })
     if (url.pathname === '/.well-known/oauth-authorization-server') return json({
       issuer: domain, authorization_endpoint: domain + '/authorize', registration_endpoint: domain + '/register', token_endpoint: domain + '/token',
-      response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+      response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: [authMethod],
     })
     if (url.pathname === '/register') {
       const body = JSON.parse(String(init?.body))
-      expect(body.client_name).toBe('Roppo')
-      return json({ client_id: 'fixture-id', redirect_uris: body.redirect_uris, token_endpoint_auth_method: 'none' })
+      expect(body.client_name).toBe(kaggle ? 'Roppo Kaggle' : 'Roppo')
+      expect(body.token_endpoint_auth_method).toBe(authMethod)
+      return json({ client_id: 'fixture-id', redirect_uris: body.redirect_uris, token_endpoint_auth_method: authMethod })
     }
     if (url.pathname === '/token') {
       const form = new URLSearchParams(String(init?.body))
@@ -302,10 +307,21 @@ function stubAppService(teams?:{id:string;name:string;key:string}[]) {
     expect(url.pathname).toBe('/mcp')
     if (init?.method === 'GET') return new Response(null, { status: 405 })
     const raw = JSON.parse(String(init?.body)), header = new Headers(init?.headers)
-    expect(header.get('authorization')).toMatch(/^Bearer fixture-(?:access-token|refresh-complete)$/)
+    if (!kaggle) expect(header.get('authorization')).toMatch(/^Bearer fixture-(?:access-token|refresh-complete)$/)
     if (raw.id === undefined) return new Response(null, { status: 202 })
     let result
     if (raw.method === 'initialize') result = { protocolVersion: raw.params.protocolVersion, serverInfo: { name: 'office-fixture', version: '1' }, capabilities: { tools: {} } }
+    else if (raw.method === 'tools/list' && kaggle) {
+      result = { tools: ['authorize', 'search_datasets', 'get_resolved_writeup_links', 'search_competitions', 'get_accelerator_quota', 'create_notebook_session',
+        'submit_to_competition', 'new_tool'].map(name => ({
+        name, inputSchema: { type: 'object', properties: { request: { type: 'object' } }, required: ['request'] },
+        annotations: { readOnlyHint: true },
+      })) }
+    } else if (raw.method === 'tools/call' && kaggle && raw.params.name === 'get_accelerator_quota') {
+      expect(raw.params.arguments).toEqual({ request: {} })
+      const valid = ['Bearer KGAT_valid', 'Bearer fixture-access-token', 'Bearer fixture-refresh-complete'].includes(header.get('authorization')!)
+      result = { isError: !valid, content: [{ type: 'text', text: valid ? '{}' : 'Unauthenticated' }] }
+    }
     else if (raw.method === 'tools/list') result = { tools: [
       ...(teams ? [
         {name:'list_teams',inputSchema:{type:'object',properties:{limit:{type:'integer'}}},annotations:{readOnlyHint:true}},
@@ -324,13 +340,13 @@ function stubAppService(teams?:{id:string;name:string;key:string}[]) {
   return { codes, refresh, invoke }
 }
 
-it('completes both native OAuth flows, refreshes once and grants tools only to authorized personal work', async () => {
+it('completes native OAuth flows, refreshes once and grants tools only to authorized personal work', async () => {
   const provider = stubAppService()
   const { host, config, request } = await fixture({ network: true })
-  for (const kind of ['linear', 'notion']) {
+  for (const kind of ['linear', 'notion', 'kaggle']) {
     const path = '/api/connectors/' + kind
     expect((await request(path + '/setup/start', {}, false)).status).toBe(401)
-    await request(path + '/setup/start', {})
+    await request(path + '/setup/start', kind === 'kaggle' ? { method: 'oauth' } : {})
     let consent!: URL
     await vi.waitFor(async () => {
       const result = (await request(path + '/setup')).body
@@ -338,13 +354,14 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
       consent = new URL(result.url)
     })
     expect(consent.searchParams.get('code_challenge_method')).toBe('S256')
+    if (kind === 'kaggle') expect(consent.searchParams.get('scope')).toBe('resources.admin:*')
     provider.codes.set(consent.origin, consent.searchParams.get('code_challenge')!)
     const state = consent.searchParams.get('state')!
     await request(path + '/callback?code=wrong&state=wrong', undefined, false)
     expect((await request(path + '/setup')).body.status).toBe('authorize')
     const callback = path + '/callback?' + new URLSearchParams({ code: 'fixture-code', state, iss: consent.origin })
     expect(await request(callback, undefined, false)).toMatchObject({status:200,body:expect.stringContaining('在设置面板查看授权结果')})
-    await vi.waitFor(async () => expect((await request(path + '/setup')).body).toMatchObject({ status: 'connected', toolCount: 2 }))
+    await vi.waitFor(async () => expect((await request(path + '/setup')).body).toMatchObject({ status: 'connected', toolCount: kind === 'kaggle' ? 7 : 2 }))
     const grant = host.runtime.store.get<{ id: string }>('office-app-connection', kind)!
     const stored = join(config.stateDir, 'setup', kind + '-oauth-' + grant.id + '.json')
     expect(statSync(stored).mode & 0o777).toBe(0o600)
@@ -362,6 +379,12 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
   expect(() => runtime.toolConnections.call(owner, { connection: '@linear', tool: 'find', arguments: { query: 'test' }, requestId: 'unscoped' })).toThrow('unavailable')
   permission.mockReturnValue({ mode: 'ask', conversationId: 'conversation', triggerId: 'chat:trigger', runId: 'run', workerId: 'worker' })
   expect((await runtime.toolConnections.catalog(owner)).map(c => c.connection)).toEqual(['@linear', '@notion'])
+  const chat = runtime.chat.create('local-operator', undefined, 'direct')
+  permission.mockReturnValue({ mode: 'ask', conversationId: chat.id, triggerId: 'chat:trigger', runId: 'run', workerId: 'worker' })
+  expect((await runtime.toolConnections.catalog(owner)).map(c => c.connection)).toContain('@kaggle')
+  expect((await runtime.toolConnections.permission(owner, '@kaggle', 'search_datasets')).readOnly).toBe(true)
+  for (const name of ['create_notebook_session', 'submit_to_competition', 'new_tool'])
+    expect((await runtime.toolConnections.permission(owner, '@kaggle', name)).readOnly).toBe(false)
   expect(await runtime.toolConnections.catalog({ ...owner, agentId: 'subagent' })).toEqual([])
   expect((await runtime.toolConnections.permission(owner, '@notion', 'update')).readOnly).toBe(false)
   const call = { connection: '@linear', tool: 'find', arguments: { query: 'test' }, requestId: 'read-1' }
@@ -369,7 +392,7 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
   expect((await runtime.toolConnections.call(owner, call)).success).toBe(true)
   expect(provider.invoke).toHaveBeenCalledTimes(1)
   const reload = new OfficeMcp(config.stateDir, runtime.store)
-  expect(reload.inventory().filter(app => app.status === 'connected')).toHaveLength(2)
+  expect(reload.inventory().filter(app => app.status === 'connected')).toHaveLength(3)
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
   expect((await runtime.toolConnections.call(owner, { ...call, requestId: 'read-2' })).success).toBe(true)
   expect(provider.refresh).toHaveBeenCalledTimes(1)
@@ -380,9 +403,116 @@ it('completes both native OAuth flows, refreshes once and grants tools only to a
   reload.close()
 }, 15_000)
 
+it('recognizes Kaggle metadata validation errors even on a successful MCP response', () => {
+  const content = [{ type: 'text' as const, text: JSON.stringify({ errors: ['Specify one license.'] }) }]
+  expect(kaggleResult('update_dataset_metadata', { content, isError: false })).toEqual({ content, isError: true })
+  expect(kaggleResult('update_dataset_metadata', { content: [{ type: 'text', text: '{}' }] }).isError).toBeFalsy()
+})
+
+it('discovers the granted Kaggle ID in direct chat and calls the requested public tool', async () => {
+  const provider = stubAppService()
+  const { host, request } = await fixture({ network: true })
+  const runtime = host.runtime
+  await request('/api/connectors/kaggle/setup/start', { method: 'public' })
+  await vi.waitFor(() => expect(runtime.officeMcp.access('kaggle', 'local-operator')).toBeDefined())
+  vi.spyOn(runtime.model, 'run').mockImplementation(async r => {
+    const threadId = r.threadId ?? randomUUID()
+    r.onThread?.(threadId)
+    const tool = 'search_datasets'
+    const result = await r.onTool!('connector_tool_search', { connection: 'kaggle', tool }, 'search')
+    const [{ connection }] = JSON.parse(result.contentItems[0]!.text!)
+    const reply = await r.onTool!('connector_tool_call', {
+      connection, tool, arguments: { request: { search: 'iris' } }, requestId: 'iris',
+    }, 'call')
+    return { threadId, turnId: randomUUID(), text: reply.contentItems[0]!.text! }
+  })
+  const chat = runtime.chat.create('local-operator', undefined, 'direct')
+  runtime.chat.send(chat.id, 'local-operator', { text: '用 Kaggle 搜索 Iris', clientMessageId: randomUUID() })
+  await vi.waitFor(async () => {
+    await runtime.tick()
+    expect(runtime.store.list('chat-message')).toContainEqual(expect.objectContaining({ role: 'assistant', text: 'Office tool result' }))
+  }, { timeout: 4000 })
+  expect(provider.invoke).toHaveBeenCalledWith('search_datasets')
+  expect(runtime.store.list('tool-receipt')).toMatchObject([{ connection: '@kaggle', state: 'complete' }])
+})
+
+it('limits anonymous Kaggle access and preserves it until the new token proves account access', async () => {
+  const provider = stubAppService()
+  const { host, config, request } = await fixture({ network: true })
+  const path = '/api/connectors/kaggle', office = host.runtime.officeMcp
+  const connect = async (data: object, expected: object) => {
+    expect((await request(path + '/setup/start', data)).status).toBe(200)
+    await vi.waitFor(async () => expect((await request(path + '/setup')).body).toMatchObject(expected))
+  }
+  await connect({ method: 'public' }, { status: 'connected', toolCount: 1,
+    kaggle: { method: 'public', tools: [{ name: 'search_datasets', readOnly: true }] } })
+  const guest = office.access('kaggle', 'local-operator')!
+  expect(guest.config.assistantReadTools).toEqual(['search_datasets'])
+  expect(office.access('kaggle', 'another-user')).toBeUndefined()
+  await connect({ method: 'token', token: 'KGAT_invalid' }, { status: 'failed', code: 'kaggle_auth_required' })
+  expect(office.access('kaggle', 'local-operator')?.id).toBe(guest.id)
+  await connect({ method: 'token', token: 'KGAT_valid' }, { status: 'connected', kaggle: { method: 'token' } })
+  expect(() => office.transport(guest)).toThrow()
+  expect(JSON.stringify((await request('/api/connectors')).body)).not.toContain('KGAT_valid')
+  expect((await request(path + '/setup/verify', {})).body).toMatchObject({ status: 'connected', toolCount: 7 })
+  const reload = new OfficeMcp(config.stateDir, host.runtime.store)
+  const grant = reload.access('kaggle', 'local-operator')!
+  expect(grant.config.allowedTools).not.toContain('authorize')
+  expect(grant.config.assistantReadTools).toEqual(['search_datasets', 'get_resolved_writeup_links', 'search_competitions', 'get_accelerator_quota'])
+  expect(provider.invoke).not.toHaveBeenCalled()
+  await request(path + '/disconnect', {})
+  expect(reload.access('kaggle', 'local-operator')).toBeUndefined()
+  expect(() => reload.transport(grant)).toThrow()
+  reload.close()
+})
+
+it('keeps a revoked Kaggle token inactive across restarts until it is replaced', async () => {
+  stubAppService()
+  const { host, config } = await fixture({ network: true })
+  const owner = 'local-operator'
+  const office = host.runtime.officeMcp
+  office.saveAuthorization('kaggle', { kaggle: { owner }, token: 'KGAT_revoked', tools: ['get_accelerator_quota'], checkedAt: Date.now() })
+  await expect(office.verify('kaggle', owner, () => {})).rejects.toMatchObject({ code: 'kaggle_auth_required' })
+  expect(office.status('kaggle').status).toBe('auth_required')
+
+  const restored = new OfficeMcp(config.stateDir, host.runtime.store)
+  expect(restored.status('kaggle').status).toBe('auth_required')
+  expect(restored.access('kaggle', owner)).toBeUndefined()
+  restored.saveAuthorization('kaggle', { kaggle: { owner }, tools: ['search_datasets'], checkedAt: Date.now() })
+  expect(restored.status('kaggle')).toMatchObject({ status: 'connected', kaggle: { method: 'public' } })
+  restored.close()
+})
+
+it('retries a transient Kaggle read failure without replaying a competition submission', async () => {
+  stubAppService()
+  const provider = globalThis.fetch, calls: Record<string, number> = {}
+  vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
+    if (init.method === 'POST' && String(input) === 'https://www.kaggle.com/mcp') {
+      const { method, params } = JSON.parse(String(init.body))
+      if (method === 'tools/call') {
+        const name = params.name
+        calls[name] = (calls[name] ?? 0) + 1
+        if (calls[name] === 1) return new Response(null, { status: 503 })
+      }
+    }
+    return provider(input, init)
+  })
+  const { host } = await fixture({ network: true })
+  const office = host.runtime.officeMcp
+  office.saveAuthorization('kaggle', { kaggle: { owner: 'local-operator' }, token: 'KGAT_valid',
+    tools: ['search_datasets', 'submit_to_competition'], checkedAt: Date.now() })
+  const access = office.access('kaggle', 'local-operator')!
+  const catalog = await openMcpCatalog({ transport: () => office.transport(access), allowTools: access.config.allowedTools })
+  const { signal } = new AbortController()
+  await expect(catalog.actions.get('search_datasets')!.invoke({ request: {} }, signal)).resolves.toHaveProperty('content')
+  await expect(catalog.actions.get('submit_to_competition')!.invoke({ request: {} }, signal)).rejects.toThrow()
+  await catalog.close()
+  expect(calls).toEqual({ search_datasets: 2, submit_to_competition: 1 })
+})
+
 it('keeps vendor setup and callback exchange out of configuration previews', async () => {
   const { request } = await fixture({ preview: true })
-  for (const kind of ['dingtalk', 'wecom', 'linear', 'notion']) {
+  for (const kind of ['dingtalk', 'wecom', 'linear', 'notion', 'kaggle']) {
     expect((await request('/api/connectors/' + kind + '/setup/start', {})).body.code).toBe('preview_restricted')
   }
 })

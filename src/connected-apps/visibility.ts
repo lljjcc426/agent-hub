@@ -1,5 +1,9 @@
 import type { WorkItem } from '../work.ts'
 
+export function isPersonalMcp(id: string) {
+  return id === '@kaggle'
+}
+
 /** Generic resource readers have no Direct account or delegated read grant. */
 export function containsAppAccess(
   proofs: readonly { connection: string; tool?: string; resource?: string }[] | undefined,
@@ -8,6 +12,7 @@ export function containsAppAccess(
     proofs?.some(
       (proof) =>
         proof.connection.startsWith('app:') ||
+        isPersonalMcp(proof.connection) ||
         (proof.connection === 'github' && proof.tool === 'issue_get' && proof.resource !== undefined),
     ) === true
   )

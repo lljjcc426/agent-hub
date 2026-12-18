@@ -66,3 +66,7 @@ Upstream https://github.com/tectonic-typesetting/tectonic/releases/tag/tectonic%
 ## Workspace avatar engine
 
 The original implementation notes identify the Grok Bot renderer as the reference for the avatar playback logic and motion data in `web/workspace-ui/src/engine/`. The Roppo filenames and API names are local to this project.
+
+## Kaggle
+
+The [Kaggle favicon](https://www.kaggle.com/static/images/favicon.ico) identifies the official Kaggle MCP connector. Kaggle retains its brand rights.

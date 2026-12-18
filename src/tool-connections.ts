@@ -13,8 +13,9 @@ import type {AssignedRead,PinnedRead} from './connector-read-grants.ts'
 import {isDirectWork,type WorkItem,type WorkOwner} from './work.ts'
 import type {ToolContent} from './model.ts'
 import type {ToolConnection} from './connector-config.ts'
-import {officeAppKinds,type AppToolGrant,type OfficeMcp} from './office-mcp.ts'
+import {officeAppKinds,type AppToolGrant,type OfficeAppKind,type OfficeMcp} from './office-mcp.ts'
 import {abortable} from './abortable.ts'
+import {kaggleResult} from './kaggle-mcp.ts'
 
 interface Receipt {id:string;ticketId:string;agentId?:string;connection:string;tool:string;fingerprint:string;state:'running'|'complete'|'uncertain';result?:any;reason?:string}
 type ToolResult={success:boolean;contentItems:ToolContent[]}
@@ -28,10 +29,13 @@ export class ToolConnections {
   constructor(private readonly host:Runtime,private readonly officeMcp?:OfficeMcp,private readonly sessions=new HostMcpSessions(officeMcp)) {}
   configured(){return configuredConnections(this.host.config.toolConnections)}
   receipts(ticketId?:string){return connectorReceiptViews(this.host.store,ticketId)}
-  private personalOfficeTools(owner:WorkOwner){
-    if(owner.agentId||!this.host.config.work.network||owner.network===false||this.host.delegation.forTicket(owner.ticketId))return false
+  private personalOfficeGrant(owner:WorkOwner,kind:OfficeAppKind){
+    if(!this.officeMcp||owner.agentId||!this.host.config.work.network||owner.network===false||this.host.delegation.forTicket(owner.ticketId))return
     const trigger=this.host.taskAuthority(owner.ticketId)?.parentTrigger??this.host.store.tickets.get(owner.ticketId)?.origin.triggerId
-    return !!trigger&&!!this.host.chat.permissionActor(trigger,owner.ticketId)
+    const actor=trigger&&this.host.chat.permissionActor(trigger,owner.ticketId)
+    if(!actor)return
+    const principal=this.host.store.get<{owner:string}>('chat-conversation',actor.conversationId)?.owner
+    return this.officeMcp.access(kind,principal)
   }
   private grants(owner:WorkOwner):string[]{
     if(isDirectWork(owner.ticketId))return []
@@ -56,7 +60,7 @@ export class ToolConnections {
     if(this.closing||!this.host.validWork(owner))throw Error('Assignment capability has ended')
     const kind=officeAppKinds.find(kind=>'@'+kind===id)
     if(kind){
-      const app=this.officeMcp&&this.personalOfficeTools(owner)?this.officeMcp.access(kind):undefined
+      const app=this.personalOfficeGrant(owner,kind)
       if(!app||expected&&expected.app?.id!==app.id)throw Error('App connection is unavailable for this Chat task')
       return {config:app.config,app}
     }
@@ -100,14 +104,14 @@ export class ToolConnections {
     // Broad searches rank the host's granted names before opening any remote catalog.
     if(selection.query&&!selection.connection){
       const allowed=[...ids]
-      if(this.officeMcp&&this.personalOfficeTools(owner)) for(const kind of officeAppKinds)
-        if(this.officeMcp.access(kind))allowed.push('@'+kind)
+      for(const kind of officeAppKinds)
+        if(this.personalOfficeGrant(owner,kind))allowed.push('@'+kind)
       const candidates=allowed.flatMap(id=>this.allowed(owner,id).config.allowedTools.map(name=>({name,connection:id,description:id})))
       return findTools(candidates,selection.query,5).map(({name,connection})=>({connection,tools:[{name}]}))
     }
-    if(!selection.connection&&this.officeMcp&&this.personalOfficeTools(owner)){
+    if(!selection.connection&&this.officeMcp){
       for(const kind of officeAppKinds){
-        const app=this.officeMcp.access(kind)
+        const app=this.personalOfficeGrant(owner,kind)
         if(app)result.push({connection:'@'+kind,tools:app.config.allowedTools.slice(0,12).map(name=>({name})),...(app.config.allowedTools.length>12&&{nextOffset:12,total:app.config.allowedTools.length})})
       }
     }
@@ -172,7 +176,7 @@ export class ToolConnections {
     try{
       const result=action?await action.invoke(input.arguments as JsonObject,signal,config.timeoutMs):await abortable(this.pluginRead(owner,input),signal)
       if(Buffer.byteLength(JSON.stringify(result))>maxMcpResultBytes)throw Error('Tool result exceeds the durable receipt limit')
-      receipt.state='complete';receipt.result=result
+      receipt.state='complete';receipt.result=app?.kind==='kaggle'?kaggleResult(input.tool,result):result
     }catch{
       if(config.transport.kind==='plugin'){receipt.state='complete';receipt.result={isError:true,content:[{type:'text',text:'Plugin resource read failed; this requestId retains the failure.'}]}}
       else {receipt.state='uncertain';receipt.reason='No confirmed tool result. Inspect the destination; this requestId will not execute again.'}
@@ -199,7 +203,7 @@ export class ToolConnections {
   private async pluginRead(owner:WorkOwner,input:{connection:string;tool:string;arguments:Record<string,unknown>}){
     const resource=this.pluginAuthorization(owner,input)
     const result=await this.host.resources.read({resource},{ticketId:owner.ticketId,agentId:owner.agentId})
-    return {content:[{type:'text',text:JSON.stringify(result)}]}
+    return {content:[{type:'text' as const,text:JSON.stringify(result)}]}
   }
   private result(receipt:Receipt):ToolResult{
     if(receipt.state!=='complete')return {success:false,contentItems:[{type:'inputText',text:JSON.stringify({status:'uncertain',receipt:receipt.id,reason:receipt.reason})}]}

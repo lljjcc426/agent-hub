@@ -26,6 +26,8 @@ npm ci
 - [Connectors](docs/guides/connectors.md) · [Browser and desktop](docs/guides/browser.md) · [Memory](docs/guides/memory.md)
 - [Standalone Harness](packages/harness/README.md) · [Development and testing](CONTRIBUTING.md) · [Support](SUPPORT.md)
 
+In **Settings → Connectors → [Kaggle](docs/guides/connectors.md#kaggle)**, search public datasets without signing in. For account access, use browser sign-in or a Kaggle API token.
+
 The default host is for one local user. Worktrees isolate file versions. Command access depends on the execution environment. Keep approval prompts enabled when you want to review external actions.
 
 Licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE), [third-party attribution](THIRD_PARTY.md) and [security reporting](SECURITY.md).

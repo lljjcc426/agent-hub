@@ -26,6 +26,8 @@ npm ci
 - [连接器](docs/guides/connectors.md) · [浏览器与桌面](docs/guides/browser.md) · [记忆](docs/guides/memory.md)
 - [独立 Harness](packages/harness/README.md) · [开发与测试](CONTRIBUTING.zh-CN.md) · [支持](SUPPORT.md)
 
+在 **设置 → 连接器 → [Kaggle](docs/guides/connectors.md#kaggle)** 中，可免登录搜索公开数据集。需要访问账号资源时，选择浏览器登录或使用 Kaggle API 令牌。
+
 默认宿主供单人本机使用。工作树隔离文件版本，命令权限由执行环境决定。需要先确认外部操作时保留「请求批准」。
 
 代码采用 [Apache-2.0](LICENSE)。另见 [NOTICE](NOTICE)、[第三方声明](THIRD_PARTY.md) 和 [安全报告](SECURITY.md)。

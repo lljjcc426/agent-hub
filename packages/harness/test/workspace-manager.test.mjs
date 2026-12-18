@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, chmodSync, rmSync, unlinkSync, writeFileSync, renameSync } from 'node:fs'
+import { symlinkSync, readlinkSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, chmodSync, rmSync, unlinkSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -36,6 +36,36 @@ function fixture(t,repository=true){
   const open=()=>new WorkspaceManager(state,copy)
   return {src,state,open,m:open()}
 }
+test('preserves Git link bytes, missing targets, and staged versus working links through a fork',async t=>{
+  const {src,m}=fixture(t)
+  mkdirSync(join(src,'nested'))
+  symlinkSync('./shared',join(src,'ok'))
+  symlinkSync('../generated/output',join(src,'nested','pending'))
+  git(src,'add','-A')
+  git(src,'-c','user.name=Test','-c','user.email=test@localhost','commit','-qm','links')
+  const root=await m.allocate('A',src,src,signal)
+  assert.equal(git(root.cwd,'status','--porcelain'),'')
+  git(root.cwd,'add','-A')
+  assert.equal(git(root.cwd,'diff','--cached','--name-status'),'')
+  const link=join(root.cwd,'ok')
+  unlinkSync(link); symlinkSync('./untracked',link); git(root.cwd,'add','ok')
+  unlinkSync(link); symlinkSync('./nested/pending',link)
+  const version=await m.checkpoint(root.id,signal)
+  const child=await m.fork('A',randomUUID(),version.id,signal)
+  assert.equal(readlinkSync(join(child.cwd,'nested','pending')),'../generated/output')
+  assert.equal(readlinkSync(join(child.cwd,'ok')),'./nested/pending')
+  assert.equal(git(child.cwd,'show',':ok'),'./untracked')
+  assert.equal(git(child.cwd,'status','--porcelain'),'MM ok')
+  assert.equal(git(src,'status','--porcelain'),'')
+})
+test('rejects a tracked dangling link through an escaping alias instead of recording a deletion',async t=>{
+  const {src,m}=fixture(t)
+  symlinkSync('../outside',join(src,'escape'))
+  symlinkSync('escape/missing',join(src,'tracked'))
+  git(src,'add','tracked')
+  await assert.rejects(m.allocate('A',src,src,signal),/Cannot safely preserve tracked symbolic link/)
+})
+
 test('resumes a retained nested workspace and publishes all unpublished edits after reopening',async t=>{
   const {src,m,open}=fixture(t)
   const root=await m.allocate('A',src,src,signal)

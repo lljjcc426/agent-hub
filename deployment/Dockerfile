@@ -11,7 +11,8 @@ RUN apt-get -o Acquire::Retries=3 update \
     && rm -rf /var/lib/apt/lists/*
 ENV npm_config_nodedir=/usr/local
 COPY package.json package-lock.json ./
-COPY bin/prepare-pty.mjs ./bin/
+COPY bin/prepare-pty.mjs bin/prepare-workspace.mjs ./bin/
+COPY web/workspace-ui/package.json web/workspace-ui/package-lock.json ./web/workspace-ui/
 COPY bin/latex/ ./bin/latex/
 RUN --mount=type=cache,target=/opt/roppo/.local/tectonic npm ci && npm run setup:latex
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/roppo/browser-runtime
@@ -21,7 +22,7 @@ COPY src ./src
 COPY packages/harness/package.json packages/harness/tsconfig.json ./packages/harness/
 COPY packages/harness/LICENSE packages/harness/NOTICE ./packages/harness/
 COPY packages/harness/src ./packages/harness/src
-COPY bin/build-ssh-workspace.mjs bin/download-node.mjs bin/prepare-workspace.mjs ./bin/
+COPY bin/build-ssh-workspace.mjs bin/download-node.mjs ./bin/
 COPY web ./web
 COPY plugins ./plugins
 RUN --mount=type=cache,target=/opt/roppo/.local/ssh-node-cache \
@@ -47,7 +48,10 @@ COPY deployment/container-entrypoint.py deployment/MOBY-PROFILES-LICENSE ./deplo
 COPY LICENSE NOTICE THIRD_PARTY.md ./
 COPY docs/THIRD_PARTY_CHAT.md docs/THIRD_PARTY_BROWSER.md ./docs/
 COPY docs/licenses ./docs/licenses
-RUN mkdir -p /data && chown node:node /data
+# Local build contexts may contain owner-only source files. Keep code owned
+# by root and readable, but never writable, by the runtime user.
+RUN chmod -R go+rX,go-w src plugins bin deployment package*.json \
+    && mkdir -p /data && chown node:node /data
 USER node:node
 ENV NODE_ENV=production NODE_OPTIONS=--conditions=roppo-production HOME=/data/state/home PLAYWRIGHT_BROWSERS_PATH=/opt/roppo/browser-runtime ROPPO_BUNDLED_CHROMIUM=/usr/bin/chromium
 RUN node --import tsx src/cli.ts backends list && node bin/roppo.mjs harness --help

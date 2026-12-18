@@ -1,20 +1,29 @@
-FROM node:24-alpine
+ARG NODE_IMAGE=node:24-alpine
+FROM ${NODE_IMAGE}
 RUN apk add --no-cache bubblewrap socat util-linux-misc procps git python3 make g++ curl
 ENV npm_config_nodedir=/usr/local
 WORKDIR /opt/roppo
 COPY package.json package-lock.json ./
-COPY bin/prepare-pty.mjs ./bin/
+COPY bin/prepare-pty.mjs bin/prepare-workspace.mjs ./bin/
+COPY web/workspace-ui/package.json web/workspace-ui/package-lock.json ./web/workspace-ui/
 COPY bin/latex/ ./bin/latex/
 RUN --mount=type=cache,target=/opt/roppo/.local/tectonic npm ci && npm run setup:latex
-COPY tsconfig.json vitest.config.ts start.sh ./
-COPY src ./src
-COPY packages/harness ./packages/harness
-COPY bin/roppo.mjs bin/prepare-workspace.mjs bin/build-ssh-workspace.mjs bin/download-node.mjs ./bin/
-COPY web ./web
-COPY tests ./tests
-COPY plugins ./plugins
-COPY examples/teams ./examples/teams
-COPY examples/plugins ./examples/plugins
-RUN chown -R node:node /opt/roppo
+# The sandbox runtime invokes Bash and plugin fixtures pack the root license.
+RUN apk add --no-cache bash
+COPY --chown=node:node LICENSE tsconfig.json vitest.config.ts start.sh ./
+COPY --chown=node:node src ./src
+COPY --chown=node:node packages/harness ./packages/harness
+COPY --chown=node:node bin/roppo.mjs bin/build-ssh-workspace.mjs bin/download-node.mjs ./bin/
+COPY --chown=node:node web ./web
+COPY --chown=node:node tests ./tests
+COPY --chown=node:node plugins ./plugins
+COPY --chown=node:node examples/config.json examples/config.backends.json ./examples/
+COPY --chown=node:node examples/teams ./examples/teams
+COPY --chown=node:node examples/plugins ./examples/plugins
+COPY --chown=node:node deployment/source-recovery.mjs ./deployment/
+# Leave installed packages immutable. Only the build and test output roots
+# need to be writable by the offline test user.
+RUN chown node:node . dist node_modules web/workspace-ui/node_modules packages/harness
 USER node
+ENV CI=true npm_config_offline=true
 CMD ["npm", "run", "check"]

@@ -31,7 +31,8 @@ realPty('reconnects to a real PTY and scopes input, rendered output and process 
     const request = randomUUID(), user = host.open(scope,'user',request)
     expect(host.open(scope,'user',request).id).toBe(user.id)
     host.resize(scope,user.id,93,31)
-    const op = randomUUID(), command = "tty; stty size; printf '\\033[32mCOUNT=%d\\033[0m\\n' $((12*7)); echo ok >> counted\r"
+    // Seeing COUNT must mean the preceding file write has finished.
+    const op = randomUUID(), command = "tty; stty size; echo ok >> counted; printf '\\033[32mCOUNT=%d\\033[0m\\n' $((12*7))\r"
     host.write(scope,user.id,command,op); host.write(scope,user.id,command,op)
     const rendered = await screen(user.id,'COUNT=84')
     expect(rendered).toMatch(/\/dev\/(?:ttys|pts\/)/); expect(rendered).toContain('31 93')

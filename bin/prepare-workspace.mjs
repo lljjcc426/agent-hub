@@ -12,6 +12,6 @@ try { installed = read('node_modules/.package-lock.json') }
 catch (error) { if (error.code !== 'ENOENT') throw error }
 if (!installed || Object.entries(required).some(([name, pkg]) =>
   name && (!pkg.optional || installed[name]) && installed[name]?.integrity !== pkg.integrity)) {
-  execFileSync(process.execPath, [process.env.npm_execpath, 'ci', '--prefer-offline', '--no-audit', '--no-fund'],
+  execFileSync(process.execPath, [process.env.npm_execpath, 'ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'],
     { cwd: fileURLToPath(cwd), stdio: 'inherit' })
 }

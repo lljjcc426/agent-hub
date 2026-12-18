@@ -1823,7 +1823,11 @@ it('exposes real failure state rather than claiming a completed reply',async()=>
   expect(h.chat.view(c.id,'owner').messages).toHaveLength(1)
 })
 it('serves authenticated APIs, validates ownership and synchronizes durable revisions via SSE',async()=>{
-  const {h,root}=fixture(),host=await serve(h);servers.push(host.server)
+  const {h,root}=fixture()
+  // Keep the accepted message queued until the busy-delete assertion, even
+  // when a slow HTTP round trip spans the background scheduler's first tick.
+  const tick=vi.spyOn(h,'tick').mockResolvedValue(undefined)
+  const host=await serve(h);servers.push(host.server)
   const token=readFileSync(join(root,'state/access-token'),'utf8').trim(),headers={authorization:'Bearer '+token,'content-type':'application/json'}
   const call=(path:string,body?:unknown,method='POST')=>fetch(host.url+'/api/chat'+path,{headers,...(body!==undefined?{method,body:JSON.stringify(body)}:{})})
   expect((await fetch(host.url+'/api/chat/conversations')).status).toBe(401)
@@ -1831,13 +1835,22 @@ it('serves authenticated APIs, validates ownership and synchronizes durable revi
   const accepted=await call('/conversations/'+c.id+'/messages',{clientMessageId:randomUUID(),text:'HTTP message'});expect(accepted.status).toBe(202)
   const controller=new AbortController(),events=await fetch(host.url+'/api/chat/conversations/'+c.id+'/events',{headers,signal:controller.signal})
   expect(events.headers.get('content-type')).toBe('text/event-stream')
-  const reader=events.body!.getReader(),first=await reader.read();expect(new TextDecoder().decode(first.value)).toContain('event: change')
-  await reader.cancel();controller.abort()
+  const reader=events.body!.getReader(),decoder=new TextDecoder()
+  try {
+    let frame=''
+    while(!frame.includes('\n\n')){
+      const {done,value}=await reader.read()
+      if(done)break
+      frame+=decoder.decode(value,{stream:true})
+    }
+    expect(frame.split('\n\n')[0]).toContain('event: change')
+  } finally {controller.abort();reader.releaseLock()}
   expect((await fetch(host.url+'/api/chat/conversations/'+c.id,{method:'PATCH',headers:{...headers,origin:'https://wrong.example'},body:JSON.stringify({title:'Bad'})})).status).toBe(403)
   expect((await call('/conversations/'+c.id+'/messages',{clientMessageId:randomUUID(),text:' '})).status).toBe(400)
   const wrong=h.chat.create('another');expect((await call('/conversations/'+wrong.id)).status).toBe(404)
   expect((await call('/conversations/'+wrong.id,{},'DELETE')).status).toBe(404)
   expect((await call('/conversations/'+c.id,{},'DELETE')).status).toBe(409)
+  tick.mockRestore()
   const other=h.chat.create('local-operator',undefined,'direct'),path='/conversations/'+other.id
   const rename=await call(path,{title:'  Local name  '},'PATCH')
   expect(rename.status).toBe(200)

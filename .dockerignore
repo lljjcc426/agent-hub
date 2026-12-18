@@ -35,6 +35,8 @@ web/workspace-ui/dist/
 !plugins/**
 plugins/backend-opencode/
 !examples/
+!examples/config.json
+!examples/config.backends.json
 !examples/teams/
 !examples/teams/**
 !examples/plugins/
@@ -44,6 +46,7 @@ plugins/codex/mcp.json
 !deployment/
 !deployment/Dockerfile.linux-acceptance
 !deployment/Dockerfile
+!deployment/source-recovery.mjs
 !deployment/container-entrypoint.py
 !deployment/MOBY-PROFILES-LICENSE
 !LICENSE

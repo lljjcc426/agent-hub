@@ -1,5 +1,5 @@
 {
-  "stateDir": "../.roppo-api",
+  "stateDir": { "current": "../.roppo-api", "previous": "../.agenthub-api" },
   "port": 4330,
   "execution": {
     "backend": "responses",

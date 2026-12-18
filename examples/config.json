@@ -1,5 +1,5 @@
 {
-  "stateDir": "../.roppo",
+  "stateDir": { "current": "../.roppo", "previous": "../.superagent" },
   "port": 4319,
   "model": "gpt-6.1-terra",
   "effort": "high",

@@ -8,7 +8,7 @@ Roppo 是一个本地优先的多智能体工作区。你可以让一个助理�
 
 ## 快速开始
 
-在仓库根目录使用 Node.js 22.19 或更高版本、npm、Git、curl 7.71+ 和 tar。首次安装会准备 LaTeX 排版资源。网络中断时仍可启动聊天，恢复网络后执行 `npm run setup:latex` 续装并验证。[离线安装与缓存](docs/operations/deploy.md#latex-排版资源)
+在仓库根目录使用 Node.js 22.19 或更高版本、npm、Git、curl 7.71+ 和 tar。首次运行 `npm ci` 需要联网安装宿主与工作区界面依赖。安装完成后，启动本地界面无需再次联网下载依赖。如果只有 LaTeX 排版资源下载中断，聊天仍可启动，恢复网络后执行 `npm run setup:latex` 续装并验证。[离线安装与缓存](docs/operations/deploy.md#latex-排版资源)
 
 ```sh
 npm ci

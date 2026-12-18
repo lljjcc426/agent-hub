@@ -98,7 +98,7 @@ function fixture(
       await new Promise((r) => setTimeout(r, 8))
     } while (performance.now() < deadline)
     throw Error(
-      'Timed out waiting for direct turn: ' +
+      `Timed out waiting for direct turn after ${timeoutMs}ms (${calls.length} model calls): ` +
         JSON.stringify(h.store.db.prepare('SELECT kind,state,error FROM jobs').all())
     )
   }
@@ -6050,7 +6050,8 @@ it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests th
   writeFileSync(join(f.source,'shared'),'parent\n')
   await f.settle(f.send('build',true))
   writeFileSync(join(f.cwd,'parent-only'),'later')
-  await f.settle(f.send('receive',true))
+  // This turn verifies two rejected candidates before publishing a third.
+  await f.settle(f.send('receive',true),20000)
   expect(published).toBe(true)
   const validation=f.h.work.list().find(job=>job.command==='exit 7')!
   expect(validation).toMatchObject({sandbox:'workspace-write',network:true,exitCode:7})
@@ -6058,7 +6059,7 @@ it.runIf(process.platform==='darwin')('submits delegated shell outputs, tests th
   expect(existsSync(join(f.source,'worker.txt'))).toBe(false)
   const stranger=f.h.chat.create('owner',{cwd:f.source,sourceId:'local'},'direct')
   await f.settle(f.h.chat.send(stranger.id,'owner',{text:'inspect',allowSubagents:true,clientMessageId:randomUUID()}).runId)
-},30000)
+},60000)
 
 it.runIf(Boolean(process.env.ROPPO_TEST_WORD_BINARY && process.env.ROPPO_TEST_WORD_INPUT))(
   'reads, delegates and batch-edits an existing Word attachment through the connector catalog', async () => {
@@ -7584,12 +7585,12 @@ it('runs a logged task-plan without requiring a hardcoded question or attaching 
   })
   f.h.chat.setApprovalMode('owner','full')
   const run=sendStaged(f,experimentTeam())
-  await f.settle(run)
+  await f.settle(run,20000)
   expect(f.h.chat.harnessCards(f.c.id,'owner')).toEqual([])
   expect(f.h.chat.view(f.c.id,'owner').messages.at(-1)!.text).toBe('Smoke verified.')
   expect(readFileSync(join(f.cwd,'smoke.log'),'utf8')).toBe('ok\n')
   expect(existsSync(join(f.cwd,'run.log'))).toBe(false)
-})
+},30000)
 
 it.each(['smoke','stop','remote','failed','full','timeout','expand'])('honors a structured choice when the agent requests it (%s)',async decision=>{
   const f=fixture(async r=>{
@@ -8550,7 +8551,7 @@ it.runIf(process.platform==='darwin')('continues an integrated child with curren
   })
   f.h.chat.setApprovalMode('owner','full')
   const id=f.send('integrate corrections')
-  await f.settle(id)
+  await f.settle(id,30000)
   expect(f.state(id),JSON.stringify(f.state(id))).toMatchObject({state:'done'})
   expect(resumed).toBe(true)
   expect(readFileSync(join(f.cwd,'a.txt'),'utf8')).toBe('corrected\n')

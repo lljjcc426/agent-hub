@@ -11,6 +11,10 @@ done
 if [ -z "$task_node" ]; then echo "Node 22.19+ is required. Set ROPPO_NODE to its executable." >&2; exit 1; fi
 cd "$task_root"
 if [ ! -f node_modules/tsx/dist/loader.mjs ]; then echo "Run npm ci with Node 22.19+ in this directory first." >&2; exit 1; fi
-PATH="$(dirname "$task_node"):$PATH" npm run --silent build:workspace >&2
+# Only commands starting the web host need the workspace bundle.
+case "${1:-setup}" in
+  --help|-h) ;;
+  setup|serve|supervise|--*) PATH="$(dirname "$task_node"):$PATH" npm run --silent build:workspace >&2 ;;
+esac
 if [ "$#" -eq 0 ]; then set -- setup; fi
 exec "$task_node" --import "$task_root/node_modules/tsx/dist/loader.mjs" "$task_root/src/cli.ts" "$@"

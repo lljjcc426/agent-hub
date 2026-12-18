@@ -1,4 +1,4 @@
-import {existsSync} from 'node:fs'
+import {existsSync,statSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join, resolve} from 'node:path'
 
@@ -11,9 +11,18 @@ export function personalDirectory(home=homedir()) {
     ? previous : current
 }
 
-// If an existing configuration omitted stateDir, keep its original state and tokens.
-export function defaultStateDirectory(base: string) {
-  const current = resolve(base, '.roppo')
-  const previous = resolve(base, '.superagent')
+// A terminal profile alone is not a host installation. Prefer a real database,
+// then credentials from an installation that has not initialized its store.
+export function defaultStateDirectory(base: string, currentName='.roppo', previousName='.superagent') {
+  const current = resolve(base, currentName)
+  const previous = resolve(base, previousName)
+  if (current === previous) return current
+  for (const marker of ['state.sqlite', 'access-token']) {
+    // Propagate permission errors instead of treating an inaccessible store as absent.
+    const has = (dir:string) => statSync(join(dir,marker), {throwIfNoEntry:false}) !== undefined
+    const a=has(current), b=has(previous)
+    if (a && b) throw Error(`Found ${marker} in both ${current} and ${previous}. Select one explicitly with a stateDir path or an MCP token file.`)
+    if (a || b) return a ? current : previous
+  }
   return !existsSync(current) && existsSync(previous) ? previous : current
 }

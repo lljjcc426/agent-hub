@@ -11,7 +11,9 @@ async function run(args:string[],name:string){
 }
 console.log('Building an isolated Linux acceptance image (no host state or credentials in its context).')
 if((await run(['build','--progress','plain','-f','deployment/Dockerfile.linux-acceptance','-t',image,'.'],'build')).status!==0)throw Error('Linux acceptance image build failed; inspect '+join(directory,'build.log'))
-const base=['run','--rm','--network','none','--user','1000:1000','--cap-drop','ALL','--security-opt','no-new-privileges']
+// A networkless container has no DNS entry for Docker's random hostname.
+// Git resolves the host when creating a worktree, even with no remote.
+const base=['run','--rm','--network','none','--hostname','roppo-ci.test','--add-host','roppo-ci.test:127.0.0.1','--user','1000:1000','--cap-drop','ALL','--security-opt','no-new-privileges']
 const code="import {probeSandbox} from './src/sandbox.ts';try{await probeSandbox('bubblewrap','/missing');console.log(JSON.stringify({usable:true}))}catch(e){console.log(JSON.stringify({usable:false,reason:String(e)}))}"
 const defaultProbe=await run([...base,image,'node','--import','tsx','--input-type=module','-e',code],'default-policy-probe')
 // These two overrides apply only to this credential-free, networkless test container.

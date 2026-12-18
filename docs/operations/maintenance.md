@@ -10,7 +10,7 @@
 
 The first command starts or reopens a personal installation in `~/.roppo`. The second selects a private installation directory. `serve` uses an existing configuration and does not open a browser. Keep the original configuration and state directory when returning to an existing deployment.
 
-Older checkouts used a sample configuration for a bare `./start.sh`. That is no longer the default. To keep that deployment, explicitly run `./start.sh serve examples/config.json`; no automatic migration of its tasks is performed.
+Older checkouts used a sample configuration for a bare `./start.sh`. That is no longer the default. To keep that deployment, explicitly run `./start.sh serve examples/config.json`; the launcher never moves or merges state. The two repository examples use a `stateDir` pair with `current` and `previous` paths relative to the configuration file. The host checks for an existing database before credentials. New installations use the current path. If both databases exist, stop both hosts, back up both directories, then replace the pair in your private configuration with a single path pointing to the intended directory. A string path always wins. When copying the configuration outside the repository, use an absolute path to preserve the same location.
 
 The launcher builds `dist/workspace-ui/`. When invoking TypeScript entry points directly, first run `npm run build:workspace`. The local account authenticates browser access; CLI and MCP clients continue to use the host token. Do not share a management link as a public invitation.
 

@@ -7,7 +7,7 @@
       "licenseReference": "https://www.affectui.com/components/button",
       "license": "MIT",
       "sha256": "544eddd98cb2b3cf5625ba3e234464fc098b9b2408e1877d2d218c015805347c",
-      "adaptation": "Original self-contained CSS; native DOM adapter in src/ui/affect-ui.js. React motion/drag mechanics not included."
+      "adaptation": "Historical native DOM and CSS adaptation for the retired Execution page."
     },
     {
       "component": "segmented-control",
@@ -15,7 +15,7 @@
       "licenseReference": "https://www.affectui.com/components/segmented-control",
       "license": "MIT",
       "sha256": "8a6d4962fad7685b3b54f1a1827226f56b162dc1599e971df5f532ce42d62826",
-      "adaptation": "Original self-contained CSS; native DOM adapter in src/ui/affect-ui.js. React motion/drag mechanics not included."
+      "adaptation": "Historical native DOM and CSS adaptation for the retired Execution page."
     }
   ]
 }

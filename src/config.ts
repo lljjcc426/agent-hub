@@ -153,6 +153,12 @@ export type SourceConfig = Config['sources'][number]
 export function loadConfig(path: string): Config {
   const base = dirname(resolve(path))
   const raw = JSON.parse(readFileSync(path, 'utf8'))
+  // File-only upgrade policy. The runtime, backups and managed configuration
+  // always receive a single resolved directory. Explicit paths never migrate.
+  if (raw?.stateDir && typeof raw.stateDir === 'object') {
+    const pair = z.object({current:z.string().min(1), previous:z.string().min(1)}).strict().parse(raw.stateDir)
+    raw.stateDir = defaultStateDirectory(base, pair.current, pair.previous)
+  }
   const config = configSchema.parse(raw)
   validateBackendSelection(config)
   config.stateDir = raw.stateDir === undefined ? defaultStateDirectory(base) : resolve(base, config.stateDir)

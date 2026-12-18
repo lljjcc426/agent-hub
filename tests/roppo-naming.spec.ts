@@ -53,6 +53,43 @@ it('keeps configuration and MCP credentials in the same installation and respect
 })
 
 it.each([
+  ['config.json','.roppo','.superagent'],
+  ['config.backends.json','.roppo-api','.agenthub-api']
+])('reopens the original database when updating examples/%s in place', (name,current,previous) => {
+  const root=fixture(), file=join(root,'examples',name)
+  mkdirSync(join(root,'examples'))
+  writeFileSync(file,readFileSync(new URL('../examples/'+name,import.meta.url)))
+  expect(loadConfig(file).stateDir).toBe(join(root,current))
+  const database=join(root,previous,'state.sqlite')
+  const old=new Store(database)
+  try {old.put('marker','upgrade',{retained:true})} finally {old.db.close()}
+  mkdirSync(join(root,current,'terminal'),{recursive:true})
+  const selected=loadConfig(file).stateDir
+  expect(selected).toBe(join(root,previous))
+  const reopened=new Store(join(selected,'state.sqlite'))
+  try {expect(reopened.get('marker','upgrade')).toEqual({retained:true})} finally {reopened.db.close()}
+  writeFileSync(join(root,current,'state.sqlite'),'another installation')
+  expect(()=>loadConfig(file)).toThrow(/both.*stateDir/)
+  const config=JSON.parse(readFileSync(file,'utf8'))
+  writeFileSync(file,JSON.stringify({...config,stateDir:'../'+current}))
+  expect(loadConfig(file).stateDir).toBe(join(root,current))
+})
+
+it('uses the same database for implicit host and client paths even after terminal setup',()=>{
+  const root=fixture(), file=join(root,'config.json')
+  writeFileSync(file,JSON.stringify({sources:[{id:'local',kind:'local',allowedActors:['operator'],cwd:root}]}))
+  mkdirSync(join(root,'.roppo','terminal'),{recursive:true})
+  const old=join(root,'.superagent')
+  mkdirSync(old)
+  writeFileSync(join(old,'state.sqlite'),'database')
+  expect(loadConfig(file).stateDir).toBe(old)
+  expect(clientConfig({client:'cursor',root}).server.args.at(-1)).toBe(join(old,'access-token'))
+  writeFileSync(join(root,'.roppo','state.sqlite'),'other')
+  expect(()=>loadConfig(file)).toThrow(/both.*stateDir/)
+  expect(()=>clientConfig({client:'cursor',root})).toThrow(/both.*token file/)
+})
+
+it.each([
   {commitName:'Super-agent',commitEmail:'superagent@localhost.invalid'},
   {commitName:'Roppo',commitEmail:'roppo@localhost.invalid'}
 ])('drops only the complete $commitName placeholder on startup and supports restoring Git defaults', defaults => {

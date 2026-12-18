@@ -41,6 +41,24 @@ if (hasGit) {
 }
 const allowed = file => inside(root, file) && ![...protectedPaths].some(p=>inside(p,file)) &&
   !path.relative(root, file).split(path.sep).includes('.git')
+// Git stores the link text, including "./". Check each hop before copying it:
+// realpath alone cannot distinguish a generated target from an escaping link.
+function safeRelativeLink(directory, link, budget={remaining:40}) {
+  if (--budget.remaining < 0 || path.isAbsolute(link)) return false
+  let cursor = directory
+  for (const part of link.split(path.sep)) {
+    if (!part || part === '.') continue
+    const next = path.join(cursor, part)
+    if (!allowed(next)) return false
+    const stat = fs.lstatSync(next, {throwIfNoEntry:false})
+    if (stat?.isSymbolicLink()) {
+      remember(next)
+      cursor = safeRelativeLink(cursor, fs.readlinkSync(next), budget)
+      if (!cursor) return false
+    } else cursor = next
+  }
+  return cursor
+}
 function copy(directory, target) {
   if(fs.realpathSync(directory)!==directory)throw Error('Project changed during workspace preparation')
   remember(directory)
@@ -54,11 +72,14 @@ function copy(directory, target) {
     if (entry.isSymbolicLink()) {
       remember(file)
       const link = fs.readlinkSync(file)
-      const absolute = path.resolve(directory, link)
-      let resolved
-      try { resolved = fs.realpathSync(file) } catch { continue }
-      if (allowed(absolute) && allowed(resolved))
-        fs.symlinkSync(path.relative(directory, absolute) || '.', out)
+      const absolute = path.isAbsolute(link)
+      // Only untracked local links can be rebased without changing Git content.
+      const candidate = absolute ? path.relative(directory, link) || '.' : link
+      if ((!absolute || !tracked.has(relative)) && safeRelativeLink(directory, candidate)) {
+        fs.symlinkSync(candidate, out)
+      } else if (tracked.has(relative)) {
+        throw Error('Cannot safely preserve tracked symbolic link: ' + relative)
+      }
     } else if (entry.isDirectory()) {
       fs.mkdirSync(out, {mode:0o700})
       copy(file, out)
